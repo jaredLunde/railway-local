@@ -1309,7 +1309,7 @@ export async function forkTree(site: Site, plan: LocalPlan, saved: Saved): Promi
   // A sweep's rows read in the order the candidates were given; forks outside it follow, by name.
   const order = new Map((sweep?.rows ?? []).map((row, index) => [row.sandbox, index]));
   forks.sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6) || a.label.localeCompare(b.label, undefined, { numeric: true }));
-  return { base, forks, ...(sweep && forks.some(fork => fork.result) ? { sweep: { at: sweep.at, service: sweep.service, command: sweep.command, ...(sweep.measure ? { measure: sweep.measure } : {}), wallMs: sweep.wallMs, sumMs: sweep.sumMs } } : {}) };
+  return { base, forks, ...(sweep && forks.some(fork => fork.result) ? { sweep: { at: sweep.at, service: sweep.service, command: sweep.command, ...(sweep.question ? { question: sweep.question } : {}), ...(sweep.measure ? { measure: sweep.measure } : {}), wallMs: sweep.wallMs, sumMs: sweep.sumMs } } : {}) };
 }
 
 /** The slice in a recorded `rlocal up` command line (mounts left out: they are the forks, added from the record). */

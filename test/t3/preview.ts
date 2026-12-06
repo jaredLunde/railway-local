@@ -27,7 +27,7 @@ const byName = Object.fromEntries(scenes().map(scene => [scene.name, scene.canva
 /** JSON that is safe inside a <script> element. */
 const embed = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
-interface Frame { name: string; scene: string; width: number; height: number; theme: "dark" | "light"; fixed?: boolean; fullscreen?: boolean; click?: string; extra?: boolean; next?: string; dead?: boolean; label: string }
+interface Frame { name: string; scene: string; width: number; height: number; theme: "dark" | "light"; fixed?: boolean; fullscreen?: boolean; click?: string; alt?: string; extra?: boolean; next?: string; dead?: boolean; label: string }
 const frame = (name: string, scene: string, label: string, extra: Partial<Frame> = {}): Frame => ({ name, scene, label, width: 644, height: 320, theme: "dark", ...extra });
 const frames: Frame[] = [
   frame("plan", "plan", "Plan: first start"),
@@ -61,6 +61,7 @@ const frames: Frame[] = [
   frame("forks-ready", "forks-ready", "Forks: both ready"),
   frame("sweep-fanout", "sweep-fanout", "Twelve forks at once: five up, four starting, three queued"),
   frame("sweep-results", "sweep-results", "Comparison: twelve candidates, one per fork"),
+  frame("sweep-untimed", "sweep-untimed", "Comparison: the reported number is not a time, so nothing is called best"),
   frame("sweep-kept", "sweep-kept", "Comparison: the winner kept, the rest deleted"),
   frame("light-sweep", "sweep-results", "Light: comparison", { theme: "light" }),
   frame("narrow-sweep", "sweep-results", "Narrow 380 px: comparison", { width: 380 }),
@@ -80,6 +81,14 @@ const frames: Frame[] = [
   frame("open-ready", "status-ready", "Opened: a service row on a ready bring-up", { extra: true, click: '[data-row="db"] .r-main' }),
   frame("open-check", "sandbox-check", "Opened: a passing check", { extra: true, click: '[data-row="group-Isolation"] .r-main' }),
   frame("open-sweep", "sweep-results", "Opened: what was ruled out in the comparison", { extra: true, click: '[data-row="ruled-out"] .r-main' }),
+  frame("open-sweep-what", "sweep-results", "Opened: how the comparison was run", { extra: true, click: '[data-row="compared"] .r-main' }),
+  frame("open-sweep-answer", "sweep-results", "Opened: the answer", { extra: true, click: '[data-answer] .r-main' }),
+  frame("open-sweep-other", "sweep-results", "Opened: a runner-up, with the way to keep it instead", { extra: true, click: '[data-row="try-7"] .r-main' }),
+  frame("open-sweep-untimed", "sweep-untimed", "Opened: a candidate where nothing is called best", { extra: true, click: '[data-row="try-7"] .r-main' }),
+  frame("open-sweep-kept", "sweep-kept", "Opened: what was deleted after keeping", { extra: true, click: '[data-row="deleted"] .r-main' }),
+  frame("open-check-fail", "check-fail", "Opened: the checks that passed beside a failure", { extra: true, click: '[data-row="passed"] .r-main' }),
+  frame("alt-build-grey", "failed", "Not chosen: build failure with the up services' marks left grey", { extra: true, alt: "grey-ok" }),
+  frame("alt-forks-dot", "forks-ready", "Not chosen: forks as a grey glyph plus a green dot", { extra: true, alt: "fork-dot" }),
   frame("open-plan", "plan", "Opened: the dangling references on the plan", { extra: true, click: '[data-row="dangling-api"] .r-main' }),
   frame("open-forks", "forks-ready", "Opened: a fork", { extra: true, click: '[data-row="try-index-2"] .r-main' }),
 ].filter(entry => args.includes("--extras") || !entry.extra).filter(entry => !only || only.includes(entry.name) || only.includes(entry.scene));
@@ -138,7 +147,8 @@ try {
   await browser.goto(pathToFileURL(file).href);
   await waitFor("every frame to render", 30_000, async () => (await browser.evaluate<string>("(document.body && document.body.dataset.done) || '0'")) === String(frames.length), 200);
   const clicks = Object.fromEntries(frames.filter(entry => entry.click).map(entry => [`preview:${entry.name}`, entry.click]));
-  if (Object.keys(clicks).length) await browser.frameEvaluate("about:srcdoc", `(() => { const sel = ${JSON.stringify(clicks)}[document.body.dataset.host]; const el = sel && document.querySelector(sel); if (el) el.click(); return Boolean(el); })()`);
+  const alts = Object.fromEntries(frames.filter(entry => entry.alt).map(entry => [`preview:${entry.name}`, entry.alt]));
+  if (Object.keys(clicks).length || Object.keys(alts).length) await browser.frameEvaluate("about:srcdoc", `(() => { const alt = ${JSON.stringify(alts)}[document.body.dataset.host]; if (alt) document.documentElement.dataset.alt = alt; const sel = ${JSON.stringify(clicks)}[document.body.dataset.host]; const el = sel && document.querySelector(sel); if (el) el.click(); return Boolean(el); })()`);
   await new Promise(resolve => setTimeout(resolve, 500));
   const height = await browser.evaluate<number>("document.documentElement.scrollHeight");
   await browser.resize(1368, Math.min(16000, height + 20));
@@ -164,18 +174,24 @@ try {
       words += tokens.length; const style = getComputedStyle(parent); sizes.add(style.fontSize); colours.add(style.color);
     }
     // Every colour a person can see that is not a grey: text, icons, borders and fills, with a greyscale filter honoured.
-    const loud = new Set();
-    const note = (value, el) => { const m = /rgba?\\(([\\d.]+),\\s*([\\d.]+),\\s*([\\d.]+)(?:,\\s*([\\d.]+))?/.exec(value || ''); if (!m || (m[4] !== undefined && Number(m[4]) < 0.05)) return; const c = [Number(m[1]), Number(m[2]), Number(m[3])]; if (Math.max(...c) - Math.min(...c) <= 24) return; for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (/grayscale\\(1\\)/.test(getComputedStyle(e).filter)) return; loud.add(c.map(n => Math.round(n)).join(',')); };
+    const loud = new Set(), roles = {};
+    const hue = c => { const [r, g, b] = c; return r > g + 70 && r > b + 50 && b < 140 ? 'red' : g > r + 30 && g > b ? 'green' : b > 150 && r > 120 && g < 120 ? 'violet' : r > 180 && g > 140 && b < 110 ? 'yellow' : b > r + 30 && b > g ? 'blue' : 'other'; };
+    let role = 'text';
+    const note = (value, el) => { const m = /rgba?\\(([\\d.]+),\\s*([\\d.]+),\\s*([\\d.]+)(?:,\\s*([\\d.]+))?/.exec(value || ''); if (!m || (m[4] !== undefined && Number(m[4]) < 0.05)) return; const c = [Number(m[1]), Number(m[2]), Number(m[3])]; if (Math.max(...c) - Math.min(...c) <= 24) return; for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (/grayscale\\(1\\)/.test(getComputedStyle(e).filter)) return; loud.add(c.map(n => Math.round(n)).join(',')); const what = role === 'text' ? 'text "' + el.textContent.trim().slice(0, 28) + '"' : role + ' ' + (el.closest('[data-keep]') ? 'Keep button' : el.closest('.r-mark, .m') ? 'status mark' : el.closest('.online, .status') ? 'status mark' : String(el.className.baseVal ?? el.className).split(' ')[0] || el.tagName.toLowerCase()); const h = hue(c); (roles[h] ||= new Set()).add(what); };
     for (const el of root.querySelectorAll('*')) {
       if (!shown(el)) continue;
       const style = getComputedStyle(el);
-      if ([...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim())) note(style.color, el);
-      note(style.backgroundColor, el);
+      role = 'text'; if ([...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim())) note(style.color, el);
+      role = 'fill'; note(style.backgroundColor, el);
+      role = 'border';
       for (const side of ['Top', 'Right', 'Bottom', 'Left']) if (parseFloat(style['border' + side + 'Width']) > 0 && style['border' + side + 'Style'] !== 'none') note(style['border' + side + 'Color'], el);
-      if (el instanceof SVGGeometryElement) { if (style.fill !== 'none') note(style.fill, el); if (style.stroke !== 'none') note(style.stroke, el); }
+      role = 'icon'; if (el instanceof SVGGeometryElement) { if (style.fill !== 'none') note(style.fill, el); if (style.stroke !== 'none') note(style.stroke, el); }
     }
     const controls = [...root.querySelectorAll('button, a[href], summary, [role="button"], [tabindex]:not([tabindex="-1"])')].filter(el => !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
-    return { name: String(document.body.dataset.host).replace(/^preview:/, ''), words, fontSizes: sizes.size, textColours: colours.size, interactive: controls.length, interactiveShownAtRest: controls.filter(shown).length, height: Math.round(root.getBoundingClientRect().height), nonGreyColours: loud.size, nonGrey: [...loud], sizes: [...sizes].sort(), };
+    // One right edge: where the header's figure and every row's value end.
+    const edges = [...root.querySelectorAll('[data-bar-state], .r-fact, .keep')].filter(el => shown(el) && el.textContent.trim()).map(el => { const range = document.createRange(); range.selectNodeContents(el); const box = el.getBoundingClientRect(); const inner = el.matches('.keep') ? box : { right: Math.min(box.right, range.getBoundingClientRect().right) }; return { what: el.matches('[data-bar-state]') ? 'header' : el.matches('.keep') ? 'Keep' : 'row', right: Math.round(inner.right * 10) / 10 }; });
+    const rightEdges = [...new Set(edges.map(edge => edge.right))];
+    return { rightEdges, rightEdgeCount: edges.length, oneRightEdge: rightEdges.length <= 1, coloursByRole: Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, [...v].sort()])), name: String(document.body.dataset.host).replace(/^preview:/, ''), words, fontSizes: sizes.size, textColours: colours.size, interactive: controls.length, interactiveShownAtRest: controls.filter(shown).length, height: Math.round(root.getBoundingClientRect().height), nonGreyColours: loud.size, nonGrey: [...loud], sizes: [...sizes].sort(), };
   })()`);
   writeFileSync(join(dir, "metrics.json"), `${JSON.stringify(Object.fromEntries(measured.map(entry => [entry.name, entry])), null, 2)}\n`);
   for (const error of browser.console) console.log(`console: ${error}`);

@@ -213,7 +213,7 @@ const TOOLS = [
       "Runs n alternatives at the same time, each in its own fork of the sandbox, and compares them: candidate 1 in one fork, candidate 2 in the next, and so on, never in the base. Use it when there are several ways to do something risky to data (candidate migrations, fix scripts, settings) and the question is which of them survive the real data. One call: it reuses the unused forks this checkout already has (a fork in which no candidate has run; the result says \"reused\" for each), makes the ones it lacks (one per candidate without one), waits for them, and runs. " +
       "Each candidate's command runs with sh -c inside the service's container in its fork. A verdict is given per fork from three things kept apart: the exit code (non-zero = FAIL); the measurement, if you give one: a command (usually a query in the database's service) that prints what must NOT change, such as row counts and checksums of the tables the change has no business touching, one \"name value\" per line. It is run in the untouched base first and then in every fork after its candidate, and any line that differs is reported with both values (a candidate that goes green and loses rows is a WARN, not a pass); and the command's own report, if its last line of output is a JSON object: a boolean ok / acceptable / pass decides against it, reason(s) / why / error is quoted, and its numbers are shown. " +
       "Returns one line per candidate (PASS / WARN / FAIL with the reason and the numbers). Every fork is left in the state its candidate produced, so you can look closer with railway_run fork=<label>; a fork that has run a candidate is not reused. Then railway_down keep=<fork> keeps the winner and deletes the rest. Nothing reaches the base or the Railway environment the data was forked from. " +
-      "The user is shown the fork tree as the comparison table: per fork the candidate, its verdict, what the measurement found and the numbers. Do not repeat it.",
+      "The user is shown the comparison: the question you gave, the candidate that passed with the lowest measured time and a button to keep it, the others that passed, and what was ruled out with why. Give question so it says what is being decided. Do not repeat it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -227,6 +227,7 @@ const TOOLS = [
         command: { type: "string", description: 'With a list of names: the command to run for each, with {candidate} where the name goes, e.g. "bun run migrations/pending/try.ts {candidate}".' },
         measure: { type: "string", description: "Optional but recommended: a command that prints what must stay the same, one \"name value\" per line (for example psql -Atc with a select per table of count and md5). It is tried once in the base BEFORE any fork is made (it only reads): if it does not run there, no fork is made, nothing is run and the result is its error. Then run in every fork after its candidate; differences are reported per fork." },
         measure_service: { type: "string", description: "The service whose container runs measure, e.g. db. Default: the same as service." },
+        question: { type: "string", description: 'What is being decided, as one short question in the user\'s terms, e.g. "Which migration makes handles unique without losing rows?". The comparison the user sees leads with it, so they know what the candidates are candidates for. Always give it.' },
         timeout_seconds: { type: "number", description: "How long each candidate may run, 1 to 600. Default 300." },
       },
       required: ["service", "candidates"],
@@ -1846,13 +1847,14 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
 }
 
 /** One candidate per fork, all at once, and the comparison. */
-async function toolSweep(input: SliceInput & { service?: string; candidates?: unknown; command?: string; measure?: string; measure_service?: string; timeout_seconds?: number }): Promise<ToolResult> {
+async function toolSweep(input: SliceInput & { service?: string; candidates?: unknown; command?: string; measure?: string; measure_service?: string; question?: string; timeout_seconds?: number }): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
   if (targetOf({}, options) !== "sandbox") throw new Error('A sweep runs in forks of a sandbox, and this project is not running in one. Start it there (railway_up target="sandbox", with volumes={"<database>": "fork"} when the question is about the environment\'s real data), wait for READY, railway_fork with count = the number of candidates, then sweep.');
   const site = remote.siteFor(options);
   const saved = remote.record(site);
   if (!saved?.id) throw new Error('There is no sandbox yet. Start one with railway_up target="sandbox", then railway_fork, then sweep.');
   const template = typeof input.command === "string" ? input.command.trim() : "";
+  const question = typeof input.question === "string" ? input.question.replace(/\s+/g, " ").trim().slice(0, 160) : "";
   const candidates = sweepCandidates(input.candidates, template);
   if (candidates.some(candidate => candidate.edits) && !workspaceMode()) throw new Error("A candidate with edits needs the workspace tools (the code in the sandbox); this server was started without them. Give each candidate a command only.");
   const seconds = Math.max(1, Math.min(600, Math.round(typeof input.timeout_seconds === "number" && Number.isFinite(input.timeout_seconds) ? input.timeout_seconds : 300)));
@@ -1944,7 +1946,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   const landed = (row: SweepRow): SweepRow => {
     rows.push(row);
     // Each verdict is on record (and on the comparison view) the moment it exists, not when the slowest candidate ends.
-    remote.writeSweep(site, { at: new Date().toISOString(), service: serviceName, command: template || `${candidates.length} commands, one per candidate`, rows: [...kept(), ...rows], wallMs: Date.now() - started, sumMs: rows.reduce((sum, entry) => sum + (entry.result.ms ?? 0), 0) });
+    remote.writeSweep(site, { at: new Date().toISOString(), service: serviceName, command: template || `${candidates.length} commands, one per candidate`, ...(question ? { question } : {}), rows: [...kept(), ...rows], wallMs: Date.now() - started, sumMs: rows.reduce((sum, entry) => sum + (entry.result.ms ?? 0), 0) });
     progress?.(`${rows.length} of ${candidates.length}: ${row.fork} ${row.result.candidate} ${row.result.label}`, rows.length, candidates.length);
     return row;
   };
@@ -2010,6 +2012,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
     at: new Date().toISOString(),
     service: serviceName,
     command: template || `${candidates.length} commands, one per candidate`,
+    ...(question ? { question } : {}),
     ...(measureCommand && base !== undefined ? { measure: { service: measureService, command: measureCommand, base } } : {}),
     rows: [...kept(), ...rows],
     wallMs: Date.now() - started,

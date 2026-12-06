@@ -53,15 +53,17 @@
   /* One frame, one list. SummaryCard.tsx: rounded-xl, p-4, 20 px lines; whitespace and alignment, no inner borders. */
   #frame { position: relative; width: 100%; border: 1px solid var(--gray-200); border-radius: 12px; background: var(--card); overflow: hidden; display: flex; flex-direction: column; }
   body[data-display-mode="fullscreen"] #frame { height: 100vh; border-radius: 0; border: 0; }
-  :root { --hover-bg: rgba(255,255,255,.05); } :root[data-theme="light"] { --hover-bg: rgba(19,17,28,.04); }
+  :root { --hover-bg: rgba(255,255,255,.05); --row-hover: var(--gray-100); } :root[data-theme="light"] { --hover-bg: rgba(19,17,28,.04); --row-hover: var(--gray-50); }
 
   /* ---- header: whose it is, what it is, one number ---- */
-  #bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px 0 16px; }
+  #bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; }
   #bar .logo { width: 16px; height: 16px; color: var(--foreground); }
   #bar .project { color: var(--gray-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #bar .title { font-weight: 600; white-space: nowrap; }
+  #bar .sub { color: var(--gray-500); white-space: nowrap; margin-left: -3px; }
   #bar .grow { flex: 1 1 auto; min-width: 4px; }
-  #bar .state { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; color: var(--gray-500); padding-right: 6px; }
+  /* One right edge: the header's figure ends where every row's value ends. */
+  #bar .state { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; color: var(--gray-500); }
   #bar .state b { font-weight: 600; color: var(--foreground); }
   /* Button.tsx: ghost gray icon button, rounded-md, active:scale-95 over 50 ms. */
   .icon-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--gray-500); cursor: pointer; transition: transform 50ms; }
@@ -72,16 +74,16 @@
   .icon-btn svg { width: 14px; height: 14px; }
   .icon-btn.ok { color: var(--foreground); }
   /* The header's own action waits for the pointer or the keyboard, as a row's does; the canvas keeps its full-screen button in view. */
-  #bar .icon-btn { margin-left: -6px; }
   body:not([data-mode="canvas"]):not([data-mode="plan"]) #bar .icon-btn { opacity: 0; transition: opacity 100ms; }
   #frame:hover #bar .icon-btn, #bar .icon-btn:focus-visible { opacity: 1; }
 
   /* ---- the row: a mark, a name, one fact, one action. Every view is a list of these. ---- */
   .list { padding: 0 8px 8px; } .list.under { padding-top: 8px; border-top: 1px solid var(--gray-100); }
   body[data-display-mode="fullscreen"] .list { width: 100%; max-width: 720px; margin: 0 auto; }
-  .r-line { display: grid; grid-template-columns: minmax(0, 1fr) 30px; align-items: center; border-radius: 8px; }
-  .r-line:has(> button.r-main):hover { background: var(--hover-bg); }
-  .r-main { all: unset; box-sizing: border-box; min-width: 0; min-height: 32px; padding: 0 2px 0 8px; display: grid; grid-template-columns: 16px fit-content(62%) minmax(0, 1fr); align-items: center; column-gap: 10px; border-radius: 8px; }
+  /* The value is the row's right edge, always. The action does not hold a column: it comes in over the row's end when the pointer or the keyboard is on it. */
+  .r-line { position: relative; border-radius: 8px; }
+  .r-line:has(> button.r-main):hover, .r:focus-within > .r-line:has(> button.r-main) { background: var(--row-hover); }
+  .r-main { all: unset; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: 0 8px; display: grid; grid-template-columns: 16px fit-content(62%) minmax(0, 1fr); align-items: center; column-gap: 10px; border-radius: 8px; }
   button.r-main { cursor: pointer; }
   button.r-main:focus-visible { box-shadow: inset 0 0 0 2px var(--pink-600); }
   .r.in .r-main { padding-left: 34px; }
@@ -93,15 +95,19 @@
   .r.loud .r-fact { color: var(--foreground); }
   .r.t-attn .r-fact { color: var(--attn); }
   .r.dim .r-main { opacity: .5; }
-  /* Neutral by default: what is fine is a grey mark. One colour, on the one thing that needs a person. */
-  .m-ok { color: var(--gray-500); } .m-todo { color: var(--gray-400); } .m-attn { color: var(--attn); } .m-fork { color: var(--gray-500); }
+  /* Colour is status and nothing else. Green: up, or passed. Red: needs you. Grey: not running, off, or secondary. */
+  .m-ok, .m-pass, .m-fork { color: var(--green-500); } .m-todo { color: var(--gray-400); } .m-attn { color: var(--attn); }
   :root { --attn: var(--red-600); }
-  .r-act { display: grid; place-items: center; opacity: 0; transition: opacity 100ms; }
-  .r-line:hover .r-act, .r:focus-within > .r-line .r-act, .r.open > .r-line .r-act { opacity: 1; }
-  @media (hover: none) { .r-act, #bar .icon-btn { opacity: 1 !important; } }
+  .fk { display: inline-grid; place-items: center; } .fk .dot { display: none; }
+  /* Shown for comparison only (preview harness): the choices that lost. */
+  :root[data-alt~="grey-ok"] .m-ok { color: var(--gray-500); }
+  :root[data-alt~="fork-dot"] .fk { grid-auto-flow: column; gap: 4px; margin-left: -14px; } :root[data-alt~="fork-dot"] .fk .m-fork { color: var(--gray-500); } :root[data-alt~="fork-dot"] .fk .dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--green-500); }
+  .r-act { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 3px 0 30px; border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-hover) 26px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
+  .r-act:empty { display: none; }
+  .r-line:hover .r-act, .r:focus-within > .r-line .r-act { opacity: 1; pointer-events: auto; }
   .chev svg { transition: transform 100ms ease-in-out; } .r.open .chev svg { transform: rotate(90deg); }
   /* Opened: the line that matters, then what to do. Set under the name, in the second grey. */
-  .r-more { padding: 0 38px 10px 34px; color: var(--gray-600); overflow-wrap: anywhere; }
+  .r-more { padding: 0 8px 10px 34px; color: var(--gray-600); overflow-wrap: anywhere; }
   .r.in .r-more { padding-left: 60px; }
   .r-more .l { min-height: 20px; }
   .r-more .l + .l { margin-top: 2px; }
@@ -119,12 +125,25 @@
   /* logs-v2: mono rows; the tint is left out so the frame keeps to one colour. The end of a log is where the error is, so it opens scrolled there. */
   .log { margin: 6px 0; padding: 8px 10px; max-height: 116px; overflow: auto; border-radius: 8px; background: var(--gray-100); font: inherit; font-family: var(--mono); color: var(--gray-700); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
   .log:focus-visible { outline: 2px solid var(--pink-600); outline-offset: 1px; }
+  /* ---- the comparison: the question, the answer, the way to keep it ---- */
+  .c-q { padding: 2px 8px 0; color: var(--foreground); overflow-wrap: anywhere; }
+  .cmp .c-what .r-main { grid-template-columns: minmax(0, 1fr); min-height: 26px; } .cmp .c-what .r-mark, .cmp .c-what .r-fact { display: none; } .cmp .c-what .r-name { color: var(--gray-500); } .cmp .c-what .r-more { padding-left: 8px; }
+  .c-answer { margin: 8px 0 10px; }
+  .c-why { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 8px 0 34px; color: var(--gray-600); }
+  .c-why.c-none { padding-left: 8px; margin: 4px 0 6px; }
+  .c-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0 8px; min-height: 26px; align-items: center; color: var(--gray-500); }
+  /* Button.tsx primary, small: the one filled thing in any frame. A second press confirms, because it deletes the rest. */
+  .keep { all: unset; box-sizing: border-box; flex: none; height: 26px; padding: 0 12px; border-radius: 6px; background: var(--pink-500); color: #fff; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform 50ms; }
+  .keep:hover { background: var(--pink-400); } :root[data-theme="light"] .keep:hover { background: var(--pink-600); }
+  .keep:active { transform: scale(.97); }
+  .keep:focus-visible { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--pink-600); }
+  .keep[disabled] { opacity: .6; cursor: default; }
   #empty { padding: 0 16px 14px; color: var(--gray-500); }
 
   /* ---- status marks (ServiceCanvas/statusIcons.tsx, ServiceNode.tsx) ---- */
   .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: var(--gray-600); }
   .status.t-success { color: var(--gray-600); } .status.t-danger, .status.t-warn { color: var(--attn); } .status.t-info { color: var(--gray-600); } .status.t-progress { color: var(--gray-500); }
-  .online .core { fill: var(--gray-500); } .online .ring { stroke: var(--gray-300); opacity: .6; }
+  .online .core { fill: var(--green-500); } .online .ring { stroke: var(--green-500); opacity: .3; }
   /* The spinner on a service card, in grey: violet is kept for a primary action. */
   .spinner { width: 12px; height: 12px; flex: none; border: 2px solid var(--gray-300); border-top-color: var(--gray-700); border-radius: 50%; animation: spin .7s linear infinite; }
   /* NodeBadge: 10px semibold, text-background on {colour}-300... here the 500 step so it reads at this size in both themes. */
@@ -421,19 +440,19 @@
     const active = data.nodes.filter(node => !node.off);
     const job = data.job;
     if (mode === "superseded") return { title: "Replaced further down" };
-    if (mode === "progress") return S.stale ? { title: "Snapshot", num: timeOf(data.capturedAt) } : { title: "Starting", num: `<span data-elapsed>${clock(elapsed())}</span>` };
-    if (mode === "ready") return { title: "Ready", num: job && job.progress && job.progress.readyIn ? span(job.elapsedMs) : "" };
+    if (mode === "progress") return S.stale ? { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` } : { title: "Starting", sub: `<span class="num" data-elapsed>${clock(elapsed())}</span>` };
+    if (mode === "ready") return { title: "Ready", sub: job && job.progress && job.progress.readyIn ? `in ${span(job.elapsedMs)}` : "" };
     if (mode === "failure") return { title: "Failed", num: job && job.state === "failed" ? span(job.elapsedMs) : "" };
     if (mode === "plan") return { title: "Plan", num: String(active.length), unit: `of ${data.slice.total}` };
-    if (mode === "verify") return { title: data.checks.failed ? "Not verified" : "Verified", tip: data.checks.verdict || (data.checks.failed ? "" : "Wiring verified"), num: `${data.checks.passed}/${data.checks.total}` };
-    if (mode === "canvas") return { title: "Architecture", num: String(active.length), unit: data.slice.total === active.length ? "running" : `of ${data.slice.total}` };
+    if (mode === "verify") return { title: data.checks.failed ? "Not verified" : "Verified", tip: data.checks.verdict || (data.checks.failed ? "" : "Wiring verified"), num: data.checks.failed ? `${data.checks.failed} of ${data.checks.total}` : `${data.checks.passed} of ${data.checks.total}`, unit: data.checks.failed ? `${data.checks.total === 1 ? "check" : "checks"} failed` : `${data.checks.total === 1 ? "check" : "checks"} passed` };
+    if (mode === "canvas") return { title: "Architecture", num: String(active.length), unit: data.slice.total === active.length ? "running" : `of ${data.slice.total} running` };
     if (mode === "forks") {
       const forks = (data.forkTree && data.forkTree.forks) || [];
       const there = forks.filter(fork => fork.state !== "gone"), ready = there.filter(fork => fork.state === "ready").length;
       const busy = forks.some(fork => fork.state === "forking" || fork.state === "starting");
-      if (S.stale && busy) return { title: "Snapshot", num: timeOf(data.capturedAt) };
-      if (compares(data) && !busy) return { title: "Comparison", num: String(forks.filter(fork => fork.result && fork.result.verdict === "pass").length), unit: "passed", tally: true };
-      return { title: "Forks", num: busy || ready !== there.length ? `${ready} of ${there.length}` : String(there.length), unit: busy || ready !== there.length ? "" : "ready" };
+      if (S.stale && busy) return { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` };
+      if (compares(data) && !busy) return { title: "Comparison", num: `${forks.filter(fork => fork.result && fork.result.verdict === "pass").length} of ${forks.filter(fork => fork.result).length}`, unit: "passed", tally: true };
+      return { title: "Forks", num: busy || ready !== there.length ? `${ready} of ${there.length}` : String(there.length), unit: "ready" };
     }
     return { title: data.phase === "stopped" ? (data.sandbox && !data.sandbox.id ? "No sandbox" : "Nothing running") : "Not started" };
   }
@@ -442,7 +461,7 @@
     const mode = S.superseded ? "superseded" : currentMode();
     const head = headline(mode, data);
     const full = document.body.dataset.displayMode === "fullscreen";
-    bar.innerHTML = `${ICON.railway}<span class="project"${data.instance ? ` title="Copy of the project named ${esc(data.instance)}"` : ""}>${esc(data.project)}</span><span class="title"${head.tip ? ` title="${esc(head.tip)}"` : ""}>${esc(head.title)}</span><span class="grow"></span>` +
+    bar.innerHTML = `${ICON.railway}<span class="project"${data.instance ? ` title="Copy of the project named ${esc(data.instance)}"` : ""}>${esc(data.project)}</span><span class="title"${head.tip ? ` title="${esc(head.tip)}"` : ""}>${esc(head.title)}</span>${head.sub ? `<span class="sub">${head.sub}</span>` : ""}<span class="grow"></span>` +
       `<button type="button" class="icon-btn" data-act="refresh" ${S.caps.serverTools && (mode === "canvas" || mode === "verify") ? "" : "hidden"} title="${mode === "verify" ? "Check again" : "Refresh"}" aria-label="${mode === "verify" ? "Check again" : "Refresh"}">${ICON.refresh}</button>` +
       `<button type="button" class="icon-btn" data-act="expand" ${(mode === "canvas" || mode === "plan") && S.modes.includes("fullscreen") ? "" : "hidden"} title="${full ? "Exit full screen" : "Full screen"}" aria-label="${full ? "Exit full screen" : "Full screen"}" data-expanded="${full}">${full ? ICON.minimize : ICON.maximize}</button>` +
       `<span class="state num" data-bar-state${head.tally ? " data-tally" : ""}>${head.num ? `<b>${head.num}</b>` : ""}${head.unit ? `<span>${esc(head.unit)}</span>` : ""}</span>`;
@@ -519,7 +538,8 @@
     gone: svg16("m-todo", '<path d="M5 8h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'),
     busy: '<span class="spinner"></span>',
     attn: disc("m-attn", '<path d="M8 4.5v4"/><path d="M8 11.3h.01" stroke-width="2"/>'),
-    fork: '<svg class="m m-fork" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+    pass: svg16("m-pass", '<path d="m3.5 8.4 3 3 6-6.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'),
+    fork: '<span class="fk"><svg class="m m-fork" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><i class="dot"></i></span>',
   };
   const isOpen = (id, auto) => (S.open[id] === undefined ? Boolean(auto) : S.open[id]);
   function row(o) {
@@ -528,7 +548,7 @@
     const main = `<span class="r-mark" role="img" aria-label="${esc(o.state || "")}">${o.mark}</span><span class="r-name">${o.name}</span><span class="r-fact num">${o.fact || ""}</span>`;
     const fresh = open && !S.shown[o.id];
     S.shown[o.id] = open;
-    return `<div class="r${o.loud ? " loud" : ""}${o.tone ? ` t-${o.tone}` : ""}${o.indent ? " in" : ""}${open ? " open" : ""}${o.dim ? " dim" : ""}${o.flash ? " flash" : ""}" data-row="${esc(o.id)}" ${o.attrs || ""}>` +
+    return `<div class="r${o.cls ? ` ${o.cls}` : ""}${o.loud ? " loud" : ""}${o.tone ? ` t-${o.tone}` : ""}${o.indent ? " in" : ""}${open ? " open" : ""}${o.dim ? " dim" : ""}${o.flash ? " flash" : ""}" data-row="${esc(o.id)}" ${o.attrs || ""}>` +
       `<div class="r-line">${o.more ? `<button type="button" class="r-main" data-toggle aria-expanded="${open}">${main}</button>` : `<div class="r-main">${main}</div>`}<span class="r-act">${act}</span></div>` +
       (open ? `<div class="r-more${fresh ? " rise" : ""}">${o.more}</div>` : "") + `</div>`;
   }
@@ -584,7 +604,7 @@
     // The one fact: while it starts, the stage it is in; once up, where it answers; for data with no address here, what it is on.
     const fact = bad || mode === "progress" || (!up && mode !== "ready") ? `${esc(status.label)}` : address ? `<span class="mono">${esc(bare(address))}</span>` : volume && volume.how !== "volume" ? esc(dataWord(volume)) : esc(status.label);
     const more = (failure ? failureMore(failure, node.name) : "") +
-      (node.url && address ? addressLine(node.url, true) : "") +
+      (address ? addressLine(address, Boolean(node.url)) : "") +
       (failure ? "" : l(esc(subLine(node, mode))) +
       (node.volumes || []).map(entry => l(esc(volumeHow(entry).long), `data-volume="${esc(entry.source)}"`)).join("") +
       l(stagesLine(node.stages), "data-stages"));
@@ -618,7 +638,8 @@
       l(esc([sandbox.size, sandbox.region].filter(Boolean).join(" · "))) +
       (sandbox.template ? l(`Started from template <b>${esc(sandbox.template)}</b>, images already built`, `data-sandbox-template="${esc(sandbox.template)}"`) : "") +
       volumes + follows + (changes || synced) + l(esc(sandbox.note || "")) +
-      (sandbox.id ? addressLine(sandbox.id, false) : l("A new Railway sandbox. Your working tree is synced in."));
+      (sandbox.id ? addressLine(sandbox.id, false) : l("A new Railway sandbox. Your working tree is synced in.")) +
+      (sandbox.panelUrl ? l(`<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(sandbox.panelUrl)}" data-say="${S.caps.openLinks ? "Open in dashboard" : "Copy dashboard link"}">${S.caps.openLinks ? "Open in dashboard" : "Copy dashboard link"}</button>`) : "");
     return row({
       id: "sandbox", mark: failed ? MARK.attn : active && !S.stale ? MARK.busy : sandbox.id && sandbox.state !== "gone" ? (sandbox.label && sandbox.label !== "base" ? MARK.fork : MARK.ok) : MARK.todo, state: sandbox.state,
       name, fact: failed ? `${esc(failed.label)} failed` : active ? esc(active.label) : sandbox.id ? `<span class="mono">${esc(sandbox.id.slice(0, 8))}</span>` : mode === "plan" ? "New" : "", tone: failed ? "attn" : "", loud: Boolean(failed || active), act: panel, more,
@@ -658,14 +679,16 @@
       more: l(`<span class="why">${esc(entry.detail)}</span>`) + l(testOf(entry)) + l(esc(down.map(node => `${node.name} is ${String(node.status.label).toLowerCase()}`).join(", "))),
       attrs: `data-evidence="${esc(entry.group)}" data-ok="false"`,
     })));
-    for (const [group, label, how] of GROUPS) {
-      const mine = passed.filter(entry => entry.group === group);
-      if (!mine.length) continue;
-      rows.push(row({
-        id: `group-${group}`, indent: Boolean(data.sandbox), mark: MARK.ok, state: "Passed", name: label, fact: String(mine.length),
-        more: mine.map(entry => l(`<b>${esc(entry.subject)}</b> ${testOf(entry)} <span class="q">${esc(entry.detail)}</span>`, `data-evidence="${esc(entry.group)}" data-ok="true"`)).join("") + l(`<span class="q">${esc(String(how).replace(/^./, ch => ch.toUpperCase()).replace("the local router", data.sandbox ? "the router in the sandbox" : "the local router"))}</span>`),
-        attrs: `data-group="${esc(group)}"`,
-      }));
+    const evidence = (mine, how) => mine.map(entry => l(`<b>${esc(entry.subject)}</b> ${testOf(entry)} <span class="q">${esc(entry.detail)}</span>`, `data-evidence="${esc(entry.group)}" data-ok="true"`)).join("") + (how ? l(`<span class="q">${esc(cap(how).replace("the local router", data.sandbox ? "the router in the sandbox" : "the local router"))}</span>`) : "");
+    if (failed.length) {
+      // With a failure on screen, what passed is one line that says so, and opens to all of it.
+      if (passed.length) rows.push(row({ id: "passed", indent: Boolean(data.sandbox), mark: MARK.pass, state: "Passed", name: `${passed.length} other ${passed.length === 1 ? "check" : "checks"} passed`, fact: "", more: evidence(passed, ""), attrs: 'data-group="passed"' }));
+    } else {
+      // All passed: one row per kind says what "verified" covers, each with its count in words and the proof inside.
+      for (const [group, label, how] of GROUPS) {
+        const mine = passed.filter(entry => entry.group === group);
+        if (mine.length) rows.push(row({ id: `group-${group}`, indent: Boolean(data.sandbox), mark: MARK.pass, state: "Passed", name: label, fact: `${mine.length} passed`, more: evidence(mine, how), attrs: `data-group="${esc(group)}"` }));
+      }
     }
     view.innerHTML = listHtml(rows);
     view.firstElementChild.dataset.verdict = failed.length ? "fail" : "pass";
@@ -693,37 +716,98 @@
     });
   }
   // ---- comparison: one decision, which candidate to keep ----
-  // The candidates that passed, best first by the number the command measured, in plain text; the best one is the only bold row.
-  // Everything that did not pass is one quiet row that opens to each with its reason in words. Nothing is coloured: nothing here is broken.
-  function renderComparison(data, tree, prefix) {
-    const short = result => (prefix && result.candidate.startsWith(prefix) ? result.candidate.slice(prefix.length) : result.candidate);
-    const measured = fork => { const first = fork.result && (fork.result.numbers || [])[0]; const value = first ? Number(first.value) : NaN; return Number.isNaN(value) ? Infinity : value; };
+  // In this order: what was asked; what was compared and by what; the answer and why it is the answer; the way to keep it;
+  // the others that passed, under a label for the figure; and one row for what was ruled out, which says what that means.
+  // Best is the passing candidate with the lowest first number when that number is a time (the only direction the app
+  // can know); otherwise nothing is called best and the candidates stay in the order the tool gave.
+  const TIMED = /(_ms|_s|_sec|_seconds|duration|latency|time)$/i;
+  function compareModel(tree, prefix) {
     const tried = tree.forks.filter(fork => fork.result);
+    const short = fork => (prefix && fork.result.candidate.startsWith(prefix) ? fork.result.candidate.slice(prefix.length) : fork.result.candidate);
+    const passes = tried.filter(fork => fork.result.verdict === "pass");
+    const metric = ((passes.find(fork => fork.result.numbers && fork.result.numbers.length) || { result: { numbers: [{}] } }).result.numbers[0] || {}).name || "";
+    const timed = TIMED.test(metric);
+    const value = fork => { const entry = (fork.result.numbers || []).find(number => number.name === metric); return entry ? Number(entry.value) : NaN; };
+    if (timed) passes.sort((a, b) => (Number.isNaN(value(a)) ? Infinity : value(a)) - (Number.isNaN(value(b)) ? Infinity : value(b)));
+    const unit = /_ms$/.test(metric) ? " ms" : /_(s|sec|seconds)$/.test(metric) ? " s" : "";
     const kept = tree.forks.find(fork => fork.kept);
-    const passed = tried.filter(fork => fork.result.verdict === "pass").sort((a, b) => measured(a) - measured(b));
-    const out = tried.filter(fork => fork.result.verdict !== "pass");
-    const reason = fork => l(`<b>${esc(short(fork.result))}</b> ${esc(fork.result.label)}${fork.result.note && fork.result.verdict !== "pass" ? `: ${esc(fork.result.note)}` : (fork.result.numbers || []).length ? `, ${esc(numberOf(fork.result.numbers[0]))}` : ""}${fork.url && fork.state !== "gone" ? `<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(fork.url)}" data-say="${S.caps.openLinks ? "Open" : "Copy"}">${S.caps.openLinks ? "Open" : "Copy"}</button>` : ""}`, `${forkAttrs(fork, false)} data-note`);
-    const candidate = (fork, lead) => {
-      const result = fork.result, nums = (result.numbers || []).map(numberOf), gone = fork.state === "gone";
-      return row({
-        id: fork.label, mark: MARK.ok, state: fork.kept ? "Kept" : result.label, name: esc(short(result)), fact: fork.kept ? "Kept" : esc(nums[0] || result.label), loud: lead,
-        more: l(esc(result.note || ""), "data-note") + l(esc([...nums.slice(fork.kept ? 0 : 1), result.exitCode ? `exit ${result.exitCode}` : "", `fork ${fork.label}`].filter(Boolean).join(" · "))) + (fork.url && !gone ? addressLine(fork.url, true) : "") + (gone ? "" : forkFacts(fork)),
-        act: fork.url && !gone ? linkAct(fork.url, fork.label) : "", attrs: forkAttrs(fork, false),
-      });
-    };
-    const fold = (id, name, forks) => (forks.length ? row({ id, mark: MARK.gone, state: name, name, fact: String(forks.length), more: forks.map(reason).join(""), attrs: `data-fold="${id}"` }) : "");
-    const sweep = tree.sweep, base = tree.base;
-    const baseRow = row({
-      id: "base", mark: MARK.ok, state: "Untouched", name: "base", fact: "Untouched",
-      more: (sweep ? l(`Ran in <b>${esc(sweep.service)}</b>, one candidate per fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.${sweep.measure ? ` Measured in ${esc(sweep.measure.service)} after each, against this base.` : ""}`, "data-sweep") : "") + (base.url ? addressLine(base.url, true) : "") + forkFacts(base),
-      act: base.url ? linkAct(base.url, "base") : "", attrs: forkAttrs(base, true),
-    });
-    // Once one is kept the decision is made: it stands alone, and the rest are one row.
-    const rows = kept
-      ? [candidate(kept, true), fold("deleted", "Deleted", tried.filter(fork => fork !== kept && fork.state === "gone")), ...passed.filter(fork => fork !== kept && fork.state !== "gone").map(fork => candidate(fork, false)), fold("ruled-out", "Ruled out", out.filter(fork => fork.state !== "gone")), baseRow]
-      : [...passed.map((fork, index) => candidate(fork, index === 0)), fold("ruled-out", "Ruled out", out), baseRow];
-    view.innerHTML = listHtml(rows).replace("data-list", "data-list data-tree data-dense data-comparison");
+    return { tree, tried, passes, out: tried.filter(fork => fork.result.verdict !== "pass"), kept, short, timed, metric,
+      measure: metric.replace(/_(ms|s|sec|seconds)$/, "").replace(/_/g, " "),
+      figure: fork => (Number.isNaN(value(fork)) ? "" : `${value(fork)}${unit}`),
+      best: kept || (timed || passes.length === 1 ? passes[0] : null),
+      canKeep: fork => Boolean(S.caps.serverTools) && !kept && fork.state === "ready" };
   }
+  const othersOf = (model, fork) => model.tree.forks.filter(other => other !== fork && other.state !== "gone").length;
+  const keepButton = (model, fork) => `<button type="button" class="keep" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}" aria-label="Keep ${esc(model.short(fork))}">Keep</button>`;
+  // What a candidate said, in words; then its numbers, where it ran, and its address.
+  function candidateMore(model, fork, withKeep) {
+    const result = fork.result, gone = fork.state === "gone";
+    return l(esc(result.note || ""), "data-note") +
+      l(esc([...(result.numbers || []).map(numberOf), result.exitCode ? `exit ${result.exitCode}` : "", `ran in fork ${fork.label}`, gone ? "deleted with its copy of the data" : ""].filter(Boolean).join(" · "))) +
+      (fork.url && !gone ? addressLine(fork.url, true) : "") +
+      (withKeep && model.canKeep(fork) ? l(`<button type="button" class="t-btn" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}" data-plain>${model.best ? "Keep this one instead" : "Keep this one"}</button>`) : "");
+  }
+  function renderComparison(data, tree, prefix) {
+    const model = compareModel(tree, prefix);
+    const sweep = tree.sweep || {}, base = tree.base, n = model.tried.length, best = model.best;
+    const reasons = forks => forks.map(fork => l(`<b>${esc(model.short(fork))}</b> ${esc(fork.result.label)}${fork.result.verdict === "pass" ? (model.figure(fork) ? `, ${esc(model.measure)} ${esc(model.figure(fork))}` : "") : `: ${esc(fork.result.note || "")}`}`, `${forkAttrs(fork, false)} data-note`)).join("");
+    // What was compared, and by what: the line every figure below it refers to. It opens to how the run was made.
+    const by = model.timed ? `, compared by ${model.measure} time` : model.metric ? `, each reporting ${model.measure}` : "";
+    const asked = (sweep.question ? `<div class="c-q" data-question>${esc(sweep.question)}</div>` : "") +
+      row({ id: "compared", mark: "", state: "", name: `${count(n, "candidate")}${esc(by)}`, fact: "", cls: "c-what",
+        more: (sweep.service ? l(`Each ran in <b>${esc(sweep.service)}</b> in its own fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.`, "data-sweep") : "") + (sweep.command ? l(`<span class="mono">${esc(sweep.command)}</span>`) : "") + (sweep.measure ? l(`Row counts were measured in ${esc(sweep.measure.service)} after each and compared with the base.`) : "") + l("The base was not touched.") + (base.url ? addressLine(base.url, true) : "") + forkFacts(base),
+        attrs: forkAttrs(base, true) });
+    // The answer: its name, the figure it won on, and in words why it is the one.
+    const why = model.kept ? `Kept. ${model.tree.forks.filter(fork => fork.state === "gone").length ? `The other ${count(model.tree.forks.filter(fork => fork.state === "gone").length, "fork")} and their data were deleted.` : ""}` : !best ? "" : model.passes.length === 1 ? `The only one of ${n} that passed` : `Lowest ${model.measure} of the ${model.passes.length} that passed`;
+    const answer = best ? `<div class="c-answer" data-answer>` + row({ id: best.label, mark: MARK.pass, state: model.kept ? "Kept" : "Passed", name: esc(model.short(best)), fact: esc(model.figure(best) ? `${model.figure(best)} ${model.measure}` : ""), loud: true, more: candidateMore(model, best, false), act: best.url && best.state !== "gone" ? linkAct(best.url, best.label) : "", attrs: forkAttrs(best, false) }) +
+      `<div class="c-why"><span>${esc(why)}</span>${model.canKeep(best) ? keepButton(model, best) : ""}</div></div>` : "";
+    const others = model.kept ? [] : model.passes.filter(fork => fork !== best);
+    // No time among the numbers: the app cannot know which way is better, so it says so and picks nothing.
+    const unranked = !best && model.passes.length > 1 ? `<div class="c-why c-none" data-unranked><span>${model.metric ? `${esc(cap(model.measure))} is not a time, so none is picked as best.` : "Nothing was measured, so none is picked as best."}${S.caps.serverTools ? " Open one to keep it." : ""}</span></div>` : "";
+    // The figure's column says what it is, once.
+    const label = others.length ? `<div class="c-label"><span>${best ? "Also passed" : "Passed, in the order given"}</span><span class="r-fact">${esc(cap(model.measure))}</span></div>` : "";
+    const also = others.map(fork => row({ id: fork.label, mark: MARK.pass, state: "Passed", name: esc(model.short(fork)), fact: esc(model.figure(fork) || "Passed"), more: candidateMore(model, fork, true), act: fork.url && fork.state !== "gone" ? linkAct(fork.url, fork.label) : "", attrs: forkAttrs(fork, false) }));
+    // What "ruled out" means here, in the verdicts' own words.
+    const kinds = [...new Set(model.out.map(fork => String(fork.result.label).toLowerCase()))];
+    const meaning = cap(kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]}` : kinds[0] || "");
+    const gone = model.tried.filter(fork => fork !== model.kept && fork.state === "gone");
+    const fold = model.kept
+      ? (gone.length ? row({ id: "deleted", mark: MARK.gone, state: "Deleted", name: `${gone.length} deleted`, fact: `${gone.filter(fork => fork.result.verdict === "pass").length} had passed`, more: reasons(gone), attrs: 'data-fold="deleted"' }) : "")
+      : (model.out.length ? row({ id: "ruled-out", mark: MARK.gone, state: "Ruled out", name: `${model.out.length} ruled out`, fact: esc(meaning), auto: !model.passes.length, more: reasons(model.out), attrs: 'data-fold="ruled-out"' }) : "");
+    view.innerHTML = `<div class="list cmp" data-list data-tree data-dense data-compare="x">${asked}${answer}${unranked}${label}${also.join("")}${fold}</div>`;
+  }
+  // Keeping deletes the other forks and their copies of the data: the first press says so, the second does it.
+  async function keepFork(button) {
+    const label = button.dataset.keep, others = Number(button.dataset.others || 0);
+    if (button.dataset.armed !== "1") {
+      button.dataset.armed = "1";
+      button.dataset.was = button.textContent;
+      button.textContent = others ? `Delete ${count(others, "other")}?` : "Keep?";
+      setTimeout(() => { if (button.isConnected && button.dataset.armed === "1" && !button.disabled) { button.dataset.armed = ""; button.textContent = button.dataset.was; } }, 5000);
+      return;
+    }
+    const data = S.data || {}, place = data.refresh || {};
+    button.disabled = true;
+    button.textContent = "Keeping…";
+    try {
+      const result = await request("tools/call", { name: "railway_down", arguments: { ...(data.cwd ? { cwd: data.cwd } : {}), ...(data.instance ? { instance: data.instance } : {}), ...(place.target ? { target: place.target } : {}), keep: label } }, 150000);
+      if (result && result.isError) throw new Error((result.content && result.content[0] && result.content[0].text) || "not kept");
+      document.body.dataset.kept = label;
+      if (!(await refresh(true))) render();
+    } catch (error) {
+      document.body.dataset.kept = `error: ${error && error.message ? error.message : error}`;
+      button.disabled = false;
+      button.dataset.armed = "";
+      button.textContent = "Not kept";
+      button.title = String(error && error.message ? error.message : error);
+    }
+  }
+  document.addEventListener("click", event => {
+    const keep = event.target.closest && event.target.closest("[data-keep]");
+    if (!keep) return;
+    event.stopPropagation();
+    keepFork(keep);
+  }, true);
   function renderForks(data) {
     let tree = data.forkTree;
     if (!tree) { view.innerHTML = listHtml([row({ id: "none", mark: MARK.todo, state: "", name: "There is no sandbox to fork", fact: "" })]); return; }
