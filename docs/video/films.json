@@ -69,6 +69,11 @@
       "run": "s7-door-a-20261206T101135Z",
       "sha256": "385d9d11fbd84c8e2a99ceb477596b083203c3058ee0812a0f62888802773ef5",
       "size": 17373057
+    },
+    {
+      "file": "docs/video/s2-door-a.mp4",
+      "report": "test/reports/s2-door-a.json",
+      "run": "s2-door-a-20261206T113020Z"
     }
   ]
 }

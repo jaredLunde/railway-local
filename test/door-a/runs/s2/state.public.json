@@ -1,0 +1,56 @@
+{
+  "label": "s2",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-Nz1CJB",
+  "startedAt": "2026-12-06T11:26:01.684Z",
+  "commit": "0e4b428",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s2/",
+    "?? test/door-a/runs/s6/down.json"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "fb5941cb-16b0-46f0-bb46-b1e8c87e6bda",
+    "c88ad35d-114b-47fe-a8c6-aeb0ea19f56b",
+    "36b4a1cf-c93e-46ad-a42b-31cb2f1822e6",
+    "d0739be6-6b24-4b00-9122-3cc2b80bc064"
+  ],
+  "doors": {
+    "base": {
+      "pid": 17699,
+      "localPort": 57013,
+      "remotePort": 3773,
+      "sandboxId": "fb5941cb-16b0-46f0-bb46-b1e8c87e6bda",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-Nz1CJB/door-base.link",
+      "log": "test/door-a/runs/s2/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-x3h1GB",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-x3h1GB/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-x3h1GB/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-x3h1GB/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "fb5941cb-16b0-46f0-bb46-b1e8c87e6bda",
+    "name": "launchpad-3ad1",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-Nz1CJB/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-Nz1CJB/known_hosts",
+    "keyId": "0629231c-fece-4461-9eb2-d9ad79d72783"
+  },
+  "desktop": {
+    "pid": 21439,
+    "debugPort": 57217,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-Nz1CJB/desktop-home"
+  }
+}
