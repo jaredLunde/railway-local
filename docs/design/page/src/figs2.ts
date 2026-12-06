@@ -317,13 +317,13 @@ figs.roadmap = F("f-roadmap", 960, 520, "The build plan as thirteen steps in ord
 });
 
 // ---- What keeps a sandbox alive ---------------------------------------------------------------
-figs.life = F("f-life", 960, 320, "What keeps a sandbox alive, on a timeline. While there is work in hand, the rlocal alive session runs inside the VM and the platform's reaper defers. The user's laptop sleeps in the middle and the sandbox stays, because nothing that keeps it alive is on the laptop. One linger after the last work (the smaller of ten minutes and half the idle timeout), rlocal alive exits; within two idle timeouts Backboard prepares, captures the disk and destroys the sandbox.", 860, () => {
+figs.life = F("f-life", 960, 320, "What keeps a sandbox alive, on a timeline. While there is work in hand, the rlocal alive session runs inside the VM and the platform's reaper defers. The user's laptop sleeps in the middle and the sandbox stays, because nothing that keeps it alive is on the laptop. One linger after the last work (the smaller of ten minutes and half the idle timeout), rlocal alive exits; about two idle timeouts later Backboard prepares, captures the disk and destroys the sandbox.", 860, () => {
   const lanes: [string, number][] = [["User's laptop", 64], ["Work in hand", 124], ["rlocal alive, in the VM", 184], ["Platform", 244]];
   const out: unknown[] = lanes.map(([n, y]) => [line(190, y, 940, y), T(12, y + 4, n, "t")]);
   out.push(rect(190, 56, 190, 16, "bar soft", 3), T(285, 50, "awake", "lb", "middle"), rect(380, 56, 180, 16, "fillwarn", 3), T(470, 50, "asleep: the interface disconnects", "lb warn", "middle"), rect(560, 56, 380, 16, "bar soft", 3), T(750, 50, "awake: the door reconnects to the same thread", "lb", "middle"));
   out.push(rect(190, 116, 330, 16, "bar acc", 3), T(355, 110, "an agent turn, builds, runs, file changes", "lb acc", "middle"), rect(520, 116, 110, 16, "fillacc", 3), T(575, 150, "the linger", "lb acc", "middle"));
   out.push(rect(190, 176, 440, 16, "bar acc", 3), T(410, 170, "running: the reaper defers", "lb acc", "middle"), `<circle cx="630" cy="184" r="5" class="num"/>`, T(640, 170, "exits: no work in hand", "lb"), Q(276, 210, "read in the code, not run"));
-  out.push(rect(630, 236, 150, 16, "bar", 3), T(705, 230, "at most two idle timeouts", "lb", "middle"), `<circle cx="780" cy="244" r="5" class="num stop"/>`, T(790, 230, "prepare, capture, destroy", "lb stop"));
+  out.push(rect(630, 236, 150, 16, "bar", 3), T(705, 230, "about two idle timeouts", "lb", "middle"), `<circle cx="780" cy="244" r="5" class="num stop"/>`, T(790, 230, "prepare, capture, destroy", "lb stop"));
   out.push(line(380, 40, 380, 262, "ln dash mute"), line(560, 40, 560, 262, "ln dash mute"));
   out.push(T(190, 290, "Home inside: the turn, the host's server and rlocal alive are all in the VM, so the turn carries on while the laptop sleeps.", "s"), T(190, 304, "Home outside: the thread is on the laptop and pauses with it. The linger is the smaller of 10 minutes and half the idle timeout.", "s"));
   return out;
