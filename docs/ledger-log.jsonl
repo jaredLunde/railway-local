@@ -106,3 +106,11 @@
 {"at":"2026-12-05T22:08:33Z","commit":"1d92168680","dirty":15,"row":"D4","result":"failing","check":"D4.1","why":"`test ! -e /tmp/t3-harness.lock` exited 1, expected 0","definition":"499752ea"}
 {"at":"2026-12-05T22:09:08Z","commit":"f4c14e6f21","dirty":11,"row":"C1","result":"failing","check":"C1.4","why":"no report test/reports/architecture-claims.json","definition":"380f702b"}
 {"at":"2026-12-05T22:09:08Z","commit":"f4c14e6f21","dirty":11,"row":"C2","result":"verified","definition":"f58d56f5"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"A2","result":"failing","check":"A2.1","why":"docs/design/workspace.md has uncommitted changes; evidence is what is committed","definition":"77dc1523"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"A12","result":"verified","definition":"fc0f63be"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"B3","result":"verified","definition":"03e746e9"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"B4","result":"failing","check":"B4.1","why":"docs/speed/mcp.md has uncommitted changes; evidence is what is committed","definition":"d598a648"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"B6","result":"failing","check":"B6.4","why":"test/reports/bench-boards.json: S1: not on the scoreboard","definition":"cd28f31c"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"F3","result":"verified","definition":"569f9331"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"F5","result":"failing","check":"F5.2","why":"no test named /record.*(closed|removed|dropped) only (when|once).*gone/ in the files of npm test","definition":"617eb928"}
+{"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"F13","result":"verified","definition":"afb940e1"}
