@@ -175,7 +175,7 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
   const appAtNight = page ? await environmentsText(page).catch(error => String(error)) : "";
   writeFileSync(join(dir, "app.night.txt"), redact(appAtNight));
   await page?.screenshot(join(dir, "app.night.png")).catch(() => {});
-  run.note("the app during the night (Settings, Connections)", run.oneLine(appAtNight.replace(/\n/g, " | "), 300));
+  run.note("the app during the night (Settings, Connections)", run.oneLine(redact(appAtNight).replace(/\n/g, " | "), 300));
 
   // ---- day 2, by hand: the home again from the save, and its door -------------------------------------------------------
   // The earlier door stays in the run's state under another name: the port rule reads which port which sandbox had.
@@ -223,7 +223,7 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
   // sandbox (src/cli.ts, marks up:lock-before and up:made-ready, "nobody has asked for it"). Names and numbers only.
   const marksHere = existsSync(timing) ? readFileSync(timing, "utf8").split("\n").filter(line => /"phase":"(copy:ready|up:untrusted-removed)/.test(line)) : [];
   const inside = await story.box.sh(`echo "__marks $(grep -E '"phase":"up:(lock-before|made-ready)' /work/.rlocal-timing.jsonl 2>/dev/null | tr '\\n' ' ' | cut -c1-600)"; echo "__manifest $(node -e 'const m=JSON.parse(require("fs").readFileSync("/work/${slug}/.railway/local/workspace/manifest.json","utf8"));console.log(JSON.stringify({sandboxId:(m.sandboxId||"").slice(0,8),data:m.data,preparing:m.preparing,failed:m.failed,sealedAt:m.sealedAt}))' 2>&1 | tail -n 1)"; echo "__settled $(head -c 3000 /work/${slug}/.railway/local/workspace/settled.json 2>/dev/null | tr '\\n' ' ')"; echo "__node $(node --version) (the shell's); $(ls /root/.local/share/mise/installs/node 2>/dev/null | tr '\\n' ' ')"; echo "__mark $(cat /work/${slug}/.railway/local/workspace/settled-for 2>/dev/null | cut -c1-8)"; echo "__env $(cat /root/.t3/userdata/environment-id)"; echo "__host $(hostname)"`, 60_000);
-  const said = (key: string): string => new RegExp(`^__${key} ?(.*)$`, "m").exec(inside.output)?.[1]?.trim() ?? "";
+  const said = (key: string): string => new RegExp(`^__${key}(?: (.*))?$`, "m").exec(inside.output)?.[1]?.trim() ?? "";
   writeFileSync(join(dir, "resume.who-made-it-ready.txt"), redact(`# sandbox ${second.id}, read ${new Date().toISOString()}\n## marks written on this Mac by the up (RLOCAL_TIMING_FILE; instrumentation only)\n${marksHere.join("\n") || "(no copy:ready mark)"}\n## in the sandbox\n${inside.output}\n`));
   const byClient = marksHere.some(line => /copy:ready/.test(line));
   const byInside = /"action":"ready"/.test(said("marks")) || /up:made-ready/.test(said("marks"));
@@ -251,8 +251,9 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
     writeFileSync(join(dir, "app.resume.2-after-link.txt"), redact(after));
     await page.screenshot(join(dir, "app.resume.2-after-link.png")).catch(() => {});
     const hostname = said("host");
-    const newConnected = new RegExp(`${hostname.replace(/[.]/g, "\\.")}\\s*\\n\\s*Connected`).test(after) || (after.includes(hostname) && /Connected/.test(after.slice(after.indexOf(hostname), after.indexOf(hostname) + 200)));
-    run.check("day 2, in the app: given the resumed home's link, one question and one click add it as a new environment; the dead entry was not removed first and is listed beside it", /Add the backend at/.test(asked.question) && asked.question.includes(`127.0.0.1:${door2.localPort}`) && newConnected, `${asked.question}; buttons ${JSON.stringify(asked.buttons)}; asked after ${asked.askedMs} ms, in the sidebar ${asked.connectedMs} ms after the click; Connections then: ${run.oneLine(after.replace(/\n/g, " | "), 420)}`);
+    // T3 lists a connected environment by its hostname with no word beside it; one it cannot reach says "Reconnecting…" (or Offline, Retry) on the next line.
+    const newConnected = asked.connected && after.includes(hostname) && !/^\s*(Reconnecting|Offline|Retry|Connection failed)/i.test(after.slice(after.indexOf(hostname) + hostname.length).replace(/^\s*\n/, "")) && !before.includes(hostname);
+    run.check("day 2, in the app: given the resumed home's link, one question and one click add it as a new environment; the dead entry was not removed first and is listed beside it", /Add the backend at/.test(asked.question) && asked.question.includes(`127.0.0.1:${door2.localPort}`) && newConnected, `${asked.question}; buttons ${JSON.stringify(asked.buttons)}; asked after ${asked.askedMs} ms, in the sidebar ${asked.connectedMs} ms after the click; Connections then: ${run.oneLine(redact(after).replace(/\n/g, " | "), 420)}`);
     outcome.appAfterResume = { oneClick: /Add the backend at/.test(asked.question) && newConnected, removedTheDeadEntryFirst: false };
     // The thread of day 1 came with the disk: is it there under the new environment?
     await page.evaluate(`location.hash = ${JSON.stringify(`#/${environment2}/${thread1}`)}`);
