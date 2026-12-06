@@ -1,0 +1,42 @@
+{"status":0,"output":"06:17:31
+kernel uptime s: 204208.19
+--- dmesg: oom/kill/memory lines
+[    0.000000] Command line: console=hvc0 quiet loglevel=3 root=/dev/vda init=/sbin/init panic=1 nomodule ro mitigations=off random.trust_cpu=on cryptomgr.notests i8042.noaux i8042.nomux i8042.nopnp t
+[    0.009696] Kernel command line: console=hvc0 quiet loglevel=3 root=/dev/vda init=/sbin/init panic=1 nomodule ro mitigations=off random.trust_cpu=on cryptomgr.notests i8042.noaux i8042.nomux i8042.
+--- dmesg lines 400 s before the last
+[202984.189019] veth1bb273b: entered allmulticast mode
+[202984.189072] veth1bb273b: entered promiscuous mode
+[202984.353703] eth0: renamed from vethd55bd41
+[202984.357472] br-267079fb0dcd: port 5(veth1bb273b) entered blocking state
+[202984.357476] br-267079fb0dcd: port 5(veth1bb273b) entered forwarding state
+[202990.699599] br-267079fb0dcd: port 5(veth1bb273b) entered disabled state
+[202990.700820] vethd55bd41: renamed from eth0
+[202990.777883] br-267079fb0dcd: port 5(veth1bb273b) entered disabled state
+[202990.778544] veth1bb273b (unregistering): left allmulticast mode
+[202990.778548] veth1bb273b (unregistering): left promiscuous mode
+[202990.778549] br-267079fb0dcd: port 5(veth1bb273b) entered disabled state
+[202992.546287] br-267079fb0dcd: port 5(vethff19e9a) entered blocking state
+[202992.546480] br-267079fb0dcd: port 5(vethff19e9a) entered disabled state
+[202992.546492] vethff19e9a: entered allmulticast mode
+[202992.546547] vethff19e9a: entered promiscuous mode
+[202992.692973] eth0: renamed from veth99870fc
+[202992.694218] br-267079fb0dcd: port 5(vethff19e9a) entered blocking state
+[202992.694222] br-267079fb0dcd: port 5(vethff19e9a) entered forwarding state
+[202994.172953] br-267079fb0dcd: port 6(veth4bf31f4) entered blocking state
+[202994.173009] br-267079fb0dcd: port 6(veth4bf31f4) entered disabled state
+[202994.173545] veth4bf31f4: entered allmulticast mode
+[202994.173626] veth4bf31f4: entered promiscuous mode
+[202994.362412] eth0: renamed from vethdae7c6e
+[202994.372850] br-267079fb0dcd: port 6(veth4bf31f4) entered blocking state
+[202994.372854] br-267079fb0dcd: port 6(veth4bf31f4) entered forwarding state
+[203125.193072] zram: Added device: zram1
+[203125.202393] zsmalloc: no root stat dir, not creating <zram1> stat dir
+[203125.202737] zram1: detected capacity change from 0 to 524288
+[203125.213340] Adding 262140k swap on /dev/zram1.  Priority:100 extents:1 across:262140k SS
+[204078.889492] br-267079fb0dcd: port 1(veth9c82931) entered disabled state
+[204078.899654] veth9c82931 (unregistering): left allmulticast mode
+[204078.899679] veth9c82931 (unregistering): left promiscuous mode
+[204078.899681] br-267079fb0dcd: port 1(veth9c82931) entered disabled state
+[204079.052442] br-267079fb0dcd: port 6(veth4bf31f4) entered disabled state
+[204079.053926] br-267079fb0dcd: port 5(vethff19e9a) entered disabled state
+[204079.055464] br-267079fb0dcd: port 4(vethe7ff22a) entered disabled s

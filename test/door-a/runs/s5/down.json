@@ -1,0 +1,13 @@
+{
+  "at": "2026-12-06T06:18:45.974Z",
+  "door base": "signalled",
+  "desktop": "signalled",
+  "sandboxes": {
+    "asked": [
+      "525c4b94-e1e7-4ef8-a834-adef1d68eceb"
+    ],
+    "stillListed": [],
+    "capturesLeft": []
+  },
+  "sshKeyDeleted": true
+}

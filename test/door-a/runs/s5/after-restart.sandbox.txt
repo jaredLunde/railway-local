@@ -1,0 +1,51 @@
+{"status":0,"output":"06:16:13
+ 06:16:13 up 2 days,  8:42,  0 users,  load average: 34.53, 49.63, 30.48
+boot: 2026-12-03 21:34:03
+34.53 49.63 30.48 1/87 83
+Mem:            2259         380        1558           0         561        1878
+Swap:            511           0         511
+--- dmesg tail
+[204079.111424] veth266c4d0 (unregistering): left promiscuous mode
+[204079.111425] br-267079fb0dcd: port 3(veth266c4d0) entered disabled state
+[204079.116458] vethab17cd9 (unregistering): left allmulticast mode
+[204079.116464] vethab17cd9 (unregistering): left promiscuous mode
+[204079.116466] br-267079fb0dcd: port 2(vethab17cd9) entered disabled state
+--- processes
+    PID     ELAPSED   RSS COMMAND
+      1       00:51    48 rlwy-init
+      2       00:50 89852 /root/.local/share/mise/installs/node/lts/bin/node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/src/apply-client
+     91       00:00  7716 head -30
+--- docker
+launchpad-api-1 Exited (255) 8 seconds ago
+launchpad-api-2 Exited (255) 8 seconds ago
+launchpad-api-predeploy-1 Exited (0) 19 minutes ago
+launchpad-cache-1 Exited (255) 8 seconds ago
+launchpad-railway-storage-1 Exited (255) 8 seconds ago
+launchpad-db-1 Exited (255) 8 seconds ago
+launchpad-railway-router-1 Up 6 seconds
+--- local dir
+total 340
+drwxr-xr-x 6 root root   4096 2026-12-06 06:02:22.465271865 +0000 .
+drwxr-xr-x 4 root root   4096 2026-12-06 05:50:18.889271865 +0000 ..
+-rw-r--r-- 1 root root      2 2026-12-06 05:50:21.161271865 +0000 .gitignore
+-rw-r--r-- 1 root root     41 2026-12-06 05:50:18.893271865 +0000 alive.pid
+-rw------- 1 root root    247 2026-12-06 05:50:21.933271865 +0000 apply-server.json
+drwxr-xr-x 2 root root   4096 2026-12-06 05:56:43.873271865 +0000 build
+-rw------- 1 root root   1070 2026-12-06 05:50:27.235435461 +0000 compose.early.json
+-rw------- 1 root root  12592 2026-12-06 05:56:43.901271865 +0000 compose.json
+drwxr-xr-x 2 root root   4096 2026-12-06 05:56:43.912293979 +0000 cron
+-rw------- 1 root root 238401 2026-12-06 05:50:26.881271865 +0000 environment.json
+-rw------- 1 root root   1383 2026-12-06 05:57:27.821271865 +0000 events.ndjson
+-rw------- 1 root root     65 2026-12-06 05:50:27.101271865 +0000 feed-token
+-rw------- 1 root root   4734 2026-12-06 05:57:27.825271865 +0000 feed.json
+-rw------- 1 root root     18 2026-12-06 05:50:27.133271865 +0000 feed.pid
+-rw------- 1 root root      6 2026-12-06 05:50:21.921271865 +0000 hold-port
+-rw------- 1 root root    806 2026-12-06 06:02:22.465271865 +0000 machine.json
+-rw------- 1 root root     99 2026-12-06 06:02:14.337271865 +0000 probes.json
+drwxr-xr-x 5 root root   4096 2026-12-06 05:56:43.905271865 +0000 router
+-rw------- 1 root root  14301 2026-12-06 05:57:26.221271865 +0000 state.json
+drwxr-xr-x 4 root root   4096 2026-12-06 05:59:12.969271865 +0000 workspace
+
+--- journal
+/usr/bin/bash: line 1: journalctl: command not found
+"}

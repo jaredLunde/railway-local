@@ -20,6 +20,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KEEP_OFF_THE_CLI, aimAtRaildev, appLink, createPairing, ensureSshKey, evidenceDir, execInSandbox, flag, freePort, holdForward, hostBin, httpStatus, loadState, option, pairUrl, quote, saveState, sleep, sshScript, startHost, writeSecret } from "./lib.ts";
 import type { ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
 
 process.env.T3_RECORD = "0";
 const label = option("--label", "gate");
@@ -113,7 +114,24 @@ try {
   // 3. The forward.
   say("forwarding");
   const remotePort = state.host!.remotePort;
-  const localPort = Number(option("--port", "0")) || (await freePort());
+  // The local port is the product's rule (mcp/open.ts, built from gate 6d): a port belongs to the one sandbox it was
+  // first opened for. The same sandbox reopened keeps its port (the app reconnects by itself); a copy (a fork, a
+  // resume) never gets a port another sandbox had, since the app refuses the new link there while the dead entry
+  // holds the address. The record is the machine's; ports this run's doors held before the rule are added first.
+  const { chooseDoorPort, describeDoorPort, noteDoor, readDoorRecord, writeDoorRecord } = await import("../../mcp/open.ts");
+  let record = readDoorRecord();
+  for (const [name, earlier] of Object.entries(state.doors)) {
+    if (!record[String(earlier.localPort)]) record = noteDoor(record, earlier.localPort, earlier.sandboxId, new Date(0).toISOString(), name);
+  }
+  const isFree = (port: number): Promise<boolean> => new Promise(resolve => {
+    const probe = createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+  const chosen = await chooseDoorPort({ record, identity: sandboxId, isFree, freePort, asked: Number(option("--port", "0")) || undefined });
+  const localPort = chosen.port;
+  writeDoorRecord(noteDoor(record, localPort, sandboxId, new Date().toISOString(), sandboxName));
+  say(describeDoorPort(chosen, key !== "base").slice(0, 300));
   const start = (): void => {
     forward = holdForward(state, localPort, remotePort, sandboxId);
     let stderr = "";

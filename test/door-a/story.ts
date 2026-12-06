@@ -95,6 +95,11 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const repoHead = async (): Promise<string> => (await box.sh(`cd /work/${state.slug} && git rev-parse HEAD`)).output.trim().split("\n").at(-1)!;
   const repoChanged = async (): Promise<string[]> => (await box.sh(`cd /work/${state.slug} && git status --porcelain --untracked-files=all`)).output.split("\n").filter(line => /^.{2} \S/.test(line)).map(line => line.slice(3));
   const headBefore = await repoHead();
+  /** CPU pressure and steal inside the sandbox (a small one spends much of its one vCPU on health checks): /proc/pressure/cpu's "some" line and the cpu line of /proc/stat. */
+  const cpuInside = async (): Promise<string> => {
+    const read = await box.sh(`grep some /proc/pressure/cpu 2>/dev/null | cut -d' ' -f2-4 | tr '\n' ' '; awk '/^cpu / {printf "steal %.1f%% of all jiffies since boot; ", 100*$9/($2+$3+$4+$5+$6+$7+$8+$9)}' /proc/stat; cut -d' ' -f1-3 /proc/loadavg`, 30_000).catch(() => ({ output: "" }));
+    return read.output.trim().split("\n").at(-1) ?? "";
+  };
   const size = await box.sh(`echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"; mountpoint /data/db`);
   const [, cpus = "0", memory = "0"] = /Linux (\d+) (\d+)/.exec(size.output) ?? [];
   run.check("sandbox: a Linux VM with the forked volume mounted at /data/db", Number(cpus) >= 1 && /\/data\/db is a mountpoint/.test(size.output), `${state.sandbox!.size}: ${cpus} vCPU, ${memory} MB`);
@@ -161,15 +166,15 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
     const ok = settled.settled && thread?.status === "completed";
     const reply = repliesOf(settled.shown).at(-1) ?? "";
     const kinds = steps.map(ownKind);
-    const beat = { turn: name, wallSeconds: Math.round((endedAt - sentAt) / 1000), load: [Number(loadAtStart.toFixed(1)), Number(loadavg()[0]!.toFixed(1))], liveSandboxes: await live(), steps: steps.length, ownWrites: kinds.filter(kind => kind === "write").length, ownReads: kinds.filter(kind => kind === "read").length, ownShells: kinds.filter(kind => kind === "shell").length, railwayCalls: steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool), sequence: sequenceOf(steps).slice(0, 900) };
+    const beat = { turn: name, wallSeconds: Math.round((endedAt - sentAt) / 1000), load: [Number(loadAtStart.toFixed(1)), Number(loadavg()[0]!.toFixed(1))], liveSandboxes: await live(), cpuInTheSandbox: await cpuInside(), steps: steps.length, ownWrites: kinds.filter(kind => kind === "write").length, ownReads: kinds.filter(kind => kind === "read").length, ownShells: kinds.filter(kind => kind === "shell").length, railwayCalls: steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool), sequence: sequenceOf(steps).slice(0, 900) };
     beats.push(beat);
     counts.ownWrites += beat.ownWrites;
     counts.ownReads += beat.ownReads;
     counts.ownShells += beat.ownShells;
     counts.railwayCalls += beat.railwayCalls.length;
     counts.workspaceEditCalls += steps.filter(step => /^railway_(edit|write)$/.test(step.tool)).length;
-    console.log(`   ${beat.wallSeconds}s (load ${beat.load.join(" to ")}, ${beat.liveSandboxes} live), ${steps.length} steps: ${beat.sequence.slice(0, 500)}`);
-    run.check(`${name}: the turn completed`, ok, `status=${thread?.status} ${beat.wallSeconds}s model=${thread?.model}; load ${beat.load.join(" to ")}, ${beat.liveSandboxes} sandbox(es) live`);
+    console.log(`   ${beat.wallSeconds}s (load ${beat.load.join(" to ")}, ${beat.liveSandboxes} live; in the sandbox: ${beat.cpuInTheSandbox}), ${steps.length} steps: ${beat.sequence.slice(0, 500)}`);
+    run.check(`${name}: the turn completed`, ok, `status=${thread?.status} ${beat.wallSeconds}s model=${thread?.model}; load ${beat.load.join(" to ")}, ${beat.liveSandboxes} sandbox(es) live; in the sandbox at the end: ${beat.cpuInTheSandbox}`);
     run.note(`${name} reply`, run.oneLine(reply, 700));
     return { ok, steps, reply, seconds: beat.wallSeconds, sentAt, endedAt };
   };

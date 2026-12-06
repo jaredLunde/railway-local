@@ -1,0 +1,26 @@
+{"status":0,"output":"[{\"status\":\"running\",\"requested_at\":\"2026-12-06T06:02:25.784Z\",\"completed_at\":null}]
+orchestration_v2_projection_threads,orchestration_v2_projection_runs,orchestration_v2_projection_run_attempts,orchestration_v2_projection_nodes,orchestration_v2_projection_provider_sessions,orchestration_v2_projection_provider_threads,orchestration_v2_projection_provider_turns,orchestration_v2_projection_runtime_requests,orchestration_v2_projection_messages,orchestration_v2_projection_plans,orchestration_v2_projection_turn_items,orchestration_v2_projection_checkpoint_scopes,orchestration_v2_projection_checkpoints,orchestration_v2_projection_context_handoffs,orchestration_v2_projection_context_
+orchestration_v2_projection_turn_items {\"c\":17,\"m\":\"2026-12-06T06:08:32.498Z\"}
+[eval]:1
+const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/root/.t3/userdata/statev2.sqlite\",{readOnly:true});console.log(JSON.stringify(d.prepare(\"select status,requested_at,completed_at from orchestration_v2_projection_runs\").all()));const t=d.prepare(\"select name from sqlite_master where type=? and name like ?\").all(\"table\",\"orchestration_v2_projection%\").map(r=>r.name);console.log(t.join(\",\"));for(const n of t.filter(n=>/item|step|activit/.test(n))){const r=d.prepare(\"select count(*) c, max(updated_at) m from \"+n).get();console.log(n,JSON.stringify(r))}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ^
+
+Error: no such column: updated_at
+    at [eval]:1:481
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:485:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:483:60)
+    at evalFunction (node:internal/process/execution:317:30)
+    at evalTypeScript (node:internal/process/execution:329:3)
+    at node:internal/main/eval_string:71:3 {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+
+Node.js v26.13.0
+oot       0 2026-12-06 05:59:13.121271865 +0000 /root/.t3/userdata/server-owner.sqlite
+oot     512 2026-12-06 05:59:13.141189063 +0000 /root/.t3/userdata/server-owner.sqlite-journal
+oot 1638400 2026-12-06 06:15:31.673271865 +0000 /root/.t3/userdata/statev2.sqlite
+oot   32768 2026-12-06 06:18:05.619527685 +0000 /root/.t3/userdata/statev2.sqlite-shm\
