@@ -675,3 +675,13 @@ test("the bring-up's exec has a bound for each step: a first exec that never ans
   assert.deepEqual(third.check(), {});
   assert.equal(third.step, "up");
 });
+
+test("a sandbox brought up again whose workspace was left sealed is unsealed, not handed to rlocal up; a seal held by a fork in flight is left alone", async () => {
+  const { sealLeft } = await import("../src/sandbox.ts");
+  assert.equal(sealLeft("open", []), "open");
+  assert.equal(sealLeft(undefined, []), "open", "no daemon answered: the bring-up starts one");
+  assert.equal(sealLeft("sealed", []), "lift");
+  assert.equal(sealLeft("sealed", ["a", "b"]), "busy");
+  assert.equal(sealLeft("sealing", []), "busy", "a seal still being taken is somebody's, now");
+  assert.equal(sealLeft("preparing", []), "open");
+});

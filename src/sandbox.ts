@@ -330,6 +330,12 @@ export function execStreaming(cwd: string, saved: Box, command: string, input?: 
  * blocking this process: the MCP server calls it while it answers other tools.
  */
 /**
+ * What to do about the lock a re-opened sandbox's daemon reports: a seal with no fork of this checkout in flight
+ * was left by a client that died between /seal and /unseal, and is lifted by /unseal (never by `rlocal up`).
+ */
+export const sealLeft = (lock: string | undefined, forking: string[]): "open" | "lift" | "busy" => (lock !== "sealed" && lock !== "sealing" ? "open" : forking.length ? "busy" : lock === "sealed" ? "lift" : "busy");
+
+/**
  * The bring-up's one exec has steps, and each has a bound that fits it: no step waits without one.
  *
  * - `reach`: from the exec being sent to the first line from a shell in the sandbox. Normally about 3 s plus the
@@ -1040,6 +1046,23 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     else dropSeedRefs(cwd, seed.refs);
     seed.dispose();
   };
+  // A sandbox that already exists, brought up again: its workspace may have been left sealed by a fork or a save
+  // whose client died between /seal and /unseal. `rlocal up` does not lift a seal (the daemon refuses, in words);
+  // the seal is lifted here, by /unseal, unless a fork of this checkout is being taken right now.
+  if (workspace && !options.copy && !options.seed) {
+    const lock = await connectionTo(targetOf(box, slug)).request<{ lock?: string }>("/state", {}, { timeoutMs: 8000 }).then(answer => answer.reply.lock, () => undefined);
+    const left = sealLeft(lock, readSaved(loaded)?.forking ?? []);
+    if (left === "busy") {
+      say(`${sym.fail} ${c.dim(`the workspace in sandbox ${box.id} is sealed for a fork that is being taken now (${(readSaved(loaded)?.forking ?? []).join(", ")}); it opens again by itself when the copy is taken. Nothing was started.`)}`);
+      return { status: 1, refused: "failed the workspace is sealed for a fork in progress" };
+    }
+    if (left === "lift") {
+      const lifted = await connectionTo(targetOf(box, slug)).request<{ ok?: boolean; reason?: string }>("/unseal", {}, { timeoutMs: 5 * 60_000 }).then(answer => (answer.status === 200 && answer.reply.ok ? undefined : (answer.reply.reason ?? `the daemon answered ${answer.status}`)), error => (error instanceof Error ? error.message : String(error)).split("\n")[0]);
+      mark("seal:lifted", { box: box.id, ok: !lifted });
+      say(lifted ? `${sym.fail} ${c.dim(`the workspace was left sealed by a fork or save that did not finish, and could not be unsealed: ${lifted}`)}` : c.dim("  the workspace was left sealed by a fork or save that did not finish; it is open again"));
+      if (lifted) return { status: 1, refused: `failed the workspace is sealed and could not be unsealed: ${lifted}` };
+    }
+  }
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const began = performance.now();
     const seed = workspace && !options.copy ? await seeding : undefined;
