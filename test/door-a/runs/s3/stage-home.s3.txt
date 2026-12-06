@@ -1,0 +1,6 @@
+staged at home: 9b5df13 api: new entrypoint src/server.ts, bundled at build; handle digests are salted (branch api-entrypoint), 2882 bytes of patch
+__branch api-entrypoint
+__log 08323f7 api: new entrypoint src/server.ts, bundled at build; handle digests are salted|dc753b4 Launchpad as production runs it|
+__status 0 uncommitted
+__at 2026-12-06T07:32:06Z
+

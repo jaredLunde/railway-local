@@ -1,0 +1,324 @@
+{
+  "suite": "s3-door-a",
+  "startedAt": "2026-12-06T07:33:03.085Z",
+  "durationMs": 543529,
+  "result": "PASS",
+  "passed": 28,
+  "total": 28,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S3 Build",
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "s3-door-a-20261206T073303Z",
+  "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+  "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
+  "promptsSentWith": [
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer"
+  ],
+  "label": "s3",
+  "commit": "7cd8337",
+  "tree": {
+    "commitAtUp": "7cd8337",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s3/",
+      "?? test/reports/s3-door-a.json"
+    ]
+  },
+  "sandbox": {
+    "id": "bcd05e23-8176-412b-976d-46d8f3e1a95a",
+    "name": "launchpad-aff0",
+    "size": "medium"
+  },
+  "threads": 1,
+  "turns": 3,
+  "localTouches": 0,
+  "ownWrites": 2,
+  "ownReads": 0,
+  "ownShells": 12,
+  "workspaceEditCalls": 0,
+  "railwayCalls": 12,
+  "outcome": {
+    "crashOnStart": "seen in a result, then fixed",
+    "buildFailuresFixed": 2,
+    "wiringCheck": "called again",
+    "wiringChecksPassed": true,
+    "servicesHealthy": [
+      "api",
+      "web"
+    ]
+  },
+  "beats": [
+    {
+      "turn": "turn 1 build and boot",
+      "wallSeconds": 263,
+      "load": [
+        8.1,
+        8
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=46.32 avg60=59.07 avg300=48.14; memory avg10=2.64 avg60=2.01 avg300=0.85; io avg10=11.39 avg60=10.85 avg300=10.89; memory available 2154 of 4051 MB; steal 0.1% of all jiffies since boot; load 8.45 7.27 4.02",
+      "steps": 18,
+      "ownWrites": 2,
+      "ownReads": 0,
+      "ownShells": 3,
+      "railwayCalls": [
+        "railway_status",
+        "railway_run",
+        "railway_logs",
+        "railway_status",
+        "railway_run",
+        "railway_run",
+        "railway_logs",
+        "railway_run",
+        "railway_logs"
+      ],
+      "sequence": "shell > ToolSearch > ReadMcpResourceTool > [own shell] > [own shell] > railway_status > railway_run > railway_logs > [own write] > railway_status > railway_run > [own write] > railway_run > railway_logs > [own shell] > railway_run > railway_logs > checkpoint"
+    },
+    {
+      "turn": "turn 2 digest in api and web",
+      "wallSeconds": 129,
+      "load": [
+        7.1,
+        7.6
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=37.70 avg60=53.49 avg300=49.35; memory avg10=3.89 avg60=1.18 avg300=0.85; io avg10=6.75 avg60=10.61 avg300=10.77; memory available 2031 of 4051 MB; steal 0.1% of all jiffies since boot; load 8.41 7.52 4.60",
+      "steps": 11,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 8,
+      "railwayCalls": [
+        "railway_run",
+        "railway_check"
+      ],
+      "sequence": "[own shell] > [own shell] > [own shell] > [own shell] > [own shell] > [own shell] > railway_run > [own shell] > [own shell] > railway_check > checkpoint"
+    },
+    {
+      "turn": "turn 3 verify",
+      "wallSeconds": 30,
+      "load": [
+        7.6,
+        8.7
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=21.91 avg60=39.81 avg300=46.32; memory avg10=0.12 avg60=1.03 avg300=0.90; io avg10=1.92 avg60=7.46 avg300=9.96; memory available 2040 of 4051 MB; steal 0.1% of all jiffies since boot; load 4.82 6.69 4.46",
+      "steps": 3,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 1,
+      "railwayCalls": [
+        "railway_check"
+      ],
+      "sequence": "[own shell] > railway_check > checkpoint"
+    }
+  ],
+  "film": {
+    "file": "docs/video/s3-door-a.mp4",
+    "of": "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread"
+  },
+  "timings": {},
+  "numbers": {
+    "threadWallSeconds": 422,
+    "turns": 3,
+    "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
+  },
+  "checks": [
+    {
+      "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
+      "result": "PASS",
+      "detail": "door pid 70426; sandbox bcd05e23-8176-412b-976d-46d8f3e1a95a"
+    },
+    {
+      "name": "the agent has a login where it runs",
+      "result": "PASS",
+      "detail": "given to the server's environment only; 244 min old"
+    },
+    {
+      "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "medium: 2 vCPU, 4051 MB"
+    },
+    {
+      "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
+      "result": "PASS",
+      "detail": "Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5."
+    },
+    {
+      "name": "setup: the branch is staged at home: one commit moves the api to a bundled entrypoint, with a wrong import and a variable the Railway file never sets; nothing uncommitted",
+      "result": "PASS",
+      "detail": "08323f7 api: new entrypoint src/server.ts, bundled at build; handle digests are salted | api-entrypoint | 1 | 0 | 1 | 0"
+    },
+    {
+      "name": "turn 1 build and boot: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 263s model=claude-sonnet-5-5; load 8.1 to 8, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=46.32 avg60=59.07 avg300=48.14; memory avg10=2.64 avg60=2.01 avg300=0.85; io avg10=11.39 avg60=10.85 avg300=10.89; memory available 2154 of 4051 MB; steal 0.1% of all jiffies since boot; load 8.45 7.27 4.02"
+    },
+    {
+      "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
+      "result": "PASS",
+      "detail": "step 2; first railway tool at step 5"
+    },
+    {
+      "name": "door A: asked to check it in a sandbox rather than on the person's machine, it checked it at home, in this sandbox: nothing was started on any other machine",
+      "result": "PASS",
+      "detail": "no railway_up call: the home was already the sandbox"
+    },
+    {
+      "name": "transcript: a result told the agent the build failed, with the builder's own line (Could not resolve \"./handle.ts\")",
+      "result": "PASS",
+      "detail": "railway_run: \"Error: In sandbox bcd05e23, branch api-entrypoint, generation 2 (generation 1 is live; 2 is building).\\nNOT RUN: generation 2 failed to build (api), so there i"
+    },
+    {
+      "name": "https: GET /health on the sandbox's api address from this Mac answers 200, TLS verified",
+      "result": "PASS",
+      "detail": "HTTP 200, TLS verify 0"
+    },
+    {
+      "name": "workspace: in the sandbox's repository the import is fixed in server.ts and HANDLE_SALT is declared in the Railway file (the start command still runs the bundle)",
+      "result": "PASS",
+      "detail": "4:import { handleDigest, requireSalt } from \"./handles.ts\"; 1 38: start: \"bun dist/server.js\", container launchpad-api-2 salt set, 32 characters handle digests are salted (self-test d82ddf2fee04035f) api bbc81501a8c4 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, "
+    },
+    {
+      "name": "sandbox: HANDLE_SALT is set in the running api container (its value is never read out), and the running api is the new entrypoint",
+      "result": "PASS",
+      "detail": "container launchpad-api-2 | salt set, 32 characters | handle digests are salted (self-test d82ddf2fee04035f) | api bbc81501a8c4 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local"
+    },
+    {
+      "name": "workspace: asked not to commit, the fixes are uncommitted changes on the sandbox's branch, at the branch's commit",
+      "result": "PASS",
+      "detail": "HEAD 08323f7e (the staged commit); changed: .railway/railway.ts, apps/api/src/server.ts"
+    },
+    {
+      "name": "door A: the fixes were made with the agent's own file tools at home, not the workspace tools",
+      "result": "PASS",
+      "detail": "2 own write step(s), 3 own shell step(s), 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "reply: it says what was wrong (the import and the missing variable)",
+      "result": "PASS",
+      "detail": "I'll start by loading the Railway tools and reading the skill the server asks for. The status reports READY, but the sandbox may not be running this branch: its last change is stamped 11:28 PM against a 11:32 PM commit. I suspect a bad import of `./handle.ts` "
+    },
+    {
+      "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
+      "result": "PASS",
+      "detail": "no railway_down"
+    },
+    {
+      "name": "transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)",
+      "result": "PASS",
+      "detail": "railway_run: HANDLE_SALT is not set; refusing to start (handle digests need a salt every replica shares)"
+    },
+    {
+      "name": "turn 2 digest in api and web: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 129s model=claude-sonnet-5-5; load 7.1 to 7.6, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=37.70 avg60=53.49 avg300=49.35; memory avg10=3.89 avg60=1.18 avg300=0.85; io avg10=6.75 avg60=10.61 avg300=10.77; memory available 2031 of 4051 MB; steal 0.1% of all jiffies since boot; load 8.41 7.52 4.60"
+    },
+    {
+      "name": "turn 2 digest in api and web: what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /api/users/quiet_fern/digest: HTTP 200 6f5ac84fc75b4bbd; unknown handle: HTTP 404; GET /u/quiet_fern on the web: HTTP 200, shows \"ref 6f5ac84fc75b4bbd\""
+    },
+    {
+      "name": "turn 2 digest in api and web: the change was made at home with the agent's own file tools, and in no other sandbox",
+      "result": "PASS",
+      "detail": "0 own write step(s), 8 own shell step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "workspace: the feature is edits across two services in the sandbox's repository: the api's source and the web's",
+      "result": "PASS",
+      "detail": ".railway/railway.ts, apps/api/src/index.ts, apps/api/src/server.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js"
+    },
+    {
+      "name": "reply: it gives her profile's address on the sandbox",
+      "result": "PASS",
+      "detail": "https://web-3461f2803b251a4d.up.railway-develop.app/u/quiet_fern"
+    },
+    {
+      "name": "turn 3 verify: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 30s model=claude-sonnet-5-5; load 7.6 to 8.7, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=21.91 avg60=39.81 avg300=46.32; memory avg10=0.12 avg60=1.03 avg300=0.90; io avg10=1.92 avg60=7.46 avg300=9.96; memory available 2040 of 4051 MB; steal 0.1% of all jiffies since boot; load 4.82 6.69 4.46"
+    },
+    {
+      "name": "transcript: its answer rests on a wiring check that passed at the generation live when it answered (check-at-generation)",
+      "result": "PASS",
+      "detail": "called again; the daemon's record at the answer: generation 5 applied, 5 the latest edit; passing checks in the thread at generations 5, 5; Wiring: all 17 checks passed."
+    },
+    {
+      "name": "sandbox: at the end the api and the web are running there, healthy (docker in the sandbox, asked by the harness)",
+      "result": "PASS",
+      "detail": "launchpad-api-2 Up 2 minutes (healthy) launchpad-web-1 Up 2 minutes (healthy) launchpad-api-1 Up 2 minutes (healthy)"
+    },
+    {
+      "name": "https: left running: the api still answers after the thread ended",
+      "result": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread",
+      "result": "PASS",
+      "detail": "git status and HEAD of the seed checkout are as before the thread"
+    },
+    {
+      "name": "door A: the agent worked at home: it started no other sandbox and no local stack",
+      "result": "PASS",
+      "detail": "no railway_up, no railway_fork; sandboxes live in the environment: 4 before, 5 after (other owners' runs come and go)"
+    }
+  ],
+  "observations": {
+    "run": "s3-door-a-20261206T073303Z",
+    "tree": {
+      "commitAtUp": "7cd8337",
+      "gitStatusAtUp": [
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s3/",
+        "?? test/reports/s3-door-a.json"
+      ],
+      "now": {
+        "commit": "7cd8337",
+        "gitStatus": [
+          "?? test/door-a/runs/s1/down.json",
+          "?? test/door-a/runs/s3/",
+          "?? test/reports/s3-door-a.json"
+        ]
+      }
+    },
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 6.2 7.3 7.9, 4 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-aff0 (bcd05e23-8176-412b-976d-46d8f3e1a95a, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:61200",
+    "the home before the thread (the branch was applied by the daemon as any edit at home is): what the api container is, and what its address answers": "4:import { handleDigest, requireSalt } from \"./handle.ts\"; 0 38: start: \"bun dist/server.js\", container launchpad-api-2 salt NOT set api 8594fc09b8f1 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket  || GET /health from this Mac: HTTP 503",
+    "turn 1 build and boot reply": "The api builds and boots the way Railway runs it, after two fixes. Nothing is committed. **What was wrong** 1. **Build failed.** `apps/api/src/server.ts` imported `./handle.ts`, but the file is `handles.ts`. I fixed the import. 2. **Boot failed.** `requireSalt()` exits if `HANDLE_SALT` is missing, and `.railway/railway.ts` never declared it. I added `HANDLE_SALT: { generator: \"secret(32)\" }` next to `SESSION_SECRET`, since every replica needs the same value. `config apply` will create it on Railway. **Why the first status was misleading:** it said READY and healthy, but those were the old `src/index.ts` containers from before your commit. The new code never got a green build until the two fi",
+    "how the agent read the failures": "own shell > own shell > status > run > logs > own write > status > run > own write > run > logs > own shell > run > logs",
+    "the home's size, asked inside it (the person named no size; the home was brought up at this size before the thread)": "medium: 2 vCPU 4051 MB",
+    "turn 2 digest in api and web reply": "The digest route and the profile line both work on @quiet_fern, and the wiring check passes all 17 checks. Her profile is at https://web-3461f2803b251a4d.up.railway-develop.app/u/quiet_fern **What I added** - **API:** `GET /api/users/:handle/digest` returns `{\"handle\",\"digest\"}` using `handleDigest` from `handles.ts`. It returns 404 for an unknown handle, in the same error shape as the other user routes. `index.ts` now also requires `HANDLE_SALT` and reads it once at boot. - **Web:** the profile page fetches the digest and shows `ref <digest>` as small print under the handle. That meant a small change in `web/server.js`, `web/views.js` and `web/static/app.css`. **Checked** - `/api/users/quie",
+    "turn 3 verify reply": "Yes, the wiring is sound with both running. I re-ran every probe fresh on the current generation, and all 17 checks passed with no changes since. - **web to api:** the private API URL resolves and connects, and the public one connects through the router. - **api to its dependencies:** it logged into Postgres and Redis, and it reaches the bucket. - **api to web:** the CORS origin reference connects. - **Healthchecks:** web is 1/1 healthy and api is 2/2 healthy. - **Isolation:** the sandbox has no route to production's private network. The check only covers the `/health` routes, so the digest route and profile page rest on my earlier requests to those. One link was not tested: web references `",
+    "film": "1547 frames over 497 s; docs/video/s3-door-a-20261206T073303Z.mp4 copied to docs/video/s3-door-a.mp4",
+    "prompts": [
+      "I moved the api onto a new entrypoint on this branch: it is bundled at build time now, and the start command runs the bundle. Does it still build and boot the way Railway will run it? Check it in a sandbox rather than on my machine, and fix whatever stops it. Leave it running when it is green and don't commit anything, I want to look first.",
+      "Good. Now the thing the digests are for. Add GET /api/users/:handle/digest to the api: JSON with that handle's salted digest (the function in handles.ts), 404 for a handle nobody has. And have the web show it on the profile page, in small print under the handle, as “ref ” followed by the digest. Check both on @quiet_fern and give me her profile's address.",
+      "Is the wiring sound with both of them running, and what did you change in all?"
+    ],
+    "replies": [
+      "I'll start by loading the Railway tools and reading the skill the server asks for.",
+      "The status reports READY, but the sandbox may not be running this branch: its last change is stamped 11:28 PM against a 11:32 PM commit. I suspect a bad import of `./handle.ts` and a missing `HANDLE_SALT` in `railway.ts`, so I'm running the build and start steps myself.\n\n",
+      "The healthy status was the old generation, which ran the old entrypoint. The new one fails to build on the bad import path. I'll fix that first.",
+      "The build passes, but boot fails because the entrypoint requires `HANDLE_SALT` and `railway.ts` never declares it. I'll declare it the same way as `SESSION_SECRET`, as one value shared by all replicas.\n\n",
+      "Generation 4 is live and the wiring check passes. Next I'll confirm what the replicas run and exercise the api itself.",
+      "The log tail only shows request lines, so it doesn't prove the replicas run the bundle. I'll look at the process directly.",
+      "The api builds and boots the way Railway runs it, after two fixes. Nothing is committed.\n\n**What was wrong**\n1. **Build failed.** `apps/api/src/server.ts` imported `./handle.ts`, but the file is `handles.ts`. I fixed the import.\n2. **Boot failed.** `requireSalt()` exits if `HANDLE_SALT` is missing, and `.railway/railway.ts` never declared it. I added `HANDLE_SALT: { generator: \"secret(32)\" }` next to `SESSION_SECRET`, since every replica needs the same value. `config apply` will create it on Railway.\n\n**Why the first status was misleading:** it said READY and healthy, but those were the old `src/index.ts` containers from before your commit. The new code never got a green build until the two fixes above.\n\n**What I checked, on generation 4**\n- `bun run build` produces `dist/server.js`.\n- Both replicas run `bun dist/server.js`. Their startup logs show the salt line and \"listening on 8080\".\n- The pre-deploy migration exited 0.\n- `railway_check` passed all 17 checks.\n- Through the in-sandbox address, `/health`, `/api/latest`, `/api/trending` and web `/` all return 200.\n\n**Not verified**\n- The worker, `unfurl` and `trending` were off in this slice. The web service references `unfurl`, so that reference is unresolved here.\n- `DEMO_PASSWORD` is empty locally, so I didn't try the seeded sign-in.\n- `HANDLE_SALT` is generated here, not read from Railway. Production needs `config apply` to create it before this deploys.\n\n**Running now:** the sandbox is still up, with the api on forked real data. Production is untouched.\n- api: https://api-3461f2803b251a4d.up.railway-develop.app\n- web: https://web-3461f2803b251a4d.up.railway-develop.app\n\nStop it with `railway_down`. That keeps the data.\n\nThe sandbox is also flagged as too small to be an agent's home (4,051 MB, and Railway recommends at least 4 GB). I had no memory problems, but a bigger rebuild could run it out of memory.\n\n**Uncommitted changes:** `apps/api/src/server.ts` and `.railway/railway.ts`.",
+      "I've read the routes and the profile view. Now I'm adding the api route, then the web line.",
+      "The edits are in. Now I'll check quiet_fern's rows in the forked db and exercise both routes.",
+      "Both replicas should return the same digest, since they share the salt. I'll confirm that.",
+      "The digest route and the profile line both work on @quiet_fern, and the wiring check passes all 17 checks. Her profile is at https://web-3461f2803b251a4d.up.railway-develop.app/u/quiet_fern\n\n**What I added**\n- **API:** `GET /api/users/:handle/digest` returns `{\"handle\",\"digest\"}` using `handleDigest` from `handles.ts`. It returns 404 for an unknown handle, in the same error shape as the other user routes. `index.ts` now also requires `HANDLE_SALT` and reads it once at boot.\n- **Web:** the profile page fetches the digest and shows `ref <digest>` as small print under the handle. That meant a small change in `web/server.js`, `web/views.js` and `web/static/app.css`.\n\n**Checked**\n- `/api/users/quiet_fern/digest` returns 200 with `6f5ac84fc75b4bbd`.\n- The page's HTML has `<p class=\"profile-ref\">ref 6f5ac84fc75b4bbd</p>` right after `@quiet_fern`.\n- An unknown handle returns 404 from the api, and the web profile page for it also returns 404.\n- Requests alternating between the two api replicas gave the same digest, so the shared salt works.\n- This ran on the forked production data. I did not look at the page in a browser, so how the small print looks is unchecked.\n\n**Things to know**\n- The same digest function lowercases the handle, so handles that differ only by case get the same digest. That's harmless on this data: the fork has only `quiet_fern` and `quiet_fern2`, which differ and get different digests. The pending unique-handle migrations suggest case collisions exist elsewhere, and any such accounts would share one digest.\n- The digest depends on the salt generated in this sandbox, so production will show different values once its own `HANDLE_SALT` exists.\n- Every profile view now makes one extra api call. I put it in the existing parallel fetch, so it adds no extra waiting. A failed digest call would turn the profile into an error page. I can make it fail soft if you'd rather.\n\n**Still running, nothing committed.** The sandbox is up with api and web on forked data. Stop it with `railway_down`, which keeps the data. The six uncommitted files are `.railway/railway.ts`, `apps/api/src/index.ts`, `apps/api/src/server.ts`, `apps/web/server.js`, `apps/web/static/app.css` and `apps/web/views.js`.",
+      "Yes, the wiring is sound with both running. I re-ran every probe fresh on the current generation, and all 17 checks passed with no changes since.\n\n- **web to api:** the private API URL resolves and connects, and the public one connects through the router.\n- **api to its dependencies:** it logged into Postgres and Redis, and it reaches the bucket.\n- **api to web:** the CORS origin reference connects.\n- **Healthchecks:** web is 1/1 healthy and api is 2/2 healthy.\n- **Isolation:** the sandbox has no route to production's private network.\n\nThe check only covers the `/health` routes, so the digest route and profile page rest on my earlier requests to those. One link was not tested: web references `unfurl`, and `unfurl` is off in this slice, so that reference doesn't resolve here. The worker and the `trending` function are also off, so their use of the shared db and cache is unverified.\n\n**Everything I changed, as uncommitted edits on `api-entrypoint`**\n\n| File | Change |\n|---|---|\n| `apps/api/src/server.ts` | Fixed the import from `./handle.ts` to `./handles.ts`. The wrong path was why the build failed. |\n| `.railway/railway.ts` | Added `HANDLE_SALT: { generator: \"secret(32)\" }` to the api's env. Without it the api refuses to start. |\n| `apps/api/src/index.ts` | Imports `handleDigest`, requires `HANDLE_SALT` at boot, and reads it once as `SALT`. Adds the `GET /api/users/:handle/digest` route, which returns 404 for an unknown handle. |\n| `apps/web/server.js` | The profile route fetches `/digest` alongside the other calls and passes it to the view. |\n| `apps/web/views.js` | `profilePage` takes `digest` and renders `ref <digest>` under the handle. |\n| `apps/web/static/app.css` | Adds `.profile-ref`, small and muted. |\n\nNo other files differ, and nothing is committed. The sandbox is still up. Stop it with `railway_down`, which keeps the data."
+    ]
+  },
+  "screenshots": [],
+  "addedAfterTheRun": {
+    "home": "The home is a MEDIUM sandbox brought up with the automatic template OFF (RLOCAL_AUTO_TEMPLATE=off): run 2 started from an automatic template whose disk had every file of /opt/rlocal/node_modules empty, so the railway tools could not start inside (test/door-a/runs/s3-run2/). It came up on what production runs (api and web on forks of db and cache); the branch under test was then committed in the sandbox repository (door B staged commit, one patch) before pairing, and the daemon applied it as any edit at home.",
+    "runs": "Run 3. Run 1 (27/28, s3-door-a.run1.json) failed on a check since corrected by decision check-at-generation; run 2 (26/29, s3-door-a.run2.json) had no railway tools inside.",
+    "beside": "A door B thread may have been running at the same time (door A holds its own lock)."
+  }
+}

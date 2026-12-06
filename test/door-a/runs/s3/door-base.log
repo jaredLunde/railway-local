@@ -1,0 +1,27 @@
+[07:29:10Z +13.1s] preparing the sandbox
+[07:29:47Z +50.6s] prepared: Sandbox launchpad-aff0 (bcd05e23) is prepared to be opened as a remote environment (37.4 s). Nothing was copied or converted: it is the same sandbox, code and d (50.6 s)
+[07:29:47Z +50.6s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[07:29:50Z +53.4s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.8 s)
+[07:29:51Z +53.9s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[07:30:42Z +105.0s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[07:30:42Z +105.0s] host: install cold 185312913 bytes 28109 ms; server started pid 5542 18020 ms; as root uid=0 home=/root; 4051 total 2297 available cpus 2; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (51.6 s)
+[07:30:42Z +105.0s] carried state: not judged by the door (its own settle is off)
+[07:30:56Z +119.3s] opened again: TOO SMALL TO BE AN AGENT'S HOME: this sandbox has 4,051 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up). A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the def || daemon: __host {"pid":5542,"providers":["claude"]} __alive {"work":[],"idleMs":2644,"lingerMs":600000}  (14.3 s)
+[07:31:03Z +126.1s] project: Added project a2df51aa-1794-4422-8f7d-87d1362df76c (launchpad) at /work/launchpad. (6.8 s)
+[07:31:03Z +126.1s] forwarding
+[07:31:03Z +126.1s] Opened on local port 61200, a port no sandbox was opened on from this machine before.
+[07:31:06Z +128.7s] forward: 127.0.0.1:61200 answers HTTP 200 from the server in the sandbox (port 3773 there) (2.6 s)
+[07:31:06Z +128.7s] pairing
+[07:31:10Z +133.4s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T08:01:10.509Z); the app link is in a file of mode 600 outside the repository (4.7 s)
+[07:31:10Z +133.4s] open: launchpad-aff0 (133.4 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:61200?", one click on Confirm.
+[07:32:10Z +193.4s] holding: forward pid 98355 (restarted 0×), 0 tool call(s) from inside answered
+[07:33:10Z +253.4s] holding: forward pid 98355 (restarted 0×), 0 tool call(s) from inside answered
+[07:34:10Z +313.4s] holding: forward pid 98355 (restarted 0×), 1 tool call(s) from inside answered
+[07:35:10Z +373.4s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:36:10Z +433.4s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:37:10Z +493.5s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:38:10Z +553.5s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:39:10Z +613.5s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:40:10Z +673.5s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:41:10Z +733.5s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
+[07:42:10Z +793.5s] holding: forward pid 98355 (restarted 0×), 2 tool call(s) from inside answered
