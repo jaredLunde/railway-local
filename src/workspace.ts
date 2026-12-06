@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import type { FSWatcher } from "node:fs";
@@ -512,8 +512,13 @@ export interface SnapshotResult {
  * exist are dropped FIRST (a branch `wip` cannot be snapshotted while `wip/main`'s snapshot is in the way; the other
  * order fails with "cannot lock ref"). With nothing in progress the branch has no snapshot.
  */
-export function snapshot(root: string, options: { stateDir: string; generation?: number; now?: Date; index?: string; deadline?: number }): SnapshotResult {
-  const env = {
+type GitCall = { args: string[]; own: boolean };
+type GitRan = { ok: boolean; out: string; err: string };
+const call = (args: string[], own = true): GitCall => ({ args, own });
+
+/** The environment of the snapshot's own git processes: an index of its own, an identity of its own, no optional locks. */
+function snapshotEnv(options: { stateDir: string; now?: Date; index?: string }): NodeJS.ProcessEnv {
+  return {
     ...process.env,
     // An index of its own; a caller that must not meet the daemon's snapshot (the teardown prepare) names another.
     GIT_INDEX_FILE: join(resolve(options.stateDir), options.index ?? "snapshot.index"),
@@ -524,52 +529,92 @@ export function snapshot(root: string, options: { stateDir: string; generation?:
     GIT_OPTIONAL_LOCKS: "0",
     ...(options.now ? { GIT_AUTHOR_DATE: options.now.toISOString(), GIT_COMMITTER_DATE: options.now.toISOString() } : {}),
   };
-  const git = (args: string[], own = true): { ok: boolean; out: string; err: string } => {
-    // With a deadline, no git process outlives it: a snapshot cut short writes no ref (the ref is the last step).
-    const ran = spawnSync("git", ["-C", root, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: own ? env : { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 256 * 1024 * 1024, ...(options.deadline ? { timeout: Math.max(1, options.deadline - Date.now()), killSignal: "SIGKILL" as const } : {}) });
-    return { ok: ran.status === 0, out: (ran.stdout ?? "").trim(), err: ran.error ? ran.error.message : (ran.stderr ?? "").trim() };
-  };
+}
+
+/**
+ * The snapshot, as the git commands it runs one after another: each `yield` is one git process, and what it is sent
+ * back is how that process ended. Written once and driven two ways: `snapshot` runs each to its end before the next
+ * line of this process (a seal, the teardown prepare), `snapshotAsync` lets the process answer requests meanwhile.
+ */
+function* snapshotSteps(root: string, options: { stateDir: string; generation?: number }, env: NodeJS.ProcessEnv): Generator<GitCall, SnapshotResult, GitRan> {
   const result: SnapshotResult = { branch: "", leftOut: [], dropped: [], branches: [] };
   // A snapshot that could not be taken says so, with git's own words: never an answer that reads as "nothing in progress".
   const failed = (what: string, ran: { err: string }): SnapshotResult => ({ ...result, error: `${what} failed: ${ran.err.split("\n").filter(Boolean).slice(0, 3).join(" | ").slice(0, 400) || "no reason given"}` });
-  if (!git(["rev-parse", "--is-inside-work-tree"], false).ok) return result;
-  result.branches = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], false).out.split("\n").filter(Boolean);
+  if (!(yield call(["rev-parse", "--is-inside-work-tree"], false)).ok) return result;
+  result.branches = (yield call(["for-each-ref", "--format=%(refname:short)", "refs/heads"], false)).out.split("\n").filter(Boolean);
   // First: snapshots whose branch is gone. Their names may be in the way of the ones about to be written.
   const branches = new Set(result.branches);
-  for (const ref of git(["for-each-ref", "--format=%(refname)", WIP_PREFIX], false).out.split("\n").filter(Boolean)) {
-    if (!branches.has(ref.slice(WIP_PREFIX.length)) && git(["update-ref", "-d", ref], false).ok) result.dropped.push(ref);
+  for (const ref of (yield call(["for-each-ref", "--format=%(refname)", WIP_PREFIX], false)).out.split("\n").filter(Boolean)) {
+    if (!branches.has(ref.slice(WIP_PREFIX.length)) && (yield call(["update-ref", "-d", ref], false)).ok) result.dropped.push(ref);
   }
-  result.branch = git(["symbolic-ref", "--short", "-q", "HEAD"], false).out;
+  result.branch = (yield call(["symbolic-ref", "--short", "-q", "HEAD"], false)).out;
   if (!result.branch) return result;
-  const head = git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], false);
+  const head = (yield call(["rev-parse", "-q", "--verify", "HEAD^{commit}"], false));
   mkdirSync(resolve(options.stateDir), { recursive: true });
-  rmSync(env.GIT_INDEX_FILE, { force: true });
-  const read = head.ok ? git(["read-tree", "HEAD"]) : undefined;
+  rmSync(env.GIT_INDEX_FILE!, { force: true });
+  const read = head.ok ? (yield call(["read-tree", "HEAD"])) : undefined;
   if (read && !read.ok) return failed("git read-tree HEAD", read);
   // Untracked, not ignored, and secret by name: left out and named. One rule with the seed's (src/seed.ts).
-  result.leftOut = git(["ls-files", "--others", "--exclude-standard", "-z"], false).out.split("\0").filter(path => path && secretUntracked(root, path)).sort();
-  const added = git(["add", "-A", "--", ".", ...result.leftOut.map(path => `:(exclude,literal)${path}`)]);
+  result.leftOut = (yield call(["ls-files", "--others", "--exclude-standard", "-z"], false)).out.split("\0").filter(path => path && secretUntracked(root, path)).sort();
+  const added = (yield call(["add", "-A", "--", ".", ...result.leftOut.map(path => `:(exclude,literal)${path}`)]));
   if (!added.ok) return failed("git add", added);
   // rlocal's own state is never part of the work, whether or not the repository ignores it. Taken out of this index
   // after the add, not excluded by pathspec: git refuses a pathspec that names a path it already ignores (exit 1,
   // "paths are ignored by one of your .gitignore files"), which is exactly what a seeded sandbox's info/exclude makes it.
-  const own = git(["rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", ".railway/local"]);
+  const own = (yield call(["rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", ".railway/local"]));
   if (!own.ok) return failed("git rm --cached .railway/local", own);
-  const tree = git(["write-tree"]);
-  rmSync(env.GIT_INDEX_FILE, { force: true });
+  const tree = (yield call(["write-tree"]));
+  rmSync(env.GIT_INDEX_FILE!, { force: true });
   if (!tree.ok) return failed("git write-tree", tree);
   const ref = `${WIP_PREFIX}${result.branch}`;
-  if (head.ok && git(["rev-parse", "HEAD^{tree}"], false).out === tree.out) {
+  if (head.ok && (yield call(["rev-parse", "HEAD^{tree}"], false)).out === tree.out) {
     // Nothing in progress: the branch's commits say it all.
-    if (git(["rev-parse", "-q", "--verify", ref], false).ok) git(["update-ref", "-d", ref], false);
+    if ((yield call(["rev-parse", "-q", "--verify", ref], false)).ok) (yield call(["update-ref", "-d", ref], false));
     return result;
   }
-  const was = git(["rev-parse", "-q", "--verify", `${ref}^{tree}`], false);
-  const wasParent = git(["rev-parse", "-q", "--verify", `${ref}^`], false);
-  if (was.ok && was.out === tree.out && (!head.ok || wasParent.out === head.out)) return { ...result, commit: git(["rev-parse", ref], false).out, ref };
-  const commit = git(["commit-tree", tree.out, ...(head.ok ? ["-p", head.out] : []), "-m", `rlocal: work in progress on ${result.branch}${options.generation ? ` (generation ${options.generation})` : ""}`]);
+  const was = (yield call(["rev-parse", "-q", "--verify", `${ref}^{tree}`], false));
+  const wasParent = (yield call(["rev-parse", "-q", "--verify", `${ref}^`], false));
+  if (was.ok && was.out === tree.out && (!head.ok || wasParent.out === head.out)) return { ...result, commit: (yield call(["rev-parse", ref], false)).out, ref };
+  const commit = (yield call(["commit-tree", tree.out, ...(head.ok ? ["-p", head.out] : []), "-m", `rlocal: work in progress on ${result.branch}${options.generation ? ` (generation ${options.generation})` : ""}`]));
   if (!commit.ok) return failed("git commit-tree", commit);
-  const updated = git(["update-ref", ref, commit.out], false);
+  const updated = (yield call(["update-ref", ref, commit.out], false));
   if (!updated.ok) return failed(`git update-ref ${ref}`, updated);
   return { ...result, commit: commit.out, ref };
+}
+
+const gitArgs = (root: string, args: string[]): string[] => ["-C", root, "-c", "core.hooksPath=/dev/null", ...args];
+const SNAPSHOT_BUFFER = 256 * 1024 * 1024;
+
+export function snapshot(root: string, options: { stateDir: string; generation?: number; now?: Date; index?: string; deadline?: number }): SnapshotResult {
+  const env = snapshotEnv(options);
+  const steps = snapshotSteps(root, options, env);
+  for (let step = steps.next(); ; ) {
+    if (step.done) return step.value;
+    // With a deadline, no git process outlives it: a snapshot cut short writes no ref (the ref is the last step).
+    const ran = spawnSync("git", gitArgs(root, step.value.args), { encoding: "utf8", env: step.value.own ? env : { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: SNAPSHOT_BUFFER, ...(options.deadline ? { timeout: Math.max(1, options.deadline - Date.now()), killSignal: "SIGKILL" as const } : {}) });
+    step = steps.next({ ok: ran.status === 0, out: (ran.stdout ?? "").trim(), err: ran.error ? ran.error.message : (ran.stderr ?? "").trim() });
+  }
+}
+
+/**
+ * The same snapshot, taken without holding this process: each git process is waited for off the event loop. The
+ * caller sees to it that two are never taken at once on one index (the daemon takes one at a time).
+ */
+export async function snapshotAsync(root: string, options: { stateDir: string; generation?: number; now?: Date; index?: string }): Promise<SnapshotResult> {
+  const env = snapshotEnv(options);
+  const steps = snapshotSteps(root, options, env);
+  for (let step = steps.next(); ; ) {
+    if (step.done) return step.value;
+    const { args, own } = step.value;
+    const ran = await new Promise<GitRan>(done => {
+      const child = spawn("git", gitArgs(root, args), { env: own ? env : { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      let err = "";
+      child.stdout.setEncoding("utf8").on("data", chunk => (out += chunk));
+      child.stderr.setEncoding("utf8").on("data", chunk => (err += chunk));
+      child.on("error", error => done({ ok: false, out: "", err: error.message }));
+      child.on("close", code => done({ ok: code === 0, out: out.trim(), err: err.trim() }));
+    });
+    step = steps.next(ran);
+  }
 }

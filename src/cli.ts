@@ -595,6 +595,12 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
+/** Whether `pid` is an rlocal daemon by its command line (a pid from a record may be anything after a reboot). */
+const isDaemon = (pid: number): boolean => {
+  const listed = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
+  return listed.status !== 0 ? true : /\bup\b.*--serve\b/.test(listed.stdout ?? "");
+};
+
 /** Makes sure this project has an apply server from this code and with these arguments. Returns at once. */
 function ensureServer(flags: Flags, loaded: Loaded): void {
   if (process.env.RLOCAL_NO_SERVER) return;
@@ -709,9 +715,14 @@ async function serve(flags: Flags): Promise<void> {
   const mine = () => readServer(stateDir)?.pid === process.pid;
   // The socket's path is this process's to remove only once this process listens on it: until then it is another daemon's.
   let listening = false;
+  // And only while the record still names this process: two daemons started at the same moment both listen (the
+  // second removes the first's path to do it and takes the record), and the first, leaving, must not remove the path
+  // that is by then the second's. (Found live: a resumed sandbox whose daemon was alive with no socket path, for good.)
   const leave = (code = 0): never => {
-    if (mine()) rmSync(recordFile, { force: true });
-    if (listening) rmSync(socket, { force: true });
+    if (mine()) {
+      rmSync(recordFile, { force: true });
+      if (listening) rmSync(socket, { force: true });
+    }
     process.exit(code);
   };
   process.on("SIGTERM", () => leave());
@@ -949,9 +960,13 @@ async function serve(flags: Flags): Promise<void> {
   // a daemon that leaves removes the socket's path, which would otherwise be this one's. (Found live: a re-up after
   // rlocal's own code changed started the new daemon while the old one had not yet noticed; the new one left, the old
   // one left 15 s later, and the sandbox had none.)
+  // A record is believed only if its pid is a daemon's: on a disk booted from a capture the record is another boot's,
+  // and its pid may be any process of this one. And a daemon that cannot be reached (its socket's path is gone and it
+  // is not just starting) is replaced like one from other code.
   const announced = readServer(stateDir);
-  if (announced && announced.pid !== process.pid && pidAlive(announced.pid)) {
-    if (announced.stamp === stamp && (announced.mode ?? "") === serverMode() && JSON.stringify(announced.args) === JSON.stringify(reapplyArgs(flags)) && announced.instance === (flags.instance ?? "")) leave();
+  if (announced && announced.pid !== process.pid && pidAlive(announced.pid) && isDaemon(announced.pid)) {
+    const reachable = existsSync(announced.socket) || Date.now() - Date.parse(announced.startedAt) < 10_000;
+    if (reachable && announced.stamp === stamp && (announced.mode ?? "") === serverMode() && JSON.stringify(announced.args) === JSON.stringify(reapplyArgs(flags)) && announced.instance === (flags.instance ?? "")) leave();
     try {
       process.kill(announced.pid, "SIGTERM");
     } catch {}
@@ -982,6 +997,8 @@ async function serve(flags: Flags): Promise<void> {
     // Never in the middle of an apply: whoever asked is owed its answer.
     if (busy) return;
     if (!existsSync(stateDir) || !mine() || sourceStamp() !== stamp) leave();
+    // Its socket's path is gone (something removed it): nobody can reach this daemon, so it makes room for one they can.
+    if (!existsSync(socket)) leave(1);
     const rows = spawnSync("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`], { encoding: "utf8" });
     const none = rows.status === 0 && rows.stdout.trim() === "";
     if (!none) seenRunning = true;

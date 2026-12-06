@@ -639,7 +639,8 @@ test("W3 (daemon's half): the daemon snapshots every generation by itself, and /
     git(root, "commit", "-q", "-m", "one");
     writeFileSync(join(root, "src", "f0.ts"), "export const wip = 1;\n");
     await daemon.workspace.flush();
-    await sleep(150);
+    // Taken beside the daemon (git runs off its event loop): there within moments, not within the same turn.
+    for (let tries = 0; tries < 100 && daemon.lastSnapshot?.generation !== daemon.workspace.generation; tries += 1) await sleep(30);
     assert.equal(git(root, "show", `${WIP_PREFIX}main:src/f0.ts`), "export const wip = 1;\n", "taken without anyone asking");
     assert.equal(daemon.lastSnapshot?.generation, daemon.workspace.generation);
     writeFileSync(join(root, "src", "f0.ts"), "export const wip = 2;\n");

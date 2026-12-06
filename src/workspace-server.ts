@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { join } from "node:path";
 import { lingerMs } from "./alive.ts";
 import { mark } from "./timing.ts";
-import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshot, workspaceFiles } from "./workspace.ts";
+import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
 
 // The workspace core's request side (docs/design/workspace.md, sections 4.2 and 7.2): what the daemon answers on
@@ -357,12 +357,10 @@ export class WorkspaceCore {
     for (const path of changed) this.pendingPaths.add(path);
     if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") for (const path of changed) this.sinceSeal.add(path);
     // The work in progress is snapshotted on every generation, off the path of whoever caused it; the latest wins.
+    // One waits at most behind the one being taken: it is then of the tree as it is when its turn comes.
     if (!this.snapshotDue) {
       this.snapshotDue = true;
-      setTimeout(() => {
-        this.snapshotDue = false;
-        this.takeSnapshot();
-      }, 0);
+      void this.takeSnapshot(() => (this.snapshotDue = false));
     }
     if (this.options.autoBuild !== false) this.pump();
     for (const waiter of this.waiters.splice(0)) waiter();
@@ -508,7 +506,7 @@ export class WorkspaceCore {
     await this.workspace.flush();
     did("flush");
     if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
-    const taken = this.takeSnapshot();
+    const taken = await this.takeSnapshot();
     did("snapshot");
     // A copy taken now would hold the work as files only, and its export would miss it: no seal over a failed snapshot.
     if (taken.error) return reopen(`the work in progress could not be committed (${taken.error})`);
@@ -641,22 +639,33 @@ export class WorkspaceCore {
   }
 
   private snapshotDue = false;
-  /** What the last snapshot took, in this process's own time (it is synchronous: nothing else is answered meanwhile). */
+  /** What the last snapshot took (git runs beside this process). */
   private snapshotMs = 0;
   /** The last snapshot taken, and the generation it is of. */
   lastSnapshot: (SnapshotResult & { generation: number }) | undefined;
 
-  /** Takes the snapshot of the workspace as it is now (src/workspace.ts `snapshot`). Never throws. */
-  takeSnapshot(): SnapshotResult & { generation: number } {
-    const generation = this.workspace.generation;
-    const began = Date.now();
-    try {
-      this.lastSnapshot = { ...snapshot(this.options.root, { stateDir: this.options.stateDir, generation }), generation };
+  private snapshotting: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Takes the snapshot of the workspace as it is when its turn comes (src/workspace.ts `snapshotAsync`): one at a
+   * time, in the order asked, and without holding this process (git runs beside it; requests are answered
+   * meanwhile). Never throws. `starting` is called as its own git commands begin.
+   */
+  takeSnapshot(starting?: () => void): Promise<SnapshotResult & { generation: number }> {
+    const taken = this.snapshotting.then(async () => {
+      starting?.();
+      const generation = this.workspace.generation;
+      const began = Date.now();
+      try {
+        this.lastSnapshot = { ...(await snapshotAsync(this.options.root, { stateDir: this.options.stateDir, generation })), generation };
+      } catch (error) {
+        this.lastSnapshot = { branch: "", leftOut: [], dropped: [], branches: [], generation, error: error instanceof Error ? error.message : String(error) };
+      }
       this.snapshotMs = Date.now() - began;
-    } catch (error) {
-      this.lastSnapshot = { branch: "", leftOut: [], dropped: [], branches: [], generation, error: error instanceof Error ? error.message : String(error) };
-    }
-    return this.lastSnapshot;
+      return this.lastSnapshot;
+    });
+    this.snapshotting = taken;
+    return taken;
   }
 
   /** The generation an apply started outside this class is building (the old path's `POST /apply`): flushes first. */
@@ -1214,7 +1223,7 @@ export class WorkspaceCore {
       // For the exporter: the snapshot of the tree as it is after a flush, with every branch the repository has.
       await this.workspace.flush();
       // `ok: false` with git's reason when it could not be taken: an export must not call missing work complete.
-      const taken = this.takeSnapshot();
+      const taken = await this.takeSnapshot();
       return { status: 200, reply: { where: this.where(), ok: !taken.error, ...taken } };
     }
     if (route === "/wait") {
