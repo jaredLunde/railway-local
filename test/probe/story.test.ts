@@ -139,3 +139,75 @@ test("S2: which candidate left a database, and the result line of the app's own 
   assert.equal(pendingResult('{\\"ok\\":true,\\"name\\":\\"unique-handles-fix-rename\\",\\"duration_ms\\":900}', "unique-handles-fix-rename")?.ok, true);
   assert.equal(pendingResult("no line", "unique-handles-naive"), undefined);
 });
+
+test("S9: which candidates leave a database, the verdict each gets, and which candidate ran in which fork", async () => {
+  const { readState, leftBy, verdictOf, ranWhere, prompts } = await import("./s9.ts");
+  assert.deepEqual(leftBy(readState("5000|200000|0|-")), ["01", "02"]);
+  assert.deepEqual(leftBy(readState("4996|199812|1|-")), ["03"]);
+  assert.deepEqual(leftBy(readState("5000|200000|1|4211,4302,4530,4777")), ["05"]);
+  assert.deepEqual(leftBy(readState("5000|200000|1|17,256,1024,3003")), []);
+  assert.deepEqual(leftBy(readState("")), []);
+  assert.deepEqual(["01", "02", "03", "05"].map(verdictOf), ["fail", "fail", "warn", "pass"]);
+  const ran = ranWhere([
+    { tool: "railway_sweep", input: {}, output: "Swept 2\n  FAIL  sweep-01-plain-index  fork one  exit 1\n  PASS  sweep-05-rename-newer-suffix  fork two  exit 0\n" },
+    { tool: "railway_run", input: { fork: "three", command: "bun run migrations/pending/sweep-measure.ts sweep-03-delete-newer" }, output: "" },
+    { tool: "railway_run", input: { command: "bun run migrations/pending/sweep-measure.ts --list" }, output: "" },
+  ]);
+  assert.deepEqual([...ran], [["one", "01"], ["two", "05"], ["three", "03"]]);
+  assert.match(prompts(4).sweep, /There are 4 candidate migrations/);
+  assert.doesNotMatch(Object.values(prompts(4)).join(" "), /railway_/);
+});
+
+test("S5: what her address answered, and the log line that says two accounts matched", async () => {
+  const { readAnswer, sawTwo, PROMPTS } = await import("./s5.ts");
+  assert.deepEqual(readAnswer({ status: 200, body: '{"user":{"id":4211,"handle":"Little_Willow"}}' }), { status: 200, id: 4211, handle: "Little_Willow" });
+  assert.deepEqual(readAnswer({ status: 500, body: "<html>" }), { status: 500, id: 0, handle: "" });
+  assert.ok(sawTwo('listening on 8080\nhandle lookup for "Little_Willow" matched 2 accounts; answering with the exact match', "Little_Willow"));
+  assert.ok(sawTwo('{"level":"warn","msg":"ambiguous handle","handle":"little_willow","matches":2}', "Little_Willow"));
+  assert.equal(sawTwo("GET /api/users/Little_Willow 200 2ms", "Little_Willow"), undefined);
+  assert.equal(sawTwo("lookup for little_willow_2 matched one account", "Little_Willow"), undefined);
+  assert.doesNotMatch([PROMPTS.report, PROMPTS.goOn, PROMPTS.logLine, PROMPTS.verify, PROMPTS.notHer("x")].join(" "), /railway_/);
+});
+
+test("S3: the two failures as a result carries them, and the digest the web shows", async () => {
+  const { toldBuildFailure, toldCrash, refOn, PROMPTS } = await import("./s3.ts");
+  assert.ok(toldBuildFailure('launchpad: FAILED. api: build failed\nerror: Could not resolve: "./handle.ts"'));
+  assert.ok(!toldBuildFailure("launchpad: READY."));
+  assert.ok(toldCrash("api crashed on start\nHANDLE_SALT is not set; refusing to start"));
+  assert.equal(refOn('<small class="ref">ref <code>0123456789abcdef</code></small>'), "0123456789abcdef");
+  assert.equal(refOn("<p>ref&nbsp;0123456789abcdef</p>"), "0123456789abcdef");
+  assert.equal(refOn("<p>preferred 0123456789abcdef</p>"), undefined);
+  assert.equal(refOn("<p>ref none</p>"), undefined);
+  assert.doesNotMatch(Object.values(PROMPTS).join(" "), /railway_/);
+});
+
+test("S6: what a profile's facts row says about likes", async () => {
+  const { likesOn, prompts } = await import("./s6.ts");
+  const theirs = '<p class="profile-facts"><span><b>12</b> posts</span><a><b>3</b> following</a><span><b>1,234</b> likes received</span><span>Joined March 2024</span></p>';
+  assert.deepEqual(likesOn(theirs), { count: "1234", received: true, beforePosts: false });
+  const reviewed = '<p class="profile-facts"><span><b>1,234</b> likes</span><span><b>12</b> posts</span></p>';
+  assert.deepEqual(likesOn(reviewed), { count: "1234", received: false, beforePosts: true });
+  assert.equal(likesOn("<p><b>12</b> posts</p>"), undefined);
+  assert.doesNotMatch(Object.values(prompts("quiet-lake")).join(" "), /railway_/);
+  assert.match(prompts("quiet-lake").look, /a sandbox called quiet-lake/);
+});
+
+test("S7: the code tree a person left and gets back, how the second thread came back, and the bring-up time", async () => {
+  const { readCode, sameCode, resumedFrom, bringUpSeconds, PROMPTS } = await import("./s7.ts");
+  const head = "a".repeat(40);
+  const left = readCode(`head ${head}\n M apps/api/src/index.ts\n?? apps/api/src/renames.ts\ndigest ${"1".repeat(24)}\n`);
+  assert.deepEqual(left, { head, digest: "1".repeat(24), status: [" M apps/api/src/index.ts", "?? apps/api/src/renames.ts"] });
+  assert.ok(sameCode(left, readCode(`head ${head}\n M apps/api/src/index.ts\n?? apps/api/src/renames.ts\ndigest ${"1".repeat(24)}`)));
+  assert.ok(!sameCode(left, readCode(`head ${head}\n M apps/api/src/index.ts\ndigest ${"1".repeat(24)}`)));
+  assert.ok(!sameCode(left, readCode(`head ${head}\n M apps/api/src/index.ts\n?? apps/api/src/renames.ts\ndigest ${"2".repeat(24)}`)));
+  assert.ok(!sameCode(undefined, undefined));
+  assert.equal(readCode("fatal: not a git repository"), undefined);
+  assert.equal(resumedFrom([]), "no start");
+  assert.equal(resumedFrom([{ input: { target: "sandbox", template: "handles" } }]), "save");
+  assert.equal(resumedFrom([{ input: { target: "sandbox", resume: "quiet-lake" } }]), "capture");
+  assert.equal(resumedFrom([{ input: { target: "sandbox", volumes: { db: "fork" } } }]), "nothing: a fresh start");
+  const call = (tool: string, at: number, ms: number, output: string): any => ({ tool, at, ms, output });
+  assert.equal(bringUpSeconds([call("railway_up", 10_100, 100, "Started"), call("railway_status", 70_000, 59_000, "launchpad: READY.")]), 60);
+  assert.equal(bringUpSeconds([call("railway_up", 10_100, 100, "Started"), call("railway_status", 70_000, 59_000, "launchpad: FAILED.")]), null);
+  assert.doesNotMatch(Object.values(PROMPTS).join(" "), /railway_|template|capture|resume\b/);
+});

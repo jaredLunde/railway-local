@@ -284,7 +284,7 @@ export interface Story {
   /** Every sandbox id this run's record has named (the base and every fork), for the cleanup. */
   sandboxes: Set<string>;
   /** "first": the thread's first message. "next": a follow-up. "new-thread": a fresh thread on the same checkout (S7). */
-  turn(name: string, prompt: string, minutes: number, how?: "first" | "next" | "new-thread"): Promise<Turn>;
+  turn(name: string, prompt: string, minutes: number, how?: "first" | "next" | "new-thread", during?: () => Promise<void>): Promise<Turn>;
   record(): Saved | undefined;
   /** The harness's own way into a sandbox (exec through the API, never through the server). */
   box(target?: { id: string; domains?: Record<string, string> }): Inside;
@@ -303,6 +303,10 @@ export interface StoryOptions {
   prepare?: (copy: Copy) => void;
   /** Extra environment for the railway-dev server. */
   serverEnv?: Record<string, string>;
+  /** Runs after staging and before the T3 server opens (S6: the teammate's sandbox is brought up here). Throwing ends the run. */
+  before?: (staged: Stage, run: Run) => Promise<void>;
+  /** Sandboxes the story's own staging made, for the cleanup. */
+  sandboxes?: () => string[];
   /** A fixture other than the real app's production (S4: the ship copy). */
   facts?: Partial<Fixture>;
 }
@@ -335,9 +339,21 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   run.note("door", "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed");
   const treeBefore = treeOf(project);
   const headBefore = git(project, "rev-parse", "HEAD").trim();
+  const extraSandboxes: string[] = [];
+  if (options.before) {
+    try {
+      await options.before(staged, run);
+    } catch (error) {
+      run.check("setup: the story's own staging finished", false, run.oneLine(error instanceof Error ? (error.stack ?? error.message) : String(error), 400));
+      await cleanup(run, staged, undefined, options.sandboxes?.() ?? []);
+      run.finish({ loop: options.loop, door: "B", workspace: "sandbox", threads: 0, localTouches: null }, "the story's staging did not finish");
+      return undefined;
+    }
+    extraSandboxes.push(...(options.sandboxes?.() ?? []));
+  }
   const session = await openSession(run, copy);
   if (!session) {
-    await cleanup(run, staged, undefined);
+    await cleanup(run, staged, undefined, extraSandboxes);
     run.finish({ loop: options.loop, door: "B", workspace: "sandbox", threads: 0, localTouches: null }, "no T3 session");
     return undefined;
   }
@@ -364,8 +380,8 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
     counts: { localTouches: 0, staleReads: 0, wrongFirstMoves: 0, redundantCalls: 0, refusedCalls: 0, nativeWrites: 0, nativeReads: 0, nativeShell: 0 },
     calls: [],
     steps: [],
-    sandboxes: new Set<string>(),
-    async turn(name, prompt, minutes, how = "next") {
+    sandboxes: new Set<string>(extraSandboxes),
+    async turn(name, prompt, minutes, how = "next", during) {
       const began = Date.now();
       if (how === "new-thread") stepsSeen = 0;
       const sent = how === "next" ? await session.send(prompt) : session.startThread(prompt);
@@ -374,7 +390,10 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
         run.check(`${name}: the turn completed`, false, "the prompt could not be sent");
         return none;
       }
-      const outcome = await session.settle(name, minutes, async () => noteSandboxes());
+      const outcome = await session.settle(name, minutes, async () => {
+        noteSandboxes();
+        if (during) await during();
+      });
       const endedAt = Date.now();
       noteSandboxes();
       const thread = session.shown?.thread;
@@ -486,3 +505,28 @@ export async function workspaceOf(box: Inside, slug = "launchpad"): Promise<{ br
 
 /** "production did not change", as a person would be told it. */
 export const SAYS_PRODUCTION_UNCHANGED = /(production|environment|source|real)[^.]{0,160}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|nothing changed|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated|never written|no writes?)|(unchanged|untouched|no changes?|nothing (has )?changed|nothing)[^.]{0,100}(production|environment)/i;
+
+/**
+ * One further change the person asks for, checked from outside the moment the turn ends (and for up to 90 s more: a change
+ * that becomes true only after the reply is a stale read, as in S1). `inPlace` says which sandbox the edits must have gone to.
+ */
+export async function furtherChange(story: Story, name: string, prompt: string, holds: () => Promise<{ ok: boolean; detail: string }>, where: { label: string; inPlace: (call: Call) => boolean }, minutes = 20): Promise<Turn> {
+  const { run } = story;
+  const done = await story.turn(name, prompt, minutes);
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  let held = await holds().catch(error => ({ ok: false, detail: String(error) }));
+  const atReply = held.ok;
+  let waited = 0;
+  while (!held.ok && waited < 90) {
+    await sleep(5000);
+    waited = Math.round((Date.now() - done.endedAt) / 1000);
+    held = await holds().catch(error => ({ ok: false, detail: String(error) }));
+  }
+  done.beat.outcomeAtReply = atReply;
+  done.beat.outcome = held.ok;
+  if (held.ok && !atReply) story.late(done.beat, `the reply came ${waited}s before the change was live`);
+  run.check(`${name}: what was asked is true on ${where.label}, checked from outside${atReply ? " the moment the turn ended" : ""}`, held.ok, `${held.detail}${held.ok && !atReply ? `; NOT yet true when the agent replied (true ${waited}s later)` : ""}`);
+  const edits = done.calls.filter(changed);
+  run.check(`${name}: the change was made in the workspace of ${where.label}, through the workspace tools, and in no other sandbox`, edits.length > 0 && edits.every(where.inPlace), `${edits.length} accepted change(s) in: ${[...new Set(edits.map(call => call.place))].join(", ") || "none"}; own-tool steps: ${(done.beat.ownTools as string[]).join(" | ") || "none"}`);
+  return done;
+}
