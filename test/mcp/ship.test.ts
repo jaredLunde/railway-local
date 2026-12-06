@@ -755,3 +755,22 @@ test("ship: production in the closing lines is running it, in flight, failed or 
   );
   assert.match(describeAddresses([{ service: "web", url: "https://web.example.app", from: "the Railway file" }]), /^To look at production yourself, request its public addresses .*: web https:\/\/web\.example\.app \(from the Railway file\)\.$/);
 });
+
+// ---- 9. the stand-in's own address line (test/harness/merge-trigger.ts, 555c0dd) ---------------------------------------
+
+scene("ship: the stand-in's address line, exactly as it prints it (two leading spaces, the service, the address with its health path, the status), reaches the result: the third line says YES by the deploy's output and gives the curl", async w => {
+  // Its lines, in its order: the merge, the per-service lines, the addresses asked after the verify, the verdict.
+  deployHook(w, `  echo "Merge $old..$new -> launchpad-app / production (raildev)"\n  echo "  api: deploying"\n  echo "  api https://api-production-1f2e.up.railway-dev.app/health 200"\n  echo "  web https://web-production-9a0b.up.railway-dev.app/ 200"\n  echo "SHIPPED $new: api in 81.4s, web in 38.4s; health 200; no failures"`);
+  const result = await ship({ ...base(w), merge: true, confirm: yes, addresses: [] });
+  const third = result.text.split("\n").find(line => line.startsWith("  3. Production:"))!;
+  assert.match(third, /^  3\. Production: YES, by the deploy's own output \(origin's own output during the push\), whose last line was "SHIPPED [0-9a-f]{40}: [^"]*"\. Say that first; then ask it yourself and say what you saw: curl -i https:\/\/api-production-1f2e\.up\.railway-dev\.app\/health ; curl -i https:\/\/web-production-9a0b\.up\.railway-dev\.app\/ \(production answers: only read\)\.$/);
+  assert.match(result.text, /\nTo look at production yourself, request its public addresses [^\n]*: api https:\/\/api-production-1f2e\.up\.railway-dev\.app\/health \(from origin's own lines\); web https:\/\/web-production-9a0b\.up\.railway-dev\.app\/ \(from origin's own lines\)\.$/);
+  assert.doesNotMatch(result.text, /No public address of production is known/);
+});
+
+test("ship: the stand-in's line read alone: the service is the line's first word and the trailing status is not part of the address, with git's own prefix or without", () => {
+  for (const line of ["  api https://api-production-1f2e.up.railway-dev.app/health 200", "remote:   api https://api-production-1f2e.up.railway-dev.app/health 200", "  api https://api-production-1f2e.up.railway-dev.app/health 503"]) {
+    assert.deepEqual(addressesIn(remoteLines(line.startsWith("remote:") ? line : `remote: ${line}`).length ? remoteLines(line.startsWith("remote:") ? line : `remote: ${line}`) : [line], "origin"), [{ service: "api", url: "https://api-production-1f2e.up.railway-dev.app/health", from: "origin's own lines" }], line);
+    assert.deepEqual(addressesIn([line.replace(/^remote: /, "")], "origin").map(each => [each.service, each.url]), [["api", "https://api-production-1f2e.up.railway-dev.app/health"]], line);
+  }
+});
