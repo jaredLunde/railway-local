@@ -427,7 +427,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   const project = copy.project;
   mkdirSync(join(project, ".claude"), { recursive: true });
   // The product's own server in workspace mode; the permissions are the S1 harness's own (Edit and Write allowed, nothing blocked).
-  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: options.serverEnvExact ? { RAILWAY_MCP_TRACE: copy.trace, ...options.serverEnvExact } : { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(process.env.STORY_AUTO_TEMPLATE === "off" ? { RLOCAL_AUTO_TEMPLATE: "off" } : {}), ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
+  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: options.serverEnvExact ? { RAILWAY_MCP_TRACE: copy.trace, ...options.serverEnvExact } : { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(process.env.STORY_AUTO_TEMPLATE === "off" ? { RLOCAL_AUTO_TEMPLATE: "off" } : {}), RLOCAL_TIMING_FILE: join(copy.project, "..", "rlocal-timing.jsonl"), ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
   run.note("door", "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed");
   // Decision auto-template-on (trees at f194ed8 or later): the client's default applies; STORY_AUTO_TEMPLATE=off turns it off.
@@ -479,6 +479,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   };
   let rawSeen = 0;
   let stepsSeen = 0;
+  const paceSeen = new Map<string, { ts: number; at: string; ms: number; cpuMs: number }[]>();
   const noteSandboxes = (): void => {
     const saved = recordOf(project);
     if (!saved?.id) return;
@@ -539,6 +540,18 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       // The daemon's own witness (its router's counters, /state.router), read at the end of the turn: a request answered by an
       // older generation than was already raised (stale; a stale read), or let through unheld while one was pending (a fact). The growth since
       // the last reading is this turn's.
+      // The pace marks of every up in the sandbox so far (decision host-pace): a fixed computation the client times at each
+      // up's start and end, about 22 ms on a healthy small sandbox. Read from the sandbox's own marks file; best effort.
+      try {
+        const saved = recordOf(project);
+        if (saved?.id) {
+          const got = await Promise.race([inside(project, { id: saved.id, domains: saved.domains ?? {} } as Parameters<typeof inside>[1], facts).sh("grep -h '\"up:pace\"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -60", 20_000), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 25_000))]);
+          const marks = (got?.output ?? "").split("\n").flatMap(line => { try { const mark = JSON.parse(line) as { ts: number; at: string; ms: number; cpuMs: number }; return mark.ms !== undefined ? [{ ts: mark.ts, at: mark.at, ms: Math.round(mark.ms * 10) / 10, cpuMs: Math.round(mark.cpuMs * 10) / 10 }] : []; } catch { return []; } });
+          if (marks.length) paceSeen.set(saved.id.slice(0, 8), marks);
+        }
+      } catch {
+        // The report says none were read.
+      }
       let unheldThisTurn: number | null = null;
       const routerNow = await routerOf().catch(() => undefined);
       if (routerNow) {
@@ -617,6 +630,15 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const editTimes = story.beats.flatMap(beat => (beat.editsToVerified as Measures["editsToVerified"]).map(entry => entry.seconds)).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
       run.numbers = {
         ...run.numbers,
+        // Pace (decision host-pace): a run is "host slow", and its times are not to be compared, when a pace mark is over
+        // 1.5 times a healthy one (22 ms) or a turn saw heavy swapping here (over 1,000 pages a second in or out: this harness's line).
+        pace: (() => {
+          const marks = Object.fromEntries(paceSeen);
+          const worst = Math.max(0, ...[...paceSeen.values()].flat().map(mark => mark.ms));
+          const swaps = story.beats.map(beat => beat.hostSwap as { swapinsPerSecond?: number; swapoutsPerSecond?: number } | undefined);
+          const heavy = swaps.some(swap => (swap?.swapinsPerSecond ?? 0) > 1000 || (swap?.swapoutsPerSecond ?? 0) > 1000);
+          return { healthyMs: 22, worstMs: paceSeen.size ? worst : null, marks: paceSeen.size ? marks : "none read (the base sandbox's marks file held no up:pace line, or it was gone at each turn's end)", heavySwapping: heavy, hostSlow: worst > 33 || heavy };
+        })(),
         // This machine's paging over the whole run and over each turn (decision host-pace; the turns' own are in each beat).
         hostSwap: { run: swapDelta(swapAtStart, hostSwap()), turns: Object.fromEntries(story.beats.map(beat => [String(beat.turn), beat.hostSwap])) },
         loadAtEnd: { loadAverage: loadavg().map(value => Math.round(value * 100) / 100), at: new Date().toISOString() },
