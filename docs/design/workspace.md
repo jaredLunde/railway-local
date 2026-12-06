@@ -5,7 +5,10 @@ Status: v12, proposed 2026-12-06. Replaces v11.
 **What changed in v12.** v12 answers the review of v11 (`docs/design/workspace-review.md`,
 "Review of v11 (round 11)": 0 blocker, 1 major, 11 minor, s1 to s11), carries one decision made
 on that review (`docs/decisions.md`, edit-hash-required, commit `d9dd595`), and writes down what
-door A's owner measured live in gates 2 to 5c, with one decision of the coordinator's on it.
+door A's owner measured live in gates 2 to 6a2, with one decision on it (`docs/decisions.md`,
+`fork-open-for-host`, commit `02097c6`). Amended once after acceptance and before its review,
+without a new version number: the evidence is cited as committed (`33ff39b`), 6.6 step 2 says
+how the settle is now understood, and 6.7 gains items 8 and 9.
 
 - **The major: an edit of a file that exists must carry its hash, for every caller** (decided;
   being built by the daemon's and the hosted tools' owners; **not built at the commits this
@@ -192,12 +195,14 @@ facts are not mistaken for the earlier writer's:
   ("sandbox workspace tools keep a returning user's sandbox alive"), which is in the hosted-tools
   owner's worktree, on no branch, and not what raildev runs; its diff and its test titles.
   Nothing was run.
-- `[measured-D]`: measured live on raildev on 2026-12-06 by door A's owner, in gates 2 to 5c
+- `[measured-D]`: measured live on raildev on 2026-12-06 by door A's owner, in gates 2 to 6a2
   (one base sandbox, `launchpad-69e6`, and one fork of it; rlocal at `26f5844` with uncommitted
-  changes; T3 Code's server 0.1.13; the model Sonnet 5.5). The writer read the evidence,
-  `test/door-a/runs/gate/gate-2.json` to `gate-5c.json`, which is uncommitted, and re-ran
-  nothing. One run of each. Where a figure was given to the writer and is not in those files, the
-  sentence says so and is marked `[reported]`.
+  changes, listed in each gate file's `run.gitStatusAtUp`; T3 Code's server 0.1.13; the model
+  Sonnet 5.5). The writer read the evidence, `test/door-a/runs/gate/` as committed at `33ff39b`
+  (`gate-2.json` to `gate-6a.json`, `gate-2.addendum.json`, `gate-5.fork-rerun.txt`) and, for
+  gate 6a2, the copy in the working tree (6.7, item 9, says why), and re-ran nothing. One run
+  of each. Where a figure was given to the writer and is in none of those files, the sentence
+  says so and is marked `[reported]`.
 - `[unknown]`: the writer of v6 to v12 looked and could not establish it. Each carries a rule or is listed
   in 16.7.
 
@@ -1430,15 +1435,28 @@ every later tool call without a name acts there. Nothing else changes.
    saved nothing (6.7, item 3) `[measured-D]`. How T3 takes a regenerated identity is no longer
    unverified: with the carried file deleted before its server starts, T3's server gives itself
    a new one and the app lists both `[measured-D]`.
-   **Decided** (the coordinator's, for this revision; to be recorded in `docs/decisions.md`):
+   **Decided** (`docs/decisions.md`, `fork-open-for-host`, commit `02097c6`):
    **opening a fork for the host does two things before the host's server starts there: it
    removes the carried environment identity, and it settles every run the copied state still
    marks as in flight, so that no turn ever runs in a fork unasked.** Why the second: a fork
    taken while a turn is in flight carries that run marked running, and T3's server, started on
    the fork, cancels it and starts a continuation of it by itself; the agent's turn ran again in
    the fork with nobody asking (6.7, item 4). "Settles" means that when the server starts it
-   finds no run to continue; how that is done against T3's state (which rows, or which of T3's
-   own commands) is to be established by whoever builds it and is `[unknown]` here. **Not
+   finds no run to continue. **How, as now understood** `[reported]` (read in T3 0.1.13's
+   bundle by door A's owner, given to the writer through the coordinator; the writer did not
+   read the bundle; **not yet proven by a run**): at startup T3 itself cancels every run still
+   active, and starts a continuation only when its server setting
+   `continueThreadsAfterServerUpdate` is true (default true; `userdata/settings.json`). So the
+   settle is two writes on the fork before the server starts: set that key false, and delete
+   `environment-id`. The cancelling is T3's own; nothing of ours edits its run rows. **Carried
+   is told from own by a mark the opener keeps** beside T3's state, naming the sandbox name the
+   identity was minted for (the seed record's `name`, `seed.json`): an identity whose mark
+   names another sandbox, or that has no mark, is carried; the opener settles, lets the server
+   mint a new one, and writes the mark. Open in this: the setting is the server's and stays
+   false on the fork afterwards unless something sets it back, so the fork loses T3's own
+   continuation after a real server update until then; whether the opener restores it once
+   the server is up is not decided. The proof is a fresh fork taken mid-turn and opened
+   (W24). **Not
    built. Until it is, this is a stated hazard**: opening a fork whose base had a turn in flight
    at the fork can run that turn again in the fork, on the fork's code and the fork's data.
 3. `railway_open <fork>` runs: the fork appears in the host as a new environment. The host's
@@ -1472,15 +1490,16 @@ Since the gates of 6.7, opening a fork as its own environment has been done once
 harness (the identity removed, the app listing both); it stays "not offered" in the tool until
 the decision of step 2 is built, because an open without it can run a turn unasked.
 
-### 6.7 Door A, as measured (gates 2 to 5c)
+### 6.7 Door A, as measured (gates 2 to 6a2)
 
 Measured live on raildev by door A's owner on 2026-12-06 `[measured-D]`: one base sandbox
 (medium, `launchpad-69e6`), one fork of it (`try-1`), T3 Code's server 0.1.13 in the sandbox,
 the desktop app on the owner's machine, the model Sonnet 5.5, rlocal at `26f5844` plus
 uncommitted changes. One run of each gate. The evidence is
 `test/door-a/runs/gate/gate-2.json`, `gate-3.json`, `gate-4.json`, `gate-5.json`,
-`gate-5b.json`, `gate-5c.json`, which the writer read and which are not committed; the harness
-that made them is `test/door-a/`, in the working tree. Times are the harness's own and are
+`gate-5b.json`, `gate-5c.json`, `gate-6a.json`, `gate-6a2.json`, with `gate-2.addendum.json`
+and `gate-5.fork-rerun.txt`, which the writer read, committed at `33ff39b` (one exception:
+item 9); the harness that made them is `test/door-a/`. Times are the harness's own and are
 "under load" by its word.
 
 1. **A real turn inside the sandbox, through T3's server, with the agent's own tools.** A thread
@@ -1491,9 +1510,13 @@ that made them is `test/door-a/`, in the working tree. Times are the harness's o
    native write (generation 1 to 2, applied 2); the public address answered 200 from outside
    with `X-Rlocal-Generation: 2` and the new field. **No tool of ours was in the write path**:
    this is core rule 2 (the core learns of every change from its watcher, not from a door), run.
-   From the agent's own Edit to the daemon having applied the generation: 36.7 s `[reported]`
-   (given to the writer; the gate's file records the generations and the 90 s, not this
-   interval).
+   From the agent's own Edit to the daemon having applied the generation: 36.7 s
+   `[measured-D]` (`test/door-a/runs/gate/gate-2.addendum.json`: the Edit at 02:06:25.413Z,
+   the `updated_at` of the agent's file-change item in T3's own state in the sandbox; applied
+   at 02:07:02.091Z, the modification time of the daemon's `applied.json`; both read after the
+   turn, on the sandbox's clock; the turn was not run again for the number). One reading. It
+   is an interval between two records, not a timed apply: what the daemon spent inside it is
+   not broken down.
 2. **The agent inside forked from inside, through the relay.** With no tool named in the prompt
    it called `railway_status`, `railway_fork`, `railway_status`, `railway_run`,
    `railway_check`; the inside skill was served and read; `railway_status` from inside began
@@ -1519,8 +1542,13 @@ that made them is `test/door-a/`, in the working tree. Times are the harness's o
 4. **A fork taken while a turn is in flight runs that turn again, unasked.** The fork's copied
    state carries the run marked running. T3's server, started on the fork, cancels it and starts
    a `restart-continuation` run by itself: the agent's turn ran again, in the fork, with nobody
-   asking `[reported]` (given to the writer by the coordinator as measured by door A's owner;
-   it is not in the six files named above, which the writer read). This is the finding 6.6 step
+   asking `[measured-D]` (`test/door-a/runs/gate/gate-5.fork-rerun.txt`: the fork's own T3
+   state, read on the fork. Three runs: gate 2's, carried complete; gate 3's, requested
+   02:10:21Z, carried running, marked cancelled at 02:21:42.112Z with a `server-recovery`
+   notice when the server first started on the fork; and a third, 02:21:47.421Z to
+   02:23:58.955Z, whose first item is a `restart-continuation` message. The file is the
+   command output saved from the session that ran the queries; the fork was destroyed at
+   02:34Z, so the rows cannot be read again). This is the finding 6.6 step
    2's decision answers. It is also a correction to 5.1's "a door-A agent writing files while
    its own sandbox is forked is not stopped. The fork's result lists files that changed during
    the capture": true, and not the whole of it, because the fork also holds the agent's turn
@@ -1544,6 +1572,31 @@ that made them is `test/door-a/`, in the working tree. Times are the harness's o
    ends it when the last run ends. **It is a stand-in for the host's server saying so itself**:
    it reads a private schema of one version of one host, and breaks when that changes. It is in
    `test/`, not in the product. 16.7 lists the capability it stands in for.
+
+8. **With the door shut and no client attached, a turn carries on and the daemon builds it**
+   (gate 6a, `test/door-a/runs/gate/gate-6a.json`, 7 of 7 checks) `[measured-D]`. A turn was
+   started in gate 2's thread; while it was in flight the door process on the user's machine
+   was signalled and exited, and its forward no longer answered. The turn completed in the
+   sandbox 122 s after the door exited; the edit it made after the door was gone was in the
+   workspace; the daemon saw it with no client attached (generation 2 to 3, applied 3); the
+   public address answered 200 with generation 3. Meanwhile the app showed the environment as
+   "Reconnecting…" (its Connections page, as the gate saved it). This is door A's claim that
+   a turn does not need the user's machine, run once, for about two minutes. It is not W17
+   (b): the gate records no idle timeout, so it says nothing of the reaper.
+9. **Reopening the door reuses the server, and the app reconnects by itself, slowly** (gate
+   6a2, `gate-6a2.json`, 4 of 4 checks) `[measured-D]`. Starting the door again on the same
+   local port took 36.9 s by the door's own clock (prepare 20.1 s, agent settings 2.3 s, host
+   3.5 s, project 4.3 s, forward 2.5 s, pairing 4.2 s) with the server in the sandbox still
+   running, so nothing was installed or started. With no new link and no click the app
+   connected to that server again and showed the same thread with the reply of the turn that
+   had finished while the door was shut. **The wait is T3's own backoff, and it grows with how
+   long the door was shut**: by the app's own trace its attempts came 3 s, 7 s, 9 s, 27 s,
+   54 s, 68 s and then 153 s apart; the forward answered again at 02:32:58Z and the attempt
+   that connected was at 02:35:16Z, 2 min 18 s later. Nothing of ours shortens it; a user who wants it now has no button from us.
+   **About the file**: the copy committed at `33ff39b` is the first reading, taken 5 s after
+   the door reported open, before the app had reconnected, and records 2 of 4; the reading
+   described here, with the app's trace, is the copy in the working tree, not committed when
+   the writer read it.
 
 What these do not show: any size but medium; any provider but Claude; the pairing link on a
 clean machine; T3's diff and terminal views; a second run of anything.
