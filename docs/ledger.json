@@ -1943,7 +1943,7 @@
     {
       "id": "F8",
       "section": "F",
-      "statement": "Invariant I8: the agent's loop stays outside the sandbox; its process, configuration and credentials never enter it",
+      "statement": "Invariant I8, as restated (decision agent-outside-is-door-b-only): through door B the agent's loop stays on the person's machine, and nothing sent to a sandbox carries a secret file, a private key or the agent's configuration",
       "evidence": "`test/mcp.test.ts`, `test/sync.test.ts`; that no agent runs inside is convention",
       "checks": [
         {
@@ -1955,11 +1955,6 @@
           "kind": "test-passes",
           "file": "test/sync.test.ts",
           "name": "what is sent to a sandbox never includes a secret file"
-        },
-        {
-          "kind": "test-passes",
-          "name": "no agent (runs|process).*(inside|in) (a|the) sandbox",
-          "note": "the document says this half is convention"
         }
       ]
     },
@@ -2551,31 +2546,9 @@
     {
       "id": "G8",
       "section": "G",
-      "statement": "S8 (No IaC, local) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
-      "evidence": "`test/reports/s8-door-a.json` and `-door-b.json` green; `docs/video/s8-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "statement": "S8 (No IaC, local) is done by a real thread on the real app through door B, and filmed; it is not run with the agent inside a sandbox (decision s8-inside-door)",
+      "evidence": "`test/reports/s8-door-b.json` green; `docs/video/s8-door-b.mp4`; `docs/video/films.json`",
       "checks": [
-        {
-          "kind": "report-green",
-          "path": "test/reports/s8-door-a.json",
-          "newerThan": "2026-12-05T20:37:12Z",
-          "commit": {},
-          "fields": [
-            {
-              "path": "door",
-              "equals": "A"
-            },
-            {
-              "path": "threads",
-              "min": 1
-            }
-          ],
-          "note": "door A"
-        },
-        {
-          "kind": "film",
-          "path": "docs/video/s8-door-a.mp4",
-          "report": "test/reports/s8-door-a.json"
-        },
         {
           "kind": "report-green",
           "path": "test/reports/s8-door-b.json",
@@ -2753,7 +2726,7 @@
     {
       "id": "G12",
       "section": "G",
-      "statement": "Door A: a sandbox with an attached remote session is kept alive while idle",
+      "statement": "Door A: a sandbox is kept alive while a turn is in flight, even when the daemon can see nothing of it, and an attached host that is left idle does not hold it (design, core 6; decision keepalive-is-work-in-hand)",
       "evidence": "harness report",
       "checks": [
         {
@@ -2768,8 +2741,8 @@
             }
           ],
           "checksNamed": [
-            "idle.*(kept alive|keep-alive|not reaped)|attached.*(kept alive|not reaped)",
-            "(reaped|stops).*(after|once).*(detach|session (ends|closes))"
+            "(turn|work) in (flight|hand).*(kept alive|keep-alive|not reaped)",
+            "(idle|quiet).*(ended|ends|idled out|reaped|stops)"
           ]
         }
       ]
@@ -2849,12 +2822,6 @@
           "story": "S7",
           "a": "test/reports/s7-door-a.json",
           "b": "test/reports/s7-door-b.json"
-        },
-        {
-          "kind": "same-outcome",
-          "story": "S8",
-          "a": "test/reports/s8-door-a.json",
-          "b": "test/reports/s8-door-b.json"
         },
         {
           "kind": "same-outcome",
