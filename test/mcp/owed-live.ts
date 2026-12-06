@@ -175,13 +175,16 @@ try {
     run.check("fork: the fork this call made is named in its result", /t-1/.test(forked.said), forked.said.split("\n").find(line => line.includes("t-1"))?.slice(0, 300) ?? "(not named)");
 
     // ---- 3. railway_sweep (90eadb8, 3712895) ------------------------------------------------------------------------------
+    // Each candidate reports a time as its last line, so the comparison has a best one to offer to keep.
+    const CANDIDATES = { plain: `echo '{"ok":true,"migrate_ms":120}'`, slow: `sleep 2; echo '{"ok":true,"migrate_ms":2300}'` };
     const forksBefore = (recordOf(home.project)?.forks ?? []).map(fork => fork.label);
-    await call("sweep: a measure that does not run in the base makes no fork and runs nothing, and says so", "railway_sweep", { service: "api", candidates: { plain: "true", slow: "sleep 2" }, measure: "echo this measure fails >&2; exit 3", question: "Which way keeps the rows?" }, /NO FORK WAS MADE and no candidate was run\. The measure command was tried once first, in the base[\s\S]*exit 3/);
+    await call("sweep: a measure that does not run in the base makes no fork and runs nothing, and says so", "railway_sweep", { service: "api", candidates: CANDIDATES, measure: "echo this measure fails >&2; exit 3", question: "Which way keeps the rows?" }, /NO FORK WAS MADE and no candidate was run\. The measure command was tried once first, in the base[\s\S]*exit 3/);
     run.check("sweep: after the refused sweep the checkout has the forks it had", JSON.stringify((recordOf(home.project)?.forks ?? []).map(fork => fork.label)) === JSON.stringify(forksBefore), `${forksBefore.join(", ")} before; ${(recordOf(home.project)?.forks ?? []).map(fork => fork.label).join(", ")} after`);
-    sweepArgs = { service: "api", candidates: { plain: "true", slow: "sleep 2" }, measure: "echo rows 3", question: "Which way keeps the rows?" };
+    sweepArgs = { service: "api", candidates: CANDIDATES, measure: "echo rows 3", question: "Which way keeps the rows?" };
     comparison = await call("sweep: one call reuses the unused fork, makes the one it lacks, runs both candidates and names every fork", "railway_sweep", sweepArgs, /Forks: [^\n]*t-1 reused[^\n]*made by this call[\s\S]*|Forks: [^\n]*made by this call[^\n]*t-1 reused/);
     run.check("sweep: both candidates passed, each in its own fork", /PASS +plain +fork \S+[\s\S]*PASS +slow +fork \S+|PASS +slow +fork \S+[\s\S]*PASS +plain +fork \S+/.test(comparison.said), comparison.said.split("\n").filter(line => /^\s*(PASS|FAIL|Not run)/.test(line)).join(" | ").slice(0, 500) || "(no rows)");
-    run.check("sweep: the fork this call made is named with its sandbox", /Forks this call made: [^\n]*\(sandbox [0-9a-f]{8}\) given a candidate/.test(comparison.said), comparison.said.split("\n").find(line => line.startsWith("Forks this call made"))?.slice(0, 400) ?? "(no such line)");
+    const madeLabel = /Forks: [^\n]*?(\S+) made by this call/.exec(comparison.said)?.[1] ?? "";
+    run.check("sweep: the fork this call made is named in the result by the label it has on the checkout's record", Boolean(madeLabel) && (recordOf(home.project)?.forks ?? []).some(fork => fork.label === madeLabel) && new RegExp(`fork ${madeLabel}\\b`).test(comparison.said), `made: ${madeLabel || "(not named)"}; on record: ${(recordOf(home.project)?.forks ?? []).map(fork => `${fork.label} (${fork.id.slice(0, 8)})`).join(", ")}`);
 
     // ---- 4. railway_check (d42da5d) ---------------------------------------------------------------------------------------
     const checked = await call("check: railway_check is run by the sandbox's own daemon, and says so", "railway_check", { fork: "base" }, /Every probe was RUN NOW by the sandbox's own daemon at generation \d+,/);
