@@ -235,17 +235,22 @@ window.addEventListener("message", event => {
       const file = join(EVIDENCE, "keep-host.html");
       writeFileSync(file, page);
       const browser = await Browser.launch(chrome, { width: 700, height: 1000 });
-      const carried: Array<{ name: string; arguments: Record<string, unknown>; ms: number; isError: boolean; said: string }> = [];
+      const carried: Array<{ name: string; arguments: Record<string, unknown>; ms: number; isError: boolean; said: string; answered: string }> = [];
       let pumping = true;
       const pump = (async () => {
         while (pumping) {
           const pending = JSON.parse(await browser.evaluate<string>("JSON.stringify((window.__calls || []).splice(0))").catch(() => "[]")) as Array<{ id: unknown; params: { name: string; arguments?: Record<string, unknown> } }>;
+          // Each call is answered when it ends, beside the others, as a host does: the frame's own poll is not held behind a keep.
           for (const asked of pending) {
             const began = Date.now();
-            const result = (await server.callTool(asked.params.name, asked.params.arguments ?? {}).catch(error => ({ content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true }))) as { content: Array<{ text: string }>; isError?: boolean };
-            track();
-            carried.push({ name: asked.params.name, arguments: asked.params.arguments ?? {}, ms: Date.now() - began, isError: result.isError === true, said: words(result) });
-            await browser.evaluate(`window.__answer(${JSON.stringify(asked.id)}, ${embed(result)})`).catch(() => {});
+            const entry = { name: asked.params.name, arguments: asked.params.arguments ?? {}, ms: -1, isError: false, said: "", answered: "" };
+            carried.push(entry);
+            void server.callTool(asked.params.name, asked.params.arguments ?? {}).catch(error => ({ content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true })).then(async given => {
+              const result = given as { content: Array<{ text: string }>; isError?: boolean };
+              track();
+              Object.assign(entry, { ms: Date.now() - began, isError: result.isError === true, said: words(result) });
+              entry.answered = await browser.evaluate(`(window.__answer(${JSON.stringify(asked.id)}, ${embed(result)}), "given to the frame")`).then(String, error => `NOT given to the frame: ${String(error).slice(0, 200)}`);
+            });
           }
           await sleep(200);
         }
@@ -287,12 +292,12 @@ window.addEventListener("message", event => {
           await picture("keep-4-kept-before-the-refresh.png");
           writeFileSync(join(EVIDENCE, "keep-4-kept-before-the-refresh.txt"), after.text);
           // The frame then asks for the picture again (its own refresh): what it shows once that has answered is what the person is left with.
-          for (let waited = 0; waited < 60_000 && !(carried.length > 1 && (await shown()).refresh); waited += 500) await sleep(500);
-          await sleep(1500);
+          for (let waited = 0; waited < 60_000 && !(carried.length > 1 && carried.every(entry => entry.answered) && (await shown()).refresh); waited += 500) await sleep(500);
+          await sleep(6000);
           after = await shown();
           await picture("keep-5-after-the-refresh.png");
           writeFileSync(join(EVIDENCE, "keep-5-after-the-refresh.txt"), after.text);
-          const asked = carried.slice(1).map(entry => `${entry.name} ${JSON.stringify(Object.fromEntries(Object.entries(entry.arguments).filter(([key]) => key !== "cwd")))} ${entry.ms} ms${entry.isError ? " (error)" : ""}`);
+          const asked = carried.filter(entry => entry.name !== "railway_down").map(entry => `${entry.name} ${JSON.stringify(Object.fromEntries(Object.entries(entry.arguments).filter(([key]) => key !== "cwd")))} ${entry.ms} ms${entry.isError ? " (error)" : ""}, ${entry.answered || "not answered yet"}`);
           run.check("keep: after the keep the frame asks for the picture again, and what it then shows names the kept fork, says the other is deleted and offers no Keep", carried.length > 1 && after.refresh === "ok" && !after.button && /[Kk]ept/.test(after.text) && /deleted/i.test(after.text), `the frame asked: ${asked.join("; ") || "nothing"}; refresh "${after.refresh}"; button ${after.button ? `"${after.button.text}"${after.button.disabled ? " (disabled)" : ""}` : "none"}; frame: ${run.oneLine(after.text, 600)}`);
           const down = carried.find(entry => entry.name === "railway_down");
           run.numbers.keepPress = { label, down: down ? { arguments: down.arguments, ms: down.ms, isError: down.isError } : null, carried: carried.map(entry => `${entry.name} ${entry.ms} ms${entry.isError ? " (error)" : ""}`), hostSaw: await browser.evaluate<string[]>("window.__seen") };
