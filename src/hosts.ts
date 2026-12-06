@@ -10,7 +10,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -269,6 +269,160 @@ function mergeStash(older: unknown, newer: unknown): unknown {
   return { existed: was.existed ?? now.existed, server: was.server ?? now.server, overrides: { ...now.overrides, ...was.overrides } };
 }
 
+/** How long the SQLite checks of a home may take, all together, before they are given up and the files left as they are. */
+export const HOME_CHECK_MS = 20_000;
+
+const SQLITE_CHECK = [
+  'const { DatabaseSync } = require("node:sqlite"); const out = {};',
+  "for (const file of process.argv.slice(1)) {",
+  // Opened for writing, with its -wal and -shm beside it: SQLite's own recovery runs before the check reads a page.
+  '  try { const db = new DatabaseSync(file); const rows = db.prepare("PRAGMA integrity_check").all(); db.close(); const first = String(Object.values(rows[0] ?? {})[0] ?? "no answer"); out[file] = rows.length === 1 && first === "ok" ? "ok" : first.slice(0, 160); }',
+  '  catch (error) { out[file] = `cannot be opened (${String(error && error.message).slice(0, 160)})`; }',
+  "}",
+  "console.log(JSON.stringify(out));",
+].join("\n");
+
+/** SQLite's own integrity check of each database, in a process of its own so that it is bounded in time. `undefined` for a file: not checked (no sqlite here, or the time ran out). */
+export function sqliteIntegrity(files: string[], limitMs = HOME_CHECK_MS): Record<string, string | undefined> {
+  if (files.length === 0) return {};
+  const ran = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", SQLITE_CHECK, ...files], { encoding: "utf8", timeout: limitMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    return JSON.parse((ran.stdout ?? "").trim().split("\n").pop() ?? "") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+/** Moves a file aside under a dated name, with whatever stands beside it under `suffixes`. Returns the new name of the file. */
+function setAside(file: string, stamp: string, suffixes: string[] = []): string {
+  const aside = `${file}.damaged-${stamp}`;
+  renameSync(file, aside);
+  for (const suffix of suffixes) {
+    try {
+      renameSync(`${file}${suffix}`, `${aside}${suffix}`);
+    } catch {}
+  }
+  return aside;
+}
+
+const parses = (file: string): boolean => {
+  try {
+    JSON.parse(readFileSync(file, "utf8"));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** `.jsonl` files under a directory: at most `most`, no deeper than eight levels, no symlink followed. */
+function jsonlFiles(directory: string, most: number, depth = 0, found: string[] = []): string[] {
+  let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }> = [];
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {}
+  for (const entry of entries) {
+    if (found.length >= most) break;
+    const path = join(directory, entry.name);
+    if (entry.isDirectory() && depth < 8) jsonlFiles(path, most, depth + 1, found);
+    else if (entry.isFile() && entry.name.endsWith(".jsonl")) found.push(path);
+  }
+  return found;
+}
+
+/** A `.jsonl` whose last line was cut (no newline after it, and it is not JSON): the cut line is removed. True when it was. */
+export function trimCutLine(file: string): boolean {
+  const WINDOW = 1024 * 1024;
+  const size = statSync(file).size;
+  if (size === 0) return false;
+  const handle = openSync(file, "r+");
+  try {
+    const length = Math.min(size, WINDOW);
+    const tail = Buffer.alloc(length);
+    readSync(handle, tail, 0, length, size - length);
+    if (tail[length - 1] === 0x0a) return false;
+    const newline = tail.lastIndexOf(0x0a);
+    // A last line longer than the window is not judged.
+    if (newline < 0 && size > length) return false;
+    const last = tail.subarray(newline + 1).toString("utf8");
+    try {
+      JSON.parse(last);
+      return false;
+    } catch {}
+    ftruncateSync(handle, size - (length - (newline + 1)));
+    return true;
+  } finally {
+    closeSync(handle);
+  }
+}
+
+/**
+ * The start-side checks of a home's live-written state (the save's manifest names the places as `checked-at-start`:
+ * `.t3`, `.claude`, `.claude.json`, `.cache`). A save cannot make these still: a host and an agent write them all the
+ * time, so a copy may hold one caught mid-write. Run by the settle, on every copy of any kind, before anything is
+ * served. What is judged, and nothing else there:
+ *  - `.t3/userdata/statev2.sqlite` and `server-owner.sqlite`: SQLite's own integrity check, opened with the -wal
+ *    and -shm present so its recovery runs first, bounded in time. One that fails is set aside under a dated name
+ *    and the host starts clean: the home's thread history did not come back, and the line says so. Not touched
+ *    while a host's server runs here (`hostRuns`), nor when the check could not be made.
+ *  - `.claude.json` must parse; if not, the newest `.claude/backups/.claude.json.backup.*` that parses is put in
+ *    its place and the damaged file set aside.
+ *  - a `.jsonl` under `.t3` or `.claude` whose last line was cut has that line removed.
+ * Returns what it found and did, in words; an empty list when everything was whole.
+ */
+export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?: number; now?: Date } = {}): string[] {
+  const said: string[] = [];
+  const stamp = (options.now ?? new Date()).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const databases = ["statev2.sqlite", "server-owner.sqlite"].map(name => join(home, ".t3", "userdata", name)).filter(file => existsSync(file));
+  if (databases.length && options.hostRuns) said.push("the home's databases were not checked: a host's server already runs here");
+  else if (databases.length) {
+    const checked = sqliteIntegrity(databases, options.limitMs);
+    for (const file of databases) {
+      const name = file.slice(home.length + 1);
+      const answer = checked[file];
+      if (answer === "ok") continue;
+      if (answer === undefined) {
+        said.push(`${name} could not be checked (no answer in ${Math.round((options.limitMs ?? HOME_CHECK_MS) / 1000)} s, or no sqlite in this Node): left as it is`);
+        continue;
+      }
+      try {
+        const aside = setAside(file, stamp, ["-wal", "-shm"]);
+        said.push(`${name} failed SQLite's integrity check (${answer}): set aside as ${aside.slice(home.length + 1)}; the host starts clean${name.endsWith("statev2.sqlite") ? ", and the home's thread history did not come back" : ""}`);
+      } catch (error) {
+        said.push(`${name} failed SQLite's integrity check (${answer}) and could not be set aside (${error instanceof Error ? error.message : String(error)})`);
+      }
+    }
+  }
+  const settings = join(home, ".claude.json");
+  if (existsSync(settings) && !parses(settings)) {
+    let backups: string[] = [];
+    try {
+      backups = readdirSync(join(home, ".claude", "backups"))
+        .filter(name => name.startsWith(".claude.json.backup."))
+        .map(name => join(home, ".claude", "backups", name))
+        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+    } catch {}
+    const good = backups.find(parses);
+    try {
+      const aside = setAside(settings, stamp);
+      if (good) {
+        writeFileSync(`${settings}.tmp-${process.pid}`, readFileSync(good));
+        renameSync(`${settings}.tmp-${process.pid}`, settings);
+        said.push(`.claude.json did not parse (cut while it was being written): the backup ${good.slice(home.length + 1)} was put in its place; the damaged file is ${aside.slice(home.length + 1)}`);
+      } else said.push(`.claude.json did not parse and no backup of it does: set aside as ${aside.slice(home.length + 1)}; the agent CLI starts as new`);
+    } catch (error) {
+      said.push(`.claude.json did not parse and could not be replaced (${error instanceof Error ? error.message : String(error)})`);
+    }
+  }
+  let trimmed = 0;
+  for (const file of [join(home, ".t3"), join(home, ".claude")].flatMap(directory => jsonlFiles(directory, 5000))) {
+    try {
+      if (trimCutLine(file)) trimmed += 1;
+    } catch {}
+  }
+  if (trimmed) said.push(`${trimmed} .jsonl file${trimmed === 1 ? "" : "s"} had a last line cut while it was being written: that line was removed`);
+  return said;
+}
+
 /** The hosts settled for this sandbox and not yet restored. */
 export function settledHosts(stateDir: string, sandboxId: string): Array<{ host: string; base: string; version?: string; claimed: boolean }> {
   let names: string[] = [];
@@ -447,6 +601,17 @@ export function settleCopy(stateDir: string, sandboxId: string, options: { home?
     rmSync(session, { force: true });
     rmSync(join(dirname(stateDir), "alive.ended.json"), { force: true });
     cleared.push("the source's session pid file");
+  }
+  // The home's live-written state, checked before any host is settled or started on it (`checkHome`).
+  // Only a home this was told of, or a sandbox's own: never a person's home directory on their own machine.
+  const home = options.home ?? (process.env.RAILWAY_SANDBOX_ID ? homedir() : undefined);
+  if (home) {
+    try {
+      const table = processes();
+      cleared.push(...checkHome(home, { hostRuns: (options.hosts ?? HOSTS).some(host => host.server(table, home) !== undefined) }));
+    } catch (error) {
+      cleared.push(`the home's live-written state could not be checked (${error instanceof Error ? error.message : String(error)})`);
+    }
   }
   const hosts = settleHosts(stateDir, sandboxId, options);
   cleared.push(...hosts.cleared);

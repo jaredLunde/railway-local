@@ -2,7 +2,7 @@
 // edit as compare-and-replace. Test names carry the invariant they prove (W2, W8).
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -3752,6 +3752,105 @@ test("/saved: the daemon writes this sandbox's id into its own manifest when an 
   } finally {
     copy.close();
   }
+});
+
+test("the settle checks a home's live-written state on a copy: a damaged SQLite database is set aside and said, .claude.json is replaced by its newest backup that parses, a .jsonl's cut last line is removed; nothing whole is touched", async () => {
+  const { checkHome, sqliteIntegrity, trimCutLine, settleCopy } = await import("../src/hosts.ts");
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void } };
+  const now = new Date("2026-12-06T08:30:00.000Z");
+  const makeHome = () => {
+    const home = scratchDir("rlocal-home-");
+    mkdirSync(join(home, ".t3", "userdata"), { recursive: true });
+    mkdirSync(join(home, ".claude", "backups"), { recursive: true });
+    mkdirSync(join(home, ".claude", "projects", "p"), { recursive: true });
+    // A database in WAL mode with rows that are only in the -wal: what a copy taken mid-turn holds.
+    const state = join(home, ".t3", "userdata", "statev2.sqlite");
+    const db = new DatabaseSync(state);
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE threads (id TEXT, note TEXT); INSERT INTO threads VALUES ('t1', 'kept');");
+    // Copied while open: the main file, its -wal and -shm, as they stand.
+    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(`${state}${suffix}`)) writeFileSync(`${state}${suffix}.copy`, readFileSync(`${state}${suffix}`));
+    db.close();
+    for (const suffix of ["", "-wal", "-shm"]) {
+      rmSync(`${state}${suffix}`, { force: true });
+      if (existsSync(`${state}${suffix}.copy`)) renameSync(`${state}${suffix}.copy`, `${state}${suffix}`);
+    }
+    const owner = new DatabaseSync(join(home, ".t3", "userdata", "server-owner.sqlite"));
+    owner.exec("CREATE TABLE owner (id TEXT); INSERT INTO owner VALUES ('me');");
+    owner.close();
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ projects: {} }));
+    writeFileSync(join(home, ".claude", "projects", "p", "session.jsonl"), '{"n":1}\n{"n":2}\n');
+    return { home, state };
+  };
+
+  // Whole: nothing is said and nothing is changed; the rows that were only in the -wal are there after the check's recovery.
+  const whole = makeHome();
+  assert.deepEqual(checkHome(whole.home, { now }), []);
+  assert.deepEqual(Object.values(sqliteIntegrity([whole.state])), ["ok"]);
+  const read = new (process.getBuiltinModule("node:sqlite") as { DatabaseSync: new (path: string) => { prepare(sql: string): { all(): unknown[] }; close(): void } }).DatabaseSync(whole.state);
+  assert.deepEqual(read.prepare("SELECT note FROM threads").all().map(row => ({ ...(row as object) })), [{ note: "kept" }]);
+  read.close();
+
+  // Damaged: the thread database is not a database any more; the other one is whole and stays.
+  const damaged = makeHome();
+  rmSync(`${damaged.state}-wal`, { force: true });
+  writeFileSync(damaged.state, Buffer.concat([readFileSync(damaged.state).subarray(0, 100), Buffer.alloc(8192, 0x5a)]));
+  writeFileSync(`${damaged.state}-wal`, "left by the copy");
+  // .claude.json cut mid-write, with two backups: the newest does not parse, the older does.
+  writeFileSync(join(damaged.home, ".claude.json"), '{"projects": {"a": ');
+  const older = join(damaged.home, ".claude", "backups", ".claude.json.backup.1700000000000");
+  const newer = join(damaged.home, ".claude", "backups", ".claude.json.backup.1700000009999");
+  writeFileSync(older, JSON.stringify({ projects: { kept: true } }));
+  writeFileSync(newer, '{"projects": ');
+  const { utimesSync } = await import("node:fs");
+  utimesSync(older, new Date(1_700_000_000_000), new Date(1_700_000_000_000));
+  utimesSync(newer, new Date(1_700_000_009_999), new Date(1_700_000_009_999));
+  // A session log cut in its last line; one whose last line is whole but has no newline yet; one that is whole.
+  const cut = join(damaged.home, ".claude", "projects", "p", "cut.jsonl");
+  const unterminated = join(damaged.home, ".claude", "projects", "p", "unterminated.jsonl");
+  writeFileSync(cut, '{"n":1}\n{"n":2}\n{"n":3,"text":"half a li');
+  writeFileSync(unterminated, '{"n":1}\n{"n":2}');
+  const said = checkHome(damaged.home, { now });
+  assert.equal(said.length, 3);
+  assert.match(said[0]!, /^\.t3\/userdata\/statev2\.sqlite failed SQLite's integrity check \(.+\): set aside as \.t3\/userdata\/statev2\.sqlite\.damaged-20261206T083000Z; the host starts clean, and the home's thread history did not come back$/);
+  assert.equal(existsSync(damaged.state), false);
+  assert.ok(existsSync(`${damaged.state}.damaged-20261206T083000Z`) && !existsSync(`${damaged.state}-wal`) && !existsSync(`${damaged.state}-shm`), "set aside, and no -wal or -shm of it is left for a clean start to find");
+  assert.ok(existsSync(join(damaged.home, ".t3", "userdata", "server-owner.sqlite")), "the whole database is left");
+  assert.match(said[1]!, /^\.claude\.json did not parse \(cut while it was being written\): the backup \.claude\/backups\/\.claude\.json\.backup\.1700000000000 was put in its place; the damaged file is \.claude\.json\.damaged-20261206T083000Z$/);
+  assert.deepEqual(JSON.parse(readFileSync(join(damaged.home, ".claude.json"), "utf8")), { projects: { kept: true } });
+  assert.equal(said[2], "1 .jsonl file had a last line cut while it was being written: that line was removed");
+  assert.equal(readFileSync(cut, "utf8"), '{"n":1}\n{"n":2}\n');
+  assert.equal(readFileSync(unterminated, "utf8"), '{"n":1}\n{"n":2}', "a whole last line with no newline yet is left");
+  assert.equal(trimCutLine(cut), false, "done once");
+  // Run again: nothing more to say.
+  assert.deepEqual(checkHome(damaged.home, { now }), []);
+
+  // No backup parses: set aside, said. A host's server already running here: its databases are not touched.
+  const bare = makeHome();
+  writeFileSync(join(bare.home, ".claude.json"), "{");
+  writeFileSync(bare.state, "not a database at all, and longer than a header would be ............................................................");
+  const left = checkHome(bare.home, { now, hostRuns: true });
+  assert.deepEqual(left, ["the home's databases were not checked: a host's server already runs here", ".claude.json did not parse and no backup of it does: set aside as .claude.json.damaged-20261206T083000Z; the agent CLI starts as new"]);
+  assert.ok(existsSync(bare.state));
+  // A check that gets no answer in its time leaves the file and says so.
+  assert.match(checkHome(bare.home, { now, limitMs: 1 })[0]!, /^\.t3\/userdata\/statev2\.sqlite could not be checked \(no answer in 0 s, or no sqlite in this Node\): left as it is$/);
+
+  // In the settle: on a copy the checks run before the hosts are settled, and their lines are among what it cleared
+  // (so /ready's first step and /state.carried say them); on the sandbox's own disk nothing is checked.
+  const third = makeHome();
+  // Without its -wal (with it, SQLite's recovery rebuilds the pages from the log, and the database is whole).
+  rmSync(`${third.state}-wal`, { force: true });
+  writeFileSync(third.state, Buffer.alloc(4096, 0x5a));
+  const stateDir = scratchDir("rlocal-state-");
+  writeFileSync(join(stateDir, "manifest.json"), JSON.stringify({ sandboxId: "aaaaaaaa-source" }));
+  const quiet = { name: "none", providers: [], server: () => undefined, version: () => ({ claimed: true }), restoreAfterMs: 0, restoreByMs: 0, bases: () => [], settle: () => ({ cleared: [], stash: undefined }), recovered: () => true, restore: () => [], turns: () => [], turnMaxMs: 0 };
+  const settled = settleCopy(stateDir, "cccccccc-copy", { home: third.home, hosts: [quiet as never] });
+  assert.equal(settled.copy, true);
+  assert.ok(settled.cleared.some(line => /the home's thread history did not come back/.test(line)));
+  const own = makeHome();
+  rmSync(`${own.state}-wal`, { force: true });
+  writeFileSync(own.state, Buffer.alloc(4096, 0x5a));
+  assert.deepEqual(settleCopy(stateDir, "cccccccc-copy", { home: own.home, hosts: [quiet as never] }), { copy: false, cleared: [] });
+  assert.ok(existsSync(own.state), "the sandbox's own disk, already settled: nothing is judged");
 });
 
 test("a daemon on a copied disk comes up and answers whatever the disk carries (a lock that is sealed, sealing or closing, a manifest that is preparing, another sandbox's daemon record and session file): it says it is a copy waiting for the ready procedure, an up that finds it so asks for the procedure itself, and the copy then serves; only a failed copy does not, and says why in one line", async () => {
