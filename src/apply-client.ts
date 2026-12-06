@@ -236,6 +236,35 @@ export async function waitForServer(stateDir: string, boundMs = 20_000, everyMs 
   }
 }
 
+/** What `/state` says of the lock, as far as a caller that wants the workspace open needs it. */
+export interface LockSeen {
+  lock?: string;
+  step?: { n: number; what: string; reason?: string };
+}
+
+/**
+ * What an `rlocal up` in a sandbox does about the daemon's lock BEFORE it applies. Pure.
+ *  - open, or no daemon answering: nothing ("go").
+ *  - `preparing` at step 0: this disk is a copy and nobody has asked for the ready procedure (seen live: a start from
+ *    a named template carries the manifest its save's seal wrote, and the client asks for the procedure only on a
+ *    fork and a restore). Every route answers 503 until it has run, so the up asks for it itself ("ready").
+ *  - `preparing` at a later step: someone's ready procedure is in hand ("wait").
+ *  - `failed`: terminal; said with its step and reason ("refuse").
+ *  - sealing, sealed, closing: the up is not the one to lift it; said ("refuse").
+ */
+export function upOnLock(seen: LockSeen | undefined): { action: "go" | "ready" | "wait" | "refuse"; why?: string } {
+  if (!seen?.lock || seen.lock === "open") return { action: "go" };
+  if (seen.lock === "preparing") return (seen.step?.n ?? 0) === 0 ? { action: "ready", why: seen.step?.what ?? "this disk is a copy" } : { action: "wait", why: `the ready procedure is at step ${seen.step!.n} (${seen.step!.what})` };
+  if (seen.lock === "failed") return { action: "refuse", why: `this sandbox failed to become ready at step ${seen.step?.n ?? "?"} (${seen.step?.what ?? "unknown"}): ${seen.step?.reason ?? "no reason given"}` };
+  return { action: "refuse", why: `the workspace is ${seen.lock}` };
+}
+
+/** One line for a daemon that answers but does not serve: what its lock is and why. Undefined when it is open or says nothing. */
+export function lockLine(seen: LockSeen | undefined): string | undefined {
+  if (!seen?.lock || seen.lock === "open") return undefined;
+  return `its lock is ${seen.lock}${seen.step ? ` (${seen.step.n ? `step ${seen.step.n}: ` : ""}${seen.step.what}${seen.step.reason ? `: ${seen.step.reason}` : ""})` : ""}`;
+}
+
 /**
  * Says to the project's daemon "a relay is here" and holds that request open: every line the daemon writes on it is a
  * request going UP to the client (`onLine`). When the daemon goes (it was replaced, it is not up yet) it is asked

@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
@@ -729,7 +730,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1898,6 +1899,68 @@ export class WorkspaceCore {
     return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
+}
+
+/** A synchronous child process that held the event loop for 100 ms or more: how long, what, and from where. */
+export interface SyncBlock {
+  at: number;
+  ms: number;
+  /** The program and its first plain words (`docker compose version`): never a value, a path or a variable. */
+  what: string;
+  /** The first frame of rlocal's own code that called it (`src/isolation.ts:188`). */
+  where: string;
+}
+
+const syncBlocks: SyncBlock[] = [];
+const SYNC_BLOCK_MS = 100;
+let syncWatched = false;
+
+/** For /state: the synchronous child processes of the last five minutes that held the loop for 100 ms or more, the longest first. */
+export const slowSyncCalls = (now = Date.now()): SyncBlock[] => syncBlocks.filter(row => now - row.at <= LAG_WINDOW_MS).sort((a, b) => b.ms - a.ms).slice(0, 8);
+
+/** What is kept of a command line: the program's name and the words after it that are plain (letters and dashes), up to the first that is not. */
+export function plainCommand(program: unknown, args: unknown): string {
+  // execSync is given one string: only its first word is the program's.
+  const words = [(String(program).trim().split(/\s+/)[0] ?? "").split("/").pop() ?? ""];
+  for (const word of Array.isArray(args) ? args : []) {
+    if (words.length >= 4 || typeof word !== "string" || !/^[a-z][a-z-]*$/.test(word)) break;
+    words.push(word);
+  }
+  return words.join(" ");
+}
+
+/** The first frame of a stack that is in rlocal's own source, as `src/<file>:<line>`. */
+export function ownFrame(stack: string): string {
+  // The first line is the error's, the second the wrapper's own frame.
+  const found = /\/(src\/[\w.-]+\.ts):(\d+)/.exec(stack.split("\n").slice(2).join("\n"));
+  return found ? `${found[1]}:${found[2]}` : "";
+}
+
+/**
+ * In the daemon: every synchronous child process is timed, and one that held the event loop for 100 ms or more is
+ * kept for /state (`loop.blocks`). While such a call runs the daemon answers nothing: an edit waits behind it. The
+ * lag figure says how long the loop was held; this says by what. Costs a clock reading per call.
+ */
+export function watchSyncCalls(record: (block: SyncBlock) => void = block => void syncBlocks.push(block)): void {
+  if (syncWatched) return;
+  syncWatched = true;
+  const cp = createRequire(import.meta.url)("node:child_process") as Record<string, (...args: unknown[]) => unknown>;
+  for (const name of ["spawnSync", "execFileSync", "execSync"]) {
+    const real = cp[name]!;
+    cp[name] = function (this: unknown, ...args: unknown[]) {
+      const began = performance.now();
+      try {
+        return real.apply(this, args);
+      } finally {
+        const ms = Math.round(performance.now() - began);
+        if (ms >= SYNC_BLOCK_MS) {
+          record({ at: Date.now(), ms, what: plainCommand(args[0], args[1]), where: ownFrame(new Error().stack ?? "") });
+          while (syncBlocks.length > 200) syncBlocks.shift();
+        }
+      }
+    };
+  }
+  syncBuiltinESMExports();
 }
 
 // Four looks a second: a block of a quarter of a second or more is always seen. (At 50 ms the timer itself was the

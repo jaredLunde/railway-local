@@ -3416,3 +3416,108 @@ test("a turn a host's state shows in flight while its server does not run here i
   assert.equal(buildFitWarning(8192, 5, "sandbox", true), undefined);
   assert.equal(buildFitWarning(2259, 1, "sandbox"), undefined);
 });
+
+test("a synchronous child process that holds the daemon's loop for 100 ms or more is named in /state (what and from where), with no value, path or variable of its command line; a quick one is not", async () => {
+  const { WorkspaceCore, ownFrame, plainCommand, slowSyncCalls, watchSyncCalls } = await import("../src/workspace-server.ts");
+  assert.equal(plainCommand("docker", ["compose", "version"]), "docker compose version");
+  assert.equal(plainCommand("/usr/sbin/nft", ["list", "table", "inet", "rlocal_guard"]), "nft list table inet");
+  assert.equal(plainCommand("docker", ["exec", "launchpad-cache-1", "redis-cli", "-a", "the-password"]), "docker exec", "nothing after the first word that is not plain");
+  assert.equal(plainCommand("git", ["-C", "/work/launchpad", "rev-parse"]), "git");
+  assert.equal(plainCommand("/bin/sh -c 'PASSWORD=secret run'", undefined), "sh", "execSync's one string: its first word only");
+  assert.equal(ownFrame("Error\n    at wrapper (file:///opt/rlocal/src/workspace-server.ts:1950:11)\n    at guardState (file:///opt/rlocal/src/isolation.ts:188:18)\n    at apply (file:///opt/rlocal/src/cli.ts:1295:17)"), "src/isolation.ts:188");
+  assert.equal(ownFrame("Error\n    at wrapper (x)\n    at node:internal/x:1:1"), "");
+  watchSyncCalls();
+  const { spawnSync } = await import("node:child_process");
+  const before = slowSyncCalls().length;
+  spawnSync("true", []);
+  assert.equal(slowSyncCalls().length, before, "a quick call is not kept");
+  spawnSync("sleep", ["0.2"]);
+  const kept = slowSyncCalls().find(row => row.what === "sleep");
+  assert.ok(kept && kept.ms >= 150 && kept.ms < 5000, JSON.stringify(slowSyncCalls()));
+  assert.equal(kept.where, "", "called from a test, not from rlocal's source");
+  const core = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }) }).start();
+  try {
+    const blocks = (core.state() as { loop: { blocks?: Array<{ what: string; ms: number }> } }).loop.blocks;
+    assert.ok(blocks?.some(row => row.what === "sleep"), JSON.stringify(blocks));
+  } finally {
+    core.close();
+  }
+});
+
+test("a daemon on a copied disk comes up and answers whatever the disk carries (a lock that is sealed, sealing or closing, a manifest that is preparing, another sandbox's daemon record and session file): it says it is a copy waiting for the ready procedure, an up that finds it so asks for the procedure itself, and the copy then serves; only a failed copy does not, and says why in one line", async () => {
+  const { upOnLock, lockLine, SERVER_FILE } = await import("../src/apply-client.ts");
+  const { ALIVE_FILE, aliveFileText } = await import("../src/alive.ts");
+  const { dirname } = await import("node:path");
+  const copyId = "cccccccc-0000-0000-0000-000000000000";
+  for (const carried of ["sealed", "sealing", "closing", "open", "none"] as const) {
+    const base = await sealable();
+    const source = (base.options as { sandbox: { id: string } }).sandbox.id;
+    // What a save's seal leaves on the disk: the manifest with the source's id; and a lock file in each state it can be caught in.
+    mkdirSync(base.state, { recursive: true });
+    writeFileSync(join(base.state, "manifest.json"), JSON.stringify({ sandboxId: source, branch: "main" }));
+    if (carried !== "none") writeFileSync(join(base.state, "lock.json"), JSON.stringify({ sandbox: source, lock: carried, down: carried !== "open", at: new Date().toISOString() }));
+    // And the source's daemon record, its starting mark and its session's pid file, with pids that are alive here.
+    const local = dirname(base.state);
+    writeFileSync(join(local, SERVER_FILE), JSON.stringify({ pid: process.pid, socket: join(local, "gone.sock"), stamp: "x", args: [], sandbox: source }));
+    writeFileSync(join(local, "daemon.starting.json"), JSON.stringify({ pid: process.pid, sandbox: source, at: Date.now() }));
+    writeFileSync(join(local, ALIVE_FILE), aliveFileText(process.pid, source));
+    const copy = base.make({ sandbox: { id: copyId } });
+    try {
+      const state = copy.state() as { lock: string; step?: { n: number; what: string } };
+      assert.equal(state.lock, "preparing", carried);
+      assert.match(state.step!.what, /this disk is a copy of aaaaaaaa: waiting for the ready procedure/);
+      // Until it has run, every route but the state and the procedure itself is refused, with the reason: this is what the live start waited 90 s on.
+      const refused = await copy.handle("/list", { glob: "__rlocal_ready_probe__" });
+      assert.equal(refused.status, 503);
+      assert.deepEqual(upOnLock(state), { action: "ready", why: state.step!.what });
+      assert.match(lockLine(state)!, /^its lock is preparing \(this disk is a copy of aaaaaaaa: waiting for the ready procedure\)$/);
+      // The up's own asking: a restore that leaves the services to the up.
+      const made = (await copy.handle("/ready", { kind: "restore", start: false, freshData: false, id: copyId })).reply as { lock: string };
+      assert.equal(made.lock, "open", carried);
+      assert.deepEqual(base.did.filter(what => what !== "build"), ["remove", "guard"], "carried containers removed, the guard installed, nothing started");
+      assert.deepEqual(upOnLock(copy.state() as never), { action: "go" });
+      assert.equal((await copy.handle("/list", { glob: "__rlocal_ready_probe__" })).status, 200);
+      assert.equal(existsSync(join(base.state, "lock.json")), false, "the source's lock is not this sandbox's");
+      assert.equal(JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")).sandboxId, copyId);
+    } finally {
+      copy.close();
+    }
+  }
+  // A manifest that says a ready procedure was begun and not finished (the daemon was killed in it): the next asking completes it.
+  {
+    const base = await sealable();
+    mkdirSync(base.state, { recursive: true });
+    writeFileSync(join(base.state, "manifest.json"), JSON.stringify({ sandboxId: copyId, branch: "main", preparing: true }));
+    const copy = base.make({ sandbox: { id: copyId } });
+    try {
+      const state = copy.state() as { lock: string; step?: { n: number; what: string } };
+      assert.deepEqual([state.lock, upOnLock(state).action], ["preparing", "ready"]);
+      assert.equal(((await copy.handle("/ready", { kind: "restore", start: false, id: copyId })).reply as { lock: string }).lock, "open");
+    } finally {
+      copy.close();
+    }
+  }
+  // A copy that failed: terminal, and said in one line with its step and reason.
+  {
+    const base = await sealable();
+    mkdirSync(base.state, { recursive: true });
+    writeFileSync(join(base.state, "manifest.json"), JSON.stringify({ sandboxId: copyId, failed: { n: 2, what: "install the isolation guard and verify it", reason: "nft is missing" } }));
+    const copy = base.make({ sandbox: { id: copyId } });
+    try {
+      const state = copy.state() as { lock: string; step?: { n: number; what: string; reason?: string } };
+      assert.equal(state.lock, "failed");
+      assert.deepEqual(upOnLock(state), { action: "refuse", why: "this sandbox failed to become ready at step 2 (install the isolation guard and verify it): nft is missing" });
+      assert.equal(lockLine(state), "its lock is failed (step 2: install the isolation guard and verify it: nft is missing)");
+    } finally {
+      copy.close();
+    }
+  }
+  // The other answers of the rule: a procedure in hand is waited for; a seal is not the up's to lift; open and silence go on.
+  assert.deepEqual(upOnLock({ lock: "preparing", step: { n: 4, what: "git status succeeds and HEAD resolves" } }), { action: "wait", why: "the ready procedure is at step 4 (git status succeeds and HEAD resolves)" });
+  assert.deepEqual(upOnLock({ lock: "sealed" }), { action: "refuse", why: "the workspace is sealed" });
+  assert.deepEqual([upOnLock(undefined), upOnLock({ lock: "open" }), upOnLock({})], [{ action: "go" }, { action: "go" }, { action: "go" }]);
+  assert.equal(lockLine({ lock: "open" }), undefined);
+  // The up does it before it applies: in src/cli.ts the asking comes before the apply lock is taken.
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  assert.ok(cli.indexOf("await readyBeforeUp(flags)") > 0 && cli.indexOf("await readyBeforeUp(flags)") < cli.indexOf("const release = await watching.applyLock(flags.cwd, flags.file);"));
+});

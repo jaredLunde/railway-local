@@ -8,10 +8,10 @@ import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, waitForServer } from "./apply-client.ts";
-import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
+import { WorkspaceCore, answerHttp, lockOnDisk, processTable, watchSyncCalls } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
-import type { ServerRecord } from "./apply-client.ts";
+import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
@@ -513,6 +513,8 @@ function progress(plan: LocalPlan): (symbol: string, name: string, detail: strin
 async function up(flags: Flags): Promise<void> {
   requireDocker();
   if (flags.serve) return serve(flags);
+  // In a sandbox, on the workspace path: a disk that is a copy is made ready before anything is applied to it.
+  if (serverMode() && process.env.RLOCAL_DAEMON === "external" && !flags.reapply) await readyBeforeUp(flags);
   // One apply of a project at a time: this one and the follower's (src/watch.ts) take turns.
   const release = await watching.applyLock(flags.cwd, flags.file);
   let loaded: Loaded | undefined;
@@ -538,6 +540,44 @@ async function up(flags: Flags): Promise<void> {
   } else {
     const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(flags.file ? { file: loaded.evaluated.file } : {}), environment: flags.environment, ...(flags.instance ? { instance: flags.instance } : {}), maxReplicas: flags.maxReplicas });
     out(c.dim(`  ${started ? "Following" : "Still following"} the project: an edit to the IaC file or a service's source is applied as you save (rlocal status shows it; --no-watch for none).`));
+  }
+}
+
+/**
+ * Before an `rlocal up` in a sandbox applies anything: if the daemon says this disk is a copy that nobody has made
+ * ready, the up asks for the ready procedure itself (src/apply-client.ts `upOnLock`), as a restore that leaves the
+ * services to this up: carried workload containers are removed, the guard is installed and verified, the branch is
+ * kept, the manifest takes this sandbox's id. Runs that ran once are kept as run (the client's own choice for a start
+ * the up is told nothing of the data's identity, and every pre-deploy step runs for the same reason.
+ * A daemon that does not answer in the bound is left to the wait at the end of the up, which says what it found.
+ */
+async function readyBeforeUp(flags: Flags): Promise<void> {
+  const root = resolve(flags.cwd);
+  const stateDir = serverStateDir(root) ?? join(root, ".railway", "local");
+  const seen = async (): Promise<LockSeen | undefined> => {
+    const answer = await requestServer(stateDir, "/state", {}).catch(() => undefined);
+    return answer?.status === 200 ? (answer.reply as LockSeen) : undefined;
+  };
+  const deadline = Date.now() + 120_000;
+  // The client starts the daemon's session just before this up: it is given half a minute to listen.
+  let state = await seen();
+  for (const until = Date.now() + 30_000; !state && Date.now() < until; state = await seen()) await new Promise(done => setTimeout(done, 250));
+  for (;;) {
+    const decided = upOnLock(state);
+    mark("up:lock-before", { lock: state?.lock ?? "no answer", action: decided.action });
+    if (decided.action === "go") return;
+    if (decided.action === "refuse") throw new Error(`rlocal's daemon answers, but ${decided.why}; nothing is applied. ${state?.lock === "failed" ? "A sandbox that failed to become ready is not used: start another." : "It is lifted by whoever set it (a seal by its unseal; closing is final)."}`);
+    if (decided.action === "ready") {
+      out(c.dim(`  ${decided.why}; nobody has asked for it, so this up makes the copy ready first`));
+      const answer = await requestServer(stateDir, "/ready", { kind: "restore", start: false, freshData: false, ...(process.env.RAILWAY_SANDBOX_ID ? { id: process.env.RAILWAY_SANDBOX_ID } : {}) }).catch(() => undefined);
+      state = answer?.status === 200 ? (answer.reply as LockSeen) : await seen();
+      if (state?.lock === "open") return void mark("up:made-ready", { ok: true });
+      // Still preparing after the procedure returned: it stopped at a step it cannot pass by itself (step 8 waits for the environment's variables from a client).
+      if (state?.lock === "preparing" && (state.step?.n ?? 0) > 0) throw new Error(`this sandbox's disk is a copy and the ready procedure stopped at step ${state.step!.n} (${state.step!.what}); nothing is applied until it is through`);
+    }
+    if (Date.now() >= deadline) throw new Error(`rlocal's daemon answers, but ${lockLine(state) ?? "it did not say its lock"} after 120 s; nothing is applied`);
+    await new Promise(done => setTimeout(done, 500));
+    state = await seen();
   }
 }
 
@@ -730,6 +770,8 @@ async function alive(flags: Flags): Promise<void> {
 async function serve(flags: Flags): Promise<void> {
   if (flags.durable && process.env.RAILWAY_SANDBOX_ID && serverMode() && !process.env.RLOCAL_DAEMON_DETACHED) return alive(flags);
   process.title = serveTitle("daemon", process.argv.slice(2));
+  // Every synchronous child process that holds this process for 100 ms or more is kept for /state (`loop.blocks`).
+  watchSyncCalls();
   const first = await load(flags);
   const stateDir = first.state.dir;
   const slug = first.plan.slug;
@@ -1254,7 +1296,10 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // Once per process: the apply server has looked already.
   // A copy of a machine where this slice was up (a fork: RLOCAL_COPY_OF names its source) has that machine's plugins.
   const copyOf = process.env.RLOCAL_COPY_OF || undefined;
-  const plugins = pluginsChecked || copyOf ? [] : await ensureDockerPlugins();
+  // Asked without holding this process (the daemon's first apply: two version calls, 370 ms of a one-CPU sandbox
+  // with every edit waiting behind them). Only when one is missing is the installer called; it asks again by itself.
+  const pluginsThere = pluginsChecked || copyOf || (await Promise.all([docker(["compose", "version"]), docker(["buildx", "version"])])).every(ran => ran.status === 0);
+  const plugins = pluginsThere ? [] : await ensureDockerPlugins();
   pluginsChecked = true;
   mark("up:docker-plugins", { installed: plugins.length });
   if (plugins.length && !quiet) out(c.dim(`Installed Docker plugins this machine was missing: ${plugins.join(", ")}`));
@@ -1521,7 +1566,11 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     const boundMs = process.env.RLOCAL_DAEMON === "external" ? 90_000 : 20_000;
     const answers = await waitForServer(state.dir, boundMs);
     mark("up:daemon-answers", { ok: answers });
-    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s, so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.`);
+    // "Did not answer" is what it is only when nothing answered: a daemon that answers and does not serve says why.
+    const there = answers ? undefined : await requestServer(state.dir, "/state", {}).catch(() => undefined);
+    const why = there?.status === 200 ? lockLine(there.reply as LockSeen) : undefined;
+    if (!answers && why) throw new Error(`the project's services are up and rlocal's daemon answers, but ${why}: it serves no workspace tool until that is lifted.`);
+    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s (${there ? `it answered ${there.status} to /state` : `nothing listens on its socket${readServer(state.dir) ? `; its record names pid ${readServer(state.dir)!.pid}` : "; it left no record"}`}), so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.`);
   }
 
   const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];

@@ -398,7 +398,7 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
   // one is a new configuration on the same layers: no build, a new tag.
   if (!build.startCommand) return undefined;
   const stamped = spawnSync("docker", ["buildx", "build", "--load", "--provenance=false", "-t", build.tag, "-"], { input: `FROM ${record.image}\nCMD [${JSON.stringify(build.startCommand)}]\n`, encoding: "utf8" });
-  const pinned = stamped.status === 0 ? pin(build.tag) : undefined;
+  const pinned = stamped.status === 0 ? await pin(build.tag) : undefined;
   if (!pinned) return undefined;
   rememberBuild(service, state, pinned.image);
   return done(pinned.image, { cached: false, restamped: true });
@@ -409,12 +409,13 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
 // container whenever its image ID changes. So the image is tagged by what is
 // in it. Unchanged source resolves to the tag, and the image, that is already
 // running, and `up` leaves that container alone.
-function pin(tag: string, previous?: string): { image: string; existed: boolean } | undefined {
-  const inspect = spawnSync("docker", ["image", "inspect", tag, "--format", PIN_FORMAT], { encoding: "utf8" });
+// Awaited, not synchronous: it runs at the end of every build, in the daemon, while edits are being answered.
+async function pin(tag: string, previous?: string): Promise<{ image: string; existed: boolean } | undefined> {
+  const inspect = await docker(["image", "inspect", tag, "--format", PIN_FORMAT]);
   if (inspect.status !== 0) return undefined;
   const pinned = pinnedTag(tag, inspect.stdout);
   // Tagging is idempotent, so the tag is simply made; "identical to the previous one" is read from what the last build recorded.
-  if (spawnSync("docker", ["tag", tag, pinned]).status !== 0) return undefined;
+  if ((await docker(["tag", tag, pinned])).status !== 0) return undefined;
   return { image: pinned, existed: previous === pinned };
 }
 
