@@ -149,3 +149,12 @@ Rules now:
 - **A Backboard reload needs the exclusive lock** and both slots free.
 - Hold anything for as short a time as the run needs. Write what you hold and why into the
   directory as a file named `owner` so others can see it.
+
+### Saving a file under Backboard's `src/` restarts raildev's Backboard
+
+raildev's Backboard runs as `tsx watch --include='src/**/*'` in the monorepo checkout. Every save
+under `~/Code/monorepo/packages/backboard/src` restarts it and it answers nothing for 35 to 60
+seconds (measured on 2026-12-06: three saves killed two live runs). So: edit Backboard source in a
+git worktree outside that path, and move changes into the checkout in one step only while holding
+`/tmp/t3-harness.lock` as `timing` with every functional slot free. `tests/` and `scripts/` are
+not watched. A run that sees "fetch failed" from 127.0.0.1:8082 is not evidence about the product.
