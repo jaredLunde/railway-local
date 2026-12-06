@@ -87,7 +87,12 @@ try {
   await ensureSshKey(state);
   say("starting the host's server (installing it first when this disk does not have it: 185 MB)");
   const register = option("--register", "claude") as "wide" | "claude" | "none";
-  const host = await startHost(state, { sandboxId, register });
+  // --env-from-profile: the door sets neither IS_SANDBOX nor T3CODE_SERVER_BROWSER_SANDBOX; the server gets them from
+  // the login profile that railway_open wrote (f1ab050), as T3's own launcher would. --no-keeper, --no-settle: the
+  // stand-in's keeper and its own settle of a carried state are left out, to see the product do it alone.
+  const fromProfile = flag("--env-from-profile");
+  const host = await startHost(state, { sandboxId, register, keeper: !flag("--no-keeper"), settle: !flag("--no-settle"), ...(fromProfile ? { isSandbox: false, browserSandboxOff: false } : {}) });
+  say(`the server's environment${fromProfile ? " (from the login profile, not from the door)" : ""}: ${/^__env (.*)$/m.exec(host.raw)?.[1]?.trim() || "neither variable"}`);
   writeFileSync(join(evidenceDir(state), `door-${key}.host.txt`), host.raw);
   done("host", host.ok ? `install ${host.install || "?"}; server ${host.server}; as ${host.who}; ${host.memory}; login ${host.loginStatus}; daemon told the host's server is ${host.registered}; keeper ${host.keeper}; ${host.refusals} refused SSH connection(s)` : `NOT started: ${host.raw.slice(-600)}`);
   if (host.carried) say(`carried state: ${host.carried}${host.settled ? ` | ${host.settled}` : ""}`);

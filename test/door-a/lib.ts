@@ -15,6 +15,10 @@
 //     environment and in no command line, no file on the sandbox's disk, no report);
 //   - an SSH key is made for the run, registered with the raildev account, and deleted again by `down`.
 import { spawn, spawnSync } from "node:child_process";
+// A bare `node --test` in this checkout runs every file under test/ as a test, these live harnesses included (it
+// happened: a second up, a down that destroyed a run's captures and killed its app). Under the test runner, nothing here runs.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
+
 import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -281,7 +285,7 @@ export const hostBin = (version: string): string => `/root/.t3/runtime/versions/
  * The first line of standard input is the model login ("" when there is none); it becomes CLAUDE_CODE_OAUTH_TOKEN in
  * the server's environment and nothing else. Every step prints `__<step> <outcome>`.
  */
-export function hostScript(input: { version: string; port: number; projectDir: string; browserSandboxOff: boolean; isSandbox: boolean; register?: "wide" | "claude" | "none" }): string {
+export function hostScript(input: { version: string; port: number; projectDir: string; browserSandboxOff: boolean; isSandbox: boolean; register?: "wide" | "claude" | "none"; keeper?: boolean; settle?: boolean }): string {
   const providers = input.register === "claude" ? '["claude"]' : '["claude", "/t3 __process-launcher", "t3-resource-monitor", "/opt/rlocal/mcp/server.ts", "read -r _ <&4"]';
   const runtime = `/root/.t3/runtime/versions/${input.version}`;
   const env = ["T3CODE_NO_BROWSER=1", "CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000", ...(input.browserSandboxOff ? ["T3CODE_SERVER_BROWSER_SANDBOX=0"] : []), ...(input.isSandbox ? ["IS_SANDBOX=1"] : [])];
@@ -313,13 +317,14 @@ export function hostScript(input: { version: string; port: number; projectDir: s
     // then cancels them itself, "Server restarted", and starts nothing). The setting is put back once that has
     // happened, so the fork keeps T3's own continuation after a real server update.
     `  CARRIED=no; SETTINGS=/root/.t3/userdata/settings.json; OPENED_FOR=$(cat /root/.t3/rlocal-opened-for 2>/dev/null)`,
-    `  if [ ! -f /root/.t3/userdata/environment-id ] && [ -f /root/.t3/userdata/statev2.sqlite ]; then CARRIED=yes; fi`,
+    // (settle: false leaves all of this to the product: the daemon's own settle of a copy, 9950aa0.)
+    input.settle === false ? `  echo "__carried not judged by the door (its own settle is off)"` : `  if [ ! -f /root/.t3/userdata/environment-id ] && [ -f /root/.t3/userdata/statev2.sqlite ]; then CARRIED=yes; fi`,
     `  if [ "$CARRIED" = yes ]; then`,
     `    INFLIGHT=$(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(d.prepare("select count(*) c from orchestration_v2_projection_runs where completed_at is null").get().c)}catch(e){console.log("unreadable")}' 2>/dev/null | tail -n 1)`,
     `    cp -p "$SETTINGS" /root/.t3/door-a/settings.before 2>/dev/null || rm -f /root/.t3/door-a/settings.before`,
     `    node -e 'const fs=require("fs");const f=process.argv[1];let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};j.continueThreadsAfterServerUpdate=false;for(const k of Object.keys(j.projectSettingsOverrides||{}))if(j.projectSettingsOverrides[k]&&typeof j.projectSettingsOverrides[k]==="object")j.projectSettingsOverrides[k].continueThreadsAfterServerUpdate=false;fs.mkdirSync(require("path").dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(j,null,2)+"\\n")' "$SETTINGS"`,
     `    echo "__carried yes: T3's state is here with no environment-id (railway_open's mark says opened for '$OPENED_FOR'); runs in flight in the carried state: $INFLIGHT"`,
-    `  else echo "__carried no"; fi`,
+    input.settle === false ? `  fi` : `  else echo "__carried no"; fi`,
     // A login shell, so the server (and the agent it starts) has the PATH a person's shell has there: node, claude.
     `  if [ -n "$DOOR_LOGIN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$DOOR_LOGIN"; fi`,
     `  export ${env.join(" ")}`,
@@ -343,9 +348,11 @@ export function hostScript(input: { version: string; port: number; projectDir: s
     input.register === "none" ? `echo "__registered not by the door (left to railway_open)"` : `echo "__registered $(cd "$DIR" && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "/host", { pid: Number(process.argv[1]), providers: ${providers} }, "door-a-host-" + Date.now()); console.log(JSON.stringify(a?.reply?.host ?? null));' "$RUNNING" 2>&1 | tail -n 1)"`,
 
     `mkdir -p /root/.t3/door-a; cat > /root/.t3/door-a/keeper.mjs <<'DOOR_A_KEEPER'\n${readFileSync(join(REPO, "test", "door-a", "keeper.mjs"), "utf8")}\nDOOR_A_KEEPER`,
-    `KPID=$(cat /root/.t3/door-a/keeper.pid 2>/dev/null); if [ -n "$KPID" ] && kill -0 "$KPID" 2>/dev/null && grep -q keeper.mjs /proc/$KPID/cmdline 2>/dev/null; then echo "__keeper running pid $KPID"; else setsid nohup node --experimental-strip-types --disable-warning=ExperimentalWarning /root/.t3/door-a/keeper.mjs "$DIR" /root/.t3 >>/root/.t3/door-a/keeper.out 2>&1 < /dev/null & echo $! > /root/.t3/door-a/keeper.pid; echo "__keeper started pid $(cat /root/.t3/door-a/keeper.pid)"; fi`,
+    input.keeper === false ? `KPID=$(cat /root/.t3/door-a/keeper.pid 2>/dev/null); if [ -n "$KPID" ] && grep -q keeper.mjs /proc/$KPID/cmdline 2>/dev/null; then kill "$KPID"; fi; echo "__keeper off (not started; one found running was stopped)"` : `KPID=$(cat /root/.t3/door-a/keeper.pid 2>/dev/null); if [ -n "$KPID" ] && kill -0 "$KPID" 2>/dev/null && grep -q keeper.mjs /proc/$KPID/cmdline 2>/dev/null; then echo "__keeper running pid $KPID"; else setsid nohup node --experimental-strip-types --disable-warning=ExperimentalWarning /root/.t3/door-a/keeper.mjs "$DIR" /root/.t3 >>/root/.t3/door-a/keeper.out 2>&1 < /dev/null & echo $! > /root/.t3/door-a/keeper.pid; echo "__keeper started pid $(cat /root/.t3/door-a/keeper.pid)"; fi`,
     // Whether the server process has a login in its environment: a count, never the value.
     `echo "__login $(tr '\\0' '\\n' < /proc/$RUNNING/environ 2>/dev/null | grep -c '^CLAUDE_CODE_OAUTH_TOKEN=.') in-server-env; cli: $(cd "$DIR" && bash -lc 'claude auth status 2>/dev/null' | tr -d '\\n ' | cut -c1-160)"`,
+    // What the server's own environment has of the two variables root needs (names and values; neither is a secret).
+    `echo "__env $(tr '\\0' '\\n' < /proc/$RUNNING/environ 2>/dev/null | grep -E '^(IS_SANDBOX|T3CODE_SERVER_BROWSER_SANDBOX)=' | tr '\\n' ' ')"`,
     `echo "__environment $(cat /root/.t3/userdata/environment-id 2>/dev/null)"`,
     `echo "__mem $(free -m | awk '/^Mem:/ {print $2" total "$7" available"}') cpus $(nproc)"`,
     "echo __host_done",
@@ -372,11 +379,11 @@ export interface HostStarted {
 
 export const loginAvailable = (): boolean => existsSync(TOKEN_FILE) && statSync(TOKEN_FILE).size > 0;
 
-export async function startHost(state: DoorState, options: { sandboxId?: string; port?: number; browserSandboxOff?: boolean; isSandbox?: boolean; withLogin?: boolean; register?: "wide" | "claude" | "none" } = {}): Promise<HostStarted> {
+export async function startHost(state: DoorState, options: { keeper?: boolean; settle?: boolean; sandboxId?: string; port?: number; browserSandboxOff?: boolean; isSandbox?: boolean; withLogin?: boolean; register?: "wide" | "claude" | "none" } = {}): Promise<HostStarted> {
   const version = state.host?.version ?? localT3Version();
   const port = options.port ?? state.host?.remotePort ?? 3773;
   const login = options.withLogin !== false && loginAvailable() ? readFileSync(TOKEN_FILE, "utf8").trim().split("\n")[0]!.trim() : "";
-  const script = hostScript({ version, port, projectDir: `/work/${state.slug}`, browserSandboxOff: options.browserSandboxOff ?? true, isSandbox: options.isSandbox ?? true, register: options.register ?? "claude" });
+  const script = hostScript({ version, port, projectDir: `/work/${state.slug}`, browserSandboxOff: options.browserSandboxOff ?? true, isSandbox: options.isSandbox ?? true, keeper: options.keeper, settle: options.settle, register: options.register ?? "claude" });
   // bash reads its script from standard input a line at a time, so the script's first line (`read`) takes the line
   // after it: that line is the login, and it is in no command line and no file.
   const [first, ...rest] = script.split("\n");
