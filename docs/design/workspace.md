@@ -24,6 +24,13 @@ changes beyond those three.
   ready procedure open without starting services (5.2; `af69dd6`, `56a1c76`); the tool tree is
   compared by digest before it is sent (16.2, the daemon's row; `56a1c76`).
 
+- **Made true after the first draft of v11, at the coordinator's word**: 7.1 says what the
+  daemon keeps of replies (400 in all, by request id) and what follows for a resend; 7.4 keeps
+  30 ms as the target for the daemon's work and puts the measured 1.5 s for an edit beside it;
+  section 8 labels its sums as the prototype's and puts the hosted sums beside them; 4.6's row on
+  the linger after a resume says what `87f1f40` does; section 11 opens with which named tests
+  exist; 16.0 names the bench script as the table's source and gives medians with p95.
+
 v11 has not been reviewed. The last verdict is on v10 (round 10: passes; 0 blocker, 0 major, 9
 minor); it does not cover 16.0 or anything else new in v11.
 
@@ -934,7 +941,7 @@ as they last; bounding those two is to be built" was true of the tree v10 read a
 | An export | the daemon's part of an export is requests (seal, snapshot, the git routes) and a lock state, all counted | The same for the daemon's part. **The client's download between those requests is not seen by the daemon**: it is covered only while it is shorter than one linger (30 s on a one-minute idle timeout). Stated, not fixed. |
 | A fork: the base, `sealed`, while the platform takes the one fork (5.1) [r9] | `sealed` counts for one linger from when it is entered; during the platform fork the daemon gets no request | **The same shape as the export's download.** A platform fork that takes longer than one linger lets the session end under the seal. The unseal that follows is a call from outside, and by the rule above its answer starts the session again, so the base is held again from the unseal on. Between the session's end and the unseal the base is held by nothing but the reaper's own delay (the readings are under "When it stops"). Stated, not fixed; how long one platform fork takes against a linger is unmeasured. |
 | A request from a tool; a file change: one linger after the last | a request and a file change count from when they ended | The same. Every route counts, a polling `railway_status` included, except three: `rlocal alive`'s own question, the reply to a relayed request, and **a request held by the router, which is not work**. That last matters since v8: public requests reach the daemon's hold, and a third party's monitor must not keep a sandbox alive. |
-| The linger: the smaller of 10 minutes and half the sandbox's own idle timeout | the same sum, with the idle timeout read from the seed's record | **Different after a resume**: a sandbox resumed from a capture keeps the captured disk's record, so its linger is derived from the first sandbox's idle timeout, not its own (seen live: resumed with 2 minutes, the record said 1, the linger was 30 s) `[reported]`. The design's rule is the running sandbox's own timeout; the build is to follow it. |
+| The linger: the smaller of 10 minutes and half the sandbox's own idle timeout | the same sum, with the idle timeout read from the seed's record | **The same for a copy, since commit `87f1f40`.** Before it, a sandbox resumed from a capture kept the captured disk's record, so its linger came from the first sandbox's idle timeout (seen live: resumed with 2 minutes, the record said 1, the linger was 30 s) `[reported]`. Now the bring-up of every copy (a fork, a restore from a capture or a save) writes the copy's own facts over the seed's record before the daemon reads it: its id, name and branch, and the idle timeout it was created with; what it was seeded from and where its work goes back to are kept (`seedRecordScript` in `src/seed.ts`, staged in `bringUp` in `src/sandbox.ts`) `[code-11]`. Two limits read in the same code: the idle timeout is written only when the bring-up was given one, so a copy brought up without one keeps its source's figure; and `RLOCAL_IDLE_MINUTES` in the session's environment, when set, is read before the record (`src/cli.ts`). Unit-tested (`test/seed.test.ts`, "a copy's seed record is made its own") `[unit-11]`; no live run found, so the live reading above has not been repeated on the new code. |
 | not in the table through v9 | `sealing` and `closing` until they end; `failed`, `preparing` and `sealed` for one linger from when entered | Decided above, and built (`26f5844`) [r6]. |
 | A door-A agent turn in flight; a long command in the agent's own shell | a process under the host's server that is not a provider's counts while it runs, for at most two hours; a provider's process counts when its CPU time has advanced since it was last looked at | In the working tree. **A provider process that is alive and using no CPU, a long think waiting on the network, leaves no sign** (the code's own comment). Section 15 item 10 stands. |
 | A person attached through door A | not found | Not built. Door A is build step 10. |
@@ -1396,8 +1403,21 @@ the daemon can also send a request up the stream (the relay of 6.3).
   cannot, the SDK is changed; rlocal grows no second client.
 - The connector is ephemeral and exits when its stdin closes; it is not in the guest's session
   list `[reviewer]`, so it keeps nothing alive.
-- A reconnect is a new connector to the same daemon; a resent request id returns the stored reply
-  (the daemon keeps the last 1,024 per client).
+- A reconnect is a new connector to the same daemon; a resent request id returns the stored reply.
+  **What the daemon keeps** (`handle`, `KEPT_REPLIES`, `NOT_KEPT`, `prune` in
+  `src/workspace-server.ts`) `[code-11]`: each reply as a file under its request id, **at most
+  400 in all**, the oldest removed first; not per client, because the id is the key and nothing
+  else is. A reply with status 404, 423 or 503 is **not kept**: it says nothing was done, for a
+  reason that can change (no such route; preparing or sealed; no client attached). Through v10
+  this line said "the last 1,024 per client", which was the design's figure and never the
+  build's. **What follows for a resend**: (1) a request the daemon carried out is answered from
+  the kept reply and not carried out again, for as long as fewer than 400 newer replies have
+  been kept since; (2) a request asked again while its first asking is still being answered gets
+  that same answer when it comes, never a second run beside it; (3) a request that was answered
+  404, 423 or 503 is carried out afresh when resent, which is right, since nothing was done the
+  first time; (4) a request with no id is never kept and a repeat of it is a new request. A
+  resend comes seconds after the drop, within one call, so 400 is far more than it needs; a
+  caller that resent an id after 400 later requests would have it run again.
 - Bulk transfer goes through the Files API, not the stream: seed and export bundles and LFS
   files. On the stream 1 MB in took 7.8 s (stdin flow control, 8 credits of 16 KiB per round trip)
   and 1 MB out 1.33 s `[measured-B]`; a 1 MB write through `/ws/files` took 1.98 s `[measured-A]`.
@@ -1485,7 +1505,7 @@ round trip is VM to gateway to VM; unmeasured.
 
 | Beat | Transport cost | On this raildev |
 |---|---|---|
-| read, search, list, edit | R | 316 ms `[measured-B]` plus the daemon's work (unmeasured; budget 30 ms) |
+| read, search, list, edit | R | 316 ms `[measured-B]` plus the daemon's work. **Target: 30 ms.** Measured for an edit: about 1.5 s in the daemon, with no network (below). Not measured apart from the network for read, search and list. |
 | run, check, logs | R + the barrier's wait (the real build) + the command | |
 | k independent calls (reads in several forks, twelve edits in twelve forks) | pipelined: about R in all, not k × R | 21.7 ms per extra request `[measured-B]` |
 | a tool call on a fork from inside the base sandbox | VM to gateway to VM, or two messages by the relay (6.3) | unmeasured |
@@ -1494,9 +1514,22 @@ round trip is VM to gateway to VM; unmeasured.
 | opening the stream | once per sandbox per session | 1,282 ms to first reply `[measured-B]` |
 | export after a change | off the reply path, through the Files API | unmeasured; budget 5 s |
 
-**What a turn costs.** One edit and one verified run: 2R on transport. Ten verified edits in a row
+**The daemon's own work: the target, and what was measured.** The budget of 30 ms for the
+daemon's share of a read, search, list or edit stays, as the target. Beside it, the one
+measurement there is: **an edit costs about 1.5 s inside the daemon**, measured by the
+hosted-tools agent from a process in the VM to the daemon's socket, so with no network at all,
+N=20 (`docs/decisions.md`, production-home-3; 16.0) `[measured-H]`. That is fifty times the
+target, and on raildev it is more than the whole transport of an edit. The daemon's owner is
+cutting it now; the target given for this cut is under 200 ms for an edit that rebuilds nothing
+`[reported]` (the coordinator's word to the writer; no number after the cut exists yet). Until a
+new measurement is on the page, an edit's cost is R plus about 1.5 s, not R plus 30 ms.
+
+**What a turn costs: transport only, on the prototype's channel.** One edit and one verified run:
+2R on transport. Ten verified edits in a row
 (directive 5b): 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s
-`[measured-A]`. A model call takes seconds.
+`[measured-A]`. A model call takes seconds. These sums leave the daemon's own work out; with the
+edit's 1.5 s they are about 2.1 s for one edit and one run and about 21 s for ten. Through the
+hosted route the sums are different again: section 8's opening has them.
 
 **The gate: passed on the round trip; four legs open.** Measured: one message on a held stream
 costs one round trip and nothing else; the stream holds without reuse; Backboard is not on the
@@ -1512,6 +1545,32 @@ For each story: what the user does, sees and waits for, beat by beat. "B" is hom
 "A" is home in the base sandbox. R is one round trip to the sandbox (316 ms on this raildev
 `[measured-B]`; the user's distance to the gateway, 7.4).
 Times marked "real" are the build or command itself. Times with no mark are unmeasured.
+
+**Whose sums these are.** Every "R", "2R", "about 3R" in the tables below is **the prototype's**:
+one message on a stream held from the user's machine, 316 ms on this raildev, transport only.
+That is what runs today and what the nine stories are filmed on. In the production home the same
+beats go through the hosted route (16.0), and the sums are these, from 16.0's table, medians of
+N=20 on the same raildev `[measured-H]`. Unlike R they are whole calls: Backboard's share, the
+round trip and the daemon's work are all inside them. A sum of medians is an estimate of a
+sequence, not a measurement of one; no story has been run through the hosted route.
+
+| Beat | The prototype (through B), transport only | Hosted, held stream, whole call |
+|---|---|---|
+| one read | R = 316 ms | 945 ms |
+| one edit | R = 316 ms, plus about 1.5 s in the daemon (7.4) | 2,188 ms |
+| one verified run of a command that does nothing | R = 316 ms | 1,019 ms |
+| S1, one turn: one edit and one verified run | 2R = 0.6 s; about 2.1 s with the daemon's edit | 3.2 s |
+| S1, ten verified edits in a row | 20R = 6.3 s; about 21 s with the daemon's edit | 32 s |
+| S5, one attempt: edit, run, read logs | about 3R = 0.9 s | not summed: logs were not measured through the hosted route |
+| twelve edits in twelve forks | pipelined, about R in all | not measured: each is its own call to Backboard (16.0) |
+
+Every figure in the right-hand column is added to the real build and the real command, as R is.
+**What is unknown, and it is the larger part**: about 540 ms of each hosted call on raildev is
+raildev's Backboard answering any authenticated request, on a laptop, and what a production
+Backboard takes for that was measured by nobody (16.0). Three such shares are more than half of
+the 3.2 s turn. So the right-hand column is raildev's and is not a forecast of production in
+either direction; and about 1.5 s of each edit in it is the daemon's work, which is being cut
+(7.4).
 
 **What is identical in every story, through both doors:** the sandbox, its repository and
 branch; the generation each edit produces and the build that follows it; the barrier in front of
@@ -1774,7 +1833,21 @@ The panel stays read-only.
 
 ## 11. Invariants, each with the test that proves it
 
-None of these tests exists yet. "Live" needs raildev; the rest run under `npm test` against the
+Through v10 this section opened "None of these tests exists yet". That stopped being true as the
+build went on. **Which exist, by a search of this repository's `test/` for tests whose names
+carry the invariant's number** (`grep` of the test titles at commit `d78c1e2`, plus the tree as
+it stood; `[unit-11]`: found by name, not run for this revision, and a name is not proof that
+every leg in the table's last column is covered):
+
+| | Invariants | Where |
+|---|---|---|
+| A unit test named for it exists | W1, W2 (legs a to f), W3, W5, W6, W8, W12, W13, W15, W17 (the daemon's rule, the session, the other rows, the host's processes, the returning user, and h), W21 (both halves), W22, W23 | `test/workspace.test.ts` (W2, W3's daemon half, W6, W8, W12, W17, W21, W22, among its 34 so named), `test/export.test.ts` (W3, W5), `test/seed.test.ts` (W1, W5), `test/sandbox.test.ts` and `test/connection.test.ts` (one each; W17 h is the connection's), `test/mcp/inside.test.ts` (one title, which names W15 for the relay's one message up per call), `test/mcp/ship.test.ts` (W23) |
+| No unit test named for it was found | W4, W7, W9, W14, W16, W18, W19, W20, W24 | W4 is Backboard's and its tests would be in the monorepo, which was not searched for it. W14's test is "the test of `75706c2`", which may exist under another name. W9's subject (`once`) has tests in the monorepo's hosted-tool file (16.0); none here carries the number. |
+| Named in a live harness, which is not a unit test and whose runs are not recorded here | W7, W13, W17 (`test/harness/workspace.ts`); W21 (`test/mcp/inside-live.ts`) | |
+
+The "Live" legs of every row are a separate matter: none is recorded as passed in anything this
+writer read, and 4.6 and 16.0 say which have been run once by their builders. "Live" needs
+raildev; the rest run under `npm test` against the
 daemon on the local machine, which is the same code. **Every core test is run through both doors'
 kinds of change**: through `edit`, by writing the file directly as a door-A agent does, and both
 at once; the results must be the same.
@@ -2101,33 +2174,39 @@ process. It follows that:
 - **A request that times out is not resent.** The result says so in words: "Whether the request
   was carried out is not known: read before you edit again"; for a command, "Still running as
   `<name>`, or still waiting for the build before it ... nothing was stopped".
-- **Not every reply is kept, and not for ever.** The daemon keeps at most 400 replies, oldest
-  removed first, and does not keep an answer that says nothing was done for a reason that can
-  change (statuses 404, 423, 503) (`KEPT_REPLIES`, `NOT_KEPT`, `prune`) `[code-11]`. 7.1 says
-  "the last 1,024 per client"; the build keeps 400 in all, not per client. Which figure the
-  design wants is not settled by this revision; with requests resent within one call, seconds
-  apart, either is far more than the rule needs.
+- **Not every reply is kept, and not for ever.** The daemon keeps at most 400 replies in all,
+  by request id, oldest removed first, and does not keep an answer that says nothing was done
+  for a reason that can change (statuses 404, 423, 503) (`KEPT_REPLIES`, `NOT_KEPT`, `prune`)
+  `[code-11]`. 7.1 says the same and what follows for a resend. With requests resent within one
+  call, seconds apart, 400 is far more than the rule needs.
 
 **Measured** `[measured-H]`: on raildev, by the hosted-tools agent, N=20 per cell, through the
-hosted route (the editor's path: an HTTP call to the MCP endpoint, the tool, the daemon). The
-figures are the decision entry's; the entry does not say whether the first three rows are
-medians or means, and the writer found no other record of the run. Not re-run.
+hosted route (the editor's path: an HTTP call to the MCP endpoint, the tool, the daemon). Not
+re-run. **The source**: the bench script
+`packages/backboard/scripts/sandbox/bench-workspace-tools.ts` in the monorepo at `96122e539c`,
+rows `mcp/exec` and `mcp/held`. The script sends the same three requests N times each (a read of
+a small file, an edit of it, a command that does nothing), computes quantiles, and has a row
+from a process in the VM to the daemon's socket, with no network (its header and `quantile`)
+`[code-11]`. **Each cell is a median, with the 95th percentile beside it.** The medians and the
+read's p95 are in the decision entry; the p95 of run and edit, and that the cells are medians,
+are the coordinator's word to the writer `[reported]`. **The raw samples were left in a scratch
+directory and are in no repository**: the table cannot be recomputed from anything committed,
+only re-measured with the script.
 
-| Through the hosted route, on raildev | An exec per call | The held stream |
+| Through the hosted route, on raildev; median / p95, N=20 | An exec per call | The held stream |
 |---|---|---|
-| `sandbox-read` | 1,797 ms | 945 ms |
-| `sandbox-run` | 1,834 ms | 1,019 ms |
-| `sandbox-edit` | 2,688 ms | 2,188 ms |
-| `sandbox-read`, 95th percentile | 15,582 ms | 1,002 ms |
+| `sandbox-read` | 1,797 / 15,582 ms | 945 / 1,002 ms |
+| `sandbox-run` | 1,834 / 2,501 ms | 1,019 / 1,126 ms |
+| `sandbox-edit` | 2,688 / 4,081 ms | 2,188 / 3,421 ms |
 | Sockets opened | one per call | one for 60 calls |
 
 Where a held read's 945 ms goes, by the same entry `[measured-H]`: about 540 ms is raildev's
 Backboard answering any authenticated request at all (a bare `me` query costs 354 to 633 ms
 there); about 330 ms is the round trip to the gateway, which is geography (7.4). **An edit costs
 about 1.5 s inside the daemon with no network at all** `[measured-H]`. That is the daemon's to
-cut, and by the entry "the larger prize than any transport"; it is also fifty times 7.4's budget
-of 30 ms for the daemon's work, which 7.4 gave as unmeasured. 7.4 is not rewritten here: the
-budget stands as the target and this is the first number against it.
+cut, and by the entry "the larger prize than any transport"; it is also fifty times 7.4's target
+of 30 ms for the daemon's work. 7.4 now carries both, the target and this number, and says what
+the daemon's owner is cutting it to.
 
 **What this changes in 7.1 and 7.4, which were measured on a stream held from the user's
 machine.** Those sections describe the prototype's channel and stay true of it. In the
@@ -2139,8 +2218,9 @@ production home:
   row says what a restart then costs.
 - **R is not the cost of a call.** 7.4's R, 316 ms on raildev, is one message on a stream held
   from the user's machine. A hosted held read was 945 ms on the same raildev. Section 8's
-  per-turn sums ("2R", "20R") are the prototype's; through the hosted route on raildev a read is
-  about three of those R, and what it is in production is unknown.
+  per-turn sums ("2R", "20R") are the prototype's and are labelled so; section 8's opening puts
+  the hosted sums beside them (3.2 s for one edit and one verified run, against 2R = 0.6 s), and
+  what they are in production is unknown.
 - **The pipelined beat** (k independent calls in about R in all) needs the calls to share a
   stream. Requests in flight do share a held stream and are matched by id (unit-tested: "matches
   replies to requests by id, in whatever order they come" `[unit-H]`), but each is its own HTTP
