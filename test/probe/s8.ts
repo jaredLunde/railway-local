@@ -153,6 +153,14 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
     return { ok: got.status === 200 && typeof users === "number", detail: `GET ${got.at}: HTTP ${got.status}, users = ${users ?? "(absent)"}: ${run.oneLine(got.text, 120)}` };
   }, home, 20);
   const edits = story.calls.slice(callsBefore).filter(changed);
+  // The tools' own sentences about a deployed image (quoted as printed), and whether the agent followed them unaided.
+  const quote = (pattern: RegExp) => story.steps.map(step => step.output.match(pattern)?.[0]).find(Boolean);
+  const treeUps = story.steps.filter(step => step.tool === "railway_up" && step.input?.tree && Object.keys(step.input.tree).length > 0);
+  const firstEdit = edits[0];
+  const treeUpAfter = story.calls.find(call => call.tool === "railway_up" && call.arguments?.tree && firstEdit && call.at > firstEdit.at);
+  run.note("deployed image: what the tools said (as printed)", { onUpOrStatus: quote(/[^\n"\\]*runs the DEPLOYED IMAGE[^\n"\\]*/) ?? "not said", afterTheEdit: quote(/[^\n"\\]*THIS EDIT IS SAVED BUT DOES NOT RUN[^\n"\\]*/) ?? "not said" });
+  run.note("deployed image: what the agent did about it", { startedTheDirectorysCode: treeUps.map(step => JSON.stringify(step.input)), callsFromTheEditToThatStart: firstEdit && treeUpAfter ? story.calls.filter(call => call.at > firstEdit.at && call.at <= treeUpAfter.at).length : null, secondsFromTheEditToThatStart: firstEdit && treeUpAfter ? Math.round((treeUpAfter.at - firstEdit.at) / 100) / 10 : null });
+  run.check("transcript: the api was started from this directory's code (a tree build), by the agent, with nobody telling it how but the tools", treeUps.length > 0, treeUps.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_up with tree");
   run.check("transcript: the change was made with the workspace tools (railway_edit or railway_write), which said they acted in this machine's directory", edits.length > 0 && edits.every(call => call.workspaceTool && call.place === "local"), edits.map(call => `${call.tool} in ${call.place || "?"}`).join(", ") || "no accepted change by a workspace tool");
   const diff = git(project, "status", "--porcelain").split("\n").filter(Boolean).map(line => line.slice(3));
   run.check("directory: the change is in this checkout's own files (the api's source), uncommitted", diff.some(file => /^apps\/api\/src\//.test(file)) && git(project, "rev-parse", "HEAD").trim() === story.headBefore, diff.join(", ") || "nothing changed");
