@@ -3245,3 +3245,33 @@ test("the session's pid file names its sandbox: carried on a copied disk it says
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+test("/state carries the machine's facts while a build is in hand, and only then: memory in one line, and the warning said before the build", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  let held = true;
+  const release = (): void => void (held = false);
+  const core = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    build: async () => {
+      while (held) await sleep(5);
+      return { ok: true };
+    },
+    machine: () => ({ memoryMb: 2259, availableMb: 90, line: "memory 90 MB available of 2,259 MB; no swap", warning: "this sandbox has 2,259 MB and 4 services running; a build here has run the machine out of memory before; a larger size, or stopping services first, avoids it" }),
+  }).start();
+  try {
+    await core.handle("/edit", { operations: [{ op: "write", path: "src/a.ts", content: "a\n" }] });
+    for (let tries = 0; tries < 100 && !(core.state() as { builds: { building?: number } }).builds.building; tries += 1) await sleep(10);
+    const during = core.state() as { machine?: { line: string; warning?: string; availableMb: number } };
+    assert.deepEqual([during.machine?.line, during.machine?.availableMb], ["memory 90 MB available of 2,259 MB; no swap", 90]);
+    assert.match(during.machine?.warning ?? "", /^this sandbox has 2,259 MB and 4 services running/);
+    release();
+    await core.barrier();
+    assert.equal((core.state() as { machine?: unknown }).machine, undefined, "no build in hand: not reported");
+  } finally {
+    release();
+    core.close();
+  }
+});

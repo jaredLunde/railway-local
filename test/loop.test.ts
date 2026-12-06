@@ -333,3 +333,37 @@ test("evaluateAsync is evaluate without holding the event loop: the same project
   const { readFileSync } = await import("node:fs");
   for (const name of ["load.ts", "watch.ts", "cli.ts", "workspace-server.ts"]) assert.ok(!/[^.\w]evaluate\(/.test(readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8")), `${name} does not call the synchronous evaluate`);
 });
+
+test("a build that may not fit is warned about before it starts, never refused: under 4 GB with two or more services running; the machine's facts are read from /proc and said in one line", async () => {
+  const { SMALL_MACHINE_MB, buildFitWarning, machineFacts, machineLine } = await import("../src/build.ts");
+  assert.equal(SMALL_MACHINE_MB, 4096);
+  assert.equal(buildFitWarning(2259, 4, "sandbox"), "this sandbox has 2,259 MB and 4 services running; a build here has run the machine out of memory before; a larger size, or stopping services first, avoids it");
+  assert.equal(buildFitWarning(2259, 2, "sandbox")?.includes("2 services running"), true);
+  assert.equal(buildFitWarning(2259, 1), undefined, "one service running: not said");
+  assert.equal(buildFitWarning(2259, 0), undefined, "nothing running (S6 built the same web alone)");
+  assert.equal(buildFitWarning(4096, 5), undefined, "4 GB and more: not said");
+  assert.equal(buildFitWarning(undefined, 5), undefined, "a machine that does not say its size: not said");
+  const files: Record<string, string> = {
+    "/proc/meminfo": "MemTotal:        2313432 kB\nMemFree:           61234 kB\nMemAvailable:      92160 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\n",
+    "/proc/loadavg": "11.20 8.92 6.19 3/412 37475\n",
+    "/proc/stat": "cpu  1 2 3 4\ncpu0 1 2 3 4\nintr 5\nbtime 1796332443\n",
+    "/proc/vmstat": "nr_free_pages 100\noom_kill 2\n",
+  };
+  const read = (path: string): string => {
+    if (!(path in files)) throw new Error("ENOENT");
+    return files[path]!;
+  };
+  const facts = machineFacts(read)!;
+  assert.deepEqual(facts, { memoryMb: 2259, availableMb: 90, swapMb: 0, swapFreeMb: 0, cpus: 1, load: "11.20 8.92 6.19", oomKills: 2 });
+  assert.equal(machineLine(facts), "memory 90 MB available of 2,259 MB; no swap; load 11.20 8.92 6.19 on 1 CPU; 2 processes killed for want of memory since boot");
+  assert.equal(machineLine({ ...facts, swapMb: 1024, swapFreeMb: 12, oomKills: 0 }), "memory 90 MB available of 2,259 MB; swap 12 MB free of 1,024 MB; load 11.20 8.92 6.19 on 1 CPU; no out-of-memory kill since boot");
+  // Where there is no /proc/meminfo (not Linux) nothing is known and nothing is said.
+  assert.equal(machineFacts(() => { throw new Error("ENOENT"); }), undefined);
+  // A kernel that does not count the kills, or a file that cannot be read: the rest is still said.
+  delete files["/proc/vmstat"];
+  assert.equal(machineLine(machineFacts(read)!), "memory 90 MB available of 2,259 MB; no swap; load 11.20 8.92 6.19 on 1 CPU");
+  // In apply() the warning is printed before the first buildService call.
+  const { readFileSync } = await import("node:fs");
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.indexOf("fitWarning = buildFitWarning(") > 0 && cli.indexOf("fitWarning = buildFitWarning(") < cli.indexOf("await buildService("), "said before the build");
+});

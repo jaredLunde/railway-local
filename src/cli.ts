@@ -12,13 +12,13 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
-import { buildService, ensureRailpack, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
+import { SMALL_MACHINE_MB, buildFitWarning, buildService, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeploysHeld, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, restartCountAsync, thawWorkload } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -856,6 +856,11 @@ async function serve(flags: Flags): Promise<void> {
     freezeServices: () => freezeWorkload(slug, ROUTER_KEY, key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database")),
     thawServices: () => thawWorkload(slug, ROUTER_KEY),
     healthBack: () => healthBack(slug, ROUTER_KEY),
+    // While a build is in hand: the machine's memory as it is now, and the warning said before the build if one was.
+    machine: () => {
+      const facts = machineFacts();
+      return facts ? { ...facts, line: machineLine(facts), ...(fitWarning ? { warning: fitWarning } : {}) } : undefined;
+    },
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
       const stopped = await first.compose.removeAllButAsync(ROUTER_KEY);
@@ -1212,6 +1217,8 @@ async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
 }
 
 let pluginsChecked = false;
+/** The warning said before the build in hand, while it is in hand (a daemon reports it in /state). */
+let fitWarning: string | undefined;
 
 /** What an apply ends with when it was abandoned, during its builds, for a newer generation: nothing was replaced. */
 const SUPERSEDED_EXIT = 77;
@@ -1314,14 +1321,27 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     section("Build");
     const railpack = toBuild.some(service => service.build!.builder === "railpack") ? await ensureRailpack() : undefined;
     mark("up:builder-ready", { railpack: Boolean(railpack) });
+    // Nothing the build reads has changed since its image was built (src/build.ts): no build.
+    const kept = new Map<string, Awaited<ReturnType<typeof reuseBuild>>>();
+    await Promise.all(toBuild.map(async service => void kept.set(service.key, await reuseBuild(service, state))));
+    // A build is due. Said BEFORE it starts when it may not fit: a small machine with services already running
+    // (src/build.ts `buildFitWarning`). Never a refusal.
+    fitWarning = undefined;
+    if (toBuild.some(service => !kept.get(service.key))) {
+      const machine = machineFacts();
+      if (machine && machine.memoryMb < SMALL_MACHINE_MB) {
+        const running = new Set((await containersAsync(plan.slug)).filter(row => row.state === "running" && row.service !== ROUTER_KEY).map(row => row.service)).size;
+        fitWarning = buildFitWarning(machine.memoryMb, running);
+        if (fitWarning) out(`  ${sym.warn}  ${c.bold("memory")}  ${fitWarning}`);
+      }
+    }
     const results = await Promise.all(
       toBuild.map(async service => {
-        // Nothing the build reads has changed since its image was built (src/build.ts): no build.
-        const kept = await reuseBuild(service, state);
-        if (kept) {
-          stages.emit({ stage: "built", service: service.name, kind: service.kind, builder: service.build!.builder, ms: Math.round(kept.ms), cached: !kept.restamped, skipped: true, ...(kept.restamped ? { restamped: "start command" } : {}), image: kept.image });
-          line(sym.ok, service.name, service.build!.builder, c.dim(kept.restamped ? `new start command, not rebuilt, ${duration(kept.ms)}` : `no change, not rebuilt, ${duration(kept.ms)}`));
-          return kept;
+        const reused = kept.get(service.key);
+        if (reused) {
+          stages.emit({ stage: "built", service: service.name, kind: service.kind, builder: service.build!.builder, ms: Math.round(reused.ms), cached: !reused.restamped, skipped: true, ...(reused.restamped ? { restamped: "start command" } : {}), image: reused.image });
+          line(sym.ok, service.name, service.build!.builder, c.dim(reused.restamped ? `new start command, not rebuilt, ${duration(reused.ms)}` : `no change, not rebuilt, ${duration(reused.ms)}`));
+          return reused;
         }
         stages.emit({ stage: "building", service: service.name, kind: service.kind, builder: service.build!.builder });
         const result = await buildService(service, state, railpack, { pinFrontend: Boolean(flags.reapply), ...(flags.abort ? { abort: flags.abort } : {}) });
@@ -1331,6 +1351,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
         return result;
       }),
     );
+    fitWarning = undefined;
     // The last point at which stopping is safe: the builds are over (or were stopped) and nothing has been replaced.
     if (flags.abort?.aborted) throw new Superseded("superseded");
     const failed = results.filter(result => !result.ok);

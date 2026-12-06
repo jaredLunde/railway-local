@@ -493,3 +493,70 @@ export function tail(file: string, lines: number): string {
     return "";
   }
 }
+
+// ---- will a build fit in this machine ------------------------------------------------------
+//
+// A Railpack build of a web app beside running services has run a 1 vCPU / 2.2 GB sandbox out of memory (probe S3:
+// the machine stopped answering); the same build with nothing else running finished (S6). Nothing is refused: the
+// apply says so before it builds, and a daemon reports the machine's memory while a build is in hand.
+
+/** What the machine says of itself, read from /proc (no child process). */
+export interface MachineFacts {
+  memoryMb: number;
+  availableMb: number;
+  swapMb: number;
+  swapFreeMb: number;
+  cpus: number;
+  /** The three load averages. */
+  load: string;
+  /** Processes the kernel has killed for want of memory since boot (/proc/vmstat `oom_kill`), where it is counted. */
+  oomKills?: number;
+}
+
+/** Undefined where there is no /proc/meminfo (not Linux). The size is the machine's own word, read now; nothing is passed in. */
+export function machineFacts(read: (path: string) => string = path => readFileSync(path, "utf8")): MachineFacts | undefined {
+  try {
+    const meminfo = read("/proc/meminfo");
+    const mb = (name: string): number => Math.round(Number(new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(meminfo)?.[1] ?? 0) / 1024);
+    if (!mb("MemTotal")) return undefined;
+    let load = "";
+    let cpus = 0;
+    let oomKills: number | undefined;
+    try {
+      load = read("/proc/loadavg").split(" ").slice(0, 3).join(" ");
+    } catch {}
+    try {
+      cpus = (read("/proc/stat").match(/^cpu\d+ /gm) ?? []).length;
+    } catch {}
+    try {
+      const kills = /^oom_kill (\d+)$/m.exec(read("/proc/vmstat"))?.[1];
+      if (kills !== undefined) oomKills = Number(kills);
+    } catch {}
+    return { memoryMb: mb("MemTotal"), availableMb: mb("MemAvailable"), swapMb: mb("SwapTotal"), swapFreeMb: mb("SwapFree"), cpus, load, ...(oomKills !== undefined ? { oomKills } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The facts in one line, for a status that waits on a build: "memory 90 MB available of 2,200 MB; no swap; load 11.2 8.9 6.1; ...". Pure. */
+export function machineLine(facts: MachineFacts): string {
+  const n = (value: number) => value.toLocaleString("en-US");
+  return [
+    `memory ${n(facts.availableMb)} MB available of ${n(facts.memoryMb)} MB`,
+    facts.swapMb ? `swap ${n(facts.swapFreeMb)} MB free of ${n(facts.swapMb)} MB` : "no swap",
+    facts.load ? `load ${facts.load}${facts.cpus ? ` on ${facts.cpus} CPU${facts.cpus === 1 ? "" : "s"}` : ""}` : undefined,
+    facts.oomKills === undefined ? undefined : facts.oomKills ? `${facts.oomKills} process${facts.oomKills === 1 ? "" : "es"} killed for want of memory since boot` : "no out-of-memory kill since boot",
+  ].filter(Boolean).join("; ");
+}
+
+/** Under this much memory a build beside running services is warned about. */
+export const SMALL_MACHINE_MB = 4096;
+
+/**
+ * The warning said BEFORE a build that may not fit: the machine has under 4 GB and two or more services are already
+ * running. Never a refusal. Undefined when there is nothing to say. Pure.
+ */
+export function buildFitWarning(memoryMb: number | undefined, running: number, where = process.env.RAILWAY_SANDBOX_ID ? "sandbox" : "machine"): string | undefined {
+  if (!memoryMb || memoryMb >= SMALL_MACHINE_MB || running < 2) return undefined;
+  return `this ${where} has ${memoryMb.toLocaleString("en-US")} MB and ${running} services running; a build here has run the machine out of memory before; a larger size, or stopping services first, avoids it`;
+}
