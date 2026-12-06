@@ -862,7 +862,7 @@ function migrationChange(): { table: string; change: Change } {
 /** Each file of the sandbox this replay has read or changed: its text and its hash, as an agent holds them between calls. Keyed by fork and path. */
 const inSandbox = new Map<string, { content: string; hash?: string }>();
 /** One change through the workspace tools: railway_read once per file (for its hash), then railway_edit or railway_write. Each call is a step. */
-async function changeInSandbox(change: Change, name: string, fork?: string): Promise<{ generation?: number; ended: number; ok: boolean }> {
+async function changeInSandbox(change: Change, name: string, fork?: string): Promise<{ generation?: number; ended: number; ok: boolean; result: Result }> {
   const at = fork ? { fork } : {};
   const key = `${fork ?? ""}|${change.path}`;
   if (change.content !== undefined) {
@@ -870,7 +870,7 @@ async function changeInSandbox(change: Change, name: string, fork?: string): Pro
     const said = wrote.result.structuredContent ?? {};
     // The result's structured part carries no hashes (they are in its words): the hash is the daemon's own function of the text.
     inSandbox.set(key, { content: change.content, hash: workspaceHash(change.content) });
-    return { generation: said.generation, ended: wrote.ended, ok: said.ok === true };
+    return { generation: said.generation, ended: wrote.ended, ok: said.ok === true, result: wrote.result };
   }
   let held = inSandbox.get(key);
   if (!held) {
@@ -889,9 +889,46 @@ async function changeInSandbox(change: Change, name: string, fork?: string): Pro
     const content = held.content.replace(made.old, () => made.new);
     inSandbox.set(key, { content, hash: workspaceHash(content) });
   }
-  return { generation: said.generation, ended: edited.ended, ok: said.ok === true };
+  return { generation: said.generation, ended: edited.ended, ok: said.ok === true, result: edited.result };
 }
 const BUILDING = /Generation \d+ is building/;
+/**
+ * Which each service was running when a result was written: "dev server" or "production image" (decision
+ * edits-reach-a-dev-server; the daemon says it in /state and in an edit's result). PROVISIONAL until the daemon's
+ * fields are named: a structured `modes` (service → words) is taken when the result has one, otherwise the two fixed
+ * words are looked for in the text, by service where a service is named on the same line. Undefined when a result
+ * says neither (every result before the dev loop exists: each edit then built a production image).
+ */
+function modesIn(result: Result | undefined): Record<string, string> | undefined {
+  if (!result) return undefined;
+  const structured = result.structuredContent?.modes ?? result.structuredContent?.where?.modes;
+  if (structured && typeof structured === "object") return structured as Record<string, string>;
+  const found: Record<string, string> = {};
+  for (const line of words(result).split("\n")) {
+    const mode = /\b(dev server|production image)\b/.exec(line)?.[1];
+    if (!mode) continue;
+    const service = /^\s*(?:[·•*-]\s*)?([a-z][\w-]*)\b/.exec(line)?.[1] ?? "all";
+    found[service] = mode;
+  }
+  return Object.keys(found).length ? found : undefined;
+}
+/** The modes of the edits of this board, in order: facts.editModes, beside facts.turns. */
+const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string> }> = [];
+/**
+ * railway_check as the agent calls it. Before a check the daemon puts every service on the production image of the
+ * current generation; when the check's result says what that took (PROVISIONAL field: structuredContent.promotion.ms),
+ * the promotion is its own step and the check's step is the rest.
+ */
+async function check(as?: string): Promise<void> {
+  const ran = await tool("railway_check", {}, "verification", as);
+  const promotion = Number(ran.result.structuredContent?.promotion?.ms);
+  if (Number.isFinite(promotion) && promotion > 0) {
+    const ms = Math.min(ran.step.ms, Math.round(promotion));
+    ran.step.ms -= ms;
+    ran.step.name = `${ran.step.name} (after the promotion)`;
+    record(`${as ?? "railway_check"}: promotion to the production image before the check`, "verification", ms, { tool: "railway_check", window: [ran.began, ran.began + ms], detail: { promotion: ran.result.structuredContent?.promotion } });
+  }
+}
 
 interface Edit {
   name: string;
@@ -934,9 +971,13 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   let sent = true;
   let generation: number | undefined;
   let ended = t0;
+  const modes: { edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string> } = { edit: edit.name };
+  editModes.push(modes);
+  facts.editModes = editModes;
   try {
     for (const change of edit.changes) {
       const did = await changeInSandbox(change, edit.name, edit.fork);
+      modes.atEdit = modesIn(did.result) ?? modes.atEdit;
       sent &&= did.ok;
       generation = did.generation ?? generation;
       ended = did.ended;
@@ -956,6 +997,7 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
       statusCalls += 1;
       if (isReady(result) && !BUILDING.test(words(result))) {
         statusAt = Date.now();
+        modes.atReady = modesIn(result);
         break;
       }
       if (Date.now() > deadline) break;
@@ -970,10 +1012,10 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   const ok = sent && seenAt !== undefined && (edit.agentStatus === false || statusAt !== undefined);
   let floored: Step;
   if (edit.live) {
-    floored = record(`${edit.name}: edit made → live on the public address (150 ms poll)`, "edit→live", Math.max(0, (seenAt ?? Date.now()) - ended), { window: [ended, seenAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, fromFirstCallMs: (seenAt ?? Date.now()) - t0 } });
+    floored = record(`${edit.name}: edit made → live on the public address (150 ms poll)`, "edit→live", Math.max(0, (seenAt ?? Date.now()) - ended), { window: [ended, seenAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, fromFirstCallMs: (seenAt ?? Date.now()) - t0, modes } });
     if (statusAt !== undefined && seenAt !== undefined && statusAt > seenAt) record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building`, "waiting for ready", statusAt - seenAt, { tool: "railway_status", window: [seenAt, statusAt] });
   } else {
-    floored = record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the generation is applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { tool: "railway_status", window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation } });
+    floored = record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the generation is applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { tool: "railway_status", window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, modes } });
   }
   if (edit.verify) {
     const began = Date.now();
@@ -1121,7 +1163,7 @@ async function S1(): Promise<void> {
   await tool("railway_plan", { ...SANDBOX, ...slice }, "first bring-up");
   const up = await bringUp({ ...SANDBOX, ...slice });
   await mustBeReady(up, "S1's sandbox");
-  await tool("railway_check", {}, "verification");
+  await check();
   await curl("curl the web's /health and home page", webUrl("/"), got => got.status === 200);
   end("s1.ready");
   await execFloor();
@@ -1171,7 +1213,7 @@ async function S1(): Promise<void> {
   // Turn 2 (pin a post through the database) and turn 3 (is the wiring still sound).
   await tool("railway_run", { service: "db", command: `psql -U postgres -d railway -X -Atc "select count(*) from users"` }, "verification", "railway_run in db: one query (turn 2)");
   await curl("curl the api: the profile carries it (turn 2)", apiUrl("/api/status"), got => got.status === 200);
-  await tool("railway_check", {}, "verification", "railway_check (turn 3)");
+  await check("railway_check (turn 3)");
   end("s1.story");
   await tearDown();
 }
