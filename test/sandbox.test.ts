@@ -1013,7 +1013,7 @@ test("what can be known before a seal is checked before it: the trees a seal doe
   assert.match(pre, /-ge 10 \] && \{ rm -f "\$M\.pre"; echo "whole=moving \$moved"; exit 47; \}/);
   assert.doesNotMatch(pre, /\nsync/, "it writes nothing and syncs nothing");
   const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  assert.ok(source.indexOf("wholePrecheckShell(vouchedFor(loaded.plan.slug") < source.indexOf("await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy)"), "asked before the seal");
+  assert.ok(source.indexOf("wholePrecheckShell(vouchedFor(loaded.plan.slug") < source.indexOf("await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy,"), "asked before the seal");
 });
 
 test("a copy has booted before anything of ours runs in it: its check judges nothing by what is newer than the save (Docker's volume directory rewritten at boot, a volume mounted over a store, the copy's own writes), and still refuses names without their contents", async () => {
@@ -1118,4 +1118,26 @@ test("a take says so at the moment the platform is asked for the disk, and when 
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.ok(source.indexOf("out(c.dim(askingSaid(\"save\", box.id, pending)))") < source.indexOf("await saveTemplate(saved.environment, box.id, pending"), "printed before the platform is asked");
   assert.ok(source.indexOf("askingSaid(\"copy\", from") < source.indexOf("created = await createSandbox(request)"));
+});
+
+test("a named save's seal passes how long it will wait and says what it waits for after three seconds", async () => {
+  const { underSeal, sealingSaid, SEAL_WAIT_S } = await import("../src/sandbox.ts");
+  assert.equal(sealingSaid(undefined), undefined);
+  assert.equal(sealingSaid({}), undefined);
+  assert.equal(sealingSaid({ waitingFor: "the build of generation 4", forMs: 6200 }), "  sealing: waiting for the build of generation 4 (6 s so far)");
+  const asked: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const said: string[] = [];
+  const channel = {
+    async request<R>(route: string, body: Record<string, unknown>): Promise<{ status: number; reply: R }> {
+      asked.push({ route, body });
+      if (route === "/seal") await new Promise(resolve => setTimeout(resolve, 3800));
+      if (route === "/state") return { status: 200, reply: { lock: "sealing", sealing: { waitingFor: "the build of generation 4", forMs: 3100 } } as R };
+      return { status: 200, reply: { ok: true, steps: [] } as R };
+    },
+  };
+  const done = await underSeal(channel, async () => "taken", { waitSec: SEAL_WAIT_S, said: line => said.push(line) });
+  assert.equal(done.taken, "taken");
+  assert.deepEqual(asked.find(entry => entry.route === "/seal")?.body, { waitSec: 300 });
+  assert.deepEqual(said, ["  sealing: waiting for the build of generation 4 (3 s so far)"]);
+  assert.deepEqual(asked.map(entry => entry.route), ["/seal", "/state", "/unseal"]);
 });

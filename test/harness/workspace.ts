@@ -763,6 +763,30 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     await connectionTo(target).request("/edit", { operations: [{ op: "write", path: "apps/api/template-leg.harness.txt", content: `round ${round}\n`, ...(round ? { hash: hashOf(`round ${round - 1}\n`) } : {}) }] });
     await connectionTo(target).request("/snapshot", {}, { timeoutMs: 60_000 });
   }
+  // The hold, live: ten edits with nothing held (now), and ten while the automatic save holds the daemon's builds; an edit is answered at once either way.
+  const tenEdits = async (tag: string): Promise<number[]> => {
+    const took: number[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const at = performance.now();
+      const answer = await connectionTo(target).request("/edit", { operations: [{ op: "write", path: `apps/api/hold-leg.${tag}.harness.txt`, content: `${tag} ${index} ${Date.now()}\n` }] }).catch(() => undefined);
+      if (answer?.status === 200) took.push(Math.round(performance.now() - at));
+    }
+    return took;
+  };
+  const free = await tenEdits("free");
+  let watchingHold = true;
+  const underHold = (async (): Promise<{ took: number[]; seen?: { until?: string; by?: string; forMs?: number; queued?: boolean }; after?: { hold?: unknown; lock?: string } }> => {
+    while (watchingHold) {
+      const state = await connectionTo(target).request<{ hold?: { until?: string; by?: string; forMs?: number; queued?: boolean } }>("/state", {}, { timeoutMs: 8000 }).catch(() => undefined);
+      if (state?.reply.hold) {
+        const took = await tenEdits("held");
+        const after = await connectionTo(target).request<{ hold?: unknown; lock?: string }>("/state", {}, { timeoutMs: 8000 }).catch(() => undefined);
+        return { took, seen: state.reply.hold, ...(after ? { after: after.reply } : {}) };
+      }
+      await sleep(500);
+    }
+    return { took: [] };
+  })();
   const name = autoTemplateName(loadForSandbox({ cwd: project }), ["--only", ONLY], ["db"]);
   const began = Date.now();
   let from: string | undefined;
@@ -776,6 +800,15 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     from = kept && listed && Date.parse(listed.createdAt) >= run.startedAt.getTime() ? (listed.sourceSandboxId ?? target.sandboxId) : undefined;
     if (!from) await sleep(5000);
   }
+  watchingHold = false;
+  const held = await underHold;
+  const baseMarks = marksOf(join(LOGS, "base-timing.jsonl"));
+  const saveMarks = baseMarks.filter(entry => /^save:/.test(String(entry.phase)));
+  const worst = (values: number[]) => (values.length ? Math.max(...values) : -1);
+  run.note(
+    "template: the automatic save under the daemon's hold",
+    `holds asked: ${saveMarks.filter(entry => entry.phase === "save:hold").map(entry => `round ${entry.round} ${entry.how}${entry.waitingFor ? ` (${entry.waitingFor})` : ""}`).join(", ") || "no mark"}; renewed: ${saveMarks.filter(entry => entry.phase === "save:hold-renewed").map(entry => entry.held).join(", ") || "no mark"}; after-checks: ${saveMarks.filter(entry => entry.phase === "save:after").map(entry => (entry.ok ? "ok" : `moved (${entry.why})`)).join(", ") || "no mark"}; released: ${saveMarks.filter(entry => entry.phase === "save:released").map(entry => `status ${entry.status}${entry.heldMs !== undefined ? `, held ${entry.heldMs} ms` : ""}`).join("; ") || "no mark"}; named: ${saveMarks.filter(entry => entry.phase === "save:named").map(entry => `${entry.from} -> ${entry.as} in ${entry.ms} ms`).join("; ") || "no mark"}; ten edits with nothing held: median ${median(free)} ms, max ${worst(free)} ms (${free.length} answered); ten edits under the hold (${held.seen ? `seen: by ${held.seen.by}, ${held.seen.forMs} ms in, queued ${held.seen.queued}` : "no hold was seen by /state"}): median ${median(held.took)} ms, max ${worst(held.took)} ms (${held.took.length} answered); after them the hold was ${held.after ? (held.after.hold ? "still on" : "lifted") : "not read"}`,
+  );
   if (!run.check("template: the base's bring-up saved an automatic template of its disk, in the background", from === target.sandboxId, `${name}: ${from ? `saved from ${from.slice(0, 8)}` : "not listed"} after ${Math.round((Date.now() - began) / 1000)} s (the base is ${target.sandboxId.slice(0, 8)}, ${baseName}); log: ${existsSync(join(project, ".railway", "local", "auto-template.log")) ? run.oneLine(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8")).slice(-200) : "none"}`)) return;
   // The base is not touched while the other checkout comes up (minutes); it has a 1 minute idle timeout.
   await keepAlive(target, 900);
@@ -1119,7 +1152,7 @@ try {
     if (WITH.has("sweep")) await room(staged, 3, "before the bring-up");
     const upArgs = ["--no-auto-template", "--volume", "db=fork", "--only", ONLY, "--no-watch"];
     // The template leg needs the base's bring-up to save its automatic template.
-    const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !(WITH.has("template") && arg === "--no-auto-template"))], "1-up");
+    const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !(WITH.has("template") && arg === "--no-auto-template"))], "1-up", 20 * 60_000, WITH.has("template") ? { RLOCAL_TIMING_FILE: join(LOGS, "base-timing.jsonl") } : {});
     const saved = recordOf(copy.project);
     run.timings.upS = up.seconds;
     run.check("bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started", up.status === 0 && Boolean(saved?.id) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; ${run.oneLine(up.output.split("\n").filter(line => /Ready in|daemon|could not/i.test(line)).join(" | "), 240)}`);

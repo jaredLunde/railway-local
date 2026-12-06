@@ -2873,9 +2873,33 @@ export function describeTemplate(record: Pick<TemplateRecord, "upArgs" | "volume
  * did. A seal that is refused takes nothing and says why. A save uses it because the repository on the saved disk
  * IS the work that a later resume returns to: a copy caught mid-snapshot can hold a ref without its object.
  */
-export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[] }> {
+/** How long a named save has what is in hand waited for before the seal is given up (the daemon's own default is ten minutes). */
+export const SEAL_WAIT_S = 300;
+
+/** What a seal that is waiting says. Pure. Nothing when the daemon names nothing in hand. */
+export const sealingSaid = (sealing: { waitingFor?: string; forMs?: number } | undefined): string | undefined =>
+  sealing?.waitingFor ? `  sealing: waiting for ${sealing.waitingFor}${typeof sealing.forMs === "number" ? ` (${Math.round(sealing.forMs / 1000)} s so far)` : ""}` : undefined;
+
+export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>, options: { waitSec?: number; said?: (line: string) => void } = {}): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[] }> {
   const began = performance.now();
-  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }> }>("/seal", {}, { timeoutMs: 11 * 60_000 });
+  // A seal finishes what is in hand first (a build, a command): after three seconds of that, what it waits for is said, and said again when it changes.
+  let sealing = true;
+  const watching = (async () => {
+    let last = "";
+    for (let waited = 0; sealing; waited += 500) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      if (!sealing || waited < 3000 || waited % 3000 !== 0) continue;
+      const state = await channel.request<{ sealing?: { waitingFor?: string; forMs?: number } }>("/state", {}, { timeoutMs: 8000 }).catch(() => undefined);
+      const line = sealingSaid(state?.reply?.sealing);
+      if (sealing && line && state!.reply.sealing!.waitingFor !== last) {
+        last = state!.reply.sealing!.waitingFor!;
+        mark("seal:waiting", { for: last, ms: state!.reply.sealing!.forMs ?? -1 });
+        options.said?.(line);
+      }
+    }
+  })();
+  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }> }>("/seal", options.waitSec ? { waitSec: options.waitSec } : {}, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
+  await watching;
   mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
   const sealMs = Math.round(performance.now() - began);
@@ -3004,11 +3028,14 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
    * platform takes the disk: construction, where the retry alone was chance. The daemon busy (409): the save is put
    * off and asked again. A daemon without the route: no hold; the after-check and the retry are the guard.
    */
+  // The hold has a length (a minute at most) and the wait for a still disk comes out of it: it is counted anew at the moment the platform is asked.
+  let renewHold: (() => Promise<void>) | undefined;
   const takeOnce = async (round: number): Promise<boolean | "again"> => {
     if (!automatic || !workspacePath()) return takeHeld(round);
     const target = targetOf(box, loaded.plan.slug);
     const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
     mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
+    renewHold = hold.how === "held" ? () => connectionTo(target).request<{ held?: boolean }>("/hold", { waitSec: 0, forSec: 60, by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:hold-renewed", { box: box.id, held: answer.reply?.held === true }), () => mark("save:hold-renewed", { box: box.id, held: false })) : undefined;
     try {
       if (hold.how === "busy") {
         if (round < AUTO_ROUNDS) {
@@ -3021,7 +3048,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       }
       return await takeHeld(round);
     } finally {
-      if (hold.how === "held") await connectionTo(target).request("/release", { by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:released", { box: box.id, status: answer.status }), () => mark("save:released", { box: box.id, status: 0 }));
+      if (hold.how === "held") await connectionTo(target).request("/release", { by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:released", { box: box.id, status: answer.status, ...(typeof (answer.reply as { heldMs?: number } | null)?.heldMs === "number" ? { heldMs: (answer.reply as { heldMs: number }).heldMs } : {}) }), () => mark("save:released", { box: box.id, status: 0 }));
       disconnect(target);
     }
   };
@@ -3044,6 +3071,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       mark("save:request", { box: box.id, attempt, automatic, round });
       // Taken under an unchecked name: it has the name that was asked for only once the check below has passed.
       const pending = uncheckedName(box.id);
+      await renewHold?.();
       out(c.dim(askingSaid("save", box.id, pending)));
       const taken = await saveTemplate(saved.environment, box.id, pending, automatic && mounts ? { includeVolumes: false } : {});
       mark("save:answered", { box: box.id, volumes: taken.volumeMountPaths.length, as: taken.name });
@@ -3064,11 +3092,12 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
         return true;
       }
       // Checked: now it takes its name, in place of an earlier save under it.
+      const naming = performance.now();
       await deleteTemplate(saved.environment!, name).catch(() => false);
       facts = await renameTemplate(saved.environment!, taken.name, name).catch(error => {
         throw new Error(`The save was taken and checked, but could not be given the name ${name} (${(error instanceof Error ? error.message : String(error)).split("\n")[0]}); it is held as ${taken.name}, which cannot be started from and is deleted at the next save. Save again.`);
       });
-      mark("save:named", { box: box.id, from: taken.name, as: facts.name });
+      mark("save:named", { box: box.id, from: taken.name, as: facts.name, ms: Math.round(performance.now() - naming) });
     } catch (error) {
       if (automatic && NO_DATALESS_SAVE.test(String(error))) {
         // The hard rule first: a template that carried the data would start the next sandbox on a stale copy of it. Better none.
@@ -3095,7 +3124,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees), { timeoutMs: 120_000 });
     mark("save:precheck", { box: box.id, ok: pre.status === 0 });
     if (pre.status !== 0) throw new Error(`Nothing was saved, and nothing was stopped: sandbox ${box.id} is being written to (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
-    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy).catch(error => {
+    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)) }).catch(error => {
       // Refused after the seal: the services were stopped and started again, and the person is told so.
       throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were stopped and are started again; nothing else changed.`);
     });
