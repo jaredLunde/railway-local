@@ -2023,11 +2023,12 @@ test("a sealing take's manifest is written by the daemon as part of /seal, and i
     assert.deepEqual(asked, [{ what: "write", take: { kind: "fork", token: "abc123", stores: ["/data/db"] }, frozen: true, lock: "sealed" }]);
     assert.deepEqual([fork.ok, fork.take.ok, fork.take.file, fork.take.firstLine, fork.take.stillLookS], [true, true, "/w/template-whole.fork.abc123", "save the-base fork", 0.2]);
     // The seal's parts, for whoever splits its time: the freeze by its Docker calls, the manifest by its wait and its writing.
-    assert.deepEqual(fork.parts, { freeze: { list: 11, pauseApps: 22, durable: 33, pauseStores: 44 }, take: { stillMs: 210, wholeMs: 440, totalMs: 650 } });
+    // (Beside them the seal's own marks, `parts.seal`: asserted where the request's and the relay's are.)
+    assert.deepEqual([fork.parts.freeze, fork.parts.take, Object.keys(fork.parts).sort()], [{ list: 11, pauseApps: 22, durable: 33, pauseStores: 44 }, { stillMs: 210, wholeMs: 440, totalMs: 650 }, ["freeze", "seal", "take"]]);
     assert.match(fork.steps.map((step: { step: string }) => step.step).join("|"), /freeze the workload containers.*\|manifest\|sync\|the take's manifest \(template-whole\.fork\.abc123: still 210 ms, syncs and manifest 440 ms\)$/);
     // A named save in flight beside it joins the seal and writes ITS OWN manifest.
     const save = await post("/seal", { token: "save-1", by: "save", take: { kind: "named", token: "0123456789ab" } });
-    assert.deepEqual([save.ok, save.joined, save.take.file, save.take.firstLine, save.parts], [true, true, "/w/template-whole.save.0123456789ab", "save the-base named", { take: { stillMs: 210, wholeMs: 440, totalMs: 650 } }]);
+    assert.deepEqual([save.ok, save.joined, save.take.file, save.take.firstLine, save.parts.take, Object.keys(save.parts).sort()], [true, true, "/w/template-whole.save.0123456789ab", "save the-base named", { stillMs: 210, wholeMs: 440, totalMs: 650 }, ["seal", "take"]]);
     // The after-check of each take is a request, answered under the seal; each names its own take.
     const checked = await post("/take-check", { kind: "fork", token: "abc123", stores: ["/data/db"] });
     assert.deepEqual([checked.ok, checked.said, checked.ms, asked.at(-1)], [true, "whole=ok", 5, { what: "check", take: { kind: "fork", token: "abc123", stores: ["/data/db"] }, lock: "sealed" }]);
@@ -2044,7 +2045,7 @@ test("a sealing take's manifest is written by the daemon as part of /seal, and i
     // A client that sends no take is answered as before: sealed, no take, no manifest of a take written.
     const before = asked.length;
     const old = await post("/seal", {});
-    assert.deepEqual([old.ok, "take" in old, asked.length - before, old.parts], [true, false, 0, { freeze: { list: 11, pauseApps: 22, durable: 33, pauseStores: 44 } }]);
+    assert.deepEqual([old.ok, "take" in old, asked.length - before, old.parts.freeze, Object.keys(old.parts).sort()], [true, false, 0, { list: 11, pauseApps: 22, durable: 33, pauseStores: 44 }, ["freeze", "seal"]]);
     await post("/unseal", { wait: true });
   } finally {
     daemon.close();
