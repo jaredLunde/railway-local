@@ -157,7 +157,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1687
+  1693
  ],
  [
   "mcp/server.ts",
@@ -187,12 +187,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  2522
+  2564
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2540
+  2582
  ],
  [
   "mcp/server.ts",
@@ -202,7 +202,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2398
+  2438
  ],
  [
   "mcp/server.ts",
@@ -212,7 +212,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1576
+  1582
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -427,7 +427,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  1908
+  1917
  ],
  [
   "src/sandbox.ts",
@@ -437,12 +437,12 @@
  [
   "src/sandbox.ts",
   "// Makes the remote directory match the local one",
-  753
+  759
  ],
  [
   "src/sandbox.ts",
   "Forked volumes need the sandbox API",
-  915
+  921
  ],
  [
   "src/sandbox.ts",
@@ -452,12 +452,12 @@
  [
   "src/sandbox.ts",
   "async function bringUp",
-  1055
+  1061
  ],
  [
   "src/sandbox.ts",
   "async function stillThere",
-  863
+  869
  ],
  [
   "src/sandbox.ts",
@@ -467,7 +467,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2505
+  2514
  ],
  [
   "src/sandbox.ts",
@@ -482,17 +482,17 @@
  [
   "src/sandbox.ts",
   "const TOOL_EXCLUDES",
-  803
+  809
  ],
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2980
+  2989
  ],
  [
   "src/sandbox.ts",
   "const own = \".railway/local.env\"",
-  670
+  676
  ],
  [
   "src/sandbox.ts",
@@ -502,32 +502,32 @@
  [
   "src/sandbox.ts",
   "const syncFile =",
-  705
+  711
  ],
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2383
+  2392
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2464
+  2473
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  1629
+  1638
  ],
  [
   "src/sandbox.ts",
   "export const PROJECT_EXCLUDES",
-  805
+  811
  ],
  [
   "src/sandbox.ts",
   "export function chooseStart",
-  1421
+  1430
  ],
  [
   "src/sandbox.ts",
@@ -542,32 +542,32 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  1970
+  1979
  ],
  [
   "src/sandbox.ts",
   "export function loadForSandbox",
-  845
+  851
  ],
  [
   "src/sandbox.ts",
   "export function manifestOf",
-  667
+  673
  ],
  [
   "src/sandbox.ts",
   "export function planInSandbox",
-  825
+  831
  ],
  [
   "src/sandbox.ts",
   "export function readEnvironmentFor",
-  973
+  979
  ],
  [
   "src/sandbox.ts",
   "export function treeDifference",
-  808
+  814
  ],
  [
   "src/sandbox.ts",
@@ -582,7 +582,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2936
+  2945
  ],
  [
   "src/sandbox.ts",
@@ -592,12 +592,12 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2403
+  2412
  ],
  [
   "src/sandbox.ts",
   "function stageSync(",
-  765
+  771
  ],
  [
   "src/sandbox.ts",
@@ -607,22 +607,22 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2968
+  2977
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  2255
+  2264
  ],
  [
   "src/sandbox.ts",
   "umask 077 && gunzip",
-  1179
+  1185
  ],
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  1669
+  1678
  ],
  [
   "src/state-feed.ts",

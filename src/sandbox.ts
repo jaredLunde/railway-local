@@ -493,6 +493,12 @@ export function execIn(cwd: string, saved: Box, command: string, options: { inpu
 // the sandbox did not hold what was assumed) comes back as marked lines in the
 // output stream, taken out before anything is shown.
 
+/**
+ * In a sandbox: its size as the machine itself reports it, `{ kind: "rlocal.size", cpu, memoryMb }`, beside the seed
+ * record. For the apply inside (a warning before a build the size may not carry); this side reads the `size` line.
+ */
+export const SIZE_FILE = "/work/.rlocal/size.json";
+
 /** Starts a marked line. A control character no tool prints at the start of a line. */
 const SIGNAL = "\u001e";
 /** The shell fragment that prints one marked line. `words` is shell text (it may expand variables). */
@@ -1189,6 +1195,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       `trap 'rm -rf "$IN"' EXIT`,
       ...(input ? [`tar -xf - -C "$IN" || { ${signal("failed unpacking what was sent")}; exit 1; }`] : []),
       signal(`size $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)`),
+      // The same two numbers, kept beside the seed record for whatever applies in this machine later (SIZE_FILE):
+      // written by every bring-up's first exec, so a fork of another size holds its own.
+      `mkdir -p ${WORK_DIR}/.rlocal && printf '{"kind":"rlocal.size","cpu":%s,"memoryMb":%s}\\n' "$(nproc)" "$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)" > ${SIZE_FILE}.tmp && mv ${SIZE_FILE}.tmp ${SIZE_FILE}`,
       ...stage.map(script => `${script} || exit $?`),
       `rm -rf "$IN"`,
       signal("staged"),
