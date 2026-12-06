@@ -5,7 +5,7 @@
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning test/door-a/up.ts --label gate [--size medium] [--only api,web] [--volumes db,cache] [--stage s5] [--no-slot]
 //
 // Takes one functional slot for the life of the sandbox (released by down.ts).
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, prepareCopy, recordOf } from "../loops/lib.ts";
@@ -26,8 +26,11 @@ const say = (text: string): void => console.log(`[${((Date.now() - began) / 1000
 const again = flag("--again");
 const template = option("--template", "");
 const dir = again ? loadState(label).dir : realpathSync(mkdtempSync(join(tmpdir(), `door-a-${label}-`)));
-const facts = fixture();
-const state: DoorState = again ? loadState(label) : { label, dir, startedAt: new Date().toISOString(), ...treeFacts(), projectId: facts.projectId, environmentId: facts.environmentId, slug: "launchpad", created: [], doors: {}, host: { version: localT3Version(), remotePort: 3773 }, held: {} };
+// --fixture ship: the ship copy's project (story S4), and no other: the facts are the ship fixture's own file.
+const ship = option("--fixture", "") === "ship";
+const facts = ship ? (JSON.parse(readFileSync((await import("../fixtures/raildev-ship.ts")).FACTS, "utf8")) as ReturnType<typeof fixture>) : fixture();
+if (ship && facts.projectId !== (await import("../probe/s4.ts")).SHIP_COPY_PROJECT) throw new Error(`the ship fixture names project ${facts.projectId}, which is not the ship copy; refusing to run`);
+const state: DoorState = again ? loadState(label) : { label, dir, startedAt: new Date().toISOString(), ...treeFacts(), projectId: facts.projectId, environmentId: facts.environmentId, slug: "launchpad", created: [], ...(ship ? { fixture: "ship" as const } : {}), doors: {}, host: { version: localT3Version(), remotePort: 3773 }, held: {} };
 mkdirSync(dir, { recursive: true });
 if (!flag("--no-slot") && !again) {
   state.held!.slot = await takeSlot(`run ${label}: one ${size} sandbox for door A's gating runs (T3's server and an agent inside it), at most one small fork`);

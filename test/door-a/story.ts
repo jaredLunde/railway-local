@@ -79,7 +79,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const run = newRun(`${id}-door-a`);
   run.model = model;
   const runId = `${id}-door-a-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
-  const facts = fixture();
+  const facts = state.fixture === "ship" ? (JSON.parse(readFileSync((await import("../fixtures/raildev-ship.ts")).FACTS, "utf8")) as Fixture) : fixture();
   const modelName = model.replace(/^claude-/, "").replace(/^(\w)(\w+)-(\d+)-(\d+)$/, (_all, a: string, b: string, major: string, minor: string) => `${a.toUpperCase()}${b} ${major}.${minor}`);
   await aimAtRaildev();
   const { liveSandboxes } = await import("../../src/raildev.ts");

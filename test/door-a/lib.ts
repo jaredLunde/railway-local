@@ -124,6 +124,8 @@ export interface DoorState {
   sandbox?: { id: string; name: string; size?: string };
   /** Every sandbox this run made, to be destroyed by id. */
   created: string[];
+  /** Which fixture's project the run is in, when not the launchpad fixture: "ship" is the ship copy (story S4). */
+  fixture?: "ship";
   ssh?: { key: string; knownHosts: string; keyId: string };
   host?: { version: string; remotePort: number };
   held?: { slot?: string; lock?: string };

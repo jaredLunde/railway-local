@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
+import * as S4 from "../probe/s4.ts";
 
 const API = join("apps", "api", "src", "index.ts");
 // test/probe/s5.ts CANONICAL and BUGGED.
@@ -24,6 +25,11 @@ async function findUser(handle: string): Promise<any | null> {
 }`;
 
 export const STAGES: Record<string, (copy: Copy) => string> = {
+  /** test/probe/s4.ts stageShip, itself: the checkout becomes a clone of the ship repository on the feature branch. */
+  s4: copy => {
+    S4.stageShip(copy);
+    return `${git(copy.project, "rev-parse", "--abbrev-ref", "HEAD").trim()} at ${git(copy.project, "log", "--oneline", "-1").trim()}; origin ${git(copy.project, "remote", "get-url", "origin").trim().replace(/^.*\/test\//, "test/")}`;
+  },
   /** test/probe/s9.ts fourCandidates: four candidate migrations (01, 02, 03, 05) and the measuring script, committed; S2's three are removed. */
   s9: copy => {
     const numbers = ["01", "02", "03", "05"];
