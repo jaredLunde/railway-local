@@ -235,7 +235,7 @@ window.addEventListener("message", event => {
       const file = join(EVIDENCE, "keep-host.html");
       writeFileSync(file, page);
       const browser = await Browser.launch(chrome, { width: 700, height: 1000 });
-      const carried: Array<{ name: string; arguments: Record<string, unknown>; ms: number; isError: boolean; said: string; answered: string }> = [];
+      const carried: Array<{ name: string; arguments: Record<string, unknown>; ms: number; isError: boolean; said: string; answered: string; given: string }> = [];
       let pumping = true;
       const pump = (async () => {
         while (pumping) {
@@ -243,12 +243,14 @@ window.addEventListener("message", event => {
           // Each call is answered when it ends, beside the others, as a host does: the frame's own poll is not held behind a keep.
           for (const asked of pending) {
             const began = Date.now();
-            const entry = { name: asked.params.name, arguments: asked.params.arguments ?? {}, ms: -1, isError: false, said: "", answered: "" };
+            const entry = { name: asked.params.name, arguments: asked.params.arguments ?? {}, ms: -1, isError: false, said: "", answered: "", given: "" };
             carried.push(entry);
             void server.callTool(asked.params.name, asked.params.arguments ?? {}).catch(error => ({ content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true })).then(async given => {
-              const result = given as { content: Array<{ text: string }>; isError?: boolean };
+              const result = given as { content: Array<{ text: string }>; isError?: boolean; structuredContent?: { view?: unknown; tool?: unknown; forkTree?: { forks?: Array<{ label: string; state: string; kept?: boolean; result?: { candidate?: string; verdict?: string } }> } } };
               track();
-              Object.assign(entry, { ms: Date.now() - began, isError: result.isError === true, said: words(result) });
+              // What the frame is given to draw from: the tree's forks as the server names them.
+              const tree = result.structuredContent?.forkTree?.forks?.map(fork => `${fork.label} ${fork.state}${fork.kept ? " KEPT" : ""}${fork.result ? ` (${fork.result.candidate} ${fork.result.verdict})` : ""}`);
+              Object.assign(entry, { ms: Date.now() - began, isError: result.isError === true, said: words(result), given: `view ${String(result.structuredContent?.view)}, tool ${String(result.structuredContent?.tool)}, forks: ${tree ? tree.join("; ") || "none" : "(no fork tree)"}` });
               entry.answered = await browser.evaluate(`(window.__answer(${JSON.stringify(asked.id)}, ${embed(result)}), "given to the frame")`).then(String, error => `NOT given to the frame: ${String(error).slice(0, 200)}`);
             });
           }
@@ -297,7 +299,7 @@ window.addEventListener("message", event => {
           after = await shown();
           await picture("keep-5-after-the-refresh.png");
           writeFileSync(join(EVIDENCE, "keep-5-after-the-refresh.txt"), after.text);
-          const asked = carried.filter(entry => entry.name !== "railway_down").map(entry => `${entry.name} ${JSON.stringify(Object.fromEntries(Object.entries(entry.arguments).filter(([key]) => key !== "cwd")))} ${entry.ms} ms${entry.isError ? " (error)" : ""}, ${entry.answered || "not answered yet"}`);
+          const asked = carried.filter(entry => entry.name !== "railway_down").map(entry => `${entry.name} ${JSON.stringify(Object.fromEntries(Object.entries(entry.arguments).filter(([key]) => key !== "cwd")))} ${entry.ms} ms${entry.isError ? " (error)" : ""}, ${entry.answered || "not answered yet"}${entry.given ? ` [${entry.given}]` : ""}`);
           run.check("keep: after the keep the frame asks for the picture again, and what it then shows names the kept fork, says the other is deleted and offers no Keep", carried.length > 1 && after.refresh === "ok" && !after.button && /[Kk]ept/.test(after.text) && /deleted/i.test(after.text), `the frame asked: ${asked.join("; ") || "nothing"}; refresh "${after.refresh}"; button ${after.button ? `"${after.button.text}"${after.button.disabled ? " (disabled)" : ""}` : "none"}; frame: ${run.oneLine(after.text, 600)}`);
           const down = carried.find(entry => entry.name === "railway_down");
           run.numbers.keepPress = { label, down: down ? { arguments: down.arguments, ms: down.ms, isError: down.isError } : null, carried: carried.map(entry => `${entry.name} ${entry.ms} ms${entry.isError ? " (error)" : ""}`), hostSaw: await browser.evaluate<string[]>("window.__seen") };
