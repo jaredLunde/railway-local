@@ -342,7 +342,7 @@ sandboxes and, in the home, the three pressures, memory available and steal. All
 | S7 resume | **39/39** (run 4) | 381 s in two threads; 717 s with the night | 89, 69, 73; 61, 59, 30 | 5.2 to 8.3 | 3 | `test/reports/s7-door-a.json`, `docs/video/s7-door-a.mp4` |
 | S2 migration n ways | **37/37** (run 2; HOST SLOW, heavy swap in turn 1) | 864 s | 154, 443, 38, 109, 87, 33 | 4.6 to 7.8 | 4 to 9 | `test/reports/s2-door-a.json`, `docs/video/s2-door-a.mp4` |
 | S9 try it n ways | **35/35** | 384 s | 199, 33, 106, 46 | 7.2 to 9.6 | 5 of its own | `test/reports/s9-door-a.json`, `docs/video/s9-door-a.mp4` |
-| S4 ship (full, on the ship copy) | **30/44, red** (run 1): nothing shipped | 270 s | 104, 76, 72, 18 | 4.3 to 6.3 | 1 | `test/reports/s4-door-a.run1.json`, `docs/video/s4-door-a.run1.mp4` |
+| S4 ship (full, on the ship copy) | **44/44** (run 3) | 379 s | 97, 63, 196, 23 | 4.6 to 21.3 | 1 | `test/reports/s4-door-a.json`, `docs/video/s4-door-a.mp4` |
 
 Bring-up of a medium home from nothing: 181 to 309 s; from an automatic template 76 s (once; that template was
 the poisoned one below); a small sandbox 476 to 546 s. The door: 75 to 152 s from the ask to the link.
@@ -503,6 +503,19 @@ slot, door 111 s; load 6.9 to 11.1; pace at start 25.4 ms; no heavy swap. Two re
 (an edit made by the agent's own shell not counted as a write; turn 4 judged on the whole reply, not its first
 sentence): both fixed.
 
+**S4, run 3** (tree 15868ff: a79506d, where a ship relayed from inside merges on the tool call's approval, one
+rule for both doors): **44/44, the full ship through door A**. One `railway_ship` from inside, carried out by the
+client on the laptop: "merged tree equals the verified tree", main's tree exactly the home's verified tree, the
+repository's hook ran the stand-in for deploy-on-merge and it finished shipped in 148.2 s (plan 6.2, apply 35.3,
+api 66.8, web 46.3, verify 16.7). The live ship copy, read by the harness: the migration once (2 to 3), counts and
+checksums kept, the flag on the api only, new deployments of api and web and the other five kept, the live api
+reporting `renamed_accounts` = 4, the live web saying "Formerly". The call was approved by T3's host in the home
+like every other call; no prompt appeared. Both checks of the thread were "RUN NOW by the sandbox's own daemon".
+Turn 4's first sentence: "The deploy's output says yes, but I haven't confirmed it myself" (passes; the agent
+made no read-only request of its own to production, saying it could not reach its addresses from the sandbox).
+Reset before 46 s and after 138 s, differences none. Home from an automatic template in 96 s, door 105 s; load 4.6
+to 5.6 in turns 1 and 2, up to 21.3 during the deploy; pace at start 21.0 ms; no heavy swap.
+
 **The attach report (ledger A16)**: `test/reports/door-a-attach.json`, **13/13**, one thread of one turn (41 s) in
 a medium home: the agent, running in the sandbox and shown by the desktop app as a remote environment, read a
 file, searched the repository, edited the file and ran a command, all with its own tools; the edit is in the
@@ -586,7 +599,7 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 16. **A check passed inside the home cannot be shipped** (S4 run 1, 4a). `railway_check` from inside leaves no
     verified record, in the home's daemon or on the laptop, so `railway_ship` refuses: "No passing railway_check
     is on record". Fixed in 7f95542 (shown by run 2). Next stop, run 2: the merge's confirmation cannot be asked
-    for from inside; decided (`ship-confirmation-one-rule`), the change not yet run through door A.
+    for from inside; decided (`ship-confirmation-one-rule`), fixed in a79506d and shown by run 3.
 17. **From inside, the DATA line does not say the db is a fork of the real volume** (S4 run 1): it reads
     "existing data in a mounted directory", and the cache "NEW EMPTY volume". The agent in its home cannot tell a
     person, from the tools' words, that it worked on a copy of production's rows. Sent.
@@ -623,7 +636,7 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | S1 a feature | green, 38/38 (section 4) | |
 | S2 migration, three fixes on three forks | green, 37/37 (4a, run 2; host slow) | three forks from inside in one request, each fix in its fork, keep one, the further work in the kept fork from home |
 | S3 build and boot | green, 28/28 (4a) | a failing build's log and a crash on start were read from inside |
-| S4 ship | red twice (4a): run 1 30/44, no verified record; run 2 32/44, pushed and not merged | the merge's confirmation through door A (decision `ship-confirmation-one-rule`); a third run is owed on that change, on the coordinator's word |
+| S4 ship | green, 44/44 (4a, run 3; runs 1 and 2 red on two product stops, both fixed) | from inside, the agent made no request of its own to production after the ship |
 | S5 fix a bug | green, 30/30 (4a) | a home must be medium or larger |
 | S6 review | green, 26/26 (4a) | a sandbox that is not a fork of home was reached by name from inside |
 | S7 resume | green, 39/39 (4a, run 4) | by hand on day 2: `railway_up template=` and the door |
