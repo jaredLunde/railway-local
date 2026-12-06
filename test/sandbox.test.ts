@@ -978,3 +978,15 @@ test("a home's host state: the profile files and the handover note are vouched b
   }
   assert.match(write, /for t in \/opt\/rlocal \/root\/\.profile \/root\/\.bash_profile \/root\/\.bash_login \/work\/\.rlocal\/handover\.md \/work\/app; do wnew "\$t" "\$M\.mark"/);
 });
+
+test("an automatic save asks the daemon to hold builds and applies for the capture's window: held, busy (put off), or a daemon without the route (no hold)", async () => {
+  const { holdSaid } = await import("../src/sandbox.ts");
+  assert.deepEqual(holdSaid({ status: 200, reply: { held: true, generation: 7 } }), { how: "held", generation: 7 });
+  assert.deepEqual(holdSaid({ status: 409, reply: { held: false, waitingFor: ["build of api"] } }), { how: "busy", waitingFor: ["build of api"] });
+  assert.deepEqual(holdSaid({ status: 200, reply: { held: false } }), { how: "busy", waitingFor: [] });
+  // A daemon that has no such route, or no answer at all: the save goes on; the after-check and the retry are the guard.
+  assert.deepEqual(holdSaid({ status: 404, reply: {} }), { how: "none" });
+  assert.deepEqual(holdSaid({ status: 200, reply: { where: {} } as never }), { how: "none" });
+  assert.deepEqual(holdSaid({ status: 503, reply: null }), { how: "none" });
+  assert.deepEqual(holdSaid(undefined), { how: "none" });
+});

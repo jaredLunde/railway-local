@@ -659,6 +659,18 @@ export const untilOpen = (slug: string, bounds: { totalSec?: number; silentSec?:
 // `start: false`: the bring-up that asks runs `rlocal up` in the copy right after, with the copy's OWN arguments (its
 // public addresses differ from its source's, which are what the copied disk remembers). A start by the ready
 // procedure first is a start with the wrong addresses, done again seconds later (measured: 12.7 s per fork).
+/**
+ * What the daemon answered a save's `/hold`. Pure: the rule, unit-tested. Held: nothing is built or applied until it
+ * is released (or its time runs out). Busy (409, or `held: false`): it has work in hand and holds nothing; the save is
+ * put off. None: no answer, or a daemon that has no such route: the save goes on without a hold.
+ */
+export function holdSaid(answer: { status: number; reply?: { held?: boolean; generation?: number; waitingFor?: string[] } | null } | undefined): { how: "held"; generation?: number } | { how: "busy"; waitingFor: string[] } | { how: "none" } {
+  const reply = answer?.reply ?? undefined;
+  if (answer?.status === 200 && reply?.held === true) return { how: "held", ...(typeof reply.generation === "number" ? { generation: reply.generation } : {}) };
+  if (answer?.status === 409 || reply?.held === false) return { how: "busy", waitingFor: Array.isArray(reply?.waitingFor) ? reply.waitingFor.map(String) : [] };
+  return { how: "none" };
+}
+
 /** What a ready request says the data is: the caller's word, else the old flag's meaning (fresh, or a copy). */
 export const dataSaid = (ready: { data?: "same" | "copy" | "fresh"; freshData?: boolean }): "same" | "copy" | "fresh" => ready.data ?? (ready.freshData ? "fresh" : "copy");
 
@@ -2904,7 +2916,34 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
       await new Promise(resolve => setTimeout(resolve, 15_000));
     }
   };
+  /**
+   * For the capture's window the daemon holds the start of builds and applies (`/hold`; edits are still answered at
+   * once, their generation starts when the hold lifts), so Docker's images and rlocal's tree do not move while the
+   * platform takes the disk: construction, where the retry alone was chance. The daemon busy (409): the save is put
+   * off and asked again. A daemon without the route: no hold; the after-check and the retry are the guard.
+   */
   const takeOnce = async (round: number): Promise<boolean | "again"> => {
+    if (!automatic || !workspacePath()) return takeHeld(round);
+    const target = targetOf(box, loaded.plan.slug);
+    const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
+    mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
+    try {
+      if (hold.how === "busy") {
+        if (round < AUTO_ROUNDS) {
+          out(c.dim(`  the sandbox's daemon has work in hand (${hold.waitingFor.join(", ") || "it did not say what"}); the save is put off and asked again (${round} of ${AUTO_ROUNDS - 1})`));
+          return "again";
+        }
+        await letGo();
+        out(`${sym.warn} ${c.dim(`no automatic template was saved: the sandbox's daemon had work in hand each time it was asked to hold (${hold.waitingFor.join(", ") || "it did not say what"})`)}`);
+        return true;
+      }
+      return await takeHeld(round);
+    } finally {
+      if (hold.how === "held") await connectionTo(target).request("/release", { by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:released", { box: box.id, status: answer.status }), () => mark("save:released", { box: box.id, status: 0 }));
+      disconnect(target);
+    }
+  };
+  const takeHeld = async (round: number): Promise<boolean | "again"> => {
     // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
     const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched), { timeoutMs: 300_000 });
     mark("save:whole", { box: box.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), trees: vouched.trees.length, stores: vouched.stores.length });
