@@ -3111,3 +3111,29 @@ test("a request id is never carried out twice across a daemon's restart: an edit
     daemon.close();
   }
 });
+
+test("the branch every reply carries is read from the repository's HEAD file and equals what git says: on a branch, on a branch with a slash, detached, after a pack, with no commit yet, and outside a repository", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const core = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }) }).start();
+  const says = () => {
+    const ran = spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
+    return ran.status === 0 ? ran.stdout.trim() : "";
+  };
+  try {
+    assert.deepEqual([core.where().branch, says()], ["", ""], "no repository");
+    git(root, "init", "-q", "-b", "main");
+    assert.deepEqual([core.where().branch, says()], ["", ""], "no commit yet");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "one");
+    assert.deepEqual([core.where().branch, says()], ["main", "main"]);
+    git(root, "switch", "-q", "-c", "work/one-thing");
+    assert.deepEqual([core.where().branch, says()], ["work/one-thing", "work/one-thing"]);
+    git(root, "pack-refs", "--all");
+    assert.deepEqual([core.where().branch, says()], ["work/one-thing", "work/one-thing"], "the branch's ref is packed");
+    git(root, "checkout", "-q", "--detach");
+    assert.deepEqual([core.where().branch, says()], ["HEAD", "HEAD"]);
+  } finally {
+    core.close();
+  }
+});

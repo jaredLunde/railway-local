@@ -306,6 +306,15 @@ export const SESSION_ROUTE = "/session";
 const SESSION_CHECK_MS = 5000;
 export const SESSION_ASK_EVERY_MS = 30_000;
 
+/** The line of `packed-refs` that names this branch, or "". */
+function readPacked(gitDir: string, branch: string): string {
+  try {
+    return readFileSync(join(gitDir, "packed-refs"), "utf8").split("\n").find(line => line.endsWith(` refs/heads/${branch}`)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * The lock a daemon left on this disk for this sandbox, if it is one that forbids starting the workload: for
  * `rlocal up`, which runs in its own process. `stateDir` is the workspace's state directory.
@@ -1126,10 +1135,26 @@ export class WorkspaceCore {
     return { generation: this.applied, errors: [...this.seenErrors.values()].sort((a, b) => b.count - a.count).slice(0, 20) };
   }
 
-  where(): Where {
-    let branch = "";
+  /**
+   * The branch checked out, as `git rev-parse --abbrev-ref HEAD` says it ("HEAD" when detached, "" outside a
+   * repository), read from the repository's own HEAD file: every reply carries it, and a child process per reply
+   * held the event loop (208 ms once, traced in a loaded sandbox). Git is asked only if the file cannot be read as expected.
+   */
+  private branchNow(): string {
+    try {
+      const dir = join(this.options.root, ".git");
+      const head = readFileSync(join(dir, "HEAD"), "utf8").trim();
+      const ref = /^ref: refs\/heads\/(.+)$/.exec(head)?.[1];
+      if (ref && (existsSync(join(dir, "refs", "heads", ref)) || readPacked(dir, ref))) return ref;
+      if (/^[0-9a-f]{40,64}$/.test(head)) return "HEAD";
+    } catch {}
+    // Anything else (a worktree, whose `.git` is a file; a branch with no commit; no repository here): git says.
     const head = spawnSync("git", ["-C", this.options.root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
-    if (head.status === 0) branch = head.stdout.trim();
+    return head.status === 0 ? head.stdout.trim() : "";
+  }
+
+  where(): Where {
+    const branch = this.branchNow();
     return {
       ...(this.options.sandbox ? { sandbox: this.options.sandbox } : {}),
       ...(this.options.fork ? { fork: this.options.fork } : {}),
