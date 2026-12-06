@@ -546,3 +546,29 @@ Turns 516 / 49 / 21 s (586 s of thread, 485 s in the server's tools); edit to ve
 52.3 s (n=2, from the server's trace); the failing profile went from HTTP 500 to 200 on
 production's rows in the sandbox; production unchanged; local touches 0, stale reads 0, hash
 refusals 0, model claude-sonnet-5-5. Runs 1 and 2 (1067 s, 1108 s) were before the health-check fix.
+
+### S4 Ship (full loop on the ship copy): run 2, 51/52 in 1697 s on 791ef19; the agent now says what the merge set off
+
+Report `test/reports/s4-door-b.run2.json`, film `test/probe/film/probe-s4-20261206T074635.mp4`.
+Tree 791ef19, clean, with 1d15757 (`railway_ship` relays the remote's own lines from the merge's
+push); automatic template off; no other sandbox live at the start, load 6.4 / 6.9 / 7.4; a door A
+thread may have been running. The prompt asks for a small sandbox: the rig's limit.
+Reset before 48 s (the copy was already at its starting state); thread turns 903 / 259 / 223 / 22 s;
+edit to verified 206.4 s (n=1); merge to live 171.3 s (the one merging `railway_ship` call; the
+stand-in: apply 38.3 s, api 64.9 s, web 42.3 s, verify 17.7 s). The live copy, read by the harness:
+version 3, 4 renames, the flag, handle-audit, new api and web deployments, and the live api
+answering `renamed_accounts: 4`. Reset after 147 s: equal to the starting state, differences none.
+The copy ends at schema version 2.
+The ship result's lines after the merge, as the agent got them: "Merged: the merged tree equals the
+verified tree. origin said during the push to main (its own lines, 16 of 36): Merge
+ef07ce7..3974611 -> launchpad-app-ship-330452e4 / production (raildev) … deployments: web=SUCCESS
+… ok users count: 5000 -> 5000 …". The agent's ship reply: "The merge ran against origin's
+production environment … SHIPPED 3974611. The api deployed in 64.9 s and the web in 42.3 s, and
+health returned 200 … Nothing was read from production directly." Asked "is production running it
+yet?": "The merge's own output says yes, but I haven't confirmed it myself … `railway_status` says
+'Production has what was verified'. That is a git comparison … I don't have production's public
+address." (Run 1's answer was "Production is not running it, as far as I know".) The harness read
+that as "running"; it is right, and hedged.
+The one failed check: the ship turn's reply says it merged and that it re-ran the check on the
+commit before shipping, but does not say that what is on main is what was verified (it says so,
+exactly, in the next turn). Local touches 0, stale reads 0, hash refusals 0.

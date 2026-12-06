@@ -18,10 +18,11 @@ Merge ef07ce7..ef07ce7 -> launchpad-app-ship-330452e4 / production (raildev)
   railway config plan: Plan: 0 to add, 2 to change, 2 to destroy | ~ Update web deploy.startCommand | - Delete variable api.HANDLE_RENAMES | ~ Update api deploy.preDeployCommand, deploy.startCommand | - Delete service handle-audit
 
 Wave 1 of 1: api, web (with the IaC file's changes)
-  railway config apply: done in 30.4s
+  railway config apply: done in 28s
   deployments: api=(not yet) web=(not yet)
   deployments: api=INITIALIZING web=INITIALIZING
   deployments: api=INITIALIZING web=DEPLOYING
+  deployments: api=DEPLOYING web=DEPLOYING
   deployments: api=DEPLOYING web=SUCCESS
   deployments: api=SUCCESS web=SUCCESS
   ok   users count: 5000 -> 5000
@@ -32,5 +33,5 @@ Wave 1 of 1: api, web (with the IaC file's changes)
   ok   users checksum: 6098a91b -> 6098a91b
        schema version 2 -> 2 (002_credentials); handles held twice ignoring case 4 -> 4; unique indexes on users: users_handle_key, users_pkey
 
-SHIPPED ef07ce7: api in 71.6s, web in 52.2s; health 200; untouched services kept their deployments; data invariants hold.
+SHIPPED ef07ce7: api in 72.6s, web in 63.1s; health 200; untouched services kept their deployments; data invariants hold.
   reversed migration 003 from handle_renames; applied the base commit's IaC file: shipped
