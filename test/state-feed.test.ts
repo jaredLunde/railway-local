@@ -9,6 +9,7 @@ import { planLocal } from "../src/plan.ts";
 import type { PlanInputs } from "../src/plan.ts";
 import { describe, factsOf, overallOf, secretsOf, serialize, withChecks, withRuntime } from "../src/state-feed.ts";
 import type { FeedDocument, FeedPhase } from "../src/state-feed.ts";
+import { scratchDir } from "./temp.ts";
 
 // The live state feed's document builder. Offline: no Docker, no network.
 
@@ -251,7 +252,7 @@ test("commands record, the published file is rendered: a check survives later wr
   const { mkdtempSync, readFileSync, statSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, FULL_FEED_FILE } = await import("../src/state-feed.ts");
-  const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const dir = scratchDir("rlocal-feed-");
   const plan = demoPlan({ slice: { only: ["api"] }, instance: "sidecar" });
   const stored = { "db.POSTGRES_PASSWORD": "secret-for-db.POSTGRES_PASSWORD" };
   const source = { plan, evaluated, state: { dir, state: { secrets: stored, slice: { only: ["api"] } } }, compose: { ps: () => allHealthy(plan) } };
@@ -362,7 +363,7 @@ test("paths belong to the services built from the directory that holds them", ()
 });
 
 test("changes: the working tree against HEAD, per service, with no secret and nothing git ignores", () => {
-  const root = mkdtempSync(join(tmpdir(), "rlocal-changes-"));
+  const root = scratchDir("rlocal-changes-");
   const run = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdio: "pipe" });
   try {
     const empty = changesOf({ root, services: [] });
@@ -471,7 +472,7 @@ test("rlocal's router alone is not the project running: an up that died with onl
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, routerAlone, FULL_FEED_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
-  const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const dir = scratchDir("rlocal-feed-");
   const plan = demoPlan();
   let rows: Container[] = [container("railway-router")];
   const source = { plan, evaluated, state: { dir, state: { secrets: {} } }, compose: { ps: () => rows } };
@@ -567,7 +568,7 @@ test("a real failure's own lines reach the feed: the builder's log tail on a fai
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, FULL_FEED_FILE, EVENTS_FILE, LAST_LINES } = await import("../src/state-feed.ts");
-  const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const dir = scratchDir("rlocal-feed-");
   const plan = demoPlan();
   const secret = "secret-for-api.SESSION_SECRET";
   let rows: Container[] = [container("railway-router")];
@@ -653,7 +654,7 @@ test("each service carries when its build and its deploy began and ended; a serv
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, eventsProgress, FULL_FEED_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
-  const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const dir = scratchDir("rlocal-feed-");
   const plan = demoPlan();
   let rows: Container[] = [container("railway-router")];
   const source = { plan, evaluated, state: { dir, state: { secrets: {} } }, compose: { ps: () => rows } };
@@ -787,7 +788,7 @@ test("the feed passes on what the front page answered only for a public service 
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, FULL_FEED_FILE } = await import("../src/state-feed.ts");
-  const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const dir = scratchDir("rlocal-feed-");
   const plan = demoPlan();
   let rows = allHealthy(plan);
   const source = { plan, evaluated, state: { dir, state: { secrets: {} } }, compose: { ps: () => rows } };
@@ -828,7 +829,7 @@ test("a machine started from a template says so: its name, when it was saved, an
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, templateOf, FULL_FEED_FILE, ORIGIN_FILE } = await import("../src/state-feed.ts");
-  const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const dir = scratchDir("rlocal-feed-");
   const origin = { kind: "rlocal.origin", template: { name: "unique-handles-fixed", savedAt: "2026-12-05T04:31:10.000Z", from: "3d434f00-aaaa-4bbb-8ccc-000000000001", volumes: { db: { mountPath: "/data/db", source: "vol-inst-production-db", service: "db", credentials: ["POSTGRES_PASSWORD"] }, cache: { mountPath: "/data/cache" } } } };
   // Beside the project's directory, where `rlocal sandbox up --from-template` writes it.
   writeFileSync(join(dir, ORIGIN_FILE), JSON.stringify(origin));
@@ -840,7 +841,7 @@ test("a machine started from a template says so: its name, when it was saved, an
   assert.deepEqual(templateOf("/x/launchpad", () => JSON.stringify({ kind: "rlocal.origin", template: { name: "bare" } })), { name: "bare", volumes: [] }, "a template rlocal did not save: its name alone");
 
   const plan = demoPlan();
-  const state = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
+  const state = scratchDir("rlocal-feed-");
   const source = { plan, evaluated, state: { dir: state, state: { secrets: { "db.POSTGRES_PASSWORD": "unique-handles" } } }, compose: { ps: () => allHealthy(plan) } };
   process.env.RLOCAL_ORIGIN_FILE = join(dir, ORIGIN_FILE);
   try {
@@ -901,7 +902,7 @@ test("nothing but status is public: no log line, build output, check detail, var
   const { publish, publishChanges, publicChanges, publicFeed, feedToken, FEED_FILE, FULL_FEED_FILE, CHANGES_FILE, FULL_CHANGES_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
   const { caddyfile, FEED_TOKEN_FILE, FULL_FEED_DIR, FULL_FEED_PREFIX } = await import("../src/compose.ts");
   const { spawnSync } = await import("node:child_process");
-  const root = mkdtempSync(join(tmpdir(), "rlocal-public-"));
+  const root = scratchDir("rlocal-public-");
   const dir = join(root, ".railway", "local");
   mkdirSync(dir, { recursive: true });
   const plan = demoPlan();

@@ -12,6 +12,7 @@ import { settledKeys } from "../src/compose.ts";
 import { parseContainerEvent } from "../src/docker.ts";
 import type { Container } from "../src/docker.ts";
 import { wentLive } from "../src/watch.ts";
+import { scratchDir } from "./temp.ts";
 
 const row = (service: string, overrides: Partial<Container> = {}): Container => ({ id: `${service}-1`, service, name: `p-${service}-1`, state: "running", health: "healthy", exitCode: 0, root: "/p", ...overrides });
 const same = (service: string) => ({ service, kind: "same" });
@@ -77,7 +78,7 @@ test("the follower calls an edit applied when the apply says it is live, not bef
 });
 
 test("asking a project's apply server: its output as it comes, its exit status, and nothing at all when there is no server", async () => {
-  const stateDir = join(mkdtempSync(join(tmpdir(), "rlocal-apply-")), ".railway", "local");
+  const stateDir = join(scratchDir("rlocal-apply-"), ".railway", "local");
   const { mkdirSync } = await import("node:fs");
   mkdirSync(stateDir, { recursive: true });
   assert.equal(await askServer(stateDir), undefined, "no record: nothing was asked");
@@ -192,7 +193,7 @@ test("a project with no Railway file still has a root, a lock and a scope: what 
   const { mkdirSync } = await import("node:fs");
   const { applyLock, contextsOf, followingHere, projectRoot } = await import("../src/watch.ts");
   const { affectsStack, classifyPaths } = await import("../src/sync.ts");
-  const root = mkdtempSync(join(tmpdir(), "rlocal-nofile-"));
+  const root = scratchDir("rlocal-nofile-");
   // Nothing of rlocal's here yet: no root, and the lock is nothing.
   assert.equal(projectRoot(join(root, "apps", "api")), undefined);
   // Linked to an environment (src/link.ts keeps its record under .railway/local): that directory is the root, from anywhere inside.

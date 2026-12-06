@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { READ_LIMIT, Workspace, applyEdit, hashOf, insidePath, readFiles, workspaceDigest, workspaceFiles } from "../src/workspace.ts";
+import { scratchDir } from "./temp.ts";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 function scratch(): { root: string; state: string } {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-workspace-")));
+  const base = realpathSync(scratchDir("rlocal-workspace-"));
   const root = join(base, "repo");
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, ".gitignore"), "node_modules\ndist\n");
@@ -484,7 +485,7 @@ test("ready is never reported before the daemon answers: up waits for a request 
   const { SERVER_FILE, socketPath, waitForServer } = await import("../src/apply-client.ts");
   const { createServer } = await import("node:http");
   const { rmSync } = await import("node:fs");
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-ready-")));
+  const base = realpathSync(scratchDir("rlocal-ready-"));
   const stateDir = join(base, ".railway", "local");
   mkdirSync(stateDir, { recursive: true });
   // No daemon: not ready, and the wait says so instead of passing.
@@ -854,11 +855,11 @@ test("W12: on the workspace path every workload container has Docker's policy `n
   const { planLocal } = await import("../src/plan.ts");
   const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
   const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
-  const old = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-compose-")));
+  const old = realpathSync(scratchDir("rlocal-compose-"));
   const before = render(plan, old).compose.services;
   assert.ok(Object.values(before).some(service => service.restart && service.restart !== "no"), "the old path leaves restarts to Docker");
   assert.ok(Object.values(before).every(service => !service.labels?.[RESTART_LABEL]));
-  const state = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-compose-")));
+  const state = realpathSync(scratchDir("rlocal-compose-"));
   writeFileSync(join(state, "hold-port"), "41234\n");
   const after = render(plan, state).compose.services;
   for (const [key, service] of Object.entries(after)) {
@@ -1023,7 +1024,7 @@ async function served() {
   const { createServer } = await import("node:http");
   const { PassThrough } = await import("node:stream");
   const made = await core();
-  const socket = join(tmpdir(), `rl-up-${process.pid}-${Math.random().toString(36).slice(2, 8)}.sock`);
+  const socket = join(scratchDir("rlocal-up-"), "s.sock");
   const server = createServer((request, response) => answerHttp(made.core, request, response));
   await new Promise<void>(resolve => server.listen(socket, resolve));
   const record = join(made.state, "record");
