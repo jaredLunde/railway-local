@@ -132,3 +132,8 @@
 {"at":"2026-12-06T12:06:24Z","commit":"30c42d6b28","dirty":9,"row":"B6","result":"failing","check":"B6.4","why":"test/reports/bench-boards.json: S1: not on the scoreboard","definition":"cd28f31c"}
 {"at":"2026-12-06T12:06:24Z","commit":"30c42d6b28","dirty":9,"row":"C1","result":"failing","check":"C1.4","why":"no report test/reports/architecture-claims.json","definition":"380f702b"}
 {"at":"2026-12-06T13:06:29Z","commit":"90eadb8077","dirty":1,"row":"A16","result":"failing","check":"A16.2","why":"no test named /remote environment|door A/ in test/architecture.test.ts","definition":"52454bae"}
+{"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"A2","result":"verified","definition":"77dc1523"}
+{"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"B5","result":"failing","check":"B5.1","why":"docs/speed/loop.md has uncommitted changes; evidence is what is committed","definition":"60bf6128"}
+{"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"D4","result":"failing","check":"D4.4","why":"`pgrep -fl '[t]est/(bench|loops|story|parallel|harness|t3|probe)/|[t]est/ladder\\.ts|^([^ ]*/)?node .*-Users-jaredlunde-Code/[^ ]*[s]cratchpad/'` exited 0, expected 1: 22185 /Users/jaredlunde/.local/share/mise/installs/node/22.22.1/bin/node --experimental-stri…","definition":"499752ea"}
+{"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"G1","result":"verified","definition":"db64df62"}
+{"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"G4","result":"failing","check":"G4.2","why":"docs/video/films.json records no sha256 for docs/video/s4-door-a.mp4","definition":"b968bc18"}
