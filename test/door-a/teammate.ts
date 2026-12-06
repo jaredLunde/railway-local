@@ -21,12 +21,17 @@ const args = ["sandbox", "up", "--target", "raildev", "--railway-project", facts
 const began = Date.now();
 const progress = join(evidenceDir(state), "teammate-up.log");
 writeFileSync(progress, `# ${new Date().toISOString()} load ${loadavg().map(value => value.toFixed(1)).join(" ")}; rlocal ${args.join(" ")} (RLOCAL_AUTO_TEMPLATE=${process.env.RLOCAL_AUTO_TEMPLATE ?? "unset"})\n`);
+/** The run's state is re-read before each write: the home's bring-up (up.ts) may be writing it at the same time. */
+const note = (id: string): void => {
+  const now = loadState(state.label);
+  if (!now.created.includes(id)) {
+    now.created.push(id);
+    saveState(now);
+  }
+};
 const track = setInterval(() => {
   const record = recordOf(author.project);
-  if (record?.id && !state.created.includes(record.id)) {
-    state.created.push(record.id);
-    saveState(state);
-  }
+  if (record?.id) note(record.id);
 }, 3000);
 const up = await new Promise<{ status: number; output: string }>(resolve => {
   const child = spawn(join(REPO, "bin", "rlocal"), args, { cwd: author.project, stdio: ["ignore", "pipe", "pipe"], env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1" }).filter(([name]) => name !== "FORCE_COLOR")) as NodeJS.ProcessEnv });
@@ -45,8 +50,7 @@ const up = await new Promise<{ status: number; output: string }>(resolve => {
 });
 clearInterval(track);
 const box = recordOf(author.project);
-if (box?.id && !state.created.includes(box.id)) state.created.push(box.id);
-saveState(state);
+if (box?.id) note(box.id);
 const plain = up.output.replace(/\u001b\[[0-9;]*m/g, "");
 const ok = up.status === 0 && Boolean(box?.id && box.name) && /Ready in/.test(plain);
 const told = { ok, seconds: Math.round((Date.now() - began) / 1000), staged, branch: git(author.project, "rev-parse", "--abbrev-ref", "HEAD").trim(), project: author.project, temp: author.temp, sandbox: box?.id ?? null, name: box?.name ?? null, fromTemplate: /started from the automatic template (\S+)/.exec(plain)?.[1] ?? null, readyIn: /Ready in ([^\n]*)/.exec(plain)?.[1]?.trim() ?? null, loadAtEnd: loadavg().map(value => Number(value.toFixed(1))) };
