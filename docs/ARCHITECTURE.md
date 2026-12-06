@@ -243,8 +243,8 @@ never do. "Runs" says where its processes execute.
     says what was left and why; `0b382d0`. The guard is installed and read back once at the daemon's own start, before
     the core starts, and the gate only reads that answer, which `/state.guard` says; a guard that could not be installed is asked again by the daemon (10 s apart for a
     minute, then each minute) and the first that holds releases what was held (`guardAtStart`; decision
-    guard-at-start; unit only as built so). What the gate held is kept in `not-started.json`, asked again every 30 s and taken as due by a successor; `e7f683e`;
-    measured live, `test/reports/seal-freeze-live.json`). The ready procedure takes what the copy's data is from its
+    guard-at-start; the retry and the release measured live in the third slot; `/state.guard` is the kernel's table as read when asked, the daemon's last own install beside it, decision guard-state-reads-the-table, `23a8fa5`, unit only). What the gate held is kept in `not-started.json`, asked again every 30 s and taken as due by a successor; `e7f683e`;
+    measured live, `test/reports/seal-freeze-live.json`). A procedure that leaves the services to its caller's own `up` (`start: false`) ends open and not ready: `/wait` and `/run` are refused with the reason until that `up` tells the daemon it ended (`POST /started`), the services are found up, or one linger has passed (decision not-ready-until-the-callers-up-ends; found live, `23a8fa5`, unit only). Ready after a thaw is each container's own health command, run by the daemon; `/state.health` says while Docker's word is behind it (decision ready-after-thaw-is-own-probe; measured live, the wording `23a8fa5`, unit only). The ready procedure takes what the copy's data is from its
     caller or reads it from the disk, never a constant, and clears once-claims whenever it is fresh (`dataFromDisk`;
     decision ready-says-data; `4b05450`, unit only; when the disk cannot say, the data is `unknown` and once-claims
     stand, and a daemon names its sandbox in a manifest that names none at its first start, unless the settle mark
