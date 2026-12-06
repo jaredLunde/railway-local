@@ -1612,7 +1612,119 @@ test("verified is the last check's answer (review round 19, c1): a failed check 
   // Healthy, or with no health check at all, and a one-off that ended with 0: nothing to say.
   assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-db-1|running|${old}|${never}|healthy|0`, `/launchpad-worker-1|running|${old}|${never}||0`, `/launchpad-predeploy-1|exited|${old}|2026-12-06T11:00:05Z||0`])), undefined);
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
-  assert.ok(cli.includes("workloadChanged: async sinceMs => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs)),"));
+  assert.ok(cli.includes("workloadChanged: async (sinceMs, recorded) => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs, undefined, recorded)),"));
+  assert.ok(cli.includes("workload: async () => await workloadIds(slug),"));
+});
+
+test("the record's limits narrowed (review round 20 e2, e3; decision record-limits-named): a host that was alive since the record, a recorded container gone, no container at all, a record that cannot be written, a check that throws", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { workloadChangedSince, workloadIds } = await import("../src/docker.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  let probes = 0;
+  let throws = false;
+  let ids = ["aaa", "bbb"];
+  const asked: Array<string[] | undefined> = [];
+  const make = () =>
+    new WorkspaceCore({
+      root,
+      stateDir: state,
+      quietMs: 20,
+      sandbox: { id: "sbx-1" },
+      build: async () => ({ ok: true }),
+      workload: async () => ids,
+      // As the daemon's own: Docker's listing against what the record named.
+      workloadChanged: async (sinceMs, recorded) => (asked.push(recorded), await workloadChangedSince("launchpad", sinceMs, async args => (args[0] === "ps" ? { status: 0, stdout: ids.join("\n"), stderr: "" } : { status: 0, stdout: ids.map(id => `/launchpad-${id}-1|running|2026-12-06T11:00:00Z|0001-01-01T00:00:00Z|healthy|0`).join("\n"), stderr: "" }), recorded)),
+      check: async () => {
+        probes += 1;
+        if (throws) throw new Error("the probe container could not be made");
+        return { passed: 1, failed: 0 };
+      },
+    }).start();
+  type Reply = { check: { failed: number; fromRecord?: true } };
+  let daemon = make();
+  const ask = async (body: Record<string, unknown> = {}) => (await daemon.handle("/run", { check: true, ...body })).reply as Reply;
+  const recordOf = () => JSON.parse(readFileSync(join(state, "verified.json"), "utf8")) as { containers?: string[]; failed?: true; failures?: string[] };
+  try {
+    await ask();
+    assert.deepEqual([recordOf().containers, (await ask()).check.fromRecord, probes, asked.at(-1)], [["aaa", "bbb"], true, 1, ["aaa", "bbb"]]);
+    // The record's container ids are not said in /state or /git.
+    assert.equal("containers" in (daemon.state() as { verified: object }).verified, false);
+
+    // e2 (1): a host that registered, worked and EXITED since the record: not alive now, alive since.
+    const host = spawn("sleep", ["0.3"], { stdio: "ignore" });
+    daemon.setHost(host.pid!, ["claude"]);
+    await new Promise(resolve => host.on("exit", resolve));
+    assert.equal(daemon.host(), undefined, "it is gone");
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 2]);
+    // That real run is a record written after the host was last alive: it answers, and a look at the dead
+    // registration does not move the time to now.
+    assert.equal(daemon.host(), undefined);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 2]);
+    // A registration taken away while alive: alive until then.
+    daemon.setHost(process.pid, ["claude"]);
+    daemon.setHost(0);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 3]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 3]);
+
+    // e2 (3): a container the record named is gone (removed, not replaced: no time is left to say so).
+    ids = ["aaa"];
+    assert.deepEqual([(await ask()).check.fromRecord, probes, recordOf().containers], [undefined, 4, ["aaa"]]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 4]);
+    // No container at all is not "no change".
+    ids = [];
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 5]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 6]);
+    ids = ["aaa", "ccc"];
+    await ask();
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 7]);
+    // A record that named no containers (an older one) is not answered from by a daemon that knows its workload.
+    const { containers: _containers, ...older } = JSON.parse(readFileSync(join(state, "verified.json"), "utf8"));
+    writeFileSync(join(state, "verified.json"), JSON.stringify(older));
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 8]);
+
+    // e3: a check that throws leaves no earlier pass standing.
+    assert.ok((daemon.state() as { verified?: object }).verified);
+    throws = true;
+    assert.equal("check" in (((await daemon.handle("/run", { check: true, again: true }).catch(() => ({ reply: {} }))).reply ?? {}) as object), false, "a check that throws answers no check");
+    throws = false;
+    const after = daemon.state() as { verified?: object; lastCheckFailed?: { failures: string[] } };
+    assert.deepEqual(["verified" in after, after.lastCheckFailed?.failures], [false, ["the check could not be run (the probe container could not be made)"]]);
+    assert.equal((await ask()).check.failed, 0);
+    assert.ok((daemon.state() as { verified?: object }).verified);
+
+    // e3: a failure that cannot be written removes the record, and /state says so.
+    const blocked = join(state, `verified.json.tmp-${process.pid}`);
+    mkdirSync(blocked, { recursive: true });
+    throws = true;
+    assert.equal("check" in (((await daemon.handle("/run", { check: true, again: true }).catch(() => ({ reply: {} }))).reply ?? {}) as object), false, "a check that throws answers no check");
+    throws = false;
+    const lost = daemon.state() as { verified?: object; lastCheckFailed?: object; checkRecordLost?: string };
+    assert.deepEqual(["verified" in lost, "lastCheckFailed" in lost, existsSync(join(state, "verified.json"))], [false, false, false]);
+    assert.match(String(lost.checkRecordLost), /the last check's answer \(it failed, generation \d+\) could not be written \(.*\); the record before it was removed: nothing is verified until a check is recorded/);
+    assert.equal("verified" in ((await daemon.handle("/git", {})).reply as object), false);
+    // A pass that cannot be written is no record either, and is never answered from.
+    assert.deepEqual([(await ask()).check.failed, (await ask()).check.fromRecord, existsSync(join(state, "verified.json"))], [0, undefined, false]);
+    assert.match(String((daemon.state() as { checkRecordLost?: string }).checkRecordLost), /it passed/);
+    // Written again: said no more.
+    rmSync(blocked, { recursive: true, force: true });
+    await ask();
+    assert.deepEqual(["checkRecordLost" in daemon.state(), Boolean((daemon.state() as { verified?: object }).verified)], [false, true]);
+  } finally {
+    daemon.close();
+  }
+  // Docker's own listing: none at all, one gone, and the ids a record is given.
+  const never = "0001-01-01T00:00:00Z";
+  const docker = (listed: string[]) => async (args: string[]) => (args[0] === "ps" ? { status: 0, stdout: listed.join("\n"), stderr: "" } : { status: 0, stdout: listed.map(id => `/launchpad-${id}|running|2026-12-06T11:00:00Z|${never}||0`).join("\n"), stderr: "" });
+  const at = Date.parse("2026-12-06T12:00:00Z");
+  assert.equal(await workloadChangedSince("launchpad", at, docker([])), "no workload container exists");
+  assert.equal(await workloadChangedSince("launchpad", at, docker(["bbb"]), ["aaa", "bbb"]), "a container that was there when the check passed is gone (aaa)");
+  assert.equal(await workloadChangedSince("launchpad", at, docker(["aaa", "bbb", "ccc"]), ["aaa", "bbb"]), "a container has been made since the check passed (ccc)");
+  assert.equal(await workloadChangedSince("launchpad", at, docker(["aaa", "bbb"]), ["aaa", "bbb"]), undefined);
+  assert.deepEqual(await workloadIds("launchpad", docker(["bbb", "aaa"])), ["aaa", "bbb"]);
+  await assert.rejects(workloadIds("launchpad", async () => ({ status: 1, stdout: "", stderr: "no" })));
 });
 
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {

@@ -541,6 +541,13 @@ export async function containerAddresses(ids: string[], run: DockerRun = docker)
   return found;
 }
 
+/** The project's container ids (every state), as `docker ps -aq` gives them. Throws when Docker does not answer. */
+export async function workloadIds(project: string, run: DockerRun = docker): Promise<string[]> {
+  const listed = await run(["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`]);
+  if (listed.status !== 0) throw new Error("Docker did not answer");
+  return listed.stdout.split("\n").map(line => line.trim()).filter(Boolean).sort();
+}
+
 /**
  * Whether a container of the project started or ended at or after `sinceMs`, by Docker's own record of each (its
  * start and finish times): what a daemon that was not there to see the events goes by. Also whether every one is
@@ -548,11 +555,17 @@ export async function containerAddresses(ids: string[], run: DockerRun = docker)
  * unhealthy has not died, and no event says so), any that ended other than with 0. Returns what, or undefined.
  * Docker not answering is a change: nothing is known.
  */
-export async function workloadChangedSince(project: string, sinceMs: number, run: DockerRun = docker): Promise<string | undefined> {
-  const listed = await run(["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`]);
-  if (listed.status !== 0) return "Docker did not answer";
-  const ids = listed.stdout.split("\n").map(line => line.trim()).filter(Boolean);
-  if (ids.length === 0) return undefined;
+export async function workloadChangedSince(project: string, sinceMs: number, run: DockerRun = docker, recorded?: string[]): Promise<string | undefined> {
+  const ids = await workloadIds(project, run).catch(() => undefined);
+  if (!ids) return "Docker did not answer";
+  // None at all is not "no change": a check passed against something.
+  if (ids.length === 0) return "no workload container exists";
+  // One the record named that is gone (removed and not replaced: no start or end time is left to say so).
+  const gone = recorded?.find(id => !ids.includes(id));
+  if (gone) return `a container that was there when the check passed is gone (${gone.slice(0, 12)})`;
+  // And one the record did not name (made since, started or not).
+  const added = recorded ? ids.find(id => !recorded.includes(id)) : undefined;
+  if (added) return `a container has been made since the check passed (${added.slice(0, 12)})`;
   const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}", ...ids]);
   if (read.status !== 0) return "Docker did not answer";
   for (const line of read.stdout.split("\n").filter(Boolean)) {

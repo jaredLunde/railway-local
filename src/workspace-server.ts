@@ -240,6 +240,8 @@ interface VerifiedRecord {
   uncommitted: string[];
   at: string;
   check?: CheckAnswer;
+  /** The workload's container ids when the check passed. */
+  containers?: string[];
   failed?: true;
   failures?: string[];
 }
@@ -282,7 +284,9 @@ export interface CoreOptions {
    * Whether a workload container has died, started or been restarted since `sinceMs`, or is not healthy now (what,
    * when so): a check recorded before that is not answered from its record. A daemon given none knows of no change.
    */
-  workloadChanged?: (sinceMs: number) => Promise<string | undefined>;
+  workloadChanged?: (sinceMs: number, recorded?: string[]) => Promise<string | undefined>;
+  /** The workload's container ids now: kept with a passing check's record, so that one gone later counts as a change. */
+  workload?: () => Promise<string[]>;
   /** Which services a set of changed paths rebuilds. */
   rebuilds?: (paths: string[]) => string[];
   /**
@@ -1061,7 +1065,7 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1881,14 +1885,46 @@ export class WorkspaceCore {
     try {
       const host = JSON.parse(readFileSync(join(this.options.stateDir, "host.json"), "utf8")) as { pid: number; providers?: string[] };
       // Alive and not a zombie: a server that has exited and was not reaped is not a registered host.
-      return pidRuns(host.pid) ? { pid: host.pid, providers: host.providers ?? [] } : undefined;
+      if (pidRuns(host.pid)) return { pid: host.pid, providers: host.providers ?? [] };
+      // Found dead: the time is kept, once for that registration (decision record-limits-named).
+      this.hostWasAlive(host.pid);
+      return undefined;
     } catch {
       return undefined;
     }
   }
 
+  /**
+   * The last time an agent host was known to be registered here: written when its registration goes or is replaced,
+   * and when its process is first found dead (the finding's time: it lived until some moment before). A check
+   * recorded before that is not answered from its record: the host's own shell ran what /run never saw.
+   */
+  private hostWasAlive(pid: number, now = Date.now()): void {
+    try {
+      const file = join(this.options.stateDir, "host-last-alive.json");
+      let kept: { pid?: number; at?: number } = {};
+      try {
+        kept = JSON.parse(readFileSync(file, "utf8")) as typeof kept;
+      } catch {}
+      // The same dead registration is stamped once, or every look at it would move the time to now.
+      if (kept.pid === pid && Number(kept.at) > 0 && !pidRuns(pid)) return;
+      mkdirSync(this.options.stateDir, { recursive: true });
+      writeFileSync(file, `${JSON.stringify({ pid, at: now })}\n`);
+    } catch {}
+  }
+  private hostLastAlive(): number {
+    try {
+      return Number((JSON.parse(readFileSync(join(this.options.stateDir, "host-last-alive.json"), "utf8")) as { at?: number }).at) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
   setHost(pid: number, providers: string[] = []): { host?: { pid: number; providers: string[] } } {
     const file = join(this.options.stateDir, "host.json");
+    // The registration that goes, or is replaced by another process: it was alive until now.
+    const was = this.host();
+    if (was && was.pid !== pid) this.hostWasAlive(was.pid);
     if (!(pid > 0)) {
       rmSync(file, { force: true });
       return {};
@@ -2106,7 +2142,7 @@ export class WorkspaceCore {
   verified(): { generation: number; head: string; tree: string; clean: boolean; uncommitted: string[]; at: string } | undefined {
     const kept = this.verifiedRecord();
     if (!kept || kept.failed || !this.ownRecord(kept)) return undefined;
-    const { check: _check, sandbox: _sandbox, failed: _failed, failures: _failures, ...said } = kept;
+    const { check: _check, sandbox: _sandbox, failed: _failed, failures: _failures, containers: _containers, ...said } = kept;
     return said;
   }
 
@@ -2130,6 +2166,7 @@ export class WorkspaceCore {
 
   /** The record whole: with the check's own answer, which a check asked again at the same generation and tree is answered from. */
   private verifiedRecord(): VerifiedRecord | undefined {
+    if (this.recordLost) return undefined;
     try {
       return JSON.parse(readFileSync(this.verifiedFile(), "utf8")) as VerifiedRecord;
     } catch {
@@ -2149,9 +2186,13 @@ export class WorkspaceCore {
    *   those. NOT SEEN: anything run beside the daemon (an agent's own shell in the sandbox, a `docker exec`, an
    *   ssh session), which is why:
    * - no agent host is registered in this sandbox (decision record-repeat-needs-health-and-no-host): an agent
-   *   working here runs commands /run never sees, so with one registered a repeated check is always a real run;
-   * - no workload container died, started or restarted, and every one is healthy NOW by Docker's own word (a
-   *   container up and unhealthy has not died, and is not as it was when the check passed).
+   *   working here runs commands /run never sees, so with one registered a repeated check is always a real run
+     (alive now, or at any time since the record: the daemon keeps when a host was last alive);
+   * - no workload container died, started or restarted, every one the record named is still there (none at all is
+   *   not "no change"), and every one is healthy NOW by Docker's own word (a container up and unhealthy has not
+   *   died, and is not as it was when the check passed).
+   * A NAMED LIMIT (decision record-limits-named): a request through the sandbox's own address that writes data
+   * (an HTTP call to a service that changes rows) is not seen by any of these.
    * Otherwise, and with `again: true`, the check is a real run. Never on a copy, never from a failure.
    */
   private async checkFromRecord(generation: number): Promise<(CheckAnswer & { fromRecord: true; verifiedAt: string }) | undefined> {
@@ -2165,9 +2206,12 @@ export class WorkspaceCore {
     } catch {
       return undefined;
     }
-    if (this.commandSince(written) || this.host()) return undefined;
+    // An agent host alive now, or at any time since the record (it may have exited since: its last-alive time says).
+    if (this.commandSince(written) || this.host() || this.hostLastAlive() >= written) return undefined;
+    // A daemon that knows its workload's containers answers only from a record that named them.
+    if (this.options.workload && !kept.containers) return undefined;
     try {
-      if (this.options.workloadChanged && (await this.options.workloadChanged(written))) return undefined;
+      if (this.options.workloadChanged && (await this.options.workloadChanged(written, kept.containers))) return undefined;
     } catch {
       return undefined;
     }
@@ -2208,20 +2252,42 @@ export class WorkspaceCore {
     this.writeVerified(said);
   }
 
+  /**
+   * Why the last check's answer is not on disk, when writing it failed. What was there before is then NOT the last
+   * check's: it is removed, and whether or not that worked this daemon reads no record until one is written
+   * (`verifiedRecord`), and /state says so (`checkRecordLost`). Never an earlier pass left standing in silence.
+   */
+  private recordLost: string | undefined;
   private writeVerified(record: VerifiedRecord): void {
+    const file = this.verifiedFile();
     try {
-      const file = this.verifiedFile();
       writeFileSync(`${file}.tmp-${process.pid}`, `${JSON.stringify(record)}\n`);
       renameSync(`${file}.tmp-${process.pid}`, file);
-    } catch {}
+      this.recordLost = undefined;
+    } catch (error) {
+      let removed = true;
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        removed = false;
+      }
+      this.recordLost = `the last check's answer (${record.failed ? "it failed" : "it passed"}, generation ${record.generation}) could not be written (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 160)}); ${removed ? "the record before it was removed" : "the record before it could not be removed either, and is not read by this daemon"}: nothing is verified until a check is recorded`;
+    }
   }
 
   /** The last check's answer, whichever it was: a pass is what was verified; a failure withdraws any pass before it. */
-  private recordCheck(generation: number, check: CheckAnswer, passed: boolean): void {
+  private async recordCheck(generation: number, check: CheckAnswer, passed: boolean): Promise<void> {
     const facts = this.gitFacts() as { head: string; tree: string; uncommitted: Array<{ path: string }> };
     if (!facts.head) return void rmSync(this.verifiedFile(), { force: true });
     const base = { sandbox: this.options.sandbox?.id ?? "", generation, head: facts.head, tree: facts.tree, clean: facts.uncommitted.length === 0, uncommitted: facts.uncommitted.map(entry => entry.path), at: new Date().toISOString() };
-    this.writeVerified(passed ? { ...base, check } : { ...base, failed: true, failures: (check.failures ?? []).slice(0, 40) });
+    if (!passed) return this.writeVerified({ ...base, failed: true, failures: (check.failures ?? []).slice(0, 40) });
+    // The workload's containers as the check saw them: one of them gone later is a change. Not known: the pass is
+    // recorded with none named, and is not answered from.
+    let containers: string[] | undefined;
+    try {
+      containers = await this.options.workload?.();
+    } catch {}
+    this.writeVerified({ ...base, check, ...(containers ? { containers } : {}) });
   }
 
   private async edit(operations: EditOperation[]): Promise<EditResult & { generation?: number; rebuilds?: string[] }> {
@@ -2397,13 +2463,20 @@ export class WorkspaceCore {
       const kept = !request.again && !request.command && !at.buildFailed && !at.timedOut ? await this.checkFromRecord(at.generation) : undefined;
       if (kept) check = kept;
       else {
-        const ran = await this.options.check();
+        let ran: CheckAnswer;
+        try {
+          ran = await this.options.check();
+        } catch (error) {
+          // A check that could not be run is the last check all the same: no earlier pass stands behind it.
+          await this.recordCheck(at.generation, { passed: 0, failed: 1, failures: [`the check could not be run (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)})`] }, false);
+          throw error;
+        }
         check = ran;
         // The record is the LAST check's answer. A check that passed, on a tree nobody changed while it ran: that
         // commit and tree are what was verified. Any other real run withdraws what an earlier check proved: a
         // failure is recorded as one, and so is a pass that cannot stand (the build failed, or the tree moved).
         const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation;
-        this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed or the tree changed while it ran: nothing is verified by it"] } : ran, stands);
+        await this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed or the tree changed while it ran: nothing is verified by it"] } : ran, stands);
       }
     }
     const seen = await this.seen();

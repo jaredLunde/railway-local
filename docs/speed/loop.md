@@ -1663,3 +1663,10 @@ stop against freeze figures in the table above are one sample each.
   paused, with a health check that is not `healthy`, or ended other than with 0, makes the check a real run. So does
   an agent host registered in the sandbox, since its own shell runs what `/run` never sees. Seen by the daemon:
   only `/run`'s own commands. A container left exited non-zero keeps every check a real run until it is removed.
+- The record's limits narrowed (decision `record-limits-named`, review round 20 e2 and e3; unit). The daemon keeps
+  when an agent host was last alive (`host-last-alive.json`: at a registration's removal or replacement, and when
+  its process is first found dead), and a host alive at any time since the record makes the check a real run. A
+  passing record names the workload's container ids; one gone, one made since, or none at all is a change. A check
+  that throws is recorded as the last check, failed. A record that cannot be written removes the one before it and
+  `/state.checkRecordLost` says so. A named limit, not seen by any of this: a request through the sandbox's own
+  address that writes data.
