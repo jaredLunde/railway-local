@@ -92,29 +92,42 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => pr
 
 // ---- helpers --------------------------------------------------------------------------------------------------
 
-/** A small sandbox's `up:pace` when the host is healthy (ms), and how far over it a step may be before it is called slow (decision host-pace). */
-const HEALTHY_PACE_MS = 22;
+/**
+ * The healthy `up:pace` by size (ms), and how far over it a START mark may be before the host is called slow
+ * (decisions host-pace and host-pace-2). The mark at an up's START judges the host; the mark at its end is recorded
+ * only (the up's own containers are starting on the same CPU then). A size with no healthy value here is not judged.
+ */
+const HEALTHY_PACE_BY_SIZE: Record<string, number> = { small: 22 };
 const PACE_LIMIT = 1.5;
-/** Pages a second, in or out, over a step, from which this machine is said to have been swapping heavily (16 KB pages: about 8 MB a second). This harness's own line; the decision names no number. */
+/** Pages a second, in or out, over a step, from which this machine is said to have been swapping heavily (decision host-pace-2). */
 const HEAVY_SWAP_PER_SECOND = 500;
 const heavySwap = (swap: SwapDelta | undefined): boolean => Boolean(swap?.read && Math.max(swap.swapinsPerSecond ?? 0, swap.swapoutsPerSecond ?? 0) >= HEAVY_SWAP_PER_SECOND);
 const swapSaid = (swap: SwapDelta | undefined): string =>
   !swap?.read ? "this machine's swap counters were not read" : `this machine over the step: swap-ins ${swap.swapins} (${swap.swapinsPerSecond}/s), swap-outs ${swap.swapouts} (${swap.swapoutsPerSecond}/s), swap in use ${swap.swapUsedMb ?? "?"} MB, load ${swap.load[0]} -> ${swap.load[1]}${heavySwap(swap) ? "; SWAPPING HEAVILY" : ""}`;
+interface Pace {
+  at: string;
+  ms: number;
+}
 /** The `up:pace` marks in a sandbox's own timing text (its `rlocal up` writes one at its start and one at its end). Pure. */
-function pacesIn(text: string): number[] {
+function pacesIn(text: string): Pace[] {
   return [...text.matchAll(/^\{.*"phase":"up:pace".*\}$/gm)].flatMap(found => {
     try {
-      const ms = Number((JSON.parse(found[0]) as { ms?: number }).ms);
-      return Number.isFinite(ms) ? [ms] : [];
+      const mark = JSON.parse(found[0]) as { at?: string; ms?: number };
+      return Number.isFinite(Number(mark.ms)) ? [{ at: String(mark.at ?? "?"), ms: Number(mark.ms) }] : [];
     } catch {
       return [];
     }
   });
 }
-const paceSaid = (paces: number[]): string => (paces.length ? `pace ${paces.join(", ")} ms (healthy about ${HEALTHY_PACE_MS}; slow over ${Math.round(HEALTHY_PACE_MS * PACE_LIMIT)})` : "no up:pace mark");
-const slowPace = (paces: number[]): boolean => paces.some(ms => ms > HEALTHY_PACE_MS * PACE_LIMIT);
+const healthyPace = (): number | undefined => HEALTHY_PACE_BY_SIZE[SIZE];
+const startsOf = (paces: Pace[]): number[] => paces.filter(pace => pace.at === "start").map(pace => pace.ms);
+const paceSaid = (paces: Pace[]): string =>
+  paces.length
+    ? `pace at an up's start ${startsOf(paces).join(", ") || "not marked"} ms (judges the host; ${healthyPace() === undefined ? `no healthy value recorded for size ${SIZE}, so not judged` : `healthy about ${healthyPace()} for ${SIZE}, slow over ${Math.round(healthyPace()! * PACE_LIMIT)}`}); at its end ${paces.filter(pace => pace.at !== "start").map(pace => pace.ms).join(", ") || "not marked"} ms (recorded only)`
+    : "no up:pace mark";
+const slowPace = (paces: Pace[]): boolean => healthyPace() !== undefined && startsOf(paces).some(ms => ms > healthyPace()! * PACE_LIMIT);
 /** The pace marks of a sandbox's last bring-up, read from its timing file (one small exec; never fails a run). */
-async function paceOf(at: SandboxTarget): Promise<number[]> {
+async function paceOf(at: SandboxTarget): Promise<Pace[]> {
   const got = await execOnce(at, `grep '"phase":"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -n 2`, { timeoutSec: 20 }).catch(() => undefined);
   return pacesIn(got?.output ?? "");
 }
@@ -658,8 +671,8 @@ const LIKE_FOR_LIKE_POINTS = 5;
 function compared(a: Pass, b: Pass): string {
   const slow = [a, b].filter(pass => pass.slow);
   if (slow.length) return `not comparable: ${slow.map(pass => `${pass.name} is marked HOST SLOW (${pass.slow})`).join("; ")}; ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
-  const [paceA, paceB] = [Math.max(0, ...(a.paces ?? [])), Math.max(0, ...(b.paces ?? []))];
-  if (paceA > 0 && paceB > 0 && Math.max(paceA, paceB) / Math.min(paceA, paceB) > PACE_LIMIT) return `not comparable: the forks' pace was ${paceA} ms in ${a.name} and ${paceB} ms in ${b.name} (more than ${PACE_LIMIT} times apart); ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
+  const [paceA, paceB] = [Math.max(0, ...startsOf(a.paces ?? [])), Math.max(0, ...startsOf(b.paces ?? []))];
+  if (paceA > 0 && paceB > 0 && Math.max(paceA, paceB) / Math.min(paceA, paceB) > PACE_LIMIT) return `not comparable: the forks' pace at their ups' start was ${paceA} ms in ${a.name} and ${paceB} ms in ${b.name} (more than ${PACE_LIMIT} times apart); ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
   if (a.steal === undefined || b.steal === undefined) return `not comparable: steal was not read over ${a.steal === undefined ? a.name : b.name} (${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s)`;
   if (Math.abs(a.steal - b.steal) > LIKE_FOR_LIKE_POINTS) return `not comparable: the host took ${a.steal}% of the base's CPU over ${a.name} and ${b.steal}% over ${b.name} (more than ${LIKE_FOR_LIKE_POINTS} points apart); ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
   return `like for like (steal ${a.steal}% and ${b.steal}%): ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, ${b.name} is ${(b.seconds / a.seconds).toFixed(2)} times ${a.name}`;
@@ -672,17 +685,17 @@ interface Pass {
   steal: number | undefined;
   ok: boolean;
   /** Every fork's `up:pace` marks over the pass. */
-  paces?: number[];
+  paces?: Pace[];
   /** Why the pass is marked "host slow" (decision host-pace), when it is. */
   slow?: string;
 }
 const passes: Pass[] = [];
 /** Whether a pass is "host slow": a pace over 1.5 times healthy in any fork, or this machine swapping heavily over the step. Pure. */
-function hostSlow(paces: number[], swap: SwapDelta | undefined): string | undefined {
-  const why = [...(slowPace(paces) ? [`a fork's pace reached ${Math.max(...paces)} ms against a healthy ${HEALTHY_PACE_MS}`] : []), ...(heavySwap(swap) ? [`this machine swapped ${Math.max(swap!.swapinsPerSecond ?? 0, swap!.swapoutsPerSecond ?? 0)} pages a second over it`] : [])];
+function hostSlow(paces: Pace[], swap: SwapDelta | undefined): string | undefined {
+  const why = [...(slowPace(paces) ? [`the pace at an up's start reached ${Math.max(...startsOf(paces))} ms against a healthy ${healthyPace()} for ${SIZE}`] : []), ...(heavySwap(swap) ? [`this machine swapped ${Math.max(swap!.swapinsPerSecond ?? 0, swap!.swapoutsPerSecond ?? 0)} pages a second over it`] : [])];
   return why.length ? why.join(" and ") : undefined;
 }
-function passDone(name: string, seconds: number, steal: number | undefined, ok: boolean, paces: number[] = [], swap?: SwapDelta): void {
+function passDone(name: string, seconds: number, steal: number | undefined, ok: boolean, paces: Pace[] = [], swap?: SwapDelta): void {
   const slow = hostSlow(paces, swap);
   run.note(`${name}: pace and this machine's swap over the pass`, `${paceSaid(paces)}; ${swapSaid(swap)}${slow ? `; HOST SLOW: ${slow}` : ""}`);
   const now: Pass = { name, seconds, steal, ok, paces, ...(slow ? { slow } : {}) };
@@ -690,7 +703,7 @@ function passDone(name: string, seconds: number, steal: number | undefined, ok: 
   passes.push(now);
 }
 /** Every fork's pace marks, from the evidence files a pass has just written. */
-const pacesOfPass = (name: string, labels: string[]): number[] => labels.flatMap(label => (existsSync(join(LOGS, `evidence-${name}-${label}.txt`)) ? pacesIn(readFileSync(join(LOGS, `evidence-${name}-${label}.txt`), "utf8")) : []));
+const pacesOfPass = (name: string, labels: string[]): Pace[] => labels.flatMap(label => (existsSync(join(LOGS, `evidence-${name}-${label}.txt`)) ? pacesIn(readFileSync(join(LOGS, `evidence-${name}-${label}.txt`), "utf8")) : []));
 
 /**
  * After a fork pass the base must be serving again: its api answers 200 at its public address within a bound of the

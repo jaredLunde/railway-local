@@ -691,7 +691,13 @@ export function dataAtStart(began: { path: "fork" | "template" | "capture" | "au
 export const startDataShell = (slug: string, sandboxId: string, data: "same" | "copy" | "fresh"): string =>
   `D=${remoteProjectDir(slug)}/.railway/local/workspace; mkdir -p "$D" && printf '%s' ${quote(JSON.stringify({ sandbox: sandboxId, data }))} > "$D/start-data.json.tmp" && mv "$D/start-data.json.tmp" "$D/start-data.json"`;
 
-async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>): Promise<void> {
+/** The line a start prints when the disk check of a copy has passed. Pure. */
+export const diskCheckedSaid = (ms: number): string => `  disk check passed in ${ms} ms: this copy's disk is the one that was saved (the save's manifest is whole, and every file it hashed that this copy has not written since is unchanged)`;
+/** The line a start prints when a copy has been made ready, naming the side that asked. Pure. */
+export const madeReadySaid = (ready: { kind: string; data: string }, lockBefore: string | undefined, ms: number): string =>
+  `  made ready by this side's /ready (${ready.kind}, data ${ready.data}) in ${ms} ms; the daemon's lock before it was asked: ${lockBefore ?? "not read"}`;
+
+async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>, say: (text: string) => void = () => {}): Promise<void> {
   const began = performance.now();
   let last = "the daemon did not answer";
   // The lock as this side found it, before it asked for anything: read from the daemon's first answer (the session
@@ -707,7 +713,10 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
         mark("copy:lock-before", { box: id, lock: found, ms: Math.round(performance.now() - began), attempt });
       }
       const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataSaid(ready) === "fresh" ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
-      if (answer.status === 200 && answer.reply.lock === "open") return void mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
+      if (answer.status === 200 && answer.reply.lock === "open") {
+        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
+        return void say(c.dim(madeReadySaid({ kind: ready.kind, data: dataSaid(ready) }, found, Math.round(performance.now() - began))));
+      }
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
       last = `the daemon answered ${answer.status}${answer.reply.lock ? `, lock ${answer.reply.lock}` : ""}`;
     } catch (error) {
@@ -1320,6 +1329,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       } else if (line.startsWith("disk-checked ")) {
         // What the check of a copy's disk against its save's manifest cost, inside the first exec.
         mark("disk:checked", { box: box.id, ms: Number(line.slice("disk-checked ".length)) });
+        say(c.dim(diskCheckedSaid(Number(line.slice("disk-checked ".length)))));
       } else if (line.startsWith("disk ")) {
         // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image (save-vouched, 6).
         const crash = line.startsWith("disk crash-image ") ? line.slice("disk crash-image ".length) : undefined;
@@ -1371,7 +1381,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         // Through the one gate of this process (startSession): the replies this bring-up gets while the daemon comes
         // up say "no session", and the connection must not start a second one beside this.
         daemon = (session ?? startSession(targetOf(box, slug), { force: true }))
-          .then(() => (options.ready ? makeReady(targetOf(box, slug), box.id, options.ready) : undefined))
+          .then(() => (options.ready ? makeReady(targetOf(box, slug), box.id, options.ready, say) : undefined))
           .then(
             () => undefined,
             error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
@@ -1890,6 +1900,17 @@ export const teardownWholeShell = (slug: string, sandboxId: string, stores: stri
 /** What a start from a named save that is not whole says. Pure. The sandbox is destroyed (so the next bring-up starts clean); the save is a person's and is kept. */
 export const notWholeSaid = (template: string, why: string, sandboxId: string, destroyed: boolean): string =>
   `Template ${template} cannot be started from: its disk is not what was saved (${why}). Nothing was started; ${destroyed ? `sandbox ${sandboxId} was destroyed, so the next \`rlocal sandbox up\` starts from nothing or from another save` : `sandbox ${sandboxId} could not be destroyed: run \`rlocal sandbox destroy\``}. The template itself is kept; save it again from a running sandbox to replace it.`;
+
+/**
+ * What becomes of a copy the platform has just taken, by its after-check. Pure: the rule, unit-tested. One that passed
+ * is kept and is then given its name. One whose sandbox moved while it was taken is never named: it is deleted under
+ * its unchecked name, and then an automatic save is taken again while rounds remain, or given up; a save a person
+ * asked for is refused, and says so.
+ */
+export function afterTake(input: { moved: string | undefined; automatic: boolean; round: number; rounds: number }): { keep: true } | { keep: false; then: "again" | "give-up" | "refuse" } {
+  if (!input.moved) return { keep: true };
+  return { keep: false, then: !input.automatic ? "refuse" : input.round < input.rounds ? "again" : "give-up" };
+}
 
 /** What a start from a save under its unchecked name says. Pure. */
 export const uncheckedSaid = (name: string): string =>
@@ -3087,9 +3108,11 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched), { timeoutMs: 120_000 });
       const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
       mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
-      if (moved) {
-        await deleteTemplate(saved.environment!, taken.name).catch(() => false);
-        if (automatic && round < AUTO_ROUNDS) {
+      const settled = afterTake({ moved, automatic, round, rounds: AUTO_ROUNDS });
+      if (!settled.keep) {
+        // Never under the name that was asked for: the copy that failed its check goes, by its unchecked name.
+        mark("save:unchecked-deleted", { box: box.id, name: taken.name, deleted: await deleteTemplate(saved.environment!, taken.name).catch(() => false), then: settled.then });
+        if (settled.then === "again") {
           out(c.dim(`  the sandbox changed while the platform took its disk (${moved}); that copy is deleted and the save is taken again (${round} of ${AUTO_ROUNDS - 1})`));
           return "again";
         }

@@ -1141,3 +1141,32 @@ test("a named save's seal passes how long it will wait and says what it waits fo
   assert.deepEqual(said, ["  sealing: waiting for the build of generation 4 (3 s so far)"]);
   assert.deepEqual(asked.map(entry => entry.route), ["/seal", "/state", "/unseal"]);
 });
+
+test("a copy that fails its after-check is never named: it is deleted under its unchecked name, then taken again, given up or refused by rule; one that died before its check is a leftover, deleted at the next save of its sandbox", async () => {
+  const { afterTake, diskCheckedSaid, madeReadySaid } = await import("../src/sandbox.ts");
+  const { leftoverUnchecked, uncheckedName } = await import("../src/raildev.ts");
+  assert.deepEqual(afterTake({ moved: undefined, automatic: true, round: 1, rounds: 4 }), { keep: true });
+  assert.deepEqual(afterTake({ moved: undefined, automatic: false, round: 1, rounds: 4 }), { keep: true });
+  assert.deepEqual(afterTake({ moved: "Docker's images are not the ones that were saved", automatic: true, round: 1, rounds: 4 }), { keep: false, then: "again" });
+  assert.deepEqual(afterTake({ moved: "x", automatic: true, round: 3, rounds: 4 }), { keep: false, then: "again" });
+  assert.deepEqual(afterTake({ moved: "x", automatic: true, round: 4, rounds: 4 }), { keep: false, then: "give-up" }, "an automatic save is not taken for ever");
+  assert.deepEqual(afterTake({ moved: "x", automatic: false, round: 1, rounds: 4 }), { keep: false, then: "refuse" }, "a save a person asked for is never taken again behind their back");
+  // In the one place a save is taken: a copy not kept is deleted by its unchecked name and every way out of that branch comes before the rename.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
+  const [branch, deleted, checked, renamed] = ["if (!settled.keep) {", "deleteTemplate(saved.environment!, taken.name)", "// Checked: now it takes its name", "renameTemplate(saved.environment!, taken.name, name)"].map(text => take.indexOf(text));
+  assert.ok(branch > 0 && branch < deleted && deleted < checked && checked < renamed, String([branch, deleted, checked, renamed]));
+  const notKept = take.slice(branch, checked);
+  assert.doesNotMatch(notKept, /renameTemplate|deleteTemplate\(saved\.environment!, name\)/, "neither the rename nor the delete of the earlier save under the name is reached");
+  assert.match(notKept, /return "again";[\s\S]*throw new Error\(`Nothing was saved[\s\S]*return true;\n      \}\n\s*$/);
+  // The leftover of a save that died between the platform's answer and its check: the next save of the same sandbox deletes it, whatever its age.
+  const sandbox = "30420c19-9e0a-4963-8fc4-8f6534ae7124";
+  const now = Date.parse("2026-12-06T10:30:00Z");
+  const died = uncheckedName(sandbox, now - 20_000);
+  assert.deepEqual(leftoverUnchecked([{ key: died, createdAt: "2026-12-06T10:29:40Z" }, { key: "auto-launchpad-279b653c-ce7c64c0", createdAt: "2026-12-06T10:28:00Z" }], sandbox, now), [died]);
+  assert.ok(take.indexOf("leftoverUnchecked(await listUnchecked(") < take.indexOf("const pending = uncheckedName(box.id);"), "leftovers go before a new one is taken");
+  // What a start says of its disk check and of who made the copy ready.
+  assert.match(diskCheckedSaid(2217), /^  disk check passed in 2217 ms: this copy's disk is the one that was saved/);
+  assert.equal(madeReadySaid({ kind: "restore", data: "fresh" }, "preparing", 6009), "  made ready by this side's /ready (restore, data fresh) in 6009 ms; the daemon's lock before it was asked: preparing");
+  assert.match(madeReadySaid({ kind: "fork", data: "copy" }, undefined, 10), /lock before it was asked: not read$/);
+});
