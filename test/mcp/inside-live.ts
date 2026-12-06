@@ -41,7 +41,7 @@ for (const began = Date.now(); !slot; ) {
   // Functional runs go beside a real thread; only a timing run (or a lock nobody has signed yet) is waited for (docs/DIRECTIVES.md).
   const exclusive = existsSync("/tmp/t3-harness.lock") && (!existsSync("/tmp/t3-harness.lock/owner") || readFileSync("/tmp/t3-harness.lock/owner", "utf8").split("\n")[0]!.trim() === "timing");
   if (!exclusive) {
-    for (const candidate of ["/tmp/raildev-slot-1", "/tmp/raildev-slot-2"]) {
+    for (const candidate of process.env.MCP_LIVE_SLOT ? [process.env.MCP_LIVE_SLOT] : ["/tmp/raildev-slot-1", "/tmp/raildev-slot-2"]) {
       try {
         mkdirSync(candidate);
         slot = candidate;
