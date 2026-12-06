@@ -20,6 +20,11 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KEEP_OFF_THE_CLI, aimAtRaildev, appLink, createPairing, ensureSshKey, evidenceDir, execInSandbox, flag, freePort, holdForward, hostBin, httpStatus, loadState, option, pairUrl, quote, saveState, sleep, sshScript, startHost, writeSecret } from "./lib.ts";
 import type { ChildProcess } from "node:child_process";
+import { connect, createServer } from "node:net";
+
+const TRAFFIC_BYTES = 200;
+const SESSION_CHECK_MS = 30_000;
+let sessionRestarts = 0;
 
 process.env.T3_RECORD = "0";
 const label = option("--label", "gate");
@@ -109,8 +114,16 @@ try {
   say("forwarding");
   const remotePort = state.host!.remotePort;
   const localPort = Number(option("--port", "0")) || (await freePort());
+  // The app talks to 127.0.0.1:<localPort>; this process passes the bytes to the ssh forward on an inner port, so it
+  // can SEE traffic. Why: the sandbox's counted session (`rlocal alive`) ends one linger after the last work, and
+  // nothing inside can start one (decision long-think). A person who sends a turn through the app after a quiet
+  // stretch reaches T3's server through this forward only, which neither the daemon nor the platform sees: so when
+  // real traffic passes (a client-to-server chunk of ${TRAFFIC_BYTES} bytes or more: a message, a reconnect's
+  // subscriptions; not the WebSocket's keep-alive pings, which would hold a sandbox with an idle window open for
+  // ever), and at most once in ${SESSION_CHECK_MS / 1000} s, the door looks whether the session runs and starts it if not.
+  const innerPort = await freePort();
   const start = (): void => {
-    forward = holdForward(state, localPort, remotePort, sandboxId);
+    forward = holdForward(state, innerPort, remotePort, sandboxId);
     let stderr = "";
     forward.stderr!.on("data", chunk => (stderr += chunk));
     forward.on("exit", code => {
@@ -120,6 +133,63 @@ try {
       setTimeout(start, Math.min(15_000, 1000 * forwardRestarts));
     });
   };
+  let checkedAt = -Infinity;
+  let checking = false;
+  const sessionOnTraffic = (): void => {
+    if (closing || checking || performance.now() - checkedAt < SESSION_CHECK_MS) return;
+    checking = true;
+    void (async () => {
+      const asked = await execInSandbox(state, `f=/work/${state.slug}/.railway/local/alive.pid; if [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null; then echo __session running; else echo "__session ended $(cat /work/${state.slug}/.railway/local/alive.ended.json 2>/dev/null)"; fi`, 30_000, sandboxId);
+      if (/__session running/.test(asked.output)) return;
+      if (!/__session ended/.test(asked.output)) return void say(`traffic through the door; whether the counted session runs could not be read (${asked.output.slice(-120)})`);
+      const { startSession } = await import("../../src/connection.ts");
+      const began = Date.now();
+      const started = await startSession({ sandboxId, environmentId: state.environmentId!, projectDir: `/work/${state.slug}` }, { force: true });
+      sessionRestarts += 1;
+      say(`traffic through the door and the counted session had ended (${asked.output.replace(/\s+/g, " ").replace("__session ended", "").trim().slice(0, 160)}): started again${started ? ` (session ${String(started.session).slice(0, 12)}, ${Date.now() - began} ms)` : ""} (${sessionRestarts})`);
+    })()
+      .catch(error => say(`the counted session could not be started: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`))
+      .finally(() => {
+        checking = false;
+        checkedAt = performance.now();
+      });
+  };
+  // The rule: on every new connection through the door; on a real message (see above); and, while a connection is
+  // open and has carried a real message since the last look, at least every half linger (the daemon's own figure).
+  let open = 0;
+  let carried = false;
+  const front = createServer(client => {
+    const upstream = connect(innerPort, "127.0.0.1");
+    open += 1;
+    sessionOnTraffic();
+    client.on("close", () => (open -= 1));
+    client.on("data", chunk => {
+      if (chunk.length < TRAFFIC_BYTES) return;
+      carried = true;
+      sessionOnTraffic();
+    });
+    client.pipe(upstream);
+    upstream.pipe(client);
+    const end = (): void => {
+      client.destroy();
+      upstream.destroy();
+    };
+    client.on("error", end);
+    upstream.on("error", end);
+    client.on("close", end);
+    upstream.on("close", end);
+  });
+  const lingerRead = await execInSandbox(state, `node -e 'try{console.log(JSON.parse(require("fs").readFileSync("/work/.rlocal/seed.json","utf8")).idleTimeoutMinutes||0)}catch{console.log(0)}'`, 30_000, sandboxId);
+  const idleMinutes = Number(lingerRead.output.trim().split("\n").at(-1)) || 0;
+  const halfLingerMs = Math.max(SESSION_CHECK_MS, (idleMinutes > 0 ? Math.min(600_000, (idleMinutes * 60_000) / 2) : 600_000) / 2);
+  say(`the door looks after the counted session: on each new connection, on each real message, and every ${Math.round(halfLingerMs / 1000)} s while a connection that carried one is open (idle timeout read as ${idleMinutes || "unknown"} min)`);
+  setInterval(() => {
+    if (!open || !carried) return;
+    carried = false;
+    checkedAt = -Infinity;
+    sessionOnTraffic();
+  }, halfLingerMs).unref();
+  await new Promise<void>((resolve, reject) => front.once("error", reject).listen(localPort, "127.0.0.1", () => resolve()));
   start();
   let answered = 0;
   for (let attempt = 0; attempt < 60 && answered !== 200; attempt += 1) {
@@ -150,5 +220,5 @@ try {
 // The door stays open: the forward is held and this process answers the tools from inside. A line every minute says so.
 setInterval(() => {
   const relay = server.relayOf(sandboxId);
-  say(`holding: forward pid ${forward?.pid ?? "none"} (restarted ${forwardRestarts}×), ${relay?.answered() ?? 0} tool call(s) from inside answered`);
+  say(`holding: forward pid ${forward?.pid ?? "none"} (restarted ${forwardRestarts}×), counted session started again ${sessionRestarts}×, ${relay?.answered() ?? 0} tool call(s) from inside answered`);
 }, 60_000);

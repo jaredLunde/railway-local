@@ -27,14 +27,6 @@
     "07f6ee40-6a58-4ab9-92a9-33b987aad260"
   ],
   "doors": {
-    "base": {
-      "pid": 61853,
-      "localPort": 56350,
-      "remotePort": 3773,
-      "sandboxId": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
-      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/door-base.link",
-      "log": "/Users/jaredlunde/Code/railway-local/test/door-a/runs/gate/door-base.log"
-    },
     "idle-1": {
       "pid": 52622,
       "localPort": 59679,
@@ -48,9 +40,7 @@
     "version": "0.1.13",
     "remotePort": 3773
   },
-  "held": {
-    "slot": "/tmp/raildev-slot-2"
-  },
+  "held": {},
   "copy": {
     "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF",
     "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF/base",
