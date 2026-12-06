@@ -72,24 +72,26 @@ export interface VerifiedRecord {
   /** Uncommitted paths at the check: the check proved a tree that is not a commit. */
   uncommitted: string[];
 }
-/** What this server saw a passing check prove, when the check was not run by the daemon itself. */
+/** A record in this server's shape from where a workspace is now (a fixture for tests; nothing the server writes: only the daemon's own record is one). */
 export function verifiedOf(changes: Changes, sandbox: string, now = new Date()): VerifiedRecord {
   return { sandbox, branch: changes.branch, commit: changes.head, tree: changes.tree, base: changes.base ?? "", generation: changes.where.applied, at: now.toISOString(), uncommitted: changes.uncommitted.map(entry => entry.path) };
 }
 
 /**
- * The record ship and the hand-over note go by. The DAEMON's record is the authority: every passing check is recorded
- * there, whoever asked it and through whichever door. This checkout's own file is read when the sandbox cannot be
- * asked (`changes` undefined), and, for as long as a check run from this machine the old way is not yet acknowledged
- * by the daemon, when it is the newer of the two. Pure.
+ * The record ship, the production line and the hand-over note go by. The DAEMON's record is the one authority for
+ * "verified": every railway_check against a sandbox is run by that sandbox's daemon, whoever asked it and through
+ * whichever door, and what the daemon did not run is not a record. When the sandbox answers, its record is the answer,
+ * and none is none. This checkout's own file (a copy of the daemon's record, kept when a check passed) is read ONLY
+ * when the sandbox cannot be asked (`changes` undefined); `fromFile` says so, and the caller says it to the person. Pure.
  */
-export function verifiedForShip(changes: (Changes & { verified?: DaemonVerified }) | undefined, sandbox: string, kept: VerifiedRecord | undefined): VerifiedRecord | undefined {
-  return changes ? newestVerified(changes, sandbox, kept) : kept;
+export function verifiedForShip(changes: (Changes & { verified?: DaemonVerified }) | undefined, sandbox: string, kept: VerifiedRecord | undefined): (VerifiedRecord & { fromFile?: true }) | undefined {
+  if (!changes) return kept ? { ...kept, fromFile: true } : undefined;
+  const own = changes.verified;
+  return own ? { sandbox, branch: changes.branch, commit: own.head, tree: own.tree, base: changes.base ?? "", generation: own.generation, at: own.at, uncommitted: own.uncommitted } : undefined;
 }
 
-/** The record ship goes by: the daemon's own (it ran the check) when it is the newer of the two, else this server's. Pure. */
-export function newestVerified(changes: Changes & { verified?: DaemonVerified }, sandbox: string, kept: VerifiedRecord | undefined): VerifiedRecord | undefined {
-  const own = changes.verified;
-  if (!own || (kept && kept.at > own.at)) return kept;
-  return { sandbox, branch: changes.branch, commit: own.head, tree: own.tree, base: changes.base ?? "", generation: own.generation, at: own.at, uncommitted: own.uncommitted };
+/** In words: the record was read from this machine's copy because the sandbox did not answer. "" otherwise. Pure. */
+export function fromFileSaid(record: { fromFile?: true; at: string; generation: number } | undefined, who: string): string {
+  return record?.fromFile ? `${who} could not be asked about its repository, so what was verified is read from this machine's copy of its daemon's record (the check that passed at ${record.at.slice(0, 19).replace("T", " ")} UTC on generation ${record.generation}): it is not the sandbox's own answer now.` : "";
 }
+

@@ -85,8 +85,27 @@ export interface Entry {
 export interface CheckSummary {
   passed: number;
   failed: number;
+  /** Every probe, when the daemon returns them (asked of the daemon owner): what the per-probe view is drawn from. */
+  results?: Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }>;
   /** The sandbox's daemon sends each failure as ONE STRING ("group: subject what -> target: detail", src/cli.ts); an object is taken too. */
   failures?: Array<string | { group?: string; subject?: string; what?: string; target?: string; detail?: string }>;
+}
+
+/**
+ * The per-probe rows of a check the sandbox's daemon ran, for the view and the lines of the result: the daemon's own
+ * rows when it returns them; until it does, each failure as it named it and one row per probe that passed, which says
+ * that the daemon gave a count and no detail. The counts are always the daemon's. Pure.
+ */
+export function probesOf(summary: CheckSummary): Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }> {
+  if (Array.isArray(summary.results) && summary.results.length) return summary.results.map(row => ({ group: String(row.group ?? ""), subject: String(row.subject ?? ""), what: String(row.what ?? ""), target: String(row.target ?? ""), ok: row.ok === true, detail: String(row.detail ?? "") }));
+  const failed = (summary.failures ?? []).map(failure => {
+    if (typeof failure !== "string") return { group: String(failure?.group ?? "Check"), subject: String(failure?.subject ?? ""), what: String(failure?.what ?? ""), target: String(failure?.target ?? ""), ok: false, detail: String(failure?.detail ?? "") };
+    // "group: subject what -> target: detail" (src/cli.ts).
+    const parts = /^([^:]+): (\S+) (.*?) -> (.*?): ([\s\S]*)$/.exec(failure);
+    return parts ? { group: parts[1]!, subject: parts[2]!, what: parts[3]!, target: parts[4]!, ok: false, detail: parts[5]! } : { group: "Check", subject: "", what: "", target: "", ok: false, detail: failure };
+  });
+  const passed = Array.from({ length: Math.max(0, summary.passed) }, (_, index) => ({ group: "Passed", subject: `probe ${index + 1} of ${summary.passed}`, what: "passed", target: "run by the sandbox's daemon", ok: true, detail: "the daemon returned its count of passing probes, not each one's detail" }));
+  return [...failed, ...passed];
 }
 
 /** One failed probe as a line, whichever of the two shapes it came in. Never throws on a field that is missing. Pure. */

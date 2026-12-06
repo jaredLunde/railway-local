@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { changesOf, describeChanges, describeDiff, newestVerified, verifiedOf } from "../../mcp/changes.ts";
+import { changesOf, describeChanges, describeDiff, fromFileSaid, verifiedForShip, verifiedOf } from "../../mcp/changes.ts";
 import { HANDOVER_PATH, PROFILE_GUARD, describeOpen, handoverNote, insideServerConfig, parsePrepared, prepareScript } from "../../mcp/open.ts";
 import { notShippable } from "../../mcp/server.ts";
 import { describeEdit, hashOf, nearest, occurrences, refusalHelp } from "../../mcp/workspace.ts";
@@ -63,12 +63,19 @@ test("what changed is read from the sandbox's own git by its daemon: branch, com
   // A workspace with no repository is not "no changes".
   await assert.rejects(changesOf({ request: async () => ({ where: WHERE, branch: "", head: "", tree: "", commits: [], uncommitted: [], stat: "", error: "this workspace holds no git repository" }) }), /holds no git repository/);
   assert.equal(describeChanges({ where: WHERE, branch: "main", head: "a".repeat(40), tree: "b", commits: [], uncommitted: [], stat: "" }), "Changes: branch main at aaaaaaaa. Nothing uncommitted.");
-  // Ship goes by the newer record: the daemon's own when it ran the check, this server's when it ran it since.
+  // Ship goes by the DAEMON's record whenever the sandbox answers: a file on this machine never outranks it, however new, and never stands in for a record the daemon does not have.
   const kept = verifiedOf(changes, WHERE.sandbox.id, new Date("2026-12-05T23:00:00Z"));
-  assert.equal(newestVerified(changes, WHERE.sandbox.id, kept)?.at, "2026-12-05T23:30:00.000Z");
-  assert.deepEqual(newestVerified(changes, WHERE.sandbox.id, kept)?.uncommitted, ["apps/api/src/list.ts"]);
-  assert.equal(newestVerified(changes, WHERE.sandbox.id, { ...kept, at: "2026-12-05T23:45:00.000Z" })?.at, "2026-12-05T23:45:00.000Z");
-  assert.equal(newestVerified({ ...changes, verified: undefined }, WHERE.sandbox.id, undefined), undefined);
+  assert.equal(verifiedForShip(changes, WHERE.sandbox.id, kept)?.at, "2026-12-05T23:30:00.000Z");
+  assert.deepEqual(verifiedForShip(changes, WHERE.sandbox.id, kept)?.uncommitted, ["apps/api/src/list.ts"]);
+  assert.equal(verifiedForShip(changes, WHERE.sandbox.id, { ...kept, at: "2026-12-05T23:45:00.000Z" })?.at, "2026-12-05T23:30:00.000Z", "a newer file here does not outrank the daemon");
+  assert.equal(verifiedForShip(changes, WHERE.sandbox.id, kept)?.fromFile, undefined);
+  assert.equal(verifiedForShip({ ...changes, verified: undefined }, WHERE.sandbox.id, kept), undefined, "the daemon answers and has no record: there is none");
+  // Only when the sandbox cannot be asked is this machine's copy read, and the answer says that is what it is.
+  const copy = verifiedForShip(undefined, WHERE.sandbox.id, kept);
+  assert.deepEqual(copy, { ...kept, fromFile: true });
+  assert.equal(fromFileSaid(copy, "Sandbox 7e2d0001"), "Sandbox 7e2d0001 could not be asked about its repository, so what was verified is read from this machine's copy of its daemon's record (the check that passed at 2026-12-05 23:00:00 UTC on generation 3): it is not the sandbox's own answer now.");
+  assert.equal(fromFileSaid(verifiedForShip(changes, WHERE.sandbox.id, kept), "Sandbox x"), "");
+  assert.equal(verifiedForShip(undefined, WHERE.sandbox.id, undefined), undefined);
 });
 
 test("ship ships only a commit a check proved, still where the workspace is: no record, a check of uncommitted work, and code that moved since are each refused with the way forward", () => {
@@ -2076,7 +2083,6 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { StandInDaemon } = await import("./daemon.ts");
-  const { changesOf, verifiedForShip } = await import("../../mcp/changes.ts");
   const { atHome } = await import("../../mcp/inside.ts");
   const HOME = "40c6e2e8-8652-4b6a-9f98-268a226afd67";
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-s4a-")));
@@ -2129,15 +2135,23 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
     const record = verifiedForShip(now, HOME, undefined);
     assert.deepEqual(record && { sandbox: record.sandbox, commit: record.commit, tree: record.tree, generation: record.generation, uncommitted: record.uncommitted }, { sandbox: HOME, commit: head, tree, generation: (verified as { generation: number }).generation, uncommitted: [] });
     assert.equal(server.notShippable(record, { head: now.head, uncommitted: [] }, "sandbox 40c6e2e8"), "", "nothing refuses the ship");
-    // The laptop's own file is what ship goes by only when the sandbox cannot be asked, or (until the daemon acknowledges old-way checks) when it is the newer.
-    const kept = { sandbox: HOME, branch: "b", commit: "1".repeat(40), tree: "2".repeat(40), base: "3".repeat(40), generation: 3, at: "2020-01-01T00:00:00.000Z", uncommitted: [] };
-    assert.equal(verifiedForShip(undefined, HOME, kept), kept, "the sandbox could not be asked: this checkout's file");
-    assert.equal(verifiedForShip(now, HOME, kept)?.commit, head, "the daemon's record, not an older file here");
-    assert.equal(verifiedForShip({ ...now, verified: undefined }, HOME, kept), kept);
-    // toolShip and the hand-over note both go by that one function, and an old-way check tells the daemon.
+    // A LAPTOP check, then a laptop ship: the laptop's check of its own sandbox is run by that sandbox's daemon too
+    // (the one call the tool makes for it), and the ship that follows goes by the daemon's record, with no file here.
+    verified = undefined;
+    routes.length = 0;
+    const laptop = await server.daemonCheck(channel as never);
+    assert.deepEqual([laptop.summary?.passed, laptop.summary?.failed], [17, 0]);
+    assert.deepEqual(routes, ["/run"], "one request, to the daemon, with check");
+    const afterLaptop = verifiedForShip(await changesOf(channel as never), HOME, undefined);
+    assert.equal(afterLaptop?.commit, head);
+    assert.equal(server.notShippable(afterLaptop, { head, uncommitted: [] }, "sandbox 40c6e2e8"), "");
+    // Nothing but the daemon makes a record: the server has no route by which it tells the daemon "this passed", writes
+    // this machine's file only as a copy of the daemon's record, and runs every check against a sandbox through the daemon.
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-    assert.equal(source.match(/verifiedForShip\(/g)?.length, 2);
-    assert.match(source, /channel\.request\(VERIFIED_ROUTE, \{ generation: changes\.where\.applied, head: changes\.head, tree: changes\.tree \}/);
+    assert.doesNotMatch(source, /VERIFIED_ROUTE|"\/verified"|writeVerified\(cwd, verifiedOf\(|newestVerified/);
+    assert.match(source, /const copy = verifiedForShip\(await changesOf\(channel\)\.catch\(\(\) => undefined\), channel\.sandboxId, undefined\);\n    if \(copy\) writeVerified\(cwd, copy\);/);
+    assert.match(source, /if \(remote_ && channel\?\.sandboxId\) \{\n    const ran = await daemonCheck\(channel\);/);
+    assert.equal(source.match(/verifiedForShip\(/g)?.length, 4, "the status's production line, the copy kept after a check, ship, and the hand-over note");
   } finally {
     server.setWorkspaceChannels(undefined);
     for (const [key, name] of [["target", "RLOCAL_SANDBOX_TARGET"], ["inside", "RAILWAY_MCP_INSIDE"], ["workspace", "RAILWAY_MCP_WORKSPACE"]] as const) {
@@ -2161,4 +2175,20 @@ test("inside a home the DATA line says a store on a volume the platform mounted 
   // Only inside a sandbox; a person's machine keeps "existing data in a mounted directory".
   assert.match(source, /const forks = selfOf\(\) \? mountedForks\(loaded\.plan\.services, isMountPoint\) : \{\};/);
   assert.match(source, /`\$\{node\.name\} = fork of \$\{node\.volumes\.find\(volume => volume\.source === "fork"\)!\.forkOf \?\? "a real volume"\} \(real rows\)`/);
+});
+
+test("the per-probe view of a check is drawn from what the sandbox's daemon returns: its own rows when it sends them (4a68b34), else its failures and its count", async () => {
+  const { probesOf } = await import("../../mcp/workspace.ts");
+  const rows = [
+    { group: "Routes", ok: true, subject: "web", what: "GET /", target: "http://web.localhost/", detail: "200" },
+    { group: "References", ok: false, subject: "api", what: "DATABASE_URL", target: "db:5432", detail: "connection refused" },
+  ];
+  assert.deepEqual(probesOf({ passed: 1, failed: 1, failures: ["References: api DATABASE_URL -> db:5432: connection refused"], results: rows }), rows.map(({ group, subject, what, target, ok, detail }) => ({ group, subject, what, target, ok, detail })));
+  // A daemon from before the rows: each failure as it named it, and one row per passing probe that says no detail came.
+  const old = probesOf({ passed: 2, failed: 1, failures: ["Routes: web GET / -> http://web.localhost/: answered 500"] });
+  assert.deepEqual(old[0], { group: "Routes", subject: "web", what: "GET /", target: "http://web.localhost/", ok: false, detail: "answered 500" });
+  assert.equal(old.length, 3);
+  assert.deepEqual(old.slice(1).map(row => [row.ok, row.subject]), [[true, "probe 1 of 2"], [true, "probe 2 of 2"]]);
+  assert.match(old[1]!.detail, /its count of passing probes, not each one's detail/);
+  assert.deepEqual(probesOf({ passed: 0, failed: 1, failures: ["something the daemon said plainly"] }), [{ group: "Check", subject: "", what: "", target: "", ok: false, detail: "something the daemon said plainly" }]);
 });
