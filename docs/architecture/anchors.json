@@ -281,7 +281,7 @@
  ],
  [
   "src/cli.ts",
-  "const guard = ensureGuard(",
+  "const guard = await ensureGuard(",
   1340
  ],
  [

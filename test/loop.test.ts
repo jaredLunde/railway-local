@@ -263,7 +263,7 @@ test("copy-start skips checks, never the firewall: in apply() the guard is insta
     assert.ok(index >= 0, `apply() still has ${text}`);
     return index;
   };
-  const guard = at("const guard = ensureGuard(");
+  const guard = at("const guard = await ensureGuard(");
   // Unconditional: no branch on the copy (or on anything) decides whether the guard is installed.
   const lineStart = apply.lastIndexOf("\n", guard) + 1;
   assert.match(apply.slice(lineStart, guard), /^ {2}$/, "ensureGuard is a statement of apply() itself, not inside a condition");
@@ -504,4 +504,63 @@ test("an apply never starts a carried container again as it is: a workload conta
   const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
   const at = cli.indexOf("untrusted(found, rendered.oneShot)");
   assert.ok(at > 0 && at < cli.indexOf("const before = new Set(existing.map") && at < cli.indexOf("const settled = settledKeys("));
+});
+
+test("the guard is installed and then read back from the kernel, by awaited processes: it resolves only when the rules were read back, throws when they were not, and runs nothing off a private network", async () => {
+  const { ensureGuard, guardRead, GUARD_TABLE } = await import("../src/isolation.ts");
+  const { existsSync, readFileSync } = await import("node:fs");
+  const onNetwork = "search railway.internal\nnameserver fd12::10\n";
+  const listing = `table inet ${GUARD_TABLE} {\n ip6 daddr fd12::/16 counter reject\n ip daddr 10.0.0.0/8 counter reject\n}`;
+  // The real ranges, as the rules name them: read from a listing the rules themselves would produce.
+  const { guardRules } = await import("../src/isolation.ts");
+  const rules = guardRules({ nameservers: ["fd12::10"], attached: [{ name: "db", addresses: ["10.254.111.232"] }] });
+  assert.equal(guardRead({ status: 0, stdout: rules }).state, "on");
+  assert.deepEqual(guardRead({ status: 0, stdout: rules }).attached, ["db"]);
+  assert.equal(guardRead({ status: 1, stdout: rules }).state, "open");
+  assert.equal(guardRead({ status: 0, stdout: "table inet rlocal_guard {}" }).state, "open");
+  void listing;
+  // Installed, then listed; the file of rules exists while nft reads it and is gone after; resolved `on` only after the listing.
+  const calls: string[] = [];
+  let ruleFile = "";
+  let resolvedBeforeList = false;
+  let listed = false;
+  const run = async (program: string, args: string[]) => {
+    calls.push(`${program} ${args[0] === "-f" ? "-f <file>" : args.join(" ")}`);
+    // Each child is awaited for real: the loop turns while it "runs".
+    await new Promise(done => setTimeout(done, 20));
+    if (args[0] === "-f") {
+      ruleFile = args[1]!;
+      assert.equal(readFileSync(ruleFile, "utf8"), guardRules({ nameservers: ["fd12::10"], attached: [] }));
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    listed = true;
+    return { status: 0, stdout: rules, stderr: "" };
+  };
+  let turned = 0;
+  const ticker = setInterval(() => (turned += 1), 5);
+  const pending = ensureGuard([], onNetwork, {}, run).then(state => ((resolvedBeforeList = !listed), state));
+  const state = await pending;
+  clearInterval(ticker);
+  assert.deepEqual(calls, ["nft -f <file>", `nft list table inet ${GUARD_TABLE}`]);
+  assert.deepEqual([state.state, resolvedBeforeList, existsSync(ruleFile)], ["on", false, false]);
+  assert.ok(turned >= 2, "the event loop turned while the guard was installed: the daemon answers meanwhile");
+  // The rules were not applied: nothing is read back, and it throws with nft's word and what to do.
+  const failed: string[] = [];
+  await assert.rejects(
+    ensureGuard([], onNetwork, {}, async (_program, args) => (failed.push(args[0]!), { status: 1, stdout: "", stderr: "Error: Could not process rule: Operation not permitted\nmore" })),
+    /could not be installed \(Error: Could not process rule: Operation not permitted\)\. Nothing was started\. To start anyway, with every service of the environment reachable from here, set RLOCAL_NETWORK_GUARD=off\./,
+  );
+  assert.deepEqual(failed, ["-f"]);
+  // Applied, but the kernel does not hold the rules when read back: thrown, never `on`.
+  await assert.rejects(ensureGuard([], onNetwork, {}, async (_program, args) => ({ status: 0, stdout: args[0] === "list" ? "table inet rlocal_guard {}" : "", stderr: "" })), /could not be installed/);
+  // Switched off: the table is deleted, and it says open.
+  const off: string[] = [];
+  const opened = await ensureGuard([], onNetwork, { RLOCAL_NETWORK_GUARD: "off" }, async (program, args) => (off.push(`${program} ${args.join(" ")}`), { status: 0, stdout: "", stderr: "" }));
+  assert.deepEqual([opened.state, off], ["open", [`nft delete table inet ${GUARD_TABLE}`]]);
+  // Off a private network: nothing runs.
+  const none = await ensureGuard([], "nameserver 192.168.1.1\n", {}, async () => assert.fail("nothing is run off a private network"));
+  assert.equal(none.state, "none");
+  // The apply waits for it before anything else: `await` stands on the call in src/cli.ts, in apply and in ready's step.
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  assert.equal((cli.match(/ensureGuard\(/g) ?? []).length, (cli.match(/await ensureGuard\(/g) ?? []).length);
 });

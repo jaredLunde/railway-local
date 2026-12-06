@@ -934,7 +934,7 @@ async function serve(flags: Flags): Promise<void> {
     // Ready, step 2: the guard, installed and read back from the kernel (src/isolation.ts).
     installGuard: async () => {
       try {
-        const guard = ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))));
+        const guard = await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))));
         return guard.state === "open" ? { ok: false, detail: guard.detail } : { ok: true, detail: guard.detail };
       } catch (error) {
         return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -1337,7 +1337,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
 
   // In a sandbox: before anything is built or started, this machine is taken off the environment's services
   // (src/isolation.ts). Throws when it cannot be; says so when it was asked not to, or to let named services through.
-  const guard = ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host]))));
+  const guard = await ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host]))));
   mark("up:isolation-guard", { state: guard.state });
   if (guard.state === "on" && !quiet) out(`  ${guard.attached.length ? sym.warn : sym.ok}  ${c.bold("isolation")}  ${guard.attached.length ? c.red(`ATTACHED to the environment's real ${guard.attached.join(", ")}; every other service of the environment is unreachable from here`) : c.dim("the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections")}`);
   if (guard.state === "open") out(`  ${sym.warn}  ${c.bold("isolation")}  ${c.red(`OFF. ${guard.detail}. Writes from here can reach production.`)}`);

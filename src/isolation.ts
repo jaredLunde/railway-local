@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -186,9 +186,7 @@ export interface GuardState {
 export function guardState(resolvConf: string | undefined = hostResolvConf()): GuardState {
   if (!privateNetwork(resolvConf)) return { state: "none", attached: [], detail: "not on a Railway private network" };
   const listed = spawnSync("nft", ["list", "table", "inet", GUARD_TABLE], { encoding: "utf8" });
-  if (listed.status !== 0 || !listed.stdout.includes(`daddr ${PRIVATE_RANGES.v6}`) || !listed.stdout.includes(`daddr ${PRIVATE_RANGES.v4}`)) return { state: "open", attached: [], detail: "on the environment's private network with no guard" };
-  const attached = [...new Set([...listed.stdout.matchAll(/comment "attached: ([^"]+)"/g)].map(match => match[1]!))];
-  return { state: "on", attached, detail: attached.length ? `new connections to the private network are rejected, except to ${attached.join(", ")}` : "new connections to the private network are rejected" };
+  return guardRead({ status: listed.status ?? 1, stdout: listed.stdout ?? "" });
 }
 
 /** The addresses a private name has on the machine's own resolver. Empty when it does not resolve (or off a private network). */
@@ -205,27 +203,54 @@ export function resolveAttached(domains: Record<string, string>, resolvConf: str
   return Object.entries(domains).map(([name, domain]) => ({ name, addresses: resolvePrivate(domain) }));
 }
 
+/** One awaited child process: what the guard's install needs of the machine. Injected in tests. */
+export type GuardRun = (program: string, args: string[]) => Promise<{ status: number; stdout: string; stderr: string }>;
+
+const runAwaited: GuardRun = (program, args) =>
+  new Promise(done => {
+    execFile(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const code = error ? (typeof (error as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? ((error as unknown as { code: number }).code) : 1) : 0;
+      done({ status: code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") || (error && code === 1 ? error.message : "") });
+    });
+  });
+
+/** What the kernel holds, from what `nft list table` printed (status and text). Pure. */
+export function guardRead(listed: { status: number; stdout: string }): GuardState {
+  if (listed.status !== 0 || !listed.stdout.includes(`daddr ${PRIVATE_RANGES.v6}`) || !listed.stdout.includes(`daddr ${PRIVATE_RANGES.v4}`)) return { state: "open", attached: [], detail: "on the environment's private network with no guard" };
+  const attached = [...new Set([...listed.stdout.matchAll(/comment "attached: ([^"]+)"/g)].map(match => match[1]!))];
+  return { state: "on", attached, detail: attached.length ? `new connections to the private network are rejected, except to ${attached.join(", ")}` : "new connections to the private network are rejected" };
+}
+
 /**
  * Puts the guard in place (or replaces it) on a machine that sits on a Railway private network; does nothing anywhere
  * else. Throws when it cannot: starting containers on the environment's network unguarded is the one thing `up` must
  * not do quietly. RLOCAL_NETWORK_GUARD=off is the way to say "start anyway", and it is reported as `open`.
+ *
+ * Install, then read back from the kernel, exactly as before; resolved only when the rules were read back (`on`). The
+ * two `nft` processes are AWAITED, not synchronous: the caller is the apply, in the daemon, on every generation, and
+ * while a synchronous child runs the daemon answers nothing (measured on a one-CPU sandbox: about 250 ms an apply).
+ * The caller awaits this before anything is built or started, so nothing starts before the guard is verified.
  */
-export function ensureGuard(attached: Attached[] = [], resolvConf: string | undefined = hostResolvConf(), env: NodeJS.ProcessEnv = process.env): GuardState {
+export async function ensureGuard(attached: Attached[] = [], resolvConf: string | undefined = hostResolvConf(), env: NodeJS.ProcessEnv = process.env, run: GuardRun = runAwaited): Promise<GuardState> {
   const network = privateNetwork(resolvConf);
   if (!network) return { state: "none", attached: [], detail: "not on a Railway private network" };
   if (env.RLOCAL_NETWORK_GUARD?.trim() === "off") {
-    spawnSync("nft", ["delete", "table", "inet", GUARD_TABLE], { encoding: "utf8" });
+    await run("nft", ["delete", "table", "inet", GUARD_TABLE]);
     return { state: "open", attached: [], detail: "RLOCAL_NETWORK_GUARD=off: this machine and its containers can reach every service of the environment" };
   }
   // From a file: this nft reads its rules from a regular file only (a pipe on stdin is refused).
   const file = join(mkdtempSync(join(tmpdir(), "rlocal-guard-")), "guard.nft");
   writeFileSync(file, guardRules({ nameservers: network.nameservers, attached }), { mode: 0o600 });
-  const applied = spawnSync("nft", ["-f", file], { encoding: "utf8" });
-  rmSync(dirname(file), { recursive: true, force: true });
-  const now = applied.status === 0 ? guardState(resolvConf) : undefined;
+  let applied: Awaited<ReturnType<GuardRun>>;
+  try {
+    applied = await run("nft", ["-f", file]);
+  } finally {
+    rmSync(dirname(file), { recursive: true, force: true });
+  }
+  const now = applied.status === 0 ? guardRead(await run("nft", ["list", "table", "inet", GUARD_TABLE])) : undefined;
   if (now?.state !== "on") {
     throw new Error(
-      `This machine is on the environment's private network and the guard that keeps it off the environment's services could not be installed (${(applied.stderr || applied.error?.message || "nft did not apply the rules").trim().split("\n")[0]}). Nothing was started. To start anyway, with every service of the environment reachable from here, set RLOCAL_NETWORK_GUARD=off.`,
+      `This machine is on the environment's private network and the guard that keeps it off the environment's services could not be installed (${(applied.stderr || "nft did not apply the rules").trim().split("\n")[0]}). Nothing was started. To start anyway, with every service of the environment reachable from here, set RLOCAL_NETWORK_GUARD=off.`,
     );
   }
   return now;
