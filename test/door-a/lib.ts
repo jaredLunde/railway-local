@@ -50,6 +50,8 @@ export const flag = (name: string): boolean => process.argv.slice(2).includes(na
 
 const HOLD = "/tmp/raildev-hold";
 const LOCK = "/tmp/t3-harness.lock";
+/** Door A's own thread lock (the coordinator's rule from S5 on): its app is isolated and its agent runs in the sandbox, so a door A thread and a door B thread may run at the same time. */
+const DOOR_A_LOCK = "/tmp/t3-door-a.lock";
 const who = (why: string): string => `door-A agent (test/door-a): ${why}\npid ${process.pid}, since ${new Date().toISOString().slice(11, 19)}Z\n`;
 
 /** Waits while a Backboard reload window is being made (the coordinator's /tmp/raildev-hold). */
@@ -79,14 +81,14 @@ export async function takeSlot(why: string): Promise<string> {
   }
 }
 
-/** The harness lock, as a real T3 thread holds it: first line `thread`. */
+/** Door A's thread lock, shaped as the harness lock is (a directory with an owner file whose first line is `thread`). */
 export async function takeThreadLock(why: string): Promise<string> {
   for (;;) {
     await waitForHold();
     try {
-      mkdirSync(LOCK);
-      writeFileSync(join(LOCK, "owner"), `thread\n${who(why)}`);
-      return LOCK;
+      mkdirSync(DOOR_A_LOCK);
+      writeFileSync(join(DOOR_A_LOCK, "owner"), `thread\n${who(why)}`);
+      return DOOR_A_LOCK;
     } catch {
       await sleep(5000);
     }

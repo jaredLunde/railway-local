@@ -1,0 +1,262 @@
+// What every story through door A shares (S1's own file, s1.ts, keeps its copy: its run is on record as it was):
+// the agent's home is the sandbox `up.ts` brought up and `door.ts` opened, the thread runs on T3's server there, and
+// each prompt is typed into the real desktop app's composer, whose window is filmed. A story file opens one of
+// these, sends its turns, checks the outcome from outside with the door B story's own checks, and finishes: the
+// report is test/reports/<id>-door-a.json, the film docs/video/<id>-door-a.mp4, listed in docs/video/films.json.
+//
+// Each turn records this Mac's load and how many sandboxes were live in the fixture's environment. From S5 on a
+// door A thread holds its own lock (/tmp/t3-door-a.lock), so a door B thread may have been running beside it.
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
+import { join } from "node:path";
+import { domainOf, fixture, inside, newRun, recordOf } from "../loops/lib.ts";
+import type { Fixture, Inside, Run } from "../loops/lib.ts";
+import { Page, sleep, waitFor } from "./cdp.ts";
+import { newThreadInApp, openDesktop, sendInApp } from "./desktop.ts";
+import { REPO, TOKEN_FILE, aimAtRaildev, alive, evidenceDir, execInSandbox, flag, inputText, loadState, option, repliesOf, threadSend, threadSettle, threadShow, threadStart, threadSteps, treeFacts } from "./lib.ts";
+import type { DoorState, Step } from "./lib.ts";
+
+/** What kind of step of the agent's OWN tools this is (not a railway tool, not the host's bookkeeping). */
+export const ownKind = (step: Step): "write" | "read" | "shell" | "" => {
+  if (step.tool.startsWith("railway_") || /^(ToolSearch|ReadMcpResource|ListMcpResources|TodoWrite|Skill|Task|Agent)/.test(step.tool) || /mcp/i.test(step.kind)) return "";
+  if (step.kind === "shell" && /^"?Preparing workspace"?$/.test(inputText(step).trim())) return "";
+  if (step.kind === "shell") return "shell";
+  if (step.kind === "file_change" || /^(Edit|Write|MultiEdit|NotebookEdit)$/i.test(step.tool)) return "write";
+  if (/^(Read|Grep|Glob|LS)$/i.test(step.tool)) return "read";
+  return "";
+};
+export const sequenceOf = (steps: Step[]): string => steps.map(step => (step.tool.startsWith("railway_") ? step.tool : ownKind(step) ? `[own ${ownKind(step)}]` : step.tool)).join(" > ");
+/** The first step that changed a file at home: an own write, or a shell step that rewrites a file under apps/. */
+export const firstEditOf = (steps: Step[]): Step | undefined => steps.find(step => ownKind(step) === "write" || (ownKind(step) === "shell" && /(sed\s+-i|perl\s+-[a-z]*i|>\s*\S*apps\/|tee\s+\S*apps\/|git apply|patch\s+-p|writeFileSync)/.test(inputText(step))));
+
+export interface TurnResult {
+  ok: boolean;
+  steps: Step[];
+  reply: string;
+  seconds: number;
+  sentAt: number;
+  endedAt: number;
+}
+export interface StoryA {
+  id: string;
+  run: Run;
+  runId: string;
+  state: DoorState;
+  facts: Fixture;
+  box: Inside;
+  saved: NonNullable<ReturnType<typeof recordOf>>;
+  webUrl: string;
+  apiUrl: string;
+  headBefore: string;
+  beats: Array<Record<string, unknown>>;
+  counts: { localTouches: number; ownWrites: number; ownReads: number; ownShells: number; workspaceEditCalls: number; railwayCalls: number };
+  prompts: string[];
+  threadId: () => string;
+  allSteps: () => Promise<Step[]>;
+  allReplies: () => Promise<string[]>;
+  repoChanged: () => Promise<string[]>;
+  repoHead: () => Promise<string>;
+  live: () => Promise<number>;
+  turn: (name: string, prompt: string, minutes: number, during?: () => Promise<void>) => Promise<TurnResult>;
+  /** The checks every door A story ends with: nothing on this machine changed; the agent stayed at home unless the story sent it out. */
+  standardChecks: (options?: { mayStartSandboxes?: boolean }) => Promise<void>;
+  finish: (loop: string, outcome: Record<string, unknown>, crashed?: string) => Promise<never>;
+}
+
+export async function openStoryA(id: string): Promise<StoryA | undefined> {
+  const label = option("--label", id);
+  const model = option("--model", "claude-sonnet-5-5");
+  const filming = !flag("--no-film");
+  const state = loadState(label);
+  const run = newRun(`${id}-door-a`);
+  run.model = model;
+  const runId = `${id}-door-a-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
+  const facts = fixture();
+  const modelName = model.replace(/^claude-/, "").replace(/^(\w)(\w+)-(\d+)-(\d+)$/, (_all, a: string, b: string, major: string, minor: string) => `${a.toUpperCase()}${b} ${major}.${minor}`);
+  await aimAtRaildev();
+  const { liveSandboxes } = await import("../../src/raildev.ts");
+  const live = async (): Promise<number> => (await liveSandboxes(facts.environmentId).catch(() => [])).length;
+  const door = state.doors.base;
+  const copy = state.copy!;
+  const saved = recordOf(copy.project);
+  run.note("run", runId);
+  run.note("tree", { commitAtUp: state.commit, gitStatusAtUp: state.gitStatus, now: treeFacts() });
+  run.note("beside this run", `door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load ${loadavg().map(value => value.toFixed(1)).join(" ")}, ${await live()} sandbox(es) live in the fixture's environment`);
+  run.note("where the agent is", `T3's server ${state.host!.version} in sandbox ${state.sandbox!.name} (${state.sandbox!.id}, ${state.sandbox!.size}), as root, in /work/${state.slug}; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:${door?.localPort}`);
+  if (!run.check("door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)", Boolean(door) && alive(door!.pid) && Boolean(saved?.id), door ? `door pid ${door.pid}; sandbox ${saved?.id}` : "no door")) {
+    run.finish({ door: "A", workspace: "sandbox", run: runId, threads: 0, localTouches: 0, outcome: {} }, "no door");
+  }
+  run.check("the agent has a login where it runs", existsSync(TOKEN_FILE), `given to the server's environment only; ${Math.round((Date.now() - statSync(TOKEN_FILE).mtimeMs) / 60_000)} min old`);
+  const box = inside(copy.project, saved!, facts);
+  const localState = (): string => spawnSync("git", ["-C", copy.project, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" }).stdout + spawnSync("git", ["-C", copy.project, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout;
+  const localBefore = localState();
+  const liveBefore = await live();
+  const repoHead = async (): Promise<string> => (await box.sh(`cd /work/${state.slug} && git rev-parse HEAD`)).output.trim().split("\n").at(-1)!;
+  const repoChanged = async (): Promise<string[]> => (await box.sh(`cd /work/${state.slug} && git status --porcelain --untracked-files=all`)).output.split("\n").filter(line => /^.{2} \S/.test(line)).map(line => line.slice(3));
+  const headBefore = await repoHead();
+  const size = await box.sh(`echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"; mountpoint /data/db`);
+  const [, cpus = "0", memory = "0"] = /Linux (\d+) (\d+)/.exec(size.output) ?? [];
+  run.check("sandbox: a Linux VM with the forked volume mounted at /data/db", Number(cpus) >= 1 && /\/data\/db is a mountpoint/.test(size.output), `${state.sandbox!.size}: ${cpus} vCPU, ${memory} MB`);
+
+  const sqlite = async (query: string): Promise<string> => (await execInSandbox(state, `node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});const r=d.prepare(process.argv[1]).get();console.log("__v "+Object.values(r??{})[0])' ${JSON.stringify(query)} 2>&1 | tail -n 1`, 30_000)).output.match(/__v (.*)/)?.[1]?.trim() ?? "";
+  const runCount = async (): Promise<number> => Number(await sqlite("select count(*) from orchestration_v2_projection_runs")) || 0;
+  const latestThread = async (): Promise<string> => sqlite("select thread_id from orchestration_v2_projection_runs order by requested_at desc limit 1");
+  const environmentId = (await execInSandbox(state, "cat /root/.t3/userdata/environment-id", 30_000)).output.trim().split("\n").at(-1)!;
+  let page: Page | undefined;
+  let threadId = "";
+  const sentBy: string[] = [];
+  const beats: Array<Record<string, unknown>> = [];
+  const counts = { localTouches: 0, ownWrites: 0, ownReads: 0, ownShells: 0, workspaceEditCalls: 0, railwayCalls: 0 };
+  const prompts: string[] = [];
+  if (state.desktop && alive(state.desktop.pid)) {
+    page = (await openDesktop(state)).page;
+    const text = await page.text();
+    run.check("the desktop app has the sandbox as an environment (paired through the door with one click)", text.includes(state.slug!), text.replace(/\s+/g, " ").slice(0, 160));
+    if (filming) await page.startRecording(join(REPO, "docs", "video"), runId, 4);
+  } else run.check("the desktop app is open on the environment", false, "no desktop instance for this run: run gate 1 with this label first");
+
+  const turn = async (name: string, prompt: string, minutes: number, during?: () => Promise<void>): Promise<TurnResult> => {
+    console.log(`\n== ${name}: ${prompt.slice(0, 110)}`);
+    prompts.push(prompt);
+    const before = threadId ? await threadSteps(state, threadId) : [];
+    const last = before.at(-1)?.ordinal ?? -1;
+    const sentAt = Date.now();
+    const loadAtStart = loadavg()[0]!;
+    // Sent the way a person sends it: typed into the desktop app's composer and submitted with its button. If the
+    // window cannot be driven, T3's own CLI on the server in the sandbox sends it, and the beat says so.
+    let sentWith = "the desktop app's composer";
+    const runsBefore = await runCount();
+    try {
+      if (!page) throw new Error("no window");
+      if (!threadId) {
+        const chosen = await newThreadInApp(page, state.slug!, modelName);
+        if (!chosen.startsWith(modelName)) throw new Error(`the composer's model reads "${chosen}"`);
+      }
+      await sendInApp(page, prompt);
+      await waitFor("the server in the sandbox to have the new run", 45_000, async () => (await runCount()) > runsBefore, 1500);
+      if (!threadId) threadId = await latestThread();
+    } catch (error) {
+      sentWith = `T3's CLI in the sandbox (the window could not be driven: ${error instanceof Error ? error.message : String(error)})`;
+      if ((await runCount()) > runsBefore) {
+        sentWith = "the desktop app's composer";
+        if (!threadId) threadId = await latestThread();
+      } else if (!threadId) {
+        const started = await threadStart(state, model, prompt);
+        threadId = started.threadId;
+        if (!threadId) throw new Error(`thread start failed: ${started.raw.slice(0, 300)}`);
+        await page?.evaluate(`location.hash = ${JSON.stringify(`#/${environmentId}/${threadId}`)}`).catch(() => {});
+      } else {
+        const sent = await threadSend(state, threadId, prompt);
+        if (!sent.ok) throw new Error(`thread send failed: ${sent.raw.slice(0, 300)}`);
+      }
+    }
+    sentBy.push(sentWith);
+    console.log(`   sent with ${sentWith}`);
+    await sleep(3000);
+    const settled = await threadSettle(state, threadId, minutes, state.sandbox!.id, during ? async () => during().catch(() => {}) : undefined);
+    const endedAt = Date.now();
+    const steps = await threadSteps(state, threadId, last);
+    const thread = settled.shown?.thread;
+    const ok = settled.settled && thread?.status === "completed";
+    const reply = repliesOf(settled.shown).at(-1) ?? "";
+    const kinds = steps.map(ownKind);
+    const beat = { turn: name, wallSeconds: Math.round((endedAt - sentAt) / 1000), load: [Number(loadAtStart.toFixed(1)), Number(loadavg()[0]!.toFixed(1))], liveSandboxes: await live(), steps: steps.length, ownWrites: kinds.filter(kind => kind === "write").length, ownReads: kinds.filter(kind => kind === "read").length, ownShells: kinds.filter(kind => kind === "shell").length, railwayCalls: steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool), sequence: sequenceOf(steps).slice(0, 900) };
+    beats.push(beat);
+    counts.ownWrites += beat.ownWrites;
+    counts.ownReads += beat.ownReads;
+    counts.ownShells += beat.ownShells;
+    counts.railwayCalls += beat.railwayCalls.length;
+    counts.workspaceEditCalls += steps.filter(step => /^railway_(edit|write)$/.test(step.tool)).length;
+    console.log(`   ${beat.wallSeconds}s (load ${beat.load.join(" to ")}, ${beat.liveSandboxes} live), ${steps.length} steps: ${beat.sequence.slice(0, 500)}`);
+    run.check(`${name}: the turn completed`, ok, `status=${thread?.status} ${beat.wallSeconds}s model=${thread?.model}; load ${beat.load.join(" to ")}, ${beat.liveSandboxes} sandbox(es) live`);
+    run.note(`${name} reply`, run.oneLine(reply, 700));
+    return { ok, steps, reply, seconds: beat.wallSeconds, sentAt, endedAt };
+  };
+
+  const story: StoryA = {
+    id,
+    run,
+    runId,
+    state,
+    facts,
+    box,
+    saved: saved!,
+    webUrl: domainOf(saved, "web") ? `https://${domainOf(saved, "web")}` : "",
+    apiUrl: domainOf(saved, "api") ? `https://${domainOf(saved, "api")}` : "",
+    headBefore,
+    beats,
+    counts,
+    prompts,
+    threadId: () => threadId,
+    allSteps: async () => (threadId ? threadSteps(state, threadId) : []),
+    allReplies: async () => (threadId ? repliesOf(await threadShow(state, threadId)) : []),
+    repoChanged,
+    repoHead,
+    live,
+    turn,
+    standardChecks: async (options = {}) => {
+      const localAfter = localState();
+      counts.localTouches = localAfter === localBefore ? 0 : localAfter.split("\n").filter(line => !localBefore.split("\n").includes(line)).length;
+      run.check("local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread", counts.localTouches === 0, counts.localTouches === 0 ? "git status and HEAD of the seed checkout are as before the thread" : localAfter.slice(0, 300));
+      const steps = await story.allSteps();
+      const started = steps.filter(step => step.tool === "railway_up" || step.tool === "railway_fork");
+      const liveNow = await live();
+      if (!options.mayStartSandboxes) run.check("door A: the agent worked at home: it started no other sandbox and no local stack", started.length === 0, started.length ? started.map(step => `${step.tool} ${inputText(step).slice(0, 120)}`).join(" | ") : `no railway_up, no railway_fork; sandboxes live in the environment: ${liveBefore} before, ${liveNow} after (other owners' runs come and go)`);
+    },
+    finish: async (loop, outcome, crashed) => {
+      let filmFile = "";
+      if (page && filming) {
+        try {
+          await sleep(2000);
+          const made = await page.stopRecording();
+          if (made && existsSync(made.out)) {
+            filmFile = join("docs", "video", `${id}-door-a.mp4`);
+            // The film's file time is later than the run's start, which is what the ledger's film check asks.
+            copyFileSync(made.out, join(REPO, filmFile));
+            run.note("film", `${made.frames} frames over ${made.seconds} s; ${made.out.replace(`${REPO}/`, "")} copied to ${filmFile}`);
+            const listFile = join(REPO, "docs", "video", "films.json");
+            const list: { films: Array<{ file: string; report: string; run: string }> } = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : { films: [] };
+            list.films = [...list.films.filter(film => film.file !== filmFile), { file: filmFile, report: `test/reports/${id}-door-a.json`, run: runId }];
+            writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`);
+          }
+        } catch (error) {
+          run.note("film", `not made: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      page?.close();
+      writeFileSync(join(evidenceDir(state), `${id}.thread`), threadId);
+      run.numbers = {
+        ...(run.numbers as Record<string, unknown>),
+        threadWallSeconds: beats.reduce((sum, beat) => sum + Number(beat.wallSeconds), 0),
+        turns: beats.length,
+        measuredFrom: "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running",
+      } as any;
+      run.observations.prompts = prompts;
+      run.observations.replies = threadId ? repliesOf(await threadShow(state, threadId).catch(() => undefined)).map(text => run.redact(text)) : [];
+      return run.finish(
+        {
+          loop,
+          door: "A",
+          workspace: "sandbox",
+          run: runId,
+          server: "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+          host: `T3 Code ${state.host!.version}: its server in the sandbox, the desktop app on this machine as the window`,
+          promptsSentWith: sentBy,
+          label,
+          commit: treeFacts().commit,
+          tree: { commitAtUp: state.commit, gitStatusAtUp: state.gitStatus },
+          sandbox: state.sandbox,
+          threads: threadId ? 1 : 0,
+          turns: beats.length,
+          ...counts,
+          outcome,
+          beats,
+          ...(filmFile ? { film: { file: filmFile, of: "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread" } } : {}),
+        },
+        crashed,
+      );
+    },
+  };
+  return story;
+}

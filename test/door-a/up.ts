@@ -2,7 +2,7 @@
 // product's own railway_up and railway_status, called in process: no model), in a copy of launchpad/ against the
 // real app's fixture on raildev. Leaves the sandbox running and the run's state in test/door-a/runs/<label>/state.json.
 //
-//   node --experimental-strip-types --disable-warning=ExperimentalWarning test/door-a/up.ts --label gate [--size medium] [--only api,web] [--volumes db,cache]
+//   node --experimental-strip-types --disable-warning=ExperimentalWarning test/door-a/up.ts --label gate [--size medium] [--only api,web] [--volumes db,cache] [--stage s5] [--no-slot]
 //
 // Takes one functional slot for the life of the sandbox (released by down.ts).
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
@@ -32,6 +32,14 @@ saveState(state);
 
 await aimAtRaildev();
 const copy = prepareCopy(`door-a-${label}`);
+// A story whose starting code is not launchpad's as committed stages it in the copy first (door B's story does the
+// same in its own copy): the sandbox's repository then starts at that commit.
+const stage = option("--stage", "");
+if (stage) {
+  const { STAGES } = await import("./stages.ts");
+  if (!STAGES[stage]) throw new Error(`no stage "${stage}"`);
+  say(`staged in the copy: ${STAGES[stage](copy)}`);
+}
 state.copy = copy;
 saveState(state);
 Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_CWD: copy.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: option("--idle", "90"), RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace });
