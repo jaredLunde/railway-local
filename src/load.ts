@@ -7,7 +7,7 @@ import { evaluate, findConfigFile } from "./evaluate.ts";
 import type { Evaluated } from "./evaluate.ts";
 import { render } from "./compose.ts";
 import type { Rendered } from "./compose.ts";
-import { Compose, containers, portFree } from "./docker.ts";
+import { Compose, containersAsync, portFree } from "./docker.ts";
 import { applyRemembered } from "./images.ts";
 import { ROUTER_KEY, planLocal } from "./plan.ts";
 import type { LocalPlan, Note, PlanInputs, Slice } from "./plan.ts";
@@ -212,7 +212,8 @@ export async function load(options: Options): Promise<Loaded> {
     evaluated = fromFile!;
   }
   const slug = projectSlug(evaluated.project.name, options.instance);
-  const existing = containers(slug);
+  // Not the synchronous form: a daemon loads again for every apply, and answers edits meanwhile (1.5 s measured in a loaded sandbox).
+  const existing = await containersAsync(slug);
   // Two checkouts of one project would share a Compose project and take
   // turns replacing each other's containers.
   const other = existing.find(container => container.root && container.root !== evaluated.root);
