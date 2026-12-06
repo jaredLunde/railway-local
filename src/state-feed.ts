@@ -1562,10 +1562,15 @@ export function publishChanges(source: FeedSource & { evaluated: { root?: string
  * the agent has edited. Called by `rlocal sandbox up` around the sync. Returns
  * the number of changed files, or undefined when nothing was shipped (no
  * sandbox yet, or it did not answer). Never throws.
+ *
+ * On the workspace path nothing is shipped: the sandbox holds the workspace and its git repository, and the `up` inside
+ * writes the document from that (publishChanges). A document made from the tree on this machine would describe a copy
+ * that is not what runs, and would overwrite the true one.
  */
 export async function shipChanges(source: FeedSource & { evaluated: { root: string; file?: string } }, flags: { box?: string } = {}): Promise<number | undefined> {
   try {
-    const { execIn, pickBox, planInSandbox, readSaved, remoteProjectDir } = await import("./sandbox.ts");
+    const { execIn, pickBox, planInSandbox, readSaved, remoteProjectDir, workspacePath } = await import("./sandbox.ts");
+    if (workspacePath()) return undefined;
     const saved = readSaved(source as never);
     if (!saved?.id) return undefined;
     const box = pickBox(saved, flags.box);
