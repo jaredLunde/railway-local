@@ -230,7 +230,7 @@ scene("W23: merge=true on an unmoved base, confirmed: the target becomes the ver
   assert.equal(w.remoteHead("main"), w.verified.commit);
   assert.equal(result.merged, "merged");
   assert.equal(result.structured.record, MERGED);
-  assert.deepEqual(result.text.split("\n").map(line => line.split(":")[0]), ["Pushed " + w.verified.commit.slice(0, 12) + " to feature on origin", "Merged"]);
+  assert.deepEqual(result.text.split("\n").map(line => line.split(":")[0]), ["Pushed " + w.verified.commit.slice(0, 12) + " to feature on origin", "Merged", "What the merge set off"]);
   assert.equal(afterMerge(w.user, "origin", "main", w.verified), MERGED);
   // Shipped again: nothing is asked and nothing more is merged.
   const again = await ship({ ...base(w), merge: true, confirm: async () => assert.fail("asked again") });
@@ -489,4 +489,130 @@ scene("W23: a squash onto a moved base is also not what was verified", async w =
   sh(w.other, "push", "--quiet", "origin", "HEAD:main");
   w.moveBase("c.txt", "later\n");
   assert.equal(afterMerge(w.user, "origin", "main", w.verified), `not what was verified: the base moved from ${w.verified.base.slice(0, 8)} to ${moved.slice(0, 8)}`);
+});
+
+// ---- 6. what the merge set off (door B, S4 run 1: the merge deployed, and the result said nothing of it) ---------------
+
+import { boundedSaid, describeAfterMerge, readDeployments, remoteLines, DEPLOY_APPEAR_MS, DEPLOY_EVERY_MS, DEPLOY_WAIT_MS, SAID_FIRST, SAID_LAST } from "../../mcp/ship.ts";
+import type { AfterMerge } from "../../mcp/ship.ts";
+
+/** A post-receive hook on the stand-in remote: what a deploy-on-merge prints inside the push. */
+function deployHook(w: World, body: string) {
+  mkdirSync(join(w.remote, "hooks"), { recursive: true });
+  writeFileSync(join(w.remote, "hooks", "post-receive"), `#!/bin/sh\nwhile read old new ref; do\n  [ "$ref" = "refs/heads/main" ] || continue\n${body}\ndone\n`, { mode: 0o755 });
+}
+
+scene("ship: a merge whose push ran a deploy on the remote says so in the remote's own lines, the outcome last, and never that nothing was deployed", async w => {
+  deployHook(w, `  echo "plan: 1 to add, 3 to change"\n  echo "SHIPPED $new: api in 83.9s, web in 47.6s; health 200"`);
+  const result = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.equal(result.isError, undefined);
+  assert.equal(result.merged, "merged");
+  const text = result.text;
+  assert.match(text, /Merged: the merged tree equals the verified tree\./);
+  assert.match(text, /origin said during the push to main \(its own lines\):\n  plan: 1 to add, 3 to change\n  SHIPPED [0-9a-f]{40}: api in 83\.9s, web in 47\.6s; health 200/);
+  assert.match(text, /What the merge set off: origin is a repository on this machine with a post-receive hook, which runs INSIDE a push to main: whatever it started had ended when the push returned/);
+  assert.match(text, /that is the deployment this merge set off and how it ended/);
+  assert.doesNotMatch(text, /nothing was deployed(?!")/i);
+  const after = result.structured.after as AfterMerge;
+  assert.deepEqual([after.via, after.hooks, after.tip], ["push", ["post-receive"], w.remoteHead("main")]);
+  // Asked again: nothing more is merged or run, and the words say the hook ran nothing in this call.
+  const again = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.match(again.text, /Already in main on origin: merged tree equals the verified tree\. Nothing more was merged\.\nWhat the merge set off: .*This call pushed nothing to main \(the work was already in\), so it ran nothing now/);
+});
+
+scene("ship: a remote on this machine with no receive hook ran nothing, and whether anything else deploys is said to be unknown", async w => {
+  const result = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.equal(result.merged, "merged");
+  assert.match(result.text, /What the merge set off: nothing on origin, which is a repository on this machine with no receive hook, so a push to it runs nothing\. Whether anything else deploys from main is UNKNOWN to this tool\. That is not "nothing was deployed"/);
+  assert.deepEqual((result.structured.after as AfterMerge).hooks, []);
+});
+
+scene("ship: a hook that runs and prints nothing is not read as a deployment or as none", async w => {
+  deployHook(w, "  :");
+  const result = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.match(result.text, /whatever it started had ended when the push returned, and it printed nothing\. Whether it deployed anything is UNKNOWN to this tool/);
+});
+
+scene("ship: a remote that refuses the merge's push says why in its own lines", async w => {
+  mkdirSync(join(w.remote, "hooks"), { recursive: true });
+  writeFileSync(join(w.remote, "hooks", "pre-receive"), `#!/bin/sh\nwhile read old new ref; do [ "$ref" = "refs/heads/main" ] && { echo "main is protected: merge the pull request"; exit 1; }; done\nexit 0\n`, { mode: 0o755 });
+  const result = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /NOT MERGED: origin refused the push to main: .*origin said: main is protected: merge the pull request/);
+  assert.equal(w.remoteHead("main"), w.verified.base);
+});
+
+test("ship: the remote's lines are taken from the push's output without the prefix, the control sequences or the progress counters, and are bounded with the end kept", () => {
+  const stderr = ["remote: Enumerating objects: 5, done.", "remote: Counting objects:  50% (1/2)\rremote: Counting objects: 100% (2/2), done.", "remote: \x1b[Kdeploying api", "To github.com:acme/app.git", "remote: ", "remote: SHIPPED abc\x1b[K", "error: something local"].join("\n");
+  assert.deepEqual(remoteLines(stderr), ["deploying api", "SHIPPED abc"]);
+  const many = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`);
+  const { shown, omitted } = boundedSaid(many);
+  assert.equal(omitted, 40 - SAID_FIRST - SAID_LAST);
+  assert.equal(shown.length, SAID_FIRST + SAID_LAST + 1);
+  assert.deepEqual([shown[0], shown.at(-1)], ["line 1", "line 40"]);
+  assert.match(shown[SAID_FIRST], /24 lines left out/);
+  assert.equal(boundedSaid(["x".repeat(1000)]).shown[0].length, 241);
+});
+
+/** A gh that answers the deployments of a commit from a list of readings, the last repeating. */
+function deployGh(readings: Array<Array<{ environment: string; state?: string }>> | "fails", asked: string[][] = []): Gh {
+  let reading = -1;
+  return args => {
+    asked.push(args);
+    if (args[0] !== "api") return { status: 1, stdout: "", stderr: "no" };
+    if (readings === "fails") return { status: 1, stdout: "", stderr: "HTTP 404" };
+    if (/\/deployments\?sha=/.test(args[1])) {
+      reading = Math.min(reading + 1, readings.length - 1);
+      return { status: 0, stdout: JSON.stringify(readings[reading].map((row, id) => ({ id, environment: row.environment }))), stderr: "" };
+    }
+    const row = readings[reading][Number(/deployments\/(\d+)\/statuses/.exec(args[1])?.[1])];
+    return { status: 0, stdout: JSON.stringify(row?.state ? [{ state: row.state, environment_url: `https://${row.environment}.example` }] : []), stderr: "" };
+  };
+}
+
+test("ship: GitHub's deployments for the merged commit are read with the person's gh, each with its latest state; no answer is undefined, not an empty list", () => {
+  const asked: string[][] = [];
+  const sha = "a".repeat(40);
+  assert.deepEqual(readDeployments(deployGh([[{ environment: "production", state: "success" }, { environment: "staging" }]], asked), "/nowhere", sha), [
+    { environment: "production", state: "success", url: "https://production.example" },
+    { environment: "staging", state: "pending" },
+  ]);
+  assert.equal(asked[0][1], `repos/{owner}/{repo}/deployments?sha=${sha}&per_page=10`);
+  assert.equal(readDeployments(deployGh("fails"), "/nowhere", sha), undefined);
+  assert.deepEqual(readDeployments(deployGh([[]]), "/nowhere", sha), []);
+});
+
+scene("ship: on a GitHub remote the result waits a bounded time for the deployment and says its outcome, that it is in flight and how to read it again, that it failed, or that it is unknown", async w => {
+  // The remote keeps working (pushes go to the bare repository) while its fetch address is GitHub's, as a real one would be.
+  sh(w.user, "config", `url.${w.remote}.insteadOf`, "https://github.com/acme/app.git");
+  sh(w.user, "remote", "set-url", "origin", "https://github.com/acme/app.git");
+  let waited = 0;
+  const pause = async (ms: number) => { waited += ms; };
+  // 1. It appears, runs, and ends inside the bound.
+  const first = await ship({ ...base(w), merge: true, confirm: yes, pause, gh: deployGh([[], [{ environment: "production", state: "in_progress" }], [{ environment: "production", state: "success" }]]) });
+  assert.equal(first.merged, "merged");
+  assert.match(first.text, /What the merge set off: a push to main DEPLOYS \(GitHub lists 1 deployment for [0-9a-f]{8}, read with your gh\)\. production: success \(https:\/\/production\.example\)\.\nEvery deployment of it ended in success: it is what runs there now\./);
+  assert.equal(waited, 2 * DEPLOY_EVERY_MS);
+  // 2. Asked again while one is in flight: one reading, no waiting, and the tool that reads it is named.
+  waited = 0;
+  const flying = await ship({ ...base(w), merge: true, confirm: yes, pause, gh: deployGh([[{ environment: "production", state: "in_progress" }]]) });
+  assert.match(flying.text, /Already in main on origin: .*\nWhat the merge set off: a push to main DEPLOYS .*production: in_progress.*\nSTILL IN FLIGHT: production\. It is not running there yet\. Call railway_ship again with the same arguments to read it again: nothing more is pushed or merged\./);
+  assert.equal(waited, 0);
+  // 3. Failed, none listed, and no answer: each said as what it is.
+  assert.match((await ship({ ...base(w), merge: true, confirm: yes, pause, gh: deployGh([[{ environment: "production", state: "failure" }]]) })).text, /THE DEPLOYMENT FAILED for production: main has the merge and that environment is not running it\./);
+  const none = (await ship({ ...base(w), merge: true, confirm: yes, pause, gh: deployGh([[]]) })).text;
+  assert.match(none, /What the merge set off: UNKNOWN\. GitHub lists no deployment for [0-9a-f]{8} \(main\): .*That is not "nothing was deployed": say to the person that it is unknown/);
+  assert.match((await ship({ ...base(w), merge: true, confirm: yes, pause, gh: deployGh("fails") })).text, /What the merge set off: UNKNOWN\. GitHub did not answer gh's question/);
+  assert.match((await ship({ ...base(w), merge: true, confirm: yes, pause })).text, /What the merge set off: UNKNOWN\. gh is not available on this machine/);
+});
+
+test("ship: a deployment still in flight at the bound is said to be in flight with the seconds waited; none appearing is unknown after the shorter bound", () => {
+  const common = { remote: "origin", into: "main", tip: "b".repeat(40), via: "push" as const, said: [] };
+  const flying = describeAfterMerge({ ...common, deployments: [{ environment: "production", state: "queued" }], waitedMs: DEPLOY_WAIT_MS });
+  assert.match(flying, /STILL IN FLIGHT after 60 s of waiting: production\. It is not running there yet\. Call railway_ship again/);
+  const none = describeAfterMerge({ ...common, deployments: [], waitedMs: DEPLOY_APPEAR_MS });
+  assert.match(none, /UNKNOWN\. GitHub lists no deployment for bbbbbbbb \(main\), 15 s after the merge/);
+  const other = describeAfterMerge({ ...common, said: ["hello from the host"], why: "origin is neither GitHub nor a repository on this machine, so this tool has nothing to ask but the push's own output" });
+  assert.match(other, /origin said during the push to main \(its own lines\):\n  hello from the host\nWhat the merge set off: UNKNOWN\. origin is neither GitHub.*say to the person that it is unknown beyond the lines above/);
+  for (const text of [flying, none, other]) assert.doesNotMatch(text, /nothing was deployed(?!")/i);
 });

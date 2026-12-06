@@ -490,7 +490,12 @@ never do. "Runs" says where its processes execute.
     one export by rlocal's exporter (`sandboxExport`, `loadForSandbox`: pinned). It ships the
     commit the last passing check recorded: the daemon's own record when the daemon ran the
     check (`/git` returns it), else the one this server kept for a check it ran by exec
-    (`.railway/local/mcp/verified-<id8>.json`; section 10, M2).
+    (`.railway/local/mcp/verified-<id8>.json`; section 10, M2). After a merge its result says
+    what the merge set off, as known and how (`readAfterMerge`, `describeAfterMerge`): the
+    remote's own lines from the push, bounded; for a remote on this machine, whether a receive
+    hook ran inside the push; for a GitHub remote, the deployments GitHub lists for the merged
+    commit, read with the person's gh and waited for within a bound; otherwise UNKNOWN, never
+    "nothing was deployed". It starts no deployment and asks the platform nothing (I11).
   - **`railway_open`** (`mcp/open.ts`): one exec that prepares the sandbox for the host (the
     `.profile` guard, this server installed and registered for the agent inside, the hand-over
     note); adding the environment in the host is the person's step. The server is judged by being

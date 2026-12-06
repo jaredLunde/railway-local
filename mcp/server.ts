@@ -370,7 +370,7 @@ export const WORKSPACE_TOOLS = [
     name: "railway_ship",
     title: "Ship the verified commit",
     description:
-      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. Never push or merge the sandbox\'s work any other way.',
+      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. After a merge the result says what the merge set off, as far as it can be known: the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN. Repeat that to the person; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
     inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -2300,7 +2300,8 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
     gh: userGh,
   });
   const exportNote = owed && shipped.isError ? `\n(The export that brings the sandbox's commits into this repository did not complete: ${maskUrlPasswords(owed)})` : "";
-  return { ...text(`${shipped.text}${exportNote}`, { ...shipped.structured, verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
+  // What a remote printed is its own text: an address with a password in it is masked like any other this server returns.
+  return { ...text(`${maskUrlPasswords(shipped.text)}${exportNote}`, { ...shipped.structured, verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
 }
 
 // ---- open (design 6.1; what the tool does itself is mcp/open.ts) -----------------------------------------------------------

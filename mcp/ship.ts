@@ -13,6 +13,8 @@
 // git and gh are run synchronously: one ship is a handful of commands and the caller waits for the result anyway.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { accessSync, constants, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { describeShip, mayMerge } from "./workspace.ts";
 import type { ShipPrediction } from "./workspace.ts";
 
@@ -39,6 +41,8 @@ export interface ShipInput {
   gh?: Gh;
   /** Called between the confirmation and the merge. For tests: the place where somebody else's push can land. */
   afterPrediction?: () => void;
+  /** Waits between two readings of the deployments. For tests; the default sleeps. */
+  pause?: (ms: number) => Promise<void>;
 }
 
 export const MERGED = "merged tree equals the verified tree";
@@ -130,17 +134,188 @@ function remoteHead(repo: string, remote: string, branch: string): string | unde
   return must(repo, ["ls-remote", remote, `refs/heads/${branch}`]).split(/\s/)[0] || undefined;
 }
 
-type Pushed = { ok: true } | { ok: false; why: "holds other commits" | "moved" | "failed"; detail: string };
+type Pushed = { ok: true; said: string[] } | { ok: false; why: "holds other commits" | "moved" | "failed"; detail: string; said: string[] };
+
+/**
+ * The remote's own lines from what a push printed ("remote: …", which is where a receive hook's output and a hosting
+ * site's notes arrive), without the prefix, the terminal's control sequences, or the redrawn progress counters. Pure.
+ */
+export function remoteLines(stderr: string): string[] {
+  return stderr
+    .split("\n")
+    .map(line => line.split("\r").filter(part => part.trim()).at(-1) ?? "")
+    .map(line => /^remote:\s?(.*)$/.exec(line.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ""))?.[1]?.trimEnd() ?? "")
+    .filter(line => line.trim() && !/^(Enumerating|Counting|Compressing|Resolving|Total) /.test(line.trim()));
+}
+
+/** How many of the remote's lines a result carries, and how wide: the first few (what started) and the last (how it ended). */
+export const SAID_FIRST = 4;
+export const SAID_LAST = 12;
+export const SAID_WIDTH = 240;
+/** The lines a result shows of what a remote said, and how many it leaves out. Pure. */
+export function boundedSaid(said: string[]): { shown: string[]; omitted: number } {
+  const cut = (line: string) => (line.length > SAID_WIDTH ? `${line.slice(0, SAID_WIDTH)}…` : line);
+  if (said.length <= SAID_FIRST + SAID_LAST) return { shown: said.map(cut), omitted: 0 };
+  const omitted = said.length - SAID_FIRST - SAID_LAST;
+  return { shown: [...said.slice(0, SAID_FIRST).map(cut), `… (${omitted} line${omitted === 1 ? "" : "s"} left out) …`, ...said.slice(-SAID_LAST).map(cut)], omitted };
+}
 
 // Never forced. With a lease the push lands only while the remote's branch is still the commit named, and the caller
 // has made sure the new commit descends from that one: the lease is a pin, not a way round a rejection.
 function push(repo: string, remote: string, commit: string, branch: string, lease?: string): Pushed {
   const ran = git(repo, ["push", "--porcelain", ...(lease ? [`--force-with-lease=refs/heads/${branch}:${lease}`] : []), remote, `${commit}:refs/heads/${branch}`]);
-  if (ran.status === 0) return { ok: true };
-  const said = /^!\t[^\t]*\t(.*)$/m.exec(ran.stdout)?.[1] ?? "";
-  if (/stale info/.test(said)) return { ok: false, why: "moved", detail: said };
-  if (/^\[rejected\]/.test(said)) return { ok: false, why: "holds other commits", detail: said };
-  return { ok: false, why: "failed", detail: said || lastLine(ran.stderr) || `exit ${ran.status}` };
+  const said = remoteLines(ran.stderr);
+  if (ran.status === 0) return { ok: true, said };
+  const refused = /^!\t[^\t]*\t(.*)$/m.exec(ran.stdout)?.[1] ?? "";
+  if (/stale info/.test(refused)) return { ok: false, why: "moved", detail: refused, said };
+  if (/^\[rejected\]/.test(refused)) return { ok: false, why: "holds other commits", detail: refused, said };
+  // A remote that refuses (a protected branch, a hook that says no) says why in its own lines.
+  return { ok: false, why: "failed", detail: [refused || lastLine(ran.stderr) || `exit ${ran.status}`, ...(said.length ? [`${remote} said: ${boundedSaid(said).shown.join(" | ")}`] : [])].join(". "), said };
+}
+
+// ---- what the merge set off ------------------------------------------------------------------------------------
+//
+// A merge is not a deployment, and this tool starts none. What it can know of what the merge set off, and how:
+//   - the remote's own lines from the push (a receive hook runs inside the push and prints there);
+//   - for a remote that is a repository on this machine, whether it has a receive hook at all;
+//   - for a GitHub remote with the person's gh, the deployments GitHub lists for the merged commit and their states
+//     (a platform that deploys on push reports them there).
+// Anything else is UNKNOWN, and is said to be: never "nothing was deployed".
+
+export interface Deployment {
+  environment: string;
+  /** GitHub's own word: queued, pending, in_progress, success, failure, error, inactive. "pending" when it has no status yet. */
+  state: string;
+  url?: string;
+}
+export interface AfterMerge {
+  remote: string;
+  into: string;
+  /** The head of the target after the merge. */
+  tip: string;
+  /** How the merge reached the remote in THIS call: this tool's push, the hosting site's merge, or neither (it was already in). */
+  via: "push" | "site" | "already";
+  /** The remote's own lines (push) or the site's (gh), unbounded; the words bound them. */
+  said: string[];
+  /** A remote on this machine: its receive hooks, by name. Absent for any other remote. */
+  hooks?: string[];
+  /** GitHub's deployments for the tip. Absent when they could not be asked for; `why` says so. */
+  deployments?: Deployment[];
+  why?: string;
+  waitedMs: number;
+}
+
+const RECEIVE_HOOKS = ["pre-receive", "update", "post-receive", "post-update"];
+/** The receive hooks of a remote that is a repository on this machine; undefined for any other remote. */
+function receiveHooks(repo: string, remote: string): string[] | undefined {
+  try {
+    const url = must(repo, ["remote", "get-url", remote]).replace(/^file:\/\//, "");
+    const at = isAbsolute(url) ? url : /^[a-z][a-z0-9+.-]*:|@/i.test(url) ? undefined : resolve(repo, url);
+    if (!at || !statSync(at).isDirectory()) return undefined;
+    // Asked of the remote's own git without this module's hooksPath override, which would answer /dev/null.
+    const asked = spawnSync("git", ["-C", at, "rev-parse", "--git-path", "hooks"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+    if (asked.status !== 0 || !asked.stdout.trim()) return undefined;
+    const hooks = resolve(at, asked.stdout.trim());
+    return RECEIVE_HOOKS.filter(name => {
+      try {
+        accessSync(resolve(hooks, name), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The deployments GitHub lists for a commit, each with its latest state, read with the person's gh; undefined when it could not be read. */
+export function readDeployments(gh: Gh, repo: string, sha: string): Deployment[] | undefined {
+  try {
+    const listed = gh(["api", `repos/{owner}/{repo}/deployments?sha=${sha}&per_page=10`], repo);
+    if (!listed || listed.status !== 0) return undefined;
+    const rows = JSON.parse(listed.stdout) as Array<{ id?: number; environment?: string }>;
+    if (!Array.isArray(rows)) return undefined;
+    return rows.map(row => {
+      const statuses = gh(["api", `repos/{owner}/{repo}/deployments/${row.id}/statuses?per_page=1`], repo);
+      let latest: { state?: string; environment_url?: string; log_url?: string } | undefined;
+      try {
+        latest = statuses?.status === 0 ? (JSON.parse(statuses.stdout) as Array<typeof latest>)[0] : undefined;
+      } catch {
+        latest = undefined;
+      }
+      const url = latest?.environment_url || latest?.log_url;
+      return { environment: row.environment || "an unnamed environment", state: latest?.state || "pending", ...(url ? { url } : {}) };
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** How long a merge's result waits for a deployment to APPEAR on GitHub, and for one in flight to end. */
+export const DEPLOY_APPEAR_MS = 15_000;
+export const DEPLOY_WAIT_MS = 60_000;
+export const DEPLOY_EVERY_MS = 5_000;
+const IN_FLIGHT = new Set(["queued", "pending", "in_progress"]);
+const FAILED = new Set(["failure", "error"]);
+
+/** Reads what can be read of what a merge set off. Never throws: what cannot be read is left out, with why. */
+async function readAfterMerge(input: ShipInput, remote: string, into: string, tip: string, via: AfterMerge["via"], said: string[]): Promise<AfterMerge> {
+  const after: AfterMerge = { remote, into, tip, via, said, waitedMs: 0 };
+  // The address as the person configured it says whose site it is, even where a rewrite (insteadOf) sends the traffic elsewhere.
+  const configured = git(input.repo, ["config", "--get", `remote.${remote}.url`]).stdout.trim();
+  const github = Boolean(prAddress(configured, into, "x").url);
+  const hooks = github ? undefined : receiveHooks(input.repo, remote);
+  if (hooks) return { ...after, hooks };
+  if (!github) return { ...after, why: `${remote} is neither GitHub nor a repository on this machine, so this tool has nothing to ask but the push's own output` };
+  if (!input.gh) return { ...after, why: "gh is not available on this machine, so GitHub could not be asked which deployments the merged commit has" };
+  const pause = input.pause ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)));
+  for (;;) {
+    const deployments = readDeployments(input.gh, input.repo, tip);
+    if (!deployments) return { ...after, why: "GitHub did not answer gh's question about the merged commit's deployments" };
+    after.deployments = deployments;
+    const bound = deployments.length ? DEPLOY_WAIT_MS : DEPLOY_APPEAR_MS;
+    // Already in: nothing was merged by this call, so there is nothing to wait for; one reading says how it stands.
+    if (via === "already" || (deployments.length && !deployments.some(each => IN_FLIGHT.has(each.state))) || after.waitedMs >= bound) return after;
+    await pause(DEPLOY_EVERY_MS);
+    after.waitedMs += DEPLOY_EVERY_MS;
+  }
+}
+
+/** What railway_ship says happened after the merge, as known and how; UNKNOWN where it is not. Pure. */
+export function describeAfterMerge(after: AfterMerge): string {
+  const out: string[] = [];
+  const { remote, into } = after;
+  const tip = after.tip.slice(0, 8);
+  const seconds = Math.round(after.waitedMs / 1000);
+  if (after.said.length) {
+    const { shown, omitted } = boundedSaid(after.said);
+    out.push(`${after.via === "site" ? "The hosting site said of the merge" : `${remote} said during the push to ${into}`} (its own lines${omitted ? `, ${shown.length - 1} of ${after.said.length}` : ""}):`, ...shown.map(line => `  ${line}`));
+  }
+  const again = `Call railway_ship again with the same arguments to read it again: nothing more is pushed or merged.`;
+  const notNothing = `That is not "nothing was deployed": say to the person that it is unknown`;
+  if (after.hooks) {
+    if (!after.hooks.length) out.push(`What the merge set off: nothing on ${remote}, which is a repository on this machine with no receive hook, so a push to it runs nothing. Whether anything else deploys from ${into} is UNKNOWN to this tool. ${notNothing}, or ask where ${into} is deployed from.`);
+    else if (after.via === "already") out.push(`What the merge set off: ${remote} is a repository on this machine with a ${after.hooks.join(" and ")} hook, which runs inside a push to it. This call pushed nothing to ${into} (the work was already in), so it ran nothing now; what it did when the merge was pushed was in that call's result.`);
+    else out.push(`What the merge set off: ${remote} is a repository on this machine with a ${after.hooks.join(" and ")} hook, which runs INSIDE a push to ${into}: whatever it started had ended when the push returned${after.said.length ? ", and the lines above are what it said, the end of it last" : ", and it printed nothing"}. ${after.said.length ? "If those lines speak of a deployment, that is the deployment this merge set off and how it ended: tell the person in those words." : `Whether it deployed anything is UNKNOWN to this tool. ${notNothing}.`}`);
+    return out.join("\n");
+  }
+  if (!after.deployments) {
+    out.push(`What the merge set off: UNKNOWN. ${after.why ?? "It could not be read"}. ${notNothing}${after.said.length ? " beyond the lines above" : ""}, or ask where ${into} is deployed from.`);
+    return out.join("\n");
+  }
+  if (!after.deployments.length) {
+    out.push(`What the merge set off: UNKNOWN. GitHub lists no deployment for ${tip} (${into})${after.via === "already" ? "" : `, ${seconds} s after the merge`}: a project that does not deploy on a push to ${into}, one that deploys without telling GitHub, and one that has not started yet all look like this. ${notNothing}. ${again}`);
+    return out.join("\n");
+  }
+  const each = after.deployments.map(one => `${one.environment}: ${one.state}${one.url ? ` (${one.url})` : ""}`).join("; ");
+  const flying = after.deployments.filter(one => IN_FLIGHT.has(one.state)).map(one => one.environment);
+  const failed = after.deployments.filter(one => FAILED.has(one.state)).map(one => one.environment);
+  out.push(`What the merge set off: a push to ${into} DEPLOYS (GitHub lists ${after.deployments.length} deployment${after.deployments.length === 1 ? "" : "s"} for ${tip}, read with your gh). ${each}.`);
+  if (failed.length) out.push(`THE DEPLOYMENT FAILED for ${failed.join(", ")}: ${into} has the merge and that environment is not running it.`);
+  if (flying.length) out.push(`STILL IN FLIGHT${after.via === "already" ? "" : ` after ${seconds} s of waiting`}: ${flying.join(", ")}. It is not running there yet. ${again}`);
+  else if (!failed.length) out.push(after.deployments.every(one => one.state === "success") ? "Every deployment of it ended in success: it is what runs there now." : "None is in flight.");
+  return out.join("\n");
 }
 
 // ---- the pull request ----------------------------------------------------------------------------------------
@@ -239,10 +414,11 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
   const { repo, verified, branch, gh } = input;
   const result: ShipResult = { text: "", structured: { verified } };
   let pullLine: string | undefined;
+  let pushSaid: string[] = [];
   // The words so far: the push and the pull request from describeShip, then whatever this step adds.
   const say = (more: string[], merge: Partial<Parameters<typeof describeShip>[0]> = {}): ShipResult => {
     const head = result.pushed || merge.askedMerge ? describeShip({ pushed: result.pushed, pr: pullLine, askedMerge: false, ...merge }) : "";
-    result.text = [head, ...more].filter(Boolean).join("\n");
+    result.text = [head, ...pushSaid, ...more].filter(Boolean).join("\n");
     Object.assign(result.structured, { pushed: result.pushed, pr: result.pr, prediction: result.prediction, merged: result.merged });
     return result;
   };
@@ -274,6 +450,7 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
       throw new Stop(`Nothing was pushed: ${branch} on ${remote} already holds commits that are not in the verified commit${tip ? ` (it is at ${short(tip)})` : ""}, and this tool never forces a push. Ship to another branch name, or import those commits into the sandbox, railway_check again, then ship.`);
     }
     result.pushed = { commit: verified.commit, branch, remote };
+    pushSaid = pushed.said.length ? [`${remote} said during the push to ${branch} (its own lines): ${boundedSaid(pushed.said).shown.join(" | ")}`] : [];
 
     // 3. The pull request: the one already open, else a new one with the user's gh, else where to open one.
     const address = () => prAddress(must(repo, ["remote", "get-url", remote]), into, branch);
@@ -301,12 +478,18 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
     const targetHead = fetchHead(repo, remote, into);
     if (!targetHead) return refuse([`NOT MERGED: there is no branch ${into} on ${remote}.`]);
     const already = recordAt(repo, targetHead, verified);
+    // What the merge set off, said after the record whichever way the work reached the target.
+    const setOff = async (tip: string, via: AfterMerge["via"], said: string[]): Promise<string> => {
+      const after = await readAfterMerge(input, remote, into, tip, via, said);
+      result.structured.after = { ...after, said: boundedSaid(after.said).shown };
+      return describeAfterMerge(after);
+    };
     if (already !== NOT_MERGED) {
       result.structured.record = already;
       if (already === MERGED) result.merged = "merged";
       else if (already === SQUASHED) result.merged = "squashed";
-      else return refuse([`Already in ${into} on ${remote}, and ${already}.`]);
-      return say([`Already in ${into} on ${remote}: ${already}. Nothing more was merged.`]);
+      else return refuse([`Already in ${into} on ${remote}, and ${already}.`, await setOff(targetHead, "already", [])]);
+      return say([`Already in ${into} on ${remote}: ${already}. Nothing more was merged.`, await setOff(targetHead, "already", [])]);
     }
     const prediction = predictMerge(repo, targetHead, verified, into);
     const verdict = mayMerge(prediction);
@@ -331,6 +514,8 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
 
     const targetMoved = () => refuse([`NOT MERGED: ${into} on ${remote} moved after the merge was predicted (it was at ${targetHead.slice(0, 8)}), so the prediction no longer holds. Nothing was merged. Call railway_ship again: it predicts against the new ${into}.`]);
     const pull = openPull(gh, repo, branch, into);
+    let via: AfterMerge["via"] = "push";
+    let said: string[] = [];
     if (pull && gh) {
       // The site merges only if the pull request's head is still the verified commit. That pins the head, NOT the
       // base (design review r1): the site has no "merge if the base is <sha>". So the target is read once more just
@@ -339,22 +524,26 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
       if (remoteHead(repo, remote, into) !== targetHead) return targetMoved();
       const ran = gh(["pr", "merge", branch, "--merge", "--match-head-commit", verified.commit], repo);
       if (!ran || ran.status !== 0) return refuse([`NOT MERGED: the hosting site did not merge ${pull}: ${ran ? lastLine(ran.stderr) || `exit ${ran.status}` : "gh is not available"}.`]);
+      via = "site";
+      said = lines(`${ran.stdout}\n${ran.stderr}`).map(line => line.trim()).filter(Boolean);
     } else {
       // Pinned to the target seen at the prediction: a push that landed since then makes the remote refuse this one.
       // The target's head is an ancestor of what is pushed in both cases, so the lease never overwrites anything.
       const commit = isAncestor(repo, targetHead, verified.commit) ? verified.commit : must(repo, ["commit-tree", verified.tree, "-p", targetHead, "-p", verified.commit, "-m", `Merge ${branch} into ${into}`]);
       const merged = push(repo, remote, commit, into, targetHead);
       if (!merged.ok) return merged.why === "moved" ? targetMoved() : refuse([`NOT MERGED: ${remote} refused the push to ${into}: ${merged.detail}. If ${into} is protected, merge the pull request on the site; railway_ship reports the record afterwards.`]);
+      said = merged.said;
     }
 
-    const record = afterMerge(repo, remote, into, verified);
+    const tip = fetchHead(repo, remote, into);
+    const record = tip ? recordAt(repo, tip, verified) : NOT_MERGED;
     result.structured.record = record;
-    if (record === MERGED || record === SQUASHED) {
+    if (tip && (record === MERGED || record === SQUASHED)) {
       result.merged = record === MERGED ? "merged" : "squashed";
-      return say([], { prediction, askedMerge: true, confirmed: true, merged: result.merged });
+      return say([await setOff(tip, via, said)], { prediction, askedMerge: true, confirmed: true, merged: result.merged });
     }
-    if (record === NOT_MERGED) return say([`The hosting site accepted the merge, and ${into} on ${remote} does not hold it yet. Call railway_ship again for the record.`]);
-    return refuse([`MERGED BY THE HOSTING SITE, and ${record}: ${into} moved between the prediction and the site's merge. What is on ${into} now was not verified. Import ${into} into the sandbox and railway_check it.`]);
+    if (!tip || record === NOT_MERGED) return say([`The hosting site accepted the merge, and ${into} on ${remote} does not hold it yet. Call railway_ship again for the record and for what the merge set off.`, ...(said.length ? [`The hosting site said: ${boundedSaid(said).shown.join(" | ")}`] : [])]);
+    return refuse([`MERGED BY THE HOSTING SITE, and ${record}: ${into} moved between the prediction and the site's merge. What is on ${into} now was not verified. Import ${into} into the sandbox and railway_check it.`, await setOff(tip, via, said)]);
   } catch (error) {
     if (!(error instanceof Stop)) throw error;
     return refuse([error.message]);
