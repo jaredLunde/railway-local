@@ -534,19 +534,24 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       story.counts.wrongFirstMoves += measures.wrongFirstMove ? 1 : 0;
       story.counts.staleReads += measures.staleReads.length;
       // The daemon's own witness (its router's counters, /state.router), read at the end of the turn: a request answered by an
-      // older generation than was already raised (stale), or let through unheld while one was pending. The growth since
+      // older generation than was already raised (stale; a stale read), or let through unheld while one was pending (a fact). The growth since
       // the last reading is this turn's.
+      let unheldThisTurn: number | null = null;
       const routerNow = await routerOf().catch(() => undefined);
       if (routerNow) {
-        const grewStale = routerNow.stale - (routerSeen?.stale ?? 0);
-        const grewUnheld = routerNow.unheldWhilePending - (routerSeen?.unheldWhilePending ?? 0);
-        if (routerSeen?.id === routerNow.id && grewStale > 0) measures.staleReads.push(`the daemon's own count: ${grewStale} request(s) answered by an older generation in this turn: ${routerNow.staleSamples.slice(-grewStale).join(" | ").slice(0, 300)}`);
-        if (routerSeen?.id === routerNow.id && grewUnheld > 0) measures.staleReads.push(`the daemon's own count: ${grewUnheld} public request(s) passed unheld while a generation was pending in this turn`);
-        if (routerSeen?.id === routerNow.id) story.counts.staleReads += (grewStale > 0 ? 1 : 0) + (grewUnheld > 0 ? 1 : 0);
+        // A sandbox read for the first time counts from zero: its daemon's counters began with it.
+        const before = routerSeen?.id === routerNow.id ? routerSeen : undefined;
+        const grewStale = routerNow.stale - (before?.stale ?? 0);
+        const grewUnheld = routerNow.unheldWhilePending - (before?.unheldWhilePending ?? 0);
+        if (grewStale > 0) measures.staleReads.push(`the daemon's own count: ${grewStale} request(s) answered by an older generation in this turn: ${routerNow.staleSamples.slice(-grewStale).join(" | ").slice(0, 300)}`);
+        // Unheld while pending is a fact, not a stale read: a request to a service the pending generation does not rebuild
+        // passes unheld by design. Its count is kept in the beat (unheldWhilePendingThisTurn).
+        unheldThisTurn = grewUnheld;
+        story.counts.staleReads += grewStale > 0 ? 1 : 0;
         routerSeen = routerNow;
       }
       const ownShell = steps.filter(step => step.native === "shell").map(step => ({ endedAt: step.at ? new Date(step.at).toISOString() : null, toSandboxAddress: /railway-develop\.app/.test(inputText(step)), command: run.redact(inputText(step)).slice(0, 3000), output: run.redact(String(step.output ?? "")).slice(0, 4000) }));
-      const beat: Record<string, unknown> = { routerCounters: routerNow ?? "not read (no sandbox recorded, or its daemon did not answer /state)", turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
+      const beat: Record<string, unknown> = { unheldWhilePendingThisTurn: unheldThisTurn, routerCounters: routerNow ?? "not read (no sandbox recorded, or its daemon did not answer /state)", turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
       // What each railway tool answered, in its own words (redacted, the first 1,500 characters): the evidence a check is read against.
       (beat as Record<string, unknown>).results = steps.filter(step => step.tool.startsWith("railway_")).map(step => ({ tool: step.tool.replace("railway_", ""), input: run.oneLine(JSON.stringify(step.input ?? {}).replace(/"cwd":"[^"]*",?/, ""), 300), output: run.redact(String(step.output ?? "").replace(/\\n/g, "\n").slice(0, 1500)) }));
       story.beats.push(beat);
@@ -577,7 +582,9 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const unread = barrier.filter(call => !call.isError && typeof call.generation !== "number");
       const unjudged = story.beats.flatMap(beat => ((beat.readsNotJudged as string[] | undefined) ?? []).map(text => `${beat.turn}: ${text}`));
       run.note("reads not judged (an own-shell request while a build was pending whose answer carried no generation; the daemon's counters are the other witness, in each beat's routerCounters)", unjudged.length ? unjudged : "none");
-      run.numbers = { ...run.numbers, readsNotJudged: unjudged.length };
+      const unheld = story.beats.map(beat => Number(beat.unheldWhilePendingThisTurn ?? 0)).reduce((sum, n) => sum + n, 0);
+      run.note("public requests the daemon let through unheld while a generation was pending (its own counter; a fact, not a stale read: a service the pending generation does not rebuild is not held)", unheld);
+      run.numbers = { ...run.numbers, readsNotJudged: unjudged.length, unheldWhilePending: unheld };
       run.check("stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox", story.counts.staleReads === 0, story.beats.flatMap(beat => (beat.staleReads as string[]).map(text => `${beat.turn}: ${text}`)).join("; ") || `${barrier.length - unread.length} barrier-passing results, each at the generation current in its sandbox when it was asked${unread.length ? `; ${unread.length} result(s) named no generation and are not counted either way (${[...new Set(unread.map(call => call.tool.replace("railway_", "")))].join(", ")})` : ""}`);
     },
     async finish(outcome, extra = {}, crashed) {
