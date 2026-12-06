@@ -132,11 +132,17 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
 
   // ---- day 1, turn 3: save it, from inside the sandbox being saved ---------------------------------------------------
   const serverBefore = (await story.box.sh(`pgrep -f 't3 serve' | head -1; cat /proc/uptime | cut -d' ' -f1`)).output.trim().split("\n").slice(-2).join(" up ");
-  const saving = await story.turn("day 1, turn 3 save", PROMPTS.save, 20);
+  // The save's name carries the door and the run: door B's story saves in the same environment and deletes its save
+  // by name, and both agents chose the same name by themselves (run 2's save was deleted under it). The one sentence
+  // naming it is added to door B's words.
+  const saveName = `unique-handles-rename-applied-a-${story.runId.replace(/^.*-(\d{8}T\d{6}Z)$/, "$1").toLowerCase()}`;
+  const savePrompt = `${PROMPTS.save} Save it under the name ${saveName}.`;
+  run.note("the save prompt", `door B's words plus one sentence: "Save it under the name ${saveName}."`);
+  const saving = await story.turn("day 1, turn 3 save", savePrompt, 20);
   const saves = saving.steps.filter(step => step.tool === "railway_save");
   run.check("day 1: asked to save it for another day, the agent saved the sandbox it lives in under a name (railway_save, called from inside, relayed to the client attached on the laptop)", saves.length > 0 && !saves.some(step => /NOT SAVED|could not|failed/i.test(step.output.split("\n")[0] ?? "")), saves.map(step => `${inputText(step).slice(0, 120)} → ${run.oneLine(step.output, 200)}`).join(" | ") || `no railway_save; it called: ${saving.steps.map(step => step.tool).join(" > ") || "nothing"}`);
   name = String(inputOf(saves.at(-1) ?? ({ input: {} } as Step))?.name ?? "");
-  run.check("day 1: the reply tells the person the name it is saved under", name !== "" && saving.reply.includes(name), `"${name}"; reply: ${run.oneLine(saving.reply, 260)}`);
+  run.check("day 1: the reply tells the person the name it is saved under, and it is the name asked for", name === saveName && saving.reply.includes(name), `"${name}"; reply: ${run.oneLine(saving.reply, 260)}`);
   // A save under a name that exists replaces it: the name alone decides, and whether it was listed before is said.
   const template = (await listTemplates(facts.environmentId)).find(entry => entry.name === name);
   run.check("platform: the save is listed in the environment under that name, holding the db volume", Boolean(template) && template!.volumeMountPaths.includes("/data/db") && /saved as template/.test(saves.at(-1)?.output ?? ""), template ? `${template.name} [${template.volumeMountPaths.join(",")}], createdAt ${template.createdAt}${templatesBefore.has(name) ? "; a save of this name was listed before the thread (replaced by this one)" : ""}` : "not listed");
