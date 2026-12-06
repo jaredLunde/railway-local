@@ -68,13 +68,23 @@ test("measure: a result that ran on an older generation than the one current in 
   assert.match(measured.staleReads[0]!, /railway_run in 0a1b2c3d answered at generation 2 while 3 was current/);
 });
 
-test("measure: an own-shell request to the sandbox's address while a build is pending is a stale read; after the barrier it is not", () => {
-  const pending = [tool("railway_edit", `${HOME} 3 (generation 2 is live; 3 is building).`), shell("curl -s https://api-abc.up.railway-develop.app/health")];
-  const first = measure(timed(pending), toCalls(trace(pending), pending, new Map([["0a1b2c3d", 2]])));
-  assert.equal(first.staleReads.length, 1);
-  assert.match(first.staleReads[0]!, /own shell while 0a1b2c3d generation 3 was building/);
-  const safe = [tool("railway_edit", `${HOME} 3 (generation 2 is live; 3 is building).`), tool("railway_check", `${HOME} 3 (live).\nWiring: all 9 checks passed`), shell("curl -s https://api-abc.up.railway-develop.app/health")];
-  assert.deepEqual(measure(timed(safe), toCalls(trace(safe), safe, new Map([["0a1b2c3d", 2]]))).staleReads, []);
+test("measure: an own-shell request while a build is pending is judged by what answered: stale only on an older X-Rlocal-Generation; with no header, not judged", () => {
+  const edit = tool("railway_edit", `${HOME} 3 (generation 2 is live; 3 is building).`);
+  const blind = [edit, shell("curl -s https://api-abc.up.railway-develop.app/health", '{"ok":true}')];
+  const first = measure(timed(blind), toCalls(trace(blind), blind, new Map([["0a1b2c3d", 2]])));
+  assert.deepEqual(first.staleReads, []);
+  assert.equal(first.readsNotJudged.length, 1);
+  assert.match(first.readsNotJudged[0]!, /while generation 3 was building, no X-Rlocal-Generation/);
+  const old = [edit, shell("curl -si https://api-abc.up.railway-develop.app/health", "HTTP/2 200\nx-rlocal-generation: 2\n\n{}")];
+  const stale = measure(timed(old), toCalls(trace(old), old, new Map([["0a1b2c3d", 2]])));
+  assert.equal(stale.staleReads.length, 1);
+  assert.match(stale.staleReads[0]!, /answered by generation 2 \(X-Rlocal-Generation\) after the agent was told of 3/);
+  const held = [edit, shell("curl -si https://api-abc.up.railway-develop.app/health", "HTTP/2 200\nX-Rlocal-Generation: 3\n\n{}")];
+  const fresh = measure(timed(held), toCalls(trace(held), held, new Map([["0a1b2c3d", 2]])));
+  assert.deepEqual([fresh.staleReads, fresh.readsNotJudged], [[], []]);
+  const safe = [edit, tool("railway_check", `${HOME} 3 (live).\nWiring: all 9 checks passed`), shell("curl -s https://api-abc.up.railway-develop.app/health")];
+  const after = measure(timed(safe), toCalls(trace(safe), safe, new Map([["0a1b2c3d", 2]])));
+  assert.deepEqual([after.staleReads, after.readsNotJudged], [[], []]);
 });
 
 test("measure: refused calls, a failed build, native tools and the wrong first move are counted", () => {

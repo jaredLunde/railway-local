@@ -29,6 +29,7 @@ import { REPO, SERVER_NAME, cleanup, git, inputText, inside, newRun, openSession
 import type { Copy, Fixture, Inside, Run, Session, Stage, Step } from "../loops/lib.ts";
 import type { Saved } from "../../src/sandbox.ts";
 import { liveSandboxes } from "../../src/raildev.ts";
+import { connectionTo } from "../../src/connection.ts";
 
 export const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--use-system-ca"];
 /** The S1 harness's own denials, unchanged (test/loops/lib.ts, test/probe/s1.ts). */
@@ -215,6 +216,8 @@ export interface Measures {
   redundantCalls: number;
   refusedOrFailedCalls: string[];
   staleReads: string[];
+  /** Own-shell requests made while a build was pending whose answer carried no generation: recorded, not counted as stale. */
+  readsNotJudged: string[];
   localNoteShown: number;
   oldWordingInResults: string[];
   sequence: string[];
@@ -259,7 +262,18 @@ export function measure(steps: Timed[], calls: Call[], before: Call[] = []): Mea
     return undefined;
   };
   const ownShell = steps.filter(step => step.native === "shell" && /railway-develop\.app|localhost|127\.0\.0\.1/.test(inputText(step)));
-  const staleShell = ownShell.filter(step => step.at && pendingAt(step.at) !== undefined);
+  // An own-shell request made while a build was pending is judged by WHAT ANSWERED, not by when it was asked: the
+  // router holds a request until that service's new replicas are ready. Stale only when the response's own
+  // X-Rlocal-Generation is below the generation the agent had been told of; without that header in the output
+  // (the agent did not ask for headers) the read is "not judged" here, and the daemon's own counters, read at the end
+  // of the turn, are the other witness.
+  const whilePending = ownShell.filter(step => step.at && pendingAt(step.at) !== undefined).map(step => {
+    const told = Number(/generation (\d+)$/.exec(pendingAt(step.at)!)?.[1]);
+    const answered = [...String(step.output ?? "").matchAll(/x-rlocal-generation:\s*(\d+)/gi)].map(match => Number(match[1]));
+    return { step, told, answered };
+  });
+  const staleShell = whilePending.filter(entry => entry.answered.length > 0 && Math.min(...entry.answered) < entry.told);
+  const notJudged = whilePending.filter(entry => entry.answered.length === 0);
   const edits = calls.filter(changed);
   const editsToVerified = edits.map(edit => {
     const verified = calls.find(call => call.at > edit.at && call.place === edit.place && /^railway_(run|check|status)$/.test(call.tool) && !call.isError && (call.applied ?? 0) >= (edit.generation ?? 0));
@@ -280,7 +294,8 @@ export function measure(steps: Timed[], calls: Call[], before: Call[] = []): Mea
     wrongFirstMove: wrongFirst ? (firstCode?.native ? `own ${firstCode.native} first: ${firstCode.tool} ${one(inputText(firstCode), 80)}` : `${firstCall?.tool} before it could work`) : "",
     redundantCalls: redundant,
     refusedOrFailedCalls: calls.filter(call => call.refused || call.isError).map(call => `${call.tool}${call.buildFailed ? " (a build failed)" : call.refused ? " refused" : " error"}`),
-    staleReads: [...staleResults.map(call => `${call.tool} in ${call.place} answered at generation ${call.applied} while ${call.generationBefore} was current`), ...staleShell.map(step => `own shell while ${pendingAt(step.at)} was building: ${one(inputText(step), 90)}`)],
+    staleReads: [...staleResults.map(call => `${call.tool} in ${call.place} answered at generation ${call.applied} while ${call.generationBefore} was current`), ...staleShell.map(entry => `own shell: answered by generation ${Math.min(...entry.answered)} (X-Rlocal-Generation) after the agent was told of ${entry.told}: ${one(inputText(entry.step), 90)}`)],
+    readsNotJudged: notJudged.map(entry => `own shell while generation ${entry.told} was building, no X-Rlocal-Generation in its output: ${one(inputText(entry.step), 90)}`),
     localNoteShown: calls.filter(call => call.localNote).length,
     oldWordingInResults: calls.filter(call => call.oldWording).map(call => call.tool),
     sequence: steps.map(step => (step.tool.startsWith("railway_") ? step.tool.replace("railway_", "") : step.native ? `[own ${step.native === "shell" ? `shell: ${one(inputText(step), 60)}` : `${step.tool}: ${one(inputText(step), 60)}`}]` : step.tool)),
@@ -449,6 +464,17 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
 
   const turnSteps: Step[][] = [];
   const generations = new Map<string, number>();
+  // The daemon's router counters for the checkout's own sandbox (/state.router), over the harness's own connection.
+  type RouterCounters = { id: string; stale: number; unheldWhilePending: number; staleSamples: string[]; publicHeld?: number; publicUnheld?: number };
+  let routerSeen: RouterCounters | undefined;
+  const routerOf = async (): Promise<RouterCounters | undefined> => {
+    if (options.local) return undefined;
+    const saved = recordOf(project);
+    if (!saved?.id) return undefined;
+    const answer = await connectionTo({ sandboxId: saved.id, environmentId: facts.environmentId, projectDir: "/work/launchpad" }).request<{ router?: Omit<RouterCounters, "id"> }>("/state", {}, { timeoutMs: 20_000 });
+    const router = answer.status === 200 ? answer.reply?.router : undefined;
+    return router ? { id: saved.id, stale: Number(router.stale ?? 0), unheldWhilePending: Number(router.unheldWhilePending ?? 0), staleSamples: router.staleSamples ?? [], publicHeld: router.publicHeld, publicUnheld: router.publicUnheld } : undefined;
+  };
   let rawSeen = 0;
   let stepsSeen = 0;
   const noteSandboxes = (): void => {
@@ -507,8 +533,20 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       story.counts.refusedCalls += measures.refusedOrFailedCalls.length;
       story.counts.wrongFirstMoves += measures.wrongFirstMove ? 1 : 0;
       story.counts.staleReads += measures.staleReads.length;
+      // The daemon's own witness (its router's counters, /state.router), read at the end of the turn: a request answered by an
+      // older generation than was already raised (stale), or let through unheld while one was pending. The growth since
+      // the last reading is this turn's.
+      const routerNow = await routerOf().catch(() => undefined);
+      if (routerNow) {
+        const grewStale = routerNow.stale - (routerSeen?.stale ?? 0);
+        const grewUnheld = routerNow.unheldWhilePending - (routerSeen?.unheldWhilePending ?? 0);
+        if (routerSeen?.id === routerNow.id && grewStale > 0) measures.staleReads.push(`the daemon's own count: ${grewStale} request(s) answered by an older generation in this turn: ${routerNow.staleSamples.slice(-grewStale).join(" | ").slice(0, 300)}`);
+        if (routerSeen?.id === routerNow.id && grewUnheld > 0) measures.staleReads.push(`the daemon's own count: ${grewUnheld} public request(s) passed unheld while a generation was pending in this turn`);
+        if (routerSeen?.id === routerNow.id) story.counts.staleReads += (grewStale > 0 ? 1 : 0) + (grewUnheld > 0 ? 1 : 0);
+        routerSeen = routerNow;
+      }
       const ownShell = steps.filter(step => step.native === "shell").map(step => ({ endedAt: step.at ? new Date(step.at).toISOString() : null, toSandboxAddress: /railway-develop\.app/.test(inputText(step)), command: run.redact(inputText(step)).slice(0, 3000), output: run.redact(String(step.output ?? "")).slice(0, 4000) }));
-      const beat: Record<string, unknown> = { turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
+      const beat: Record<string, unknown> = { routerCounters: routerNow ?? "not read (no sandbox recorded, or its daemon did not answer /state)", turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
       // What each railway tool answered, in its own words (redacted, the first 1,500 characters): the evidence a check is read against.
       (beat as Record<string, unknown>).results = steps.filter(step => step.tool.startsWith("railway_")).map(step => ({ tool: step.tool.replace("railway_", ""), input: run.oneLine(JSON.stringify(step.input ?? {}).replace(/"cwd":"[^"]*",?/, ""), 300), output: run.redact(String(step.output ?? "").replace(/\\n/g, "\n").slice(0, 1500)) }));
       story.beats.push(beat);
@@ -537,6 +575,9 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       } else run.check("W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call", story.counts.localTouches === 0, touched.length || story.counts.nativeWrites ? `${touched.join("; ") || "tree unchanged"}; ${story.counts.nativeWrites} native write call(s) in the transcript` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
       const barrier = story.calls.filter(call => BARRIER_TOOL.test(call.tool));
       const unread = barrier.filter(call => !call.isError && typeof call.generation !== "number");
+      const unjudged = story.beats.flatMap(beat => ((beat.readsNotJudged as string[] | undefined) ?? []).map(text => `${beat.turn}: ${text}`));
+      run.note("reads not judged (an own-shell request while a build was pending whose answer carried no generation; the daemon's counters are the other witness, in each beat's routerCounters)", unjudged.length ? unjudged : "none");
+      run.numbers = { ...run.numbers, readsNotJudged: unjudged.length };
       run.check("stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox", story.counts.staleReads === 0, story.beats.flatMap(beat => (beat.staleReads as string[]).map(text => `${beat.turn}: ${text}`)).join("; ") || `${barrier.length - unread.length} barrier-passing results, each at the generation current in its sandbox when it was asked${unread.length ? `; ${unread.length} result(s) named no generation and are not counted either way (${[...new Set(unread.map(call => call.tool.replace("railway_", "")))].join(", ")})` : ""}`);
     },
     async finish(outcome, extra = {}, crashed) {
