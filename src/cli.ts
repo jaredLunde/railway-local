@@ -1072,7 +1072,7 @@ async function serve(flags: Flags): Promise<void> {
       if (core.lock !== "open" || busy !== 0) return false;
       const said = await guarded();
       return said === true ? core.lock === "open" && busy === 0 : said;
-    });
+    }, { heldFile: join(stateDir, "workspace", "not-started.json"), owner: process.env.RAILWAY_SANDBOX_ID ?? "" });
     restarts = supervisor;
     void supervisor.reconcile();
     process.once("exit", () => supervisor.close());

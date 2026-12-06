@@ -1194,6 +1194,81 @@ test("W6 (y2): the daemon starts no carried container in a boot whose guard it h
   }
 });
 
+test("what the guard held is finished by somebody (found live: a container held while the guard could not be installed stayed down under a later daemon whose guard could, and /state said nothing): the supervisor asks again and starts it; a successor daemon takes it as due whatever its exit code; a hold by the lock is the lock's to finish", async () => {
+  const { RestartSupervisor } = await import("../src/docker.ts");
+  const { guardGate } = await import("../src/isolation.ts");
+  type Event = { action: string; id: string; exitCode?: number; at?: number; service: string };
+  const queue: Event[] = [];
+  const events = { wait: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, Math.min(ms, 15))), drain: () => queue.splice(0) as never, close: () => undefined };
+  const starts: string[] = [];
+  // The process of api-1 was killed (137, nobody asked Docker to): by its policy it runs.
+  const run = async (args: string[]) => {
+    if (args[0] === "ps") return { status: 0, stdout: "aaa|launchpad-api-1|on-failure|Exited (137) 1 minute ago\nbbb|launchpad-api-2|on-failure|Exited (137) 3 minutes ago\n", stderr: "" };
+    if (args[0] === "inspect") return { status: 0, stdout: "on-failure|/launchpad-api-1\n", stderr: "" };
+    if (args[0] === "start") starts.push(args.at(-1)!);
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  const heldFile = join(scratchDir("rlocal-state-"), "workspace", "not-started.json");
+  let nft = false;
+  const gateOf = () => guardGate(async () => {
+    if (!nft) throw new Error("the guard could not be installed (Operation not permitted)");
+    return { state: "on", attached: [], detail: "" };
+  });
+  // (1) The same daemon: held, said, asked again by itself, started when the guard can be verified.
+  const first = new RestartSupervisor("launchpad", gateOf(), { run, events, heldFile, owner: "sbx-1", retryMs: 40 });
+  try {
+    queue.push({ action: "die", id: "aaa", exitCode: 137, service: "api" });
+    for (let tries = 0; first.notStarted().length === 0 && tries < 400; tries += 1) await sleep(10);
+    assert.deepEqual(first.notStarted().map(row => row.container), ["launchpad-api-1"]);
+    assert.match(first.notStarted()[0]!.why, /guard has not been verified in this boot/);
+    assert.deepEqual(JSON.parse(readFileSync(heldFile, "utf8")), { owner: "sbx-1", held: ["launchpad-api-1"] });
+    await sleep(120);
+    assert.deepEqual(starts, [], "still refused: asked again, nothing started");
+    nft = true;
+    for (let tries = 0; starts.length === 0 && tries < 200; tries += 1) await sleep(10);
+    assert.deepEqual(starts, ["aaa"]);
+    assert.deepEqual([first.notStarted(), existsSync(heldFile)], [[], false]);
+    assert.match(first.log.at(-1)!.why, /held until this machine's guard was verified/);
+  } finally {
+    first.close();
+  }
+  // (2) Across daemons: held by one that goes; its successor's reconcile starts it though it exited 137 (which,
+  // unseen, reads as "stopped on purpose"), and not api-2, which nobody owed a start.
+  await sleep(40);
+  nft = false;
+  starts.length = 0;
+  const second = new RestartSupervisor("launchpad", gateOf(), { run, events, heldFile, owner: "sbx-1", retryMs: 60_000 });
+  queue.push({ action: "die", id: "aaa", exitCode: 137, service: "api" });
+  for (let tries = 0; !existsSync(heldFile) && tries < 400; tries += 1) await sleep(10);
+  second.close();
+  assert.ok(existsSync(heldFile));
+  nft = true;
+  const third = new RestartSupervisor("launchpad", gateOf(), { run, events: { ...events, drain: () => [] as never }, heldFile, owner: "sbx-1" });
+  try {
+    assert.deepEqual(await third.reconcile(), ["launchpad-api-1"]);
+    assert.deepEqual([starts, existsSync(heldFile)], [["aaa"], false]);
+  } finally {
+    third.close();
+  }
+  // Another machine's record (a copy of the disk) owes nothing here.
+  mkdirSync(dirname(heldFile), { recursive: true });
+  writeFileSync(heldFile, JSON.stringify({ owner: "sbx-1", held: ["launchpad-api-1"] }));
+  starts.length = 0;
+  const copy = new RestartSupervisor("launchpad", gateOf(), { run, events: { ...events, drain: () => [] as never }, heldFile, owner: "sbx-2" });
+  assert.deepEqual([await copy.reconcile(), starts], [[], []]);
+  copy.close();
+  // (3) Held by the lock (sealed, preparing): not owed by the supervisor; the unseal or the ready procedure starts the services.
+  const sealed = new RestartSupervisor("launchpad", () => false, { run, events, heldFile: join(scratchDir("rlocal-state-"), "not-started.json"), owner: "sbx-1", retryMs: 30 });
+  try {
+    queue.push({ action: "die", id: "aaa", exitCode: 255, service: "api" });
+    for (let tries = 0; sealed.notStarted().length === 0 && tries < 400; tries += 1) await sleep(10);
+    assert.match(sealed.notStarted()[0]!.why, /not open/);
+    assert.deepEqual(await sealed.retry(), []);
+  } finally {
+    sealed.close();
+  }
+});
+
 test("the restart code holds no synchronous Docker call (src/docker.ts): a die event cannot stop the daemon answering", () => {
   const source = readFileSync(new URL("../src/docker.ts", import.meta.url), "utf8");
   const from = source.indexOf("export class WaveRetries");

@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { dirname } from "node:path";
 
 export interface Container {
   id: string;
@@ -562,6 +564,66 @@ export class RestartSupervisor {
     return this.held.slice();
   }
   private readonly held: Array<{ at: number; container: string; why: string }> = [];
+  /**
+   * Held by something other than the lock (the guard not verified): container name -> id. Nobody else finishes
+   * these (an unseal starts what a seal held; nothing starts what the guard held), so this supervisor asks again
+   * every `retryMs` and starts them when it may, and keeps them in `heldFile` for the daemon after this one, whose
+   * `reconcile` takes them as due whatever their exit code says. (Found live: a container held while the guard
+   * could not be installed stayed down under a later daemon whose guard could, and /state said nothing.)
+   */
+  private readonly owed = new Map<string, string>();
+  private retryTimer: NodeJS.Timeout | undefined;
+  private readonly heldFile: string | undefined;
+  private readonly owner: string;
+  private readonly retryMs: number;
+  private keep(): void {
+    if (!this.heldFile) return;
+    try {
+      if (this.owed.size === 0) return void rmSync(this.heldFile, { force: true });
+      mkdirSync(dirname(this.heldFile), { recursive: true });
+      writeFileSync(this.heldFile, `${JSON.stringify({ owner: this.owner, held: [...this.owed.keys()] })}\n`);
+    } catch {}
+  }
+  /** The names an earlier daemon of this same machine held and never started. */
+  private kept(): Set<string> {
+    if (!this.heldFile) return new Set();
+    try {
+      const read = JSON.parse(readFileSync(this.heldFile, "utf8")) as { owner?: string; held?: string[] };
+      return new Set(read.owner === this.owner && Array.isArray(read.held) ? read.held.map(String) : []);
+    } catch {
+      return new Set();
+    }
+  }
+  private owe(container: string, id: string): void {
+    this.owed.set(container, id);
+    this.keep();
+    if (this.retryTimer || this.closed) return;
+    this.retryTimer = setInterval(() => void this.retry(), this.retryMs);
+    this.retryTimer.unref();
+  }
+  /** Asks again for what the guard held: started when it may be, left (and said) while it may not. */
+  async retry(): Promise<string[]> {
+    if (this.owed.size === 0 || this.closed) {
+      clearInterval(this.retryTimer);
+      this.retryTimer = undefined;
+      return [];
+    }
+    const refused = await this.refusal();
+    if (this.closed) return [];
+    if (refused) {
+      // The reason as it is now; a lock that is not open is the lock's to finish, and the container stays owed.
+      if (refused !== NOT_OPEN) for (const name of this.owed.keys()) this.hold(name, refused);
+      return [];
+    }
+    const started: string[] = [];
+    for (const [name, id] of [...this.owed]) {
+      const ran = await this.run(["start", id]);
+      this.log.push({ at: Date.now(), container: name, did: ran.status === 0 ? "restarted" : "left", why: ran.status === 0 ? "it was held until this machine's guard was verified, and its policy says it runs" : "it is gone" });
+      if (ran.status === 0) started.push(name);
+      this.started(name);
+    }
+    return started;
+  }
   private hold(container: string, why: string): void {
     const at = Date.now();
     this.log.push({ at, container, did: "left", why });
@@ -575,13 +637,17 @@ export class RestartSupervisor {
   private started(container: string): void {
     const index = this.held.findIndex(row => row.container === container);
     if (index >= 0) this.held.splice(index, 1);
+    if (this.owed.delete(container)) this.keep();
   }
 
   private readonly project: string;
   private readonly allowed: MayStart;
   private readonly run: DockerRun;
 
-  constructor(project: string, allowed: MayStart = () => true, deps: { run?: DockerRun; events?: Pick<ContainerEvents, "wait" | "drain" | "close"> } = {}) {
+  constructor(project: string, allowed: MayStart = () => true, deps: { run?: DockerRun; events?: Pick<ContainerEvents, "wait" | "drain" | "close">; heldFile?: string; owner?: string; retryMs?: number } = {}) {
+    this.heldFile = deps.heldFile;
+    this.owner = deps.owner ?? "";
+    this.retryMs = deps.retryMs ?? 30_000;
     this.project = project;
     this.allowed = allowed;
     this.run = deps.run ?? docker;
@@ -609,6 +675,7 @@ export class RestartSupervisor {
   private async loop(): Promise<void> {
     while (!this.closed) {
       await this.events.wait(5000);
+      if (this.closed) break;
       for (const event of this.events.drain()) {
         if (event.action === "kill" || event.action === "stop") this.asked.set(event.id, event.at || Date.now());
         else if (event.action === "start") this.startedAt.set(event.id, Date.now());
@@ -632,7 +699,11 @@ export class RestartSupervisor {
         if (this.closed) return;
         const refused = await this.refusal();
         if (this.closed) return;
-        if (refused) return void this.hold(labelled.name, refused);
+        if (refused) {
+          this.hold(labelled.name, refused);
+          if (refused !== NOT_OPEN) this.owe(labelled.name, id);
+          return;
+        }
         this.restarts.set(id, (this.restarts.get(id) ?? 0) + 1);
         const started = await this.run(["start", id]);
         this.log.push({ at: Date.now(), container: labelled.name, did: started.status === 0 ? "restarted" : "left", why: started.status === 0 ? decision.why : "it is gone" });
@@ -651,16 +722,21 @@ export class RestartSupervisor {
   async reconcile(): Promise<string[]> {
     const listed = await this.run(["ps", "-a", "--filter", `label=com.docker.compose.project=${this.project}`, "--filter", "status=exited", "--format", `{{.ID}}|{{.Names}}|{{.Label "${RESTART_LABEL}"}}|{{.Status}}`]);
     const due: Array<{ id: string; name: string }> = [];
+    const kept = this.kept();
     for (const line of (listed.stdout ?? "").split("\n").filter(Boolean)) {
       const [id = "", name = "", policy = "", status = ""] = line.split("|");
       const code = Number(/Exited \((\d+)\)/.exec(status)?.[1] ?? 0);
       // Nobody saw why it stopped. `always` runs; `on-failure` runs if it failed (a container stopped on purpose exits 0 or by signal, 137/143, which a service's own crash does not usually produce).
-      if (policy === "always" || (/^on-failure/.test(policy) && code !== 0 && code !== 137 && code !== 143)) due.push({ id, name });
+      // Or the daemon before this one saw it die, owed it a start by its policy, and was kept from it by the guard.
+      if (policy === "always" || (/^on-failure/.test(policy) && code !== 0 && code !== 137 && code !== 143) || (policy && kept.has(name))) due.push({ id, name });
     }
-    if (due.length === 0) return [];
+    if (due.length === 0) return void this.keep() ?? [];
     const refused = await this.refusal();
     if (refused) {
-      for (const { name } of due) this.hold(name, refused);
+      for (const { id, name } of due) {
+        this.hold(name, refused);
+        if (refused !== NOT_OPEN && kept.has(name)) this.owe(name, id);
+      }
       return [];
     }
     const started: string[] = [];
@@ -672,11 +748,14 @@ export class RestartSupervisor {
         this.log.push({ at: Date.now(), container: name, did: "restarted", why: "it was down when the daemon started, and its policy says it runs" });
       }
     }
+    // What the daemon before this one owed is settled by this pass: the record is this supervisor's own from here.
+    this.keep();
     return started;
   }
 
   close(): void {
     this.closed = true;
+    clearInterval(this.retryTimer);
     for (const timer of this.timers) clearTimeout(timer);
     this.events.close();
   }
