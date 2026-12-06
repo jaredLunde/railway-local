@@ -1776,5 +1776,6 @@ agents ran untimed legs in other slots through it. Evidence: the scratchpad's `e
   warning counts 0, about 121,300 inodes walked without a word, no EXT4 line beyond the two that stand at every
   boot, Docker listing 7 containers, in every copy); the daemon's `seal-quiet` switch off in the base.
 - One check failed (68 of 69): after `again2`, fork r's api did not answer at its public address from this machine
-  (`/health`: 000; the other three 200). The fork had ended ready and its mark was clean. Not looked into.
+  (`/health`: 000; the other three 200). The fork had ended ready and its mark was clean. Unexplained, and not chased: the evidence is kept
+  (`evidence/run-34-P`: the fork's own evidence file, the pass's marks, the report).
 
