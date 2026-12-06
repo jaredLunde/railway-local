@@ -94,7 +94,8 @@ function shipCopyNow(facts: Fixture): string {
   }
 }
 
-if (import.meta.main) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (import.meta.main && !process.env.NODE_TEST_CONTEXT) {
   const outcome: Record<string, unknown> = {};
   let story: Story | undefined;
   let crashed: string | undefined;

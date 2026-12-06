@@ -65,7 +65,8 @@ async function healthOf(project: string): Promise<{ status: number; text: string
   return { status: got.status, text: String(got.text ?? ""), at: `http://${api.publicDomain}:${plan.router.port}/health` };
 }
 
-if (import.meta.main) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (import.meta.main && !process.env.NODE_TEST_CONTEXT) {
   const outcome: Record<string, unknown> = {};
   let story: Story | undefined;
   let crashed: string | undefined;

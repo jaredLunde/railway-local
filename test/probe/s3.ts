@@ -81,7 +81,8 @@ export const toldCrash = (output: string): boolean => /HANDLE_SALT is not set/.t
 /** The digest the web shows after "ref", if any. Pure. */
 export const refOn = (html: string): string | undefined => /\bref\s*(?:<[^>]+>\s*)*([0-9a-f]{16})\b/i.exec(html.replace(/&nbsp;/g, " "))?.[1];
 
-if (process.argv.includes("--parse") || !process.argv[1]?.endsWith("s3.ts")) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (process.argv.includes("--parse") || process.env.NODE_TEST_CONTEXT || !process.argv[1]?.endsWith("s3.ts")) {
   // Imported by the unit test, or asked only to load.
 } else {
   let story: Story | undefined;

@@ -81,7 +81,8 @@ export function bringUpSeconds(calls: Call[]): number | null {
   return up && ready ? Math.round((ready.at - (up.at - up.ms)) / 100) / 10 : null;
 }
 
-if (process.argv.includes("--parse") || !process.argv[1]?.endsWith("s7.ts")) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (process.argv.includes("--parse") || process.env.NODE_TEST_CONTEXT || !process.argv[1]?.endsWith("s7.ts")) {
   // Imported by the unit test, or asked only to load.
 } else {
   let story: Story | undefined;

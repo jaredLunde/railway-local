@@ -22,6 +22,8 @@
 // directory), PROBE_LOCAL (the local copy of the project the host sits in, if any; its changes are
 // what the note reports), PROBE_TRACE (a JSONL file: one line per tool call and per helper event),
 // PROBE_WORDING (the round of wording: 1, 2 or 3; test/probe/wording.ts).
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";

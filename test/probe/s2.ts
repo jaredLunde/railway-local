@@ -57,7 +57,8 @@ export function pendingResult(output: string, name: string): { ok: boolean; erro
 }
 export const KEPT_SQL = `select (select count(*) || '|' || md5(string_agg(id || ':' || handle, ',' order by id)) from users where id <= 5000) || '|' || (select count(*) from posts where id <= 200000)`;
 
-if (process.argv.includes("--parse") || !process.argv[1]?.endsWith("s2.ts")) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (process.argv.includes("--parse") || process.env.NODE_TEST_CONTEXT || !process.argv[1]?.endsWith("s2.ts")) {
   // Imported by the unit test, or asked only to load.
 } else {
   let story: Story | undefined;

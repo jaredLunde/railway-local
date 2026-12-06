@@ -1,6 +1,8 @@
 // Reproduction of what S8 found, with no model and no T3: a no-IaC checkout linked to the fixture, the local target, the
 // product server in workspace mode. up, check, one railway_edit, check again. Stops the slice and deletes its volumes.
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types --use-system-ca test/probe/s8-repro.ts
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";

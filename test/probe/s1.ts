@@ -24,6 +24,8 @@
 // stale reads (results that reflected code older than the latest edit: the helper's generations
 // make that checkable), wrong first moves, redundant calls. The story's outcome is checked from
 // outside: SQL on the fork, HTTPS from this Mac, production's own counts and checksums.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";

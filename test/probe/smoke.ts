@@ -5,6 +5,8 @@
 //   test/probe/locked.sh slot "probe smoke" node --experimental-strip-types --use-system-ca test/probe/smoke.ts
 //
 // Destroys, by id, only the sandbox it created.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";

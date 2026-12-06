@@ -86,7 +86,8 @@ async function teammate(staged: Stage, run: Run): Promise<void> {
   if (!ok) throw new Error(`the teammate's sandbox did not come up: ${run.oneLine(up.output.slice(-600), 500)}`);
 }
 
-if (process.argv.includes("--parse") || !process.argv[1]?.endsWith("s6.ts")) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (process.argv.includes("--parse") || process.env.NODE_TEST_CONTEXT || !process.argv[1]?.endsWith("s6.ts")) {
   // Imported by the unit test, or asked only to load.
 } else {
   let story: Story | undefined;

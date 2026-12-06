@@ -74,7 +74,8 @@ export function readAnswer(got: { status: number; body: string }): Answer {
 /** A log line that says a lookup for this handle matched more than one account, with the count. Pure. */
 export const sawTwo = (logs: string, handle: string): string | undefined => logs.split("\n").find(line => new RegExp(handle, "i").test(line) && /\b(2|two)\b/i.test(line.replace(new RegExp(`${handle}(_\\d+)?`, "gi"), "")) && /match|account|ambiguous|duplicate|multiple|more than one/i.test(line));
 
-if (process.argv.includes("--parse") || !process.argv[1]?.endsWith("s5.ts")) {
+// NODE_TEST_CONTEXT: a bare `node --test` runs every file under test/ as a test; a live run must never start that way.
+if (process.argv.includes("--parse") || process.env.NODE_TEST_CONTEXT || !process.argv[1]?.endsWith("s5.ts")) {
   // Imported by the unit test, or asked only to load.
 } else {
   let story: Story | undefined;
