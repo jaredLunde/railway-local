@@ -1,6 +1,18 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v5, proposed 2026-12-05. Replaces v4. v5 answers the two majors and seven minors of the
+Status: v6, proposed 2026-12-05. Replaces v5.
+
+**What changed in v6.** No mechanism changed and nothing that is built changed. v6 says where each
+piece would live in production, which v5 did not: "rlocal" and its client on the user's machine are
+a prototype's stand-ins, not product pieces, and nothing named rlocal would be installed on anyone's
+machine. Section 16 is new: how Railway's MCP ships today, one table of prototype against production
+home, and what each tool and duty needs on the user's machine. The words "stand-in for" now appear
+where the design names the client (Words, 3.1, 3.2, 6.1, 6.3, 6.5, 9.2). The relay of 6.3 stays the
+one route built, for the reason 6.3 already gave: it is the only one that can be run on raildev.
+Decision recorded in `docs/decisions.md` (2026-12-05, client-on-users-machine). v6 has not been
+reviewed; the verdict at the bottom is on v5.
+
+v5 answers the two majors and seven minors of the
 re-review of v4 (`docs/design/workspace-review.md`, "Re-review of v4"; "Responses to the re-review
 of v4" there says where each is resolved), follows directives 7c, 7d and 7e, and folds in the T3 remote-environment spike (`docs/design/t3-remote-spike.md`) and
 what was built since v2 (the apply server, commit `1b7ab54`; the public feed fix, commit
@@ -34,6 +46,16 @@ mark is a proposal.
 - `[reported]`: told to the writer by another agent; checked by nobody the writer knows of.
 - `[unverified]`: nobody has run or read it. A decision that depends on it is written as a rule.
 
+Section 16 was written for v6 by a different writer and uses three marks of its own, so that its
+facts are not mistaken for the earlier writer's:
+
+- `[code-6]`: read first-hand on 2026-12-05 by the writer of v6, at the file and lines named:
+  `~/Code/monorepo` at `343d3765cc` (branch `jared/road-to-glory`), or this repository's `mcp/` and
+  `src/` as they stood in the working tree that day. Nothing was run.
+- `[doc-6]`: read by the writer of v6 in a comment or a document that describes code the writer did
+  not read (the Railway CLI's source is not in the monorepo). A lead, not a reading of the code.
+- `[unknown]`: the writer of v6 looked and could not establish it.
+
 Words:
 
 - **Workspace**: the git repository the work happens in: `/work/<project>` on a sandbox's disk, or
@@ -51,7 +73,10 @@ Words:
   workspace tools.
 - **Workspace tools**: read, write, edit, search, list, run. **They are how any agent reaches any
   sandbox it is not running in**, wherever the agent runs.
-- **Client**: rlocal's code that talks to Backboard and to sandboxes, on the user's machine.
+- **Client**: rlocal's code that talks to Backboard and to sandboxes, on the user's machine. **It
+  is a stand-in for** two things that exist and one that does not: Railway's hosted MCP server and
+  the Railway CLI (through door B), and a sandbox that reaches Backboard, its forks and the user's
+  git remote by itself (through door A). Section 16 says which duty goes where.
 
 ## 1. What is known
 
@@ -207,7 +232,10 @@ Read in the code `[code]` unless marked:
 ### 3.1 Code in
 
 **Seed (once, at create).** The client makes a git bundle on the user's machine and sends it in.
-This needs no setup in the sandbox: no clone URL, no sign-in for git.
+This needs no setup in the sandbox: no clone URL, no sign-in for git. The bundle from the checkout
+is a **stand-in for** a `git clone` in the sandbox at create, which needs nothing on the user's
+machine when the start commit is on the remote; uncommitted and unpushed work is the part that
+still needs the user's machine (section 16).
 
 1. Source: the user's checkout when the work starts from one; otherwise a bare clone the client
    makes under the rlocal home (`~/.rlocal/repos/<sandbox-id>.git`) with the user's own git.
@@ -305,7 +333,10 @@ say how to look at it (`git worktree add`, `git diff main...<ref>`). Shipping is
 
 **Who exports.** The **attached client**: one loop of client code on the user's machine (connect,
 export on notification, relay for the tools of 6.3, ship). Through door B it runs inside the MCP
-server. Through door A it is the process that holds the door open (6.1). **One exporter per
+server. Through door A it is the process that holds the door open (6.1). As an exporter it is a
+**stand-in for** a `git push` from the sandbox to the user's remote, which needs no process on the
+user's machine; the fetch into the user's local repository is what is built, because it runs on
+raildev with no git host and no sign-in (section 16, "Export"). **One exporter per
 target:** when two clients on one machine are attached to the same sandbox (a door-B MCP server and
 a door-A process), the first to take a lock file in the target's git directory
 (`rlocal-export.lock`, naming its process) is the exporter and the one that answers relayed
@@ -624,7 +655,12 @@ captures and evicts none.
    T3's own launch script (cold 43 s, warm 9 to 14 s `[measured-S]`).
 3. **Holds the door open**: one process on the user's machine holds the port forward and is the
    attached client (export, relay, ship). When it exits the door's UI disconnects; the sandbox,
-   its work, and an agent turn in flight are untouched (4.6).
+   its work, and an agent turn in flight are untouched (4.6). This process is a **stand-in for**
+   three things the platform does not do today: a sandbox reaching Backboard and its own forks by
+   itself (the relay), a sandbox pushing work to the user's repository by itself (export), and an
+   address at which the host's window reaches the host's server in the sandbox (the forward).
+   Section 16 gives each its production home. The forward is designed and not built: no code in
+   `src/` or `mcp/` holds one (the header of `mcp/open.ts` says so `[code-6]`).
 4. **Adds the environment to the host.** T3 has no command for adding an SSH environment
    `[measured-S]`. The route that needs no typing: create a pairing in the sandbox and open the
    `t3code://pair` link for the forwarded server, so the desktop app adds it with at most one
@@ -679,7 +715,9 @@ holds is the attached client's work in hand.
 An agent whose home is the base sandbox is outside every fork. It reaches them with the same six
 tools. Every request from inside that concerns Backboard or another sandbox is **relayed through
 the attached client** on the user's machine, over the stream that client already holds to this
-sandbox's daemon.
+sandbox's daemon. The relay is a **stand-in for** the sandbox's MCP server dialling Railway's
+hosted MCP server itself, which is how a cloud agent's machine reaches the platform today
+(section 16.1). It is still the one route built.
 
 ```
 agent in base sandbox -> MCP server (in the VM) -> local daemon -> held stream -> attached client
@@ -691,8 +729,8 @@ agent in base sandbox -> MCP server (in the VM) -> local daemon -> held stream -
 fairly: it needs no second Railway login inside the sandbox (seamless, item 8); it works on
 raildev, where the gateway's address resolves to the developer's own machine and a VM cannot reach
 it `[measured-S]`, so a direct route would fail there by topology whatever production would show;
-and export and ship need the client anyway. A direct route (sandbox to gateway to fork) is not
-built. Cost of the relay: two messages per tool call on a fork, about twice the user's round trip,
+and export and ship need the client anyway (in the prototype: section 16 says what they would need
+in production). A direct route (sandbox to gateway to fork) is not built. Cost of the relay: two messages per tool call on a fork, about twice the user's round trip,
 with independent calls pipelined (unmeasured).
 
 **With no client attached, in one place:**
@@ -734,7 +772,9 @@ reply; the MCP server starting inside the sandbox image; the host's agent seeing
 
 `railway_ship` runs on the attached client, on the user's machine, with the user's own git and the
 user's own login to their hosting site. From door B it is called directly; from door A it is
-relayed (6.3). The agent calls it when the user says "ship it".
+relayed (6.3). The agent calls it when the user says "ship it". Running it there is a **stand-in
+for** a push from the sandbox and a pull request opened through the hosting site's API, neither of
+which needs the user's machine (section 16, "Ship"); what ship means, below, is the same in both.
 
 1. It takes the verified commit of the named sandbox (the commit, tree and base that the last
    green `railway_check` recorded) and makes sure it is exported.
@@ -1130,6 +1170,10 @@ Not added: any session, batch or file API. Removed: the uncommitted `sandboxExec
 
 ### 9.2 rlocal client (`src/`, user's machine)
 
+Everything in this layer is a **stand-in for** something else: Railway's hosted MCP server, the
+Railway CLI, or a capability the sandbox does not have yet. Section 16 has the table. It is built
+as listed here regardless, because this is what can be run on raildev.
+
 Added: the SDK-based connection and held stream; the attached-client loop (export under the
 target's lock, the relay, starting `rlocal-alive`, `ship`); seed and import by bundle with submodules and LFS; refs without a
 remote; verified destroy with `discard`; resume; names through Backboard; `open` (door A: prepare,
@@ -1349,6 +1393,150 @@ For door A, before step 10 starts:
 15. What the host shows when its environment vanishes, when the laptop wakes after a sleep, and
     when a sandbox resumed from a capture comes back (same environment or a new one); what T3 does
     on the transient SSH key failure the spike saw.
+
+## 16. Prototype and production home
+
+What is built and run in this repository is a prototype. Two of its pieces would not exist in a
+product: the local MCP server (`mcp/server.ts`, a stdio process the host starts) and the rlocal
+client (`src/`), both on the user's machine. This section says what each piece of the prototype is,
+where it would live in production, what it stands in for, and what would have to exist that does
+not. It changes nothing that is built. Marks are those listed under "How to read it"; a statement
+here with no mark is a proposal.
+
+**How the prototype gets onto a machine.** It does not, in any way a user could repeat: it is a
+checkout of this repository, the host is pointed at `node mcp/server.ts` by path (`package.json`,
+script `mcp`), `bin/rlocal` is run from the checkout, and the token is a developer's from
+`raildev token` (the header of `src/raildev.ts`) `[code-6]`. There is no installer and v5 named
+none. In production nothing named rlocal is installed. What is on a user's machine is what Railway
+already puts there: nothing at all (a hosted MCP server added by URL), or the Railway CLI.
+
+### 16.1 How Railway's MCP ships today
+
+Paths are in `~/Code/monorepo`. All `[code-6]` unless marked.
+
+- **The MCP server is hosted, and it is Backboard.** Its code is
+  `packages/backboard/src/handlers/http/routes/mcp/` (the endpoint in `index.ts`, the server
+  factory in `server.ts`, the tools in `tools/`). It answers at the root of `mcp.*` host names and
+  at `/mcp` (`routes/index.ts` lines 61 to 62; `mcp/tokenAudience.ts` `isMcpEndpointRequest`); the
+  production load balancer routes `mcp.railway.app` and `mcp.railway.com` to it
+  (`packages/backboard-proxy/deploy/terraform/production/load_balancer.tf` line 369).
+- **Sign-in is OAuth, with Backboard as the authorization server.** A request with no credential
+  gets a 401 that points at the protected-resource metadata, which names Backboard as the
+  authorization server; authorization code with S256, refresh, and the device grant are offered
+  (`mcp/index.ts` lines 107 to 180 and 750 to 800; `mcp/authorizationMetadata.ts`). Project tokens
+  are refused. `tools/list` is answered without a credential.
+- **Three callers reach the same tool registry**, each a "surface" (`mcp/tools/index.ts`,
+  `REGISTRY`): `http` (an editor or agent host, over OAuth), `ssh` (dev.new), and `agent` (a cloud
+  agent's machine, which presents its own machine token; `mcp/agentTokenAuth.ts`,
+  `mcp/index.ts` line 1003).
+- **How an agent is wired to it.** By URL: `claude mcp add railway --transport http
+  https://mcp.railway.com` (`packages/frontend/src/components/agents/agentData.tsx` line 270). Or
+  through the CLI: `railway setup agent` installs Railway's skills and configures a local MCP
+  server, `railway mcp`, a stdio process of the CLI; `railway setup agent --remote` configures the
+  hosted one instead (`packages/frontend/src/lib/agents-briefing.ts` lines 46, 94 and 125 to 127)
+  `[doc-6]`.
+- **A local stdio MCP exists, and it is the CLI's.** `railway mcp` runs on the user's machine.
+  Backboard's comments say it "now bridges to this surface by default" as `railway mcp proxy`,
+  sending the CLI's own login token, where it used to be an in-process server with 25 more tools
+  (`mcp/unknownTools.ts` lines 10 to 14; `mcp/tokenAudience.ts` lines 42 to 44;
+  `mcp/index.ts` lines 864 to 865) `[doc-6]`. The CLI's source is not in the monorepo and the
+  checkout at `~/Code/cli` is v4.5.6, which has no `mcp` command, so whether that process can
+  serve tools of its own beside the ones it bridges is `[unknown]`.
+- **The hosted server already offers the sandbox-as-tool pattern, for a cloud agent's machine.**
+  `start-local-agent-run`, `agent-bash`, `agent-read`, `agent-write`, `agent-edit` and
+  `finish-agent-run` are on the `http` surface behind a flag: "the client's own model does a cloud
+  agent's work", in the machine, through tools (`mcp/tools/localAgent.ts` lines 39 to 45;
+  `mcp/tools/index.ts` lines 551 to 561). Each call is one exec into the machine
+  (`controllers/cloudAgent/localAgent.ts` lines 410 to 437).
+- **A hosted tool does not hold a stream to a machine between calls.** The handler builds a new
+  server for every request and "carries no caller state" (`mcp/index.ts` lines 432 to 437). A tool
+  that reaches a machine opens its own `/ws/exec`, runs one command to completion in an ephemeral
+  session, and closes (`gateways/tcpProxy/exec.ts` lines 66 to 78). The load balancer ends any
+  response that takes longer than 120 s, so `agent-bash` waits at most 90 s and longer work is
+  started in the background and read back (`mcp/limits.ts`; `mcp/tools/localAgent.ts` line 69).
+  Whether Backboard could hold one stream per sandbox across requests and pods was not
+  established: nothing in the MCP routes does `[unknown]`.
+- **Sandbox tools exist but not for editors.** `create-sandbox` and `list-sandboxes` are
+  registered for `ssh` and `agent` only (`mcp/tools/index.ts` lines 592 to 593). `create-sandbox`
+  clones nothing.
+- **Work already enters by clone and leaves by push, for an environment fork's sandbox.**
+  `fork-create` gives a fork a sandbox with "every GitHub repo the fork's services use cloned"
+  (`mcp/tools/forkSandbox.ts` lines 194 to 204); `fork-exec` runs one command there; `fork-push`
+  commits and runs `git push origin HEAD:refs/heads/<the fork's branch>` in the sandbox
+  (`mcp/tools/forkPush.ts` lines 31 to 43). All three are on the `http` surface. A cloud agent's
+  machine pushes with plain `git push` through a credential helper that asks Backboard per
+  operation (`routes/gitCredential.ts` lines 22 to 48), and opens pull requests with `manage-pr`,
+  which is on the `agent` surface only.
+- **A machine in Railway reaches the hosted server directly.** A cloud agent's machine runs a
+  stdio proxy that dials `mcp.railway.com` as the member it acts for, "the same server an editor
+  connects to" (`packages/express-agent/src/mcp/mod.rs` lines 55 to 62;
+  `src/agents/reconcile/desired.rs` lines 209 to 216). No process on a user's machine is involved.
+- **The `mcpTunnel` files are the connector tunnel, and it points the other way from what this
+  design needs.** `packages/connector-tunnel` is a program a customer runs inside a private
+  network; it opens one outbound WebSocket to Railway and lets Railway send requests to named MCP
+  servers on the customer's side (`README.md` lines 1 to 5). `clients/mcpTunnel*.ts` is
+  Backboard's half: it holds the tunnels' connections and serves them to its other processes over
+  NATS (`clients/mcpTunnels.ts` line 65; `clients/mcpTunnelFetch.ts` lines 13 to 16). It carries
+  HTTP requests to an MCP endpoint whose URL the customer configured. It is not a route to a
+  user's files, git or Docker, and nothing in it reaches a sandbox. `agentMcpBridge.ts` is a
+  different thing again: the endpoint a machine in Railway dials for the context integrations its
+  workspace attached; it serves no platform tools (lines 57 to 62).
+
+### 16.2 The table
+
+"Lacks today" is what would have to exist in production and does not. Section 9.1's Backboard
+items (disk-only checkpoint, `Sandbox.name`, capture on teardown, `discard`) are needed by every
+row and are not repeated.
+
+| Piece | In the prototype | Production home | Stands in for | Lacks today |
+|---|---|---|---|---|
+| The in-sandbox daemon (the core) | rlocal's own source, uploaded from the user's machine to `/opt/rlocal` at create and run with `node` as a durable session (`src/sandbox.ts`: `stageSync` of `"tool"` in the bring-up, and `daemonCommand`, started by `startDurable`) `[code-6]`. | The sandbox. The same process with the same role. | Nothing: it is the real piece. Only its delivery is a stand-in: the upload from the user's machine stands in for an install that needs no user machine. | A published build of the daemon, and a step at create that puts it on the disk. Whether that is the sandbox image (out of this work's reach, directive 5) or a fetch at create is `[unknown]`. |
+| The six workspace tools (read, write, edit, search, list, run) | `mcp/workspace.ts`, inside a stdio MCP server on the user's machine; each call is one request on a stream held from that machine (`src/connection.ts`). The file imports only `node:crypto` and reaches everything through the `Channel` it is handed `[code-6]`; `test/workspace-home.test.ts` fails if that stops being true. **Needs nothing on the user's machine.** | Railway's hosted MCP server, `http` surface, beside `agent-read`, `agent-write`, `agent-edit` and `agent-bash`, which are the same pattern for a cloud agent's machine `[code-6]`. | The local MCP server stands in for the hosted one. | (1) The tools on the `http` surface for a sandbox. (2) A way for a handler that keeps nothing between requests to reach the daemon in one round trip: the held stream of 7.1 has no owner in that home, and this design's own rule is that Backboard holds no session. One exec per call is what the hosted tools do now; its cost from Backboard is unmeasured (from the user's machine on raildev, a new `/ws/exec` socket cost 1,076 ms `[measured-A]`). (3) The file hashes the server remembers between calls (`Seen` in `mcp/workspace.ts`) would have to be kept by the daemon per caller, or sent by the caller. (4) A call ends at 120 s `[code-6]`; `railway_run` allows 600 s today (`runTool` in `mcp/workspace.ts`), so its limit comes down and 7.2's "still running, read it by name" carries the rest. |
+| Create, fork, status, sweep, keep (and save, down, resume) | The MCP server starts `rlocal` as a job (`startJob` in `mcp/server.ts`) and calls `src/sandbox.ts`, which sends GraphQL to raildev's Backboard and spawns `railway sandbox exec`. From the checkout it reads the plan (`.railway/railway.ts`, or the directory's link) and keeps job logs and records under `.railway/local` `[code-6]`. **Needs Backboard; and the user's directory only for the plan and its own records.** | The hosted MCP server, calling Backboard's controllers in process, as `create-sandbox` and `fork-create` do `[code-6]`. The plan is read in the sandbox from the workspace (9.3 already moves the build there). | The rlocal client stands in for hosted tools; the `raildev token` stands in for the OAuth sign-in. | `create-sandbox` for editors (it is `ssh` and `agent` only `[code-6]`); the plan computed in the sandbox with no checkout; a sweep or a bring-up longer than 120 s reported as running and read back, or served through the tasks extension the hosted server registers for two kinds of task today (the monorepo's `mcp/server.ts` line 176 `[code-6]`). |
+| Seed | `src/seed.ts`, on the user's machine with the user's git: a bundle of the checkout's history plus one labelled commit of uncommitted changes, through the Files API `[code-6]`. **Needs the user's repository.** | **Work enters by `git clone` in the sandbox at create, so nothing local is needed**, when the start commit is on the remote. Where it is not (uncommitted changes, unpushed commits, a repository with no remote, a directory that is not a repository), the **Railway CLI** is the home: it makes and sends the bundle, as `src/seed.ts` does. | The bundle from the checkout stands in for a clone at create. | A clone at create for a plain sandbox: `create-sandbox` clones nothing; `fork-create` clones, but only for an environment fork, and only GitHub repositories the fork's services deploy from `[code-6]`. Other git hosts: nothing found `[unknown]`. Whether a raildev sandbox can reach a git host at all is `[unknown]`; it cannot reach raildev's own gateway `[measured-S]`. Seed time by either route is unmeasured. |
+| Export | `src/export.ts`, in the attached client: the daemon writes a thin bundle, the client reads it through the Files API and fetches it into the user's local repository as refs `[code-6]`. **Needs the user's repository.** | **Work leaves by `git push` from the sandbox to the user's remote, by the daemon, on each snapshot, so nothing local is needed.** "The work is always in the user's repository" (section 2) then means the remote; a local clone gets it with `git fetch`. For a repository with no remote, the **Railway CLI** is the home. | The fetch into the local repository stands in for a push to the remote. | A push from a plain sandbox: `fork-push` refuses anything that is not an environment fork's sandbox and pushes only to the fork's own branch `[code-6]`. Whether a hosting site accepts the snapshot refs (`refs/rlocal/…`) or they must become branches is `[unknown]`. The cost of a push per generation is unmeasured. |
+| Ship | `mcp/ship.ts`, on the user's machine: the user's `git` pushes the verified commit, the user's `gh` opens the pull request, `git merge-tree` predicts the merge (it spawns `git` and `gh`) `[code-6]`. **Needs the user's repository; and, to merge from door A, a way to ask the person.** | The hosted MCP server: the push runs in the sandbox, the pull request is opened through the hosting site's API (as `manage-pr` does for a cloud agent `[code-6]`), and the merge prediction runs in the sandbox's repository after a fetch of the target. The confirmation is the host's approval of the tool call, or a question the hosted server puts to the client where the client can show one (`localRunAnswer` in the monorepo's `mcp/tools/localAgent.ts` `[code-6]`). No terminal is needed. For a remote the platform cannot push to, the **Railway CLI**. | The user's own `git` and `gh` stand in for a push from the sandbox and Railway's GitHub app. | `manage-pr` for editors and for a sandbox (it is `agent` only `[code-6]`). The pull request is then opened by Railway's GitHub app, not by the user's account `[doc-6]`: a difference the user would see. The merge prediction has not been run in a sandbox. Whether T3 Code shows a server's question is `[unknown]`. |
+| Door A's process: the relay | Built: `mcp/inside.ts`, the daemon's `/up`, `Connection.serve`. A tool call made in the sandbox goes up the held stream and is run by the MCP server on the user's machine `[code-6]`. **Needs a process on the user's machine and nothing else of it.** | None. The MCP server in the sandbox dials the hosted server itself, as a cloud agent's machine does today `[code-6]`. Home tools stay with the local daemon. | The relay stands in for a sandbox that reaches Backboard and its own forks by itself. | A sign-in for an MCP client in a plain sandbox: the `agent` surface accepts a cloud agent's machine token only `[code-6]`; the other way is that the user signs in there, as on any machine, by the device grant the authorization server offers `[code-6]`. It cannot be run on raildev, where a VM cannot reach the gateway `[measured-S]`: **so the relay stays the one route built.** |
+| Door A's process: the port forward | Designed, not built: no code holds one `[code-6]`. The spike held it by hand with `ssh -N -L` `[measured-S]`. **Needs a process on the user's machine.** | The host's own. T3 Code's SSH launcher forwards the port itself when the environment is added through its dialog `[measured-S]`, so nothing of Railway's holds it. Where a host cannot, the **Railway CLI** holds it. | The door's process stands in for an address at which the host's window reaches the host's server. | Whether T3 Code can pair with a server at a sandbox's public domain instead of a forward is `[unknown]` (a sandbox can be created with a public domain for a port: `forkSandbox.ts` line 224 `[code-6]`). 6.1 item 4's open questions stand. |
+| Door A's process: export | As "Export" above; the same code in another process. | As "Export". | As "Export". | As "Export". |
+| The local-change note (7.3) | `checkoutBaseline` in `mcp/server.ts`: `git status` and file hashes in the user's directory after every tool call `[code-6]`. **Needs the user's repository.** | Only where a process of Railway's runs on the user's machine: the CLI's `railway mcp`. A hosted server cannot see the checkout and gives no note. The local-touch count is still measured by the harness. | Nothing; it is a door-B aid. | Whether `railway mcp` can add anything to a bridged result is `[unknown]`. |
+| The local target (S8) | The same daemon on the user's machine, driving the user's Docker with Compose (`src/docker.ts`, `src/compose.ts`; `dockerAvailable`, checked in `mcp/server.ts`) `[code-6]`. **Needs local Docker and the user's directory.** | **The Railway CLI**, on the user's machine. No hosted server can reach either. The agent's tools for it are served by the CLI's local MCP process. | rlocal stands in for the Railway CLI. | The daemon and the local plan inside the CLI. Whether `railway mcp` can serve local tools beside the hosted ones it bridges is `[unknown]`. |
+| Getting it onto a machine, and signing in | A checkout of this repository and a developer's raildev token `[code-6]`. | Hosted: one line that adds a URL, then OAuth in the browser `[code-6]`. Local pieces: the Railway CLI, installed as it is today, and `railway setup agent` `[doc-6]`. | The checkout stands in for both. | Nothing for the hosted pieces. For the local ones, the rows above. |
+
+### 16.3 What each tool and duty needs on the user's machine
+
+Read from this repository's `mcp/` and `src/` `[code-6]`, by function name because those files are being edited, in the workspace model (a sandbox as the target), not from
+the prose above. "Nothing" means the code reaches only Backboard and the sandbox, so a hosted
+server could run it as it is, given the rows of 16.2.
+
+| Tool or duty | Needs on the user's machine | Where in the code |
+|---|---|---|
+| `railway_read`, `railway_search`, `railway_list`, `railway_edit`, `railway_write`, `railway_run` on a sandbox | Nothing | `mcp/workspace.ts` `fileTool`, `runTool`: requests on a `Channel` only |
+| `railway_status`, `railway_check`, `railway_logs`, `railway_env`, `railway_show` on a sandbox | Nothing for the answer. The checkout for the local-change note and for records under `.railway/local`. | `mcp/server.ts` `toolStatus`, `toolCheck`, `toolLogs`; `mcp/sandboxes.ts`; `checkoutBaseline` |
+| `railway_plan` | The user's directory, for `.railway/railway.ts` or the link; nothing when the plan is read from the environment or in the sandbox | `mcp/server.ts` `toolPlan`; `src/evaluate.ts`, `src/link.ts` |
+| `railway_up` to a sandbox (create) | The user's repository (the seed); the user's directory (the plan, the upload of rlocal itself) | `mcp/server.ts` `startJob`; `src/sandbox.ts` `sandboxUp`; `src/seed.ts` |
+| `railway_fork`, `railway_sweep`, `railway_save` | Nothing but rlocal's own records under `.railway/local` | `mcp/server.ts` `toolFork`, `toolSweep`, `toolSave`; `src/sandbox.ts` |
+| `railway_down`, `keep=` | The user's repository, for the export that is verified before a destroy with `discard` | `src/export.ts` `exportForDestroy`; `src/sandbox.ts` `sandboxDestroy` |
+| `railway_ship` | The user's repository, `git` and `gh`. A way to ask the person before a merge. | `mcp/ship.ts`; `mcp/server.ts` `toolShip` |
+| `railway_open` | Nothing for what is built (one exec in the sandbox). A port forward for what is designed. | `mcp/open.ts`; `mcp/server.ts` `toolOpen` |
+| Any tool on the local target | Local Docker and the user's directory | `src/docker.ts`, `src/compose.ts`, `src/build.ts` |
+| Duty: the held connection | Nothing local: an exec stream through the public SDK | `src/connection.ts` |
+| Duty: seed and import | The user's repository | `src/seed.ts` |
+| Duty: export | The user's repository | `src/export.ts` |
+| Duty: the relay | A running process, and nothing else | `mcp/inside.ts` `answerUp`; `Connection.serve` |
+| Duty: the port forward | A running process and a local port. Not built. | none |
+| Duty: the local-change note | The user's repository | `mcp/server.ts` `checkoutBaseline` |
+| Duty: starting `rlocal-alive`, heartbeat | Nothing | `src/connection.ts` `startDurable` |
+
+### 16.4 What this does not decide
+
+- Whether the production home of door B's tools is the hosted server, with one exec per call, or
+  a process on the user's machine that holds a stream (the CLI's `railway mcp`). 7.4's budget of
+  one round trip per call was measured on a held stream; it has not been measured for an exec per
+  call made from Backboard, and it cannot be measured on raildev in a way that says anything about
+  production. This is the owner's to decide and needs a measurement first.
+- Whether the snapshot refs can live on a hosting site as they are.
+- Anything about the build order: sections 13 and 15 stand.
 
 ## Design review
 
