@@ -138,6 +138,9 @@ test("any sandbox: sandbox= on the other tools maps to this checkout's base or f
   const box = { id: "12345678-aaaa", name: "web-ab12" };
   assert.deepEqual(namedArguments("railway_logs", { sandbox: "web-ab12", service: "api" }, box, { kind: "base" }), { args: { service: "api", fork: "base" } });
   assert.deepEqual(namedArguments("railway_down", { sandbox: "web-ab12" }, box, { kind: "fork", label: "try-1" }), { args: { fork: "try-1" } });
+  assert.deepEqual(namedArguments("railway_down", { sandbox: "web-ab12", destroy: true }, box, { kind: "base" }), { args: { destroy: true } });
+  assert.deepEqual(namedArguments("railway_fork", { sandbox: "web-ab12", count: 2 }, box, { kind: "base" }), { args: { count: 2 } });
+  assert.deepEqual(namedArguments("railway_save", { sandbox: "web-ab12", name: "t" }, box, { kind: "base" }), { args: { name: "t", fork: "base" } });
   assert.deepEqual(namedArguments("railway_save", { sandbox: "web-ab12", name: "t" }, box, { kind: "fork", label: "try-1" }), { args: { name: "t", fork: "try-1" } });
   for (const tool of ["railway_fork", "railway_sweep"]) assert.match((namedArguments(tool, { sandbox: "x" }, box, { kind: "fork", label: "try-1" }) as { refusal: string }).refusal, /works from the base[\s\S]*Nothing was changed/);
   for (const tool of ["railway_logs", "railway_env", "railway_show"]) assert.deepEqual(namedArguments(tool, { sandbox: "x" }, box, { kind: "other" }), { other: true });

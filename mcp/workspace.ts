@@ -419,6 +419,22 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
 // ---- after keep-one, and ship ------------------------------------------------------------------------------------
 
 /**
+ * What rlocal said of each destroyed fork's work when it destroyed it (`rlocal sandbox destroy --keep`, which exports
+ * before it destroys on the workspace path): in the repository, or not, per fork. A fork rlocal said nothing about gets
+ * no branch here, so nothing is claimed for it. The branch is where the exporter puts it: `rlocal-<id8>/<branch>`,
+ * the branch being the sandbox's name. Pure.
+ */
+export function exportsSaid(output: string, forks: Array<{ id: string; label: string; name?: string | null }>): Array<{ label: string; branch?: string; exported?: boolean }> {
+  const plain = output.replace(/\u001b\[[0-9;]*m/g, "");
+  return forks.map(fork => {
+    const who = fork.name ?? fork.id.slice(0, 8);
+    const line = plain.split("\n").find(candidate => candidate.includes(`work of sandbox ${who} `));
+    if (!line) return { label: fork.label };
+    return { label: fork.label, branch: `rlocal-${fork.id.slice(0, 8)}/${fork.name ?? `rlocal-${fork.id.slice(0, 8)}`}`, exported: line.includes("is in this repository") && !line.includes("could NOT") };
+  });
+}
+
+/**
  * The result of railway_down keep=<fork> in the workspace model (6.6): home moves, the address changes, the base stays
  * and how to remove it. What is not known is not said: a fork with no branch (the old fork machinery keeps no
  * repository in a sandbox) gets no line about branches, and says so. Pure.
@@ -426,10 +442,11 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
 export function describeKeep(kept: { fork: string; branch?: string; preview?: string; ran?: string }, base: { name: string; preview?: string; idleMinutes: number; remove?: string }, others: Array<{ label: string; branch?: string; exported?: boolean; changedSinceExport?: string[] }>, inside: boolean): string {
   const branches = others.filter(other => other.branch);
   const unsafe = others.filter(other => other.branch && (!other.exported || other.changedSinceExport?.length));
+  const missing = branches.filter(other => other.exported === false);
   return [
     `Kept ${kept.fork}${kept.ran ? ` (it ran ${kept.ran})` : ""}. Home is now ${kept.fork}: its code and its data. Every call that names no fork acts there from now on (fork="base" reaches the base).`,
     kept.preview ? `The preview is now ${kept.preview}.${base.preview ? ` The address you had open, ${base.preview}, is the base and still shows the base.` : ""}` : "",
-    others.length ? `${others.length} other fork${others.length === 1 ? "" : "s"} deleted (${others.map(other => other.label).join(", ")}).${branches.length === others.length ? ` Their work is in your repository as branches: ${branches.map(other => other.branch).join(", ")}.` : " Their code was not exported as branches: these forks were made the old way and hold no repository of their own."}` : "",
+    others.length ? `${others.length} other fork${others.length === 1 ? "" : "s"} deleted (${others.map(other => other.label).join(", ")}).${branches.length !== others.length ? " Their code was not exported as branches: these forks were made the old way and hold no repository of their own." : missing.length === 0 ? ` Their work is in your repository as branches: ${branches.map(other => other.branch).join(", ")}.` : `${missing.length < branches.length ? ` In your repository as branches: ${branches.filter(other => other.exported !== false).map(other => other.branch).join(", ")}.` : ""} NOT in your repository: the work of ${missing.map(other => other.label).join(", ")} could not be exported before the delete.`}` : "",
     unsafe.length ? `Not everything in ${unsafe.map(other => other.label).join(", ")} could be verified as exported${unsafe.some(other => other.changedSinceExport?.length) ? ` (changed after the last export: ${unsafe.flatMap(other => other.changedSinceExport ?? []).slice(0, 6).join(", ")})` : ""}: those were destroyed without discard, so the platform captured their disks first.` : "",
     kept.branch ? `Branch ${kept.branch} is in your repository.` : "",
     `The base (${base.name}) was not destroyed. Untouched, it idles out by itself within ${Math.round(base.idleMinutes * 2.5)} minutes. ${base.remove ? `${base.remove} removes it now.` : `It cannot be removed on its own yet: railway_down destroy=true would delete ${kept.fork} with it.`}`,

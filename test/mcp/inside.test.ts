@@ -178,3 +178,54 @@ test("tools from inside: the attached client serves on the held connection with 
   const unreachable = holdRelay({ serve() {}, request: async () => Promise.reject(new Error("no stream")) }, () => {}, async () => ({ content: [] }));
   assert.equal(await unreachable.attached, false);
 });
+
+test("tools from inside: the skill served inside a sandbox teaches the inside method (home with the agent's own file tools, everything else through the same tools), within the size the skill is held to", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { insideSkill, insideRewrite } = await import("../../mcp/skill-inside.ts");
+  const source = readFileSync(join(import.meta.dirname, "..", "..", "mcp", "skill", "railway", "SKILL.md"), "utf8");
+  const inside = insideSkill(source);
+  // The limit test/mcp.test.ts holds the skill to, for the rewritten one too.
+  assert.ok(Buffer.byteLength(inside) < 15_500, `the inside skill is ${Buffer.byteLength(inside)} bytes`);
+  assert.match(inside, /You are running inside the sandbox\. This directory\s+is the workspace/);
+  assert.match(inside, /Read, search and edit the code here with your\s+own file tools and shell/);
+  assert.match(inside, /A fork, or any other\s+sandbox, is a workspace you are outside of: read, edit and run in it with\s+the workspace tools, naming it/);
+  assert.match(inside, /carried out by the client attached on the person's machine/);
+  assert.match(inside, /This repository has no remote/);
+  // Door B's instruction is not given to an agent it is false for.
+  assert.doesNotMatch(inside, /Files on this machine\s+are not the workspace/);
+  assert.doesNotMatch(inside, /not with your own file tools/);
+  assert.doesNotMatch(inside, /\| \*\*This machine\*\* \(the default\)/);
+  assert.match(inside, /\| Edit code there \(home: your own editor\) \| `railway_edit` \|/);
+  // The same method otherwise: every section of the skill is still there, and the frontmatter is untouched.
+  for (const heading of source.match(/^## .*$/gm) ?? []) assert.ok(inside.includes(heading), heading);
+  assert.equal(inside.slice(0, inside.indexOf("# Developing")), source.slice(0, source.indexOf("# Developing")));
+  // Tool names stay in the reference section, as the skill's own rule has it.
+  for (const tool of ["railway_search", "railway_read", "railway_edit", "railway_ship", "railway_fork"]) assert.ok(inside.indexOf(`\`${tool}\``) > inside.indexOf("## Tool reference"), tool);
+  // Only SKILL.md is rewritten; a passage that is gone fails loudly instead of serving door B's words inside.
+  assert.equal(new TextDecoder().decode(insideRewrite("references/slices.md", new TextEncoder().encode("x"))), "x");
+  assert.throws(() => insideSkill(source.replace("**Where the code is.**", "**Where.**")), /no longer has the passage/);
+});
+
+test("tools from inside: the server started inside a sandbox serves the inside skill at the skill's own address; started on a person's machine, door B's", async () => {
+  const { createServer } = await import("../../mcp/server.ts");
+  const read = async (): Promise<string> => {
+    const server = createServer() as unknown as { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<{ contents: Array<{ text: string }> }>> };
+    return (await server._requestHandlers.get("resources/read")!({ method: "resources/read", params: { uri: "skill://railway/SKILL.md" } }, {})).contents[0]!.text;
+  };
+  const before = { ...process.env };
+  try {
+    Object.assign(process.env, { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_SKILL: "1" });
+    delete process.env.RAILWAY_MCP_INSIDE;
+    delete process.env.RAILWAY_SANDBOX_ID;
+    assert.match(await read(), /Files on this machine\s+are not the workspace/);
+    process.env.RAILWAY_MCP_INSIDE = SELF.id;
+    const inside = await read();
+    assert.match(inside, /You are running inside the sandbox/);
+    assert.doesNotMatch(inside, /Files on this machine\s+are not the workspace/);
+  } finally {
+    for (const key of ["RAILWAY_MCP_WORKSPACE", "RAILWAY_MCP_SKILL", "RAILWAY_MCP_INSIDE", "RAILWAY_SANDBOX_ID"]) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  }
+});

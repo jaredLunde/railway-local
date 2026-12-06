@@ -248,3 +248,30 @@ test("verify the page a person would open, not only the API behind it: the check
   const { join } = await import("node:path");
   assert.match(readFileSync(join(import.meta.dirname, "..", "..", "mcp", "skill", "railway", "SKILL.md"), "utf8"), /Verify the page a person would open, not only the API behind it/);
 });
+
+test("keep one: what is said of each deleted fork's work is what rlocal said when it destroyed it; a fork it said nothing of is claimed for nothing", async () => {
+  const { describeKeep, exportsSaid } = await import("../../mcp/workspace.ts");
+  const forks = [
+    { id: "aaaaaaaa-0000-4000-8000-000000000001", label: "try-1", name: "launchpad-a1" },
+    { id: "bbbbbbbb-0000-4000-8000-000000000002", label: "try-3", name: "launchpad-b2" },
+    { id: "cccccccc-0000-4000-8000-000000000003", label: "old", name: null },
+  ];
+  const output = [
+    "\u001b[32m✓\u001b[0m work of sandbox \u001b[1mlaunchpad-a1\u001b[0m is in this repository \u001b[2mas of its generation 4: refs/remotes/rlocal-aaaaaaaa/launchpad-a1\u001b[0m",
+    "! work of sandbox launchpad-b2 could NOT be brought into this repository (the sandbox could not list or bundle its work)",
+    "✓ kept fork try-2",
+  ].join("\n");
+  const said = exportsSaid(output, forks);
+  assert.deepEqual(said, [
+    { label: "try-1", branch: "rlocal-aaaaaaaa/launchpad-a1", exported: true },
+    { label: "try-3", branch: "rlocal-bbbbbbbb/launchpad-b2", exported: false },
+    { label: "old" },
+  ]);
+  const mixed = describeKeep({ fork: "try-2" }, { name: "base", idleMinutes: 60 }, said, false);
+  assert.match(mixed, /made the old way/);
+  const all = describeKeep({ fork: "try-2" }, { name: "base", idleMinutes: 60 }, said.slice(0, 2), false);
+  assert.match(all, /In your repository as branches: rlocal-aaaaaaaa\/launchpad-a1\. NOT in your repository: the work of try-3 could not be exported before the delete\./);
+  assert.match(describeKeep({ fork: "try-2" }, { name: "base", idleMinutes: 60 }, said.slice(0, 1), false), /Their work is in your repository as branches: rlocal-aaaaaaaa\/launchpad-a1\./);
+  assert.match(all, /Not everything in try-3 could be verified as exported/);
+  assert.doesNotMatch(describeKeep({ fork: "try-2" }, { name: "base", idleMinutes: 60 }, said.slice(0, 1), false), /Not everything/);
+});

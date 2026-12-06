@@ -195,7 +195,8 @@ export function namedArguments(tool: string, args: Record<string, unknown>, sand
   const { sandbox: _named, ...rest } = args;
   if (typeof args.fork === "string" && args.fork.trim()) return { refusal: "Give sandbox (any sandbox of the environment, by its name or id) or fork (a fork of your home, by its label), not both. Nothing was changed." };
   const who = nameOf(sandbox);
-  if (aim.kind === "base") return { args: { ...rest, fork: "base" } };
+  // After a keep, calls that name no fork follow home to the kept one: the base is then said outright, on the tools that follow home.
+  if (aim.kind === "base") return { args: ACTS_ON_OWN.has(tool) && tool !== "railway_save" ? rest : { ...rest, fork: "base" } };
   if (aim.kind === "fork") {
     if (tool === "railway_fork" || tool === "railway_sweep") return { refusal: `Sandbox ${who} is fork "${aim.label}" of your sandbox, and ${tool} works from the base: forks are made of the base, and a sweep runs in the base's forks. Leave sandbox out. Nothing was changed.` };
     return { args: { ...rest, fork: aim.label } };
@@ -210,13 +211,15 @@ export function namedArguments(tool: string, args: Record<string, unknown>, sand
  * API, kept for the life of this process, since a workspace does not move). Never assumed from this checkout's name.
  */
 type Locate = (environment: string, id: string) => Promise<string>;
+const LOCATE_MS = 8000;
 let locate: Locate = async (environment, id) => (await attachByName(environment, id)).target.projectDir;
 export const setLocate = (next: Locate | undefined): void => void ((locate = next ?? (async (environment, id) => (await attachByName(environment, id)).target.projectDir)), located.clear());
 const located = new Map<string, Promise<string>>();
 export function projectDirOf(environment: string, id: string, own?: string, fallback?: string): Promise<string> {
   if (own) return Promise.resolve(own);
   // A sandbox with no seed record (brought up before the workspace path) says nothing: the caller's own project is then the only candidate.
-  if (fallback) return projectDirOf(environment, id).catch(() => fallback);
+  // The same when it does not say within LOCATE_MS (measured: 6 s the first time, under 2 s after): a listing is not held up by one sandbox that is slow to read; the answer is kept when it arrives and used by the next call.
+  if (fallback) return Promise.race([projectDirOf(environment, id).catch(() => fallback), new Promise<string>(resolve => setTimeout(() => resolve(fallback), LOCATE_MS).unref?.())]);
   let found = located.get(id);
   if (!found) {
     found = locate(environment, id);

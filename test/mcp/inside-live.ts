@@ -77,6 +77,8 @@ try {
   const home = prepareCopy("mcp2-home");
   const other = prepareCopy("mcp2-other");
   Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_CWD: home.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "60", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" });
+  const traceFile = join(home.project, "..", "mcp-trace.jsonl");
+  process.env.RAILWAY_MCP_TRACE = traceFile;
   const server = await import("../../mcp/server.ts");
   const remote = await import("../../mcp/remote.ts");
   track = (): void => {
@@ -122,6 +124,25 @@ try {
   await call("hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)", "railway_search", { pattern: `${nonce}-native`, globs: ["apps/api/src/**"] }, /1 match/);
   await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nCheck: (all \d+ passed|\d+ of \d+ FAILED)/);
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
+  // sandbox= on the tools that are not the six (docs/speed/mcp.md 8.1): reads reach any sandbox; tools that act through a checkout's record refuse one it does not hold.
+  await call("sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start", "railway_logs", { ...there, sandbox: name, service: "api", lines: 20 }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\):\\n--- \\S+ \\(running\\) ---`));
+  await call("sandbox= on env: from the checkout with no record, the api's variables, secrets masked", "railway_env", { ...there, sandbox: name, service: "api" }, new RegExp(`^api in sandbox ${name} \\(${base.id.slice(0, 8)}\\): \\d+ variables \\(secret values masked`));
+  await call("sandbox= on show: from the checkout with no record, the sandbox described", "railway_show", { ...there, sandbox: name }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home`));
+  await call("sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made", "railway_fork", { ...there, sandbox: name, count: 1 }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is running, but it was not started from this directory[\\s\\S]*resume="${name}"[\\s\\S]*Nothing was changed\\.$`));
+  await call("sandbox= on save and down: the same refusal", "railway_down", { ...there, sandbox: name, destroy: true }, /was not started from this directory[\s\S]*Nothing was changed\.$/);
+  await call("sandbox= on logs: from the checkout that started it, its own name is its home", "railway_logs", { sandbox: name, service: "api", lines: 5 }, /--- \S+ \(running\) ---/);
+  run.check("sandbox= on fork/down refused: the sandbox is still there and no fork was recorded", (recordOf(home.project)?.forks ?? []).length === 0 && recordOf(other.project) === undefined, "no fork in the first checkout's record; still no record in the second");
+
+  // The indentation-shift edit (8.9): old is the file's own two lines, each two spaces deeper than the file has them.
+  const fresh = (await call("shift: the file as it is now", "railway_read", { paths: ["apps/api/src/index.ts"] }, /--- apps\/api\/src\/index\.ts/)).split("\n");
+  const at = fresh.findIndex((line, index) => index > 2 && /^\s{2,}\S/.test(line) && /^\s{2,}\S/.test(fresh[index + 1] ?? "") && fresh.filter((other, place) => other.trim() === line.trim() && (fresh[place + 1] ?? "").trim() === fresh[index + 1]!.trim()).length === 1 && line.trim().length > 14);
+  const pair = [fresh[at]!, fresh[at + 1]!];
+  await call("shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so", "railway_edit", { path: "apps/api/src/index.ts", old: pair.map(line => `  ${line}`).join("\n"), new: [`  ${pair[0]} // ${nonce}-shift`, `  ${pair[1]}`].join("\n") }, /Changed 1 file in the sandbox[\s\S]*old was indented 2 spaces deeper than the file; new was shifted by the same/);
+  await call("shift: the file holds the new line at the file's own indentation", "railway_run", { where: "workspace", command: `grep -n -- '${nonce}-shift' apps/api/src/index.ts | cut -c1-200` }, new RegExp(`exit 0, on generation \\d+\\.\\n\\d+:${pair[0]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} // ${nonce}-shift`));
+
+  // railway_check on home with pages (8.9): the per-probe check, then the pages a person would open, requested from this machine.
+  await call("pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed", "railway_check", { pages: ["/api/status", "api:/no-such-page"] }, /Pages requested as a browser would \(none answered 5xx\):[\s\S]*200 api https:\/\/\S+\/api\/status[\s\S]*404 api https:\/\/\S+\/no-such-page/);
+
   run.check("any sandbox: nothing was written in either checkout by any of it", !readFileSync(join(home.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && !readFileSync(join(other.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && recordOf(other.project) === undefined, "the nonce is in neither local file; the second checkout still has no sandbox record");
 
   // ---- 2. railway_open: what the tool does itself ------------------------------------------------------------------------
@@ -130,6 +151,11 @@ try {
   run.check("open: registered with the agent CLI in the sandbox", /done {2}registered with Claude Code in the sandbox/.test(opened), opened.split("\n").find(line => line.includes("egistered")) ?? "");
   run.check("open: the hand-over note is written", /done {2}the hand-over note is at/.test(opened), "");
   await call("open: a second railway_open finds everything in place (idempotent)", "railway_open", { note: `The person asked to pin posts. An edit marked ${nonce} is in apps/api/src/index.ts.` }, /the guard line is already first in \/root\/\.profile[\s\S]*its dependency was already installed/);
+  // What the agent CLI in the sandbox itself says of the registration (the flags of `claude mcp add-json` are checked against the CLI that is there).
+  const cli = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never), "base")!, `echo "__version $(claude --version 2>&1 | head -n 1)"; echo "__help"; claude mcp add-json --help 2>&1 | head -n 30; echo "__get"; claude mcp get railway-dev 2>&1 | head -n 30; echo "__config"; node -e 'const c=JSON.parse(require("fs").readFileSync(process.env.HOME+"/.claude.json","utf8")).mcpServers?.["railway-dev"];console.log(JSON.stringify(c?{command:c.command,args:c.args,env:Object.keys(c.env||{}).sort(),cwdEnv:c.env?.RAILWAY_MCP_CWD,inside:c.env?.RAILWAY_MCP_INSIDE}:null))' 2>&1; echo __cli_done`, 120_000);
+  run.note("open: the claude CLI in the sandbox (version, add-json help, mcp get)", cli.output.slice(0, 3000));
+  run.check("open: the claude CLI in the sandbox accepts `mcp add-json --scope user <name> <json>` (its own help says so)", /__help[\s\S]*add-json[\s\S]*(-s, --scope|--scope)[\s\S]*__get/.test(cli.output), (/__version (.*)/.exec(cli.output)?.[1] ?? "no version").slice(0, 120));
+  run.check("open: the CLI's own user configuration holds railway-dev as this server, at home in this sandbox", new RegExp(`"command":"node"[^\\n]*/opt/rlocal/mcp/server\\.ts[^\\n]*"cwdEnv":"/work/launchpad","inside":"${base.id}"`).test(cli.output), (/__config\n(.*)/.exec(cli.output)?.[1] ?? "").slice(0, 400));
   numbers.openFirstMs = run.timings["open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps"];
   numbers.openAgainMs = run.timings["open: a second railway_open finds everything in place (idempotent)"];
 
@@ -140,10 +166,11 @@ try {
   const site = remote.siteFor({ cwd: home.project } as never);
   /** Runs tool calls through the MCP server started INSIDE the base sandbox, in one exec; one result per step. */
   const insideCalls = async (steps: Array<[string, string, Record<string, unknown>]>, seconds: number): Promise<Record<string, { ms: number; isError: boolean; text: string }>> => {
-    const script = `const server = await import("/opt/rlocal/mcp/server.ts"); console.log("__env " + JSON.stringify({ sandbox: process.env.RAILWAY_SANDBOX_ID ?? null })); for (const [name, tool, args] of JSON.parse(process.env.STEPS)) { const t = Date.now(); const r = await server.callTool(tool, args); console.log("__step " + JSON.stringify({ name, ms: Date.now() - t, isError: r.isError === true, text: r.content.map(c => c.text).join("\\n") })); } process.exit(0);`;
+    const script = `const server = await import("/opt/rlocal/mcp/server.ts"); console.log("__env " + JSON.stringify({ sandbox: process.env.RAILWAY_SANDBOX_ID ?? null })); const skill = async () => ({ content: (await server.createServer()._requestHandlers.get("resources/read")({ method: "resources/read", params: { uri: "skill://railway/SKILL.md" } }, {})).contents }); for (const [name, tool, args] of JSON.parse(process.env.STEPS)) { const t = Date.now(); const r = tool === "__skill" ? await skill() : await server.callTool(tool, args); console.log("__step " + JSON.stringify({ name, ms: Date.now() - t, isError: r.isError === true, text: r.content.map(c => c.text).join("\\n") })); } process.exit(0);`;
     const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
-    const command = `cd /work/${site.slug} && printf '%s' ${quote(script)} > /tmp/mcp2-inside.mjs && STEPS=${quote(JSON.stringify(steps))} RAILWAY_MCP_WORKSPACE=1 RAILWAY_MCP_INSIDE=${base.id} RAILWAY_MCP_SANDBOX_NAME=${quote(name)} RAILWAY_MCP_SKILL=0 RAILWAY_MCP_CWD=/work/${site.slug} node --experimental-strip-types --disable-warning=ExperimentalWarning /tmp/mcp2-inside.mjs 2>&1`;
-    const ran = await remote.shellIn(site, remote.boxOf(site)!, command, seconds * 1000);
+    const command = `cd /work/${site.slug} && printf '%s' ${quote(script)} > /tmp/mcp2-inside.mjs && STEPS=${quote(JSON.stringify(steps))} RAILWAY_MCP_WORKSPACE=1 RAILWAY_MCP_INSIDE=${base.id} RAILWAY_MCP_SANDBOX_NAME=${quote(name)} RAILWAY_MCP_SKILL=1 RAILWAY_MCP_CWD=/work/${site.slug} node --experimental-strip-types --disable-warning=ExperimentalWarning /tmp/mcp2-inside.mjs 2>&1`;
+    // Always the BASE: after a keep, a call that names no sandbox follows home to the kept fork, and this server is the base's.
+    const ran = await remote.shellIn(site, remote.boxOf(site, "base")!, command, seconds * 1000);
     track();
     const out: Record<string, { ms: number; isError: boolean; text: string }> = {};
     for (const line of ran.output.split("\n")) {
@@ -164,11 +191,18 @@ try {
   const labels = ["in-1", "in-2"];
   const first = await insideCalls(
     [
+      ["skill", "__skill", {}],
       ["status", "railway_status", { wait_seconds: 0 }],
       ["home-read", "railway_read", { paths: ["apps/api/src/index.ts"] }],
+      ["home-read-2", "railway_read", { paths: ["apps/api/src/index.ts"] }],
+      ["home-read-3", "railway_read", { paths: ["apps/api/src/index.ts"] }],
       ["fork", "railway_fork", { labels, size: "small" }],
       ["wait", "railway_status", {}],
       ["fork-read", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
+      ["fork-read-2", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
+      ["fork-read-3", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
+      ["fork-read-4", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
+      ["fork-search", "railway_search", { fork: "in-1", pattern: nonce, globs: ["apps/api/src/**"] }],
       ["fork-edit", "railway_edit", { fork: "in-1", path: "apps/api/src/index.ts", old: `// ${nonce}-native`, new: `// ${nonce}-fork` }],
       ["fork-run", "railway_run", { fork: "in-1", where: "workspace", command: `grep -c ${nonce}-fork apps/api/src/index.ts` }],
       ["other-fork-read", "railway_search", { fork: "in-2", pattern: `${nonce}-fork` }],
@@ -177,6 +211,8 @@ try {
     ],
     1500,
   );
+  expectInside(first, "skill", "tools from inside: the skill this server serves in the sandbox teaches the inside method", /You are running inside the sandbox\. This directory\s+is the workspace[\s\S]*with your\s+own file tools and shell[\s\S]*naming it/);
+  run.check("tools from inside: the inside skill does not tell the agent its own files are not the workspace", Boolean(first.skill) && !/Files on this machine\s+are not the workspace/.test(first.skill!.text), `${Buffer.byteLength(first.skill?.text ?? "")} bytes`);
   expectInside(first, "status", "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note", /^Your workspace is this sandbox[^\n]*edit it with your own file tools[\s\S]*# Hand-over: sandbox/);
   expectInside(first, "home-read", "tools from inside: a read on home is answered by the local daemon (no round trip to the person's machine)", new RegExp(`^In sandbox [^\\n]*generation \\d+[\\s\\S]*${nonce}`));
   expectInside(first, "fork", "fork created from inside: railway_fork called in the base sandbox makes the forks through the attached client", /Forking sandbox [0-9a-f-]+ 2 times at once/);
@@ -187,13 +223,24 @@ try {
   expectInside(first, "other-fork-read", "tools from inside: the other fork does not have that edit (a fork is its own workspace)", /No match for/);
   expectInside(first, "home-after", "tools from inside: home does not have the fork's edit either", /No match for/);
   expectInside(first, "keep", "keep one from inside: railway_down keep=in-1 keeps that fork, deletes the other, and says the agent's home is still the base", /Kept in-1[\s\S]*Your agent's home is still/);
-  numbers.relayedMs = Object.fromEntries(["fork-read", "fork-edit", "other-fork-read"].map(step => [step, first[step]?.ms ?? null]));
-  numbers.homeMs = { "home-read": first["home-read"]?.ms ?? null, "home-after": first["home-after"]?.ms ?? null };
-  numbers.answeredByRelay = relay?.answered() ?? 0;
+  for (const step of ["fork-read-2", "fork-read-3", "fork-read-4"]) expectInside(first, step, `read in a fork from inside, again (${step}): the stream to the fork is open`, /^In sandbox [^\n]*fork in-1/);
+  expectInside(first, "fork-search", "search in a fork from inside", /^In sandbox [^\n]*fork in-1[^\n]*\n\d+ match/);
+  // The same calls as the client on this machine timed them (its trace): the difference is the relay's own cost, both ways.
+  const traced = existsSync(traceFile) ? readFileSync(traceFile, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { tool?: string; ms?: number; arguments?: { fork?: string; paths?: unknown; pattern?: string }; relayed?: boolean }) : [];
+  const clientMs = (tool: string, fork: string): number[] => traced.filter(entry => entry.tool === tool && entry.arguments?.fork === fork && typeof entry.ms === "number").map(entry => entry.ms!);
+  Object.assign(run.numbers, numbers, {
+    insideToHomeMs: Object.fromEntries(["home-read", "home-read-2", "home-read-3", "home-after"].map(step => [step, first[step]?.ms ?? null])),
+    insideToForkMs: Object.fromEntries(["fork-read", "fork-read-2", "fork-read-3", "fork-read-4", "fork-search", "fork-edit", "fork-run", "other-fork-read", "keep"].map(step => [step, first[step]?.ms ?? null])),
+    sameCallsOnTheClientMs: { "railway_read fork=in-1": clientMs("railway_read", "in-1"), "railway_search fork=in-1": clientMs("railway_search", "in-1"), "railway_edit fork=in-1": clientMs("railway_edit", "in-1"), "railway_search fork=in-2": clientMs("railway_search", "in-2") },
+    answeredByRelay: relay?.answered() ?? 0,
+  });
 
-  // With the client detached: the fork tools say so, home still works (design 6.3's table; W21).
+  // With the client detached: the fork tools say so, home still works (design 6.3's table; W21). The same server in
+  // the same sandbox whose relayed calls were answered a moment ago; stopping closes the held connection.
   relay?.stop();
   await sleep(3000);
+  const state = await remote.shellIn(site, remote.boxOf(site, "base")!, `cd /work/${site.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "/state", {}, "harness-" + Date.now()); console.log("__clients " + JSON.stringify(a?.reply?.clients ?? null));' 2>&1 | tail -n 3`, 60_000);
+  run.note("detached: the base daemon's own count of attached clients after the relay was stopped", state.output.trim().slice(-200));
   const second = await insideCalls(
     [
       ["fork-read", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
@@ -229,4 +276,4 @@ try {
   run.check("cleanup: every sandbox this run created is gone from the platform's list", left.length === 0, left.length ? `still listed: ${left.join(", ")}` : `${created.length} destroyed by id`);
   releaseSlot();
 }
-run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve", numbers }, crashed);
+run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve" }, crashed);

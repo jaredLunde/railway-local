@@ -206,12 +206,13 @@ function readFolder(dir: string, prefix = "", into = new Map<string, Uint8Array>
 }
 
 /** Every folder directly under `dir` that holds a SKILL.md. A folder that is not a valid skill throws. */
-export function loadSkills(dir: string): Skill[] {
+export function loadSkills(dir: string, rewrite?: (path: string, bytes: Uint8Array) => Uint8Array): Skill[] {
   if (!existsSync(dir)) return [];
+  const folder = (path: string): Map<string, Uint8Array> => (rewrite ? new Map([...readFolder(path)].map(([name, bytes]) => [name, rewrite(name, bytes)])) : readFolder(path));
   return readdirSync(dir)
     .sort()
     .filter(name => !name.startsWith(".") && lstatSync(join(dir, name)).isDirectory() && existsSync(join(dir, name, "SKILL.md")))
-    .map(name => buildSkill(name, readFolder(join(dir, name))));
+    .map(name => buildSkill(name, folder(join(dir, name))));
 }
 
 // ---- what the server answers ----------------------------------------------
@@ -289,6 +290,8 @@ export const isModernRequest = (request: { params?: { _meta?: Record<string, unk
 export interface RegisterOptions {
   /** Folder whose subfolders are the skills. */
   dir: string;
+  /** Applied to each file's bytes as it is loaded (path inside the skill's folder): the same skill, said for where the server runs. */
+  rewrite?: (path: string, bytes: Uint8Array) => Uint8Array;
   /** Declare and serve the skills extension. Default true. */
   extension?: boolean;
   /**
@@ -321,7 +324,7 @@ const request = (method: string) => z.object({ method: z.literal(method), params
  * every URI that is not a skill's.
  */
 export function registerSkills(server: Server, options: RegisterOptions): { skills: Skill[]; instructions: string } {
-  const skills = loadSkills(options.dir);
+  const skills = loadSkills(options.dir, options.rewrite);
   const internals = server as unknown as ServerInternals;
   if (!(internals._requestHandlers instanceof Map) || typeof internals._serverInfo !== "object" || typeof internals._capabilities !== "object") throw new Error("registerSkills: this @modelcontextprotocol/sdk version keeps its handlers somewhere else; update mcp/skills.ts");
   if (skills.length === 0) return { skills, instructions: internals._instructions ?? "" };
