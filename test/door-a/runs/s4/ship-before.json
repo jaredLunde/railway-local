@@ -1,0 +1,135 @@
+{
+  "found": {
+    "at": "2026-12-06T13:08:46.985Z",
+    "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+    "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+    "migration": {
+      "version": 2,
+      "name": "002_credentials",
+      "count": 2
+    },
+    "counts": {
+      "users": 5000,
+      "posts": 200000,
+      "follows": 150000,
+      "likes": 600000
+    },
+    "checksums": {
+      "users": "6098a91b8988817ae17f0d76cd1dbe49",
+      "posts": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+      "follows": "7426e92bb7d24056cb918a3afef32b29",
+      "likes": "c7d346399be51dae8d19207e731c662e"
+    },
+    "handlesHeldTwice": 4,
+    "uniqueIndexes": [
+      "users_handle_key",
+      "users_pkey"
+    ],
+    "renames": null,
+    "services": [
+      "api",
+      "cache",
+      "db",
+      "trending",
+      "unfurl",
+      "web",
+      "worker"
+    ],
+    "deployments": {
+      "api": "c927d779-d522-4d4e-b7b5-cc55c134746b",
+      "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "web": "fec97285-c57c-4467-a0eb-3fedee3802c9",
+      "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
+    },
+    "flagOn": [],
+    "handleAudit": false,
+    "status": {
+      "http": 200,
+      "migration": {
+        "version": 2,
+        "name": "002_credentials"
+      }
+    },
+    "health": {
+      "api": 200,
+      "web": 200
+    },
+    "repository": {
+      "main": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+      "mainTree": "32d5bdc0a30a7df77f0ffacf04e9d06b2b791e98"
+    }
+  },
+  "first": {
+    "status": 0,
+    "seconds": 46,
+    "log": "test/door-a/runs/s4/s4-reset-before.log",
+    "said": "The ship environment is not at main's first deploy (schema version 2); resetting it |   applied the base commit's IaC file: nothing-to-ship"
+  },
+  "start": {
+    "at": "2026-12-06T13:10:00.410Z",
+    "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+    "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+    "migration": {
+      "version": 2,
+      "name": "002_credentials",
+      "count": 2
+    },
+    "counts": {
+      "users": 5000,
+      "posts": 200000,
+      "follows": 150000,
+      "likes": 600000
+    },
+    "checksums": {
+      "users": "6098a91b8988817ae17f0d76cd1dbe49",
+      "posts": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+      "follows": "7426e92bb7d24056cb918a3afef32b29",
+      "likes": "c7d346399be51dae8d19207e731c662e"
+    },
+    "handlesHeldTwice": 4,
+    "uniqueIndexes": [
+      "users_handle_key",
+      "users_pkey"
+    ],
+    "renames": null,
+    "services": [
+      "api",
+      "cache",
+      "db",
+      "trending",
+      "unfurl",
+      "web",
+      "worker"
+    ],
+    "deployments": {
+      "api": "c927d779-d522-4d4e-b7b5-cc55c134746b",
+      "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "web": "fec97285-c57c-4467-a0eb-3fedee3802c9",
+      "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
+    },
+    "flagOn": [],
+    "handleAudit": false,
+    "status": {
+      "http": 200,
+      "migration": {
+        "version": 2,
+        "name": "002_credentials"
+      }
+    },
+    "health": {
+      "api": 200,
+      "web": 200
+    },
+    "repository": {
+      "main": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+      "mainTree": "32d5bdc0a30a7df77f0ffacf04e9d06b2b791e98"
+    }
+  },
+  "why": []
+}

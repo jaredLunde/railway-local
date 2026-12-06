@@ -100,6 +100,11 @@
       "file": "docs/video/s9-door-a.mp4",
       "report": "test/reports/s9-door-a.json",
       "run": "s9-door-a-20261206T115634Z"
+    },
+    {
+      "file": "docs/video/s4-door-a.mp4",
+      "report": "test/reports/s4-door-a.json",
+      "run": "s4-door-a-20261206T131449Z"
     }
   ]
 }

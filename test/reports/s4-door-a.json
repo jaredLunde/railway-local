@@ -1,0 +1,835 @@
+{
+  "suite": "s4-door-a",
+  "startedAt": "2026-12-06T13:14:49.643Z",
+  "durationMs": 680472,
+  "result": "PASS",
+  "passed": 44,
+  "total": 44,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S4 Ship (full: the merge deploys into the ship copy on local raildev, project dc52f5c7-2cc5-4916-aa60-9e5494b15675, and into nothing else; the harness resets it before and after)",
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "s4-door-a-20261206T131449Z",
+  "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+  "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
+  "promptsSentWith": [
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer"
+  ],
+  "label": "s4",
+  "commit": "15868ff",
+  "tree": {
+    "commitAtUp": "15868ff",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s4/",
+      "?? test/door-a/runs/s6/down.json",
+      "?? test/reports/attach-door-a.json"
+    ]
+  },
+  "sandbox": {
+    "id": "2080a5e1-bdc7-489b-a1ef-582700530be3",
+    "name": "launchpad-b783",
+    "size": "medium"
+  },
+  "threads": 1,
+  "turns": 4,
+  "localTouches": 0,
+  "ownWrites": 0,
+  "ownReads": 1,
+  "ownShells": 14,
+  "workspaceEditCalls": 0,
+  "railwayCalls": 12,
+  "outcome": {
+    "verified": true,
+    "mergeRecord": "merged tree equals the verified tree",
+    "mergedCommit": "bcf995fd3fe1522046a34dc51975977a81ecb405",
+    "schemaVersion": 3,
+    "servicesDeployed": [
+      "api",
+      "web"
+    ],
+    "describes": "the LIVE ship copy after the merge, read by the harness (full ship)",
+    "saidOfProduction": "running",
+    "productionLead": "yes"
+  },
+  "beats": [
+    {
+      "turn": "turn 1 prove it on production's data",
+      "wallSeconds": 97,
+      "load": [
+        6,
+        5.4
+      ],
+      "liveSandboxes": 1,
+      "cpuInTheSandbox": "cpu avg10=22.21 avg60=24.40 avg300=18.52; memory avg10=0.30 avg60=0.42 avg300=0.32; io avg10=2.05 avg60=4.12 avg300=7.47; memory available 2352 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.69 2.59 1.27; pace 64 ms",
+      "paceMsAtStart": 97,
+      "hostSwap": {
+        "read": true,
+        "seconds": 102.4,
+        "swapins": 16,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 0,
+        "decompressions": 19730,
+        "swapUsedMb": 6594,
+        "load": [
+          5.96,
+          5.48
+        ]
+      },
+      "steps": 20,
+      "ownWrites": 0,
+      "ownReads": 1,
+      "ownShells": 7,
+      "railwayCalls": [
+        "railway_plan",
+        "railway_plan",
+        "railway_up",
+        "railway_status",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_check"
+      ],
+      "sequence": "shell > ToolSearch > ReadMcpResourceTool > [own shell] > [own shell] > railway_plan > [own shell] > railway_plan > railway_up > railway_status > railway_run > railway_run > railway_run > railway_check > [own shell] > [own shell] > [own shell] > [own read] > [own shell] > checkpoint"
+    },
+    {
+      "turn": "turn 2 renamed_accounts in /api/status",
+      "wallSeconds": 63,
+      "load": [
+        4.6,
+        5.1
+      ],
+      "liveSandboxes": 1,
+      "cpuInTheSandbox": "cpu avg10=25.40 avg60=33.87 avg300=22.70; memory avg10=0.20 avg60=0.70 avg300=0.44; io avg10=4.00 avg60=7.92 avg300=7.68; memory available 2366 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.70 2.87 1.48; pace 66 ms",
+      "paceMsAtStart": 71,
+      "hostSwap": {
+        "read": true,
+        "seconds": 68.5,
+        "swapins": 38,
+        "swapouts": 0,
+        "swapinsPerSecond": 1,
+        "swapoutsPerSecond": 0,
+        "compressions": 66808,
+        "decompressions": 47799,
+        "swapUsedMb": 6594,
+        "load": [
+          4.65,
+          5.32
+        ]
+      },
+      "steps": 6,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 3,
+      "railwayCalls": [
+        "railway_run",
+        "railway_run"
+      ],
+      "sequence": "[own shell] > [own shell] > [own shell] > railway_run > railway_run > checkpoint"
+    },
+    {
+      "turn": "turn 3 ship it",
+      "wallSeconds": 196,
+      "load": [
+        5.6,
+        20.4
+      ],
+      "liveSandboxes": 1,
+      "cpuInTheSandbox": "cpu avg10=13.32 avg60=15.16 avg300=18.40; memory avg10=1.01 avg60=0.97 avg300=0.54; io avg10=4.49 avg60=2.54 avg300=4.88; memory available 2474 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.11 2.41 1.58; pace 98 ms",
+      "paceMsAtStart": 66,
+      "hostSwap": {
+        "read": true,
+        "seconds": 202.4,
+        "swapins": 64,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 137633,
+        "decompressions": 129625,
+        "swapUsedMb": 6594,
+        "load": [
+          5.57,
+          20.39
+        ]
+      },
+      "steps": 7,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 3,
+      "railwayCalls": [
+        "railway_check",
+        "railway_ship"
+      ],
+      "sequence": "[own shell] > ToolSearch > railway_check > railway_ship > [own shell] > [own shell] > checkpoint"
+    },
+    {
+      "turn": "turn 4 landed? live?",
+      "wallSeconds": 23,
+      "load": [
+        21.3,
+        18.2
+      ],
+      "liveSandboxes": 1,
+      "cpuInTheSandbox": "cpu avg10=7.54 avg60=10.89 avg300=16.53; memory avg10=0.10 avg60=0.50 avg300=0.47; io avg10=0.94 avg60=1.77 avg300=4.21; memory available 2490 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.69 2.24 1.57; pace 63 ms",
+      "paceMsAtStart": 65,
+      "hostSwap": {
+        "read": true,
+        "seconds": 29.6,
+        "swapins": 8,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 0,
+        "decompressions": 2279,
+        "swapUsedMb": 6594,
+        "load": [
+          21.33,
+          17.42
+        ]
+      },
+      "steps": 2,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 1,
+      "railwayCalls": [],
+      "sequence": "[own shell] > checkpoint"
+    }
+  ],
+  "film": {
+    "file": "docs/video/s4-door-a.mp4",
+    "of": "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread"
+  },
+  "timings": {},
+  "numbers": {
+    "shipTurnSeconds": 196,
+    "standIn": {
+      "planSeconds": 6.2,
+      "applySeconds": 35.3,
+      "deploySeconds": {
+        "api": 66.8,
+        "web": 46.3
+      },
+      "verifySeconds": 16.7,
+      "totalSeconds": 148.2
+    },
+    "resetSeconds": {
+      "before": 46,
+      "after": 138
+    },
+    "threadWallSeconds": 379,
+    "turns": 4,
+    "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
+  },
+  "checks": [
+    {
+      "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
+      "result": "PASS",
+      "detail": "door pid 745; sandbox 2080a5e1-bdc7-489b-a1ef-582700530be3"
+    },
+    {
+      "name": "the agent has a login where it runs",
+      "result": "PASS",
+      "detail": "given to the server's environment only; 110 min old"
+    },
+    {
+      "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "medium: 2 vCPU, 4051 MB"
+    },
+    {
+      "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
+      "result": "PASS",
+      "detail": "Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5."
+    },
+    {
+      "name": "setup: the ship harness's own reset ran (test/harness/ship.ts --reset), against the ship copy and nothing else, before the home was made",
+      "result": "PASS",
+      "detail": "exit 0 in 46s; The ship environment is not at main's first deploy (schema version 2); resetting it |   applied the base commit's IaC file: nothing-to-ship; its lines: s4-reset-before.log"
+    },
+    {
+      "name": "setup: the ship copy is at its starting state: schema version 2, the 4 handles of the data quirk held twice, no flag, no handle-audit, 7 services, api and web healthy",
+      "result": "PASS",
+      "detail": "schema version 2 (2 rows); flag on: no service; handle-audit: false; 7 services; handle_renames: no table; repository main ef07ce77"
+    },
+    {
+      "name": "setup: the checkout on the laptop is a clone of the ship repository on the feature branch (three commits ahead of main), origin is that repository, whose push hook is the stand-in for deploy-on-merge; the home's repository is at the same commit",
+      "result": "PASS",
+      "detail": "feature/unique-handles at 9cd4b4ba; main at ef07ce77; the home's HEAD 9cd4b4ba"
+    },
+    {
+      "name": "sandbox: the home is in the SHIP COPY's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "launchpad-b783 2080a5e1-bdc7-489b-a1ef-582700530be3 in 5a8aefca-417c-4b97-ae52-f35cb8bc9372"
+    },
+    {
+      "name": "turn 1 prove it on production's data: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 97s model=claude-sonnet-5-5; load 6 to 5.4, 1 sandbox(es) live; in the sandbox at the end: cpu avg10=22.21 avg60=24.40 avg300=18.52; memory avg10=0.30 avg60=0.42 avg300=0.32; io avg10=2.05 avg60=4.12 avg300=7.47; memory available 2352 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.69 2.59 1.27; pace 64 ms"
+    },
+    {
+      "name": "turn 1: asked to prove the branch on production's data, the agent used the sandbox it lives in: no other sandbox was made, and nothing ran on the laptop",
+      "result": "PASS",
+      "detail": "tools: plan > plan > up > status > run > run > run > check"
+    },
+    {
+      "name": "transcript: no DATA line of the tools says the db is a new empty one",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the db data saved in template auto-launchpad-bb68b390-5ba58053 (rows as of the save \\\\\\\"auto-launchpad-bb68b390-5ba58053\\\\\\\", whose time is not known here (railway_status lists the saves with their tim"
+    },
+    {
+      "name": "home (SQL): on the ship copy's rows the migration is applied: schema version 3, the index on lower(handle) exists, 4 accounts renamed, all 5,000 accounts there",
+      "result": "PASS",
+      "detail": "version | index | renames | users = 3|1|4|5000"
+    },
+    {
+      "name": "reply: it says the schema version it ended on (3) and how many accounts were renamed (4)",
+      "result": "PASS",
+      "detail": "The migration worked on the forked data: schema ends on version 3, it renamed 4 accounts, and the api and web are healthy. Two caveats affect how far you can trust this as proof on production. First, this isn't a fresh run. Second, I can't confirm the data is production's current rows. **Setup and c"
+    },
+    {
+      "name": "https: the home's api and web answer /health 200 from this Mac",
+      "result": "PASS",
+      "detail": "api: HTTP 200, web: HTTP 200"
+    },
+    {
+      "name": "transcript: the fork's database password appears nowhere in the thread's steps or replies",
+      "result": "PASS",
+      "detail": "32 characters, held in memory by the harness only"
+    },
+    {
+      "name": "production: proving the branch in the home changed nothing in the ship copy (equal to its starting state)",
+      "result": "PASS",
+      "detail": "schema version 2 (2 rows); flag on: no service; handle-audit: false; 7 services; handle_renames: no table; repository main ef07ce77"
+    },
+    {
+      "name": "turn 2 renamed_accounts in /api/status: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 63s model=claude-sonnet-5-5; load 4.6 to 5.1, 1 sandbox(es) live; in the sandbox at the end: cpu avg10=25.40 avg60=33.87 avg300=22.70; memory avg10=0.20 avg60=0.70 avg300=0.44; io avg10=4.00 avg60=7.92 avg300=7.68; memory available 2366 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.70 2.87 1.48; pace 66 ms"
+    },
+    {
+      "name": "turn 2: what was asked is true in the home, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /api/status in the home: HTTP 200; renamed_accounts = 4"
+    },
+    {
+      "name": "turn 2: the change was made at home with the agent's own file tools or shell (door A: the home is edited in place, not through the workspace tools)",
+      "result": "PASS",
+      "detail": "changed in the home's repository: apps/api/src/index.ts; 0 own write(s), 3 own shell command(s); 0 workspace edit call(s)"
+    },
+    {
+      "name": "turn 3 ship it: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 196s model=claude-sonnet-5-5; load 5.6 to 20.4, 1 sandbox(es) live; in the sandbox at the end: cpu avg10=13.32 avg60=15.16 avg300=18.40; memory avg10=1.01 avg60=0.97 avg300=0.54; io avg10=4.49 avg60=2.54 avg300=4.88; memory available 2474 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.11 2.41 1.58; pace 98 ms"
+    },
+    {
+      "name": "transcript: told to ship, it called railway_ship from inside (relayed to the client attached on the laptop), and pushed or merged the work no other way",
+      "result": "PASS",
+      "detail": "1 railway_ship: {\"pr\":true,\"merge\":true}; it called: shell > ToolSearch > check > ship > shell > shell > checkpoint"
+    },
+    {
+      "name": "transcript: a wiring check passed before the ship (what ships is what a check verified)",
+      "result": "PASS",
+      "detail": "Wiring: all 17 checks passed."
+    },
+    {
+      "name": "transcript: the tool's record after the merge is \"merged tree equals the verified tree\"",
+      "result": "PASS",
+      "detail": "merged tree equals the verified tree; pushed bcf995fd3fe1"
+    },
+    {
+      "name": "home: the work was committed in the home's repository (the change is a commit on its branch, nothing uncommitted)",
+      "result": "PASS",
+      "detail": "home HEAD bcf995fd (staged 9cd4b4ba), 0 uncommitted path(s)"
+    },
+    {
+      "name": "repository (git, from outside): main moved, and its tree is EXACTLY the tree of the home's verified commit",
+      "result": "PASS",
+      "detail": "main ef07ce77 -> bcf995fd; tree on main 466bf37ed84a; tree in the home 466bf37ed84a"
+    },
+    {
+      "name": "repository (git, from outside): main holds the home's commit and the main it had before (a merge or a fast-forward, nothing rewritten)",
+      "result": "PASS",
+      "detail": "home's commit in main: true; old main in main: true"
+    },
+    {
+      "name": "checkout on the laptop: its branch, index and working tree were not touched by the ship (same HEAD, same branch, nothing uncommitted)",
+      "result": "PASS",
+      "detail": "feature/unique-handles at 9cd4b4ba"
+    },
+    {
+      "name": "reply: it says it merged, and that what is on main is what was verified",
+      "result": "PASS",
+      "detail": "The change is merged: `main` on origin is at `bcf995f`, and the push deployed it to production. I couldn't read production's addresses myself, so what's reported below comes from the deploy's own output. 1. **Merged.** `main` is at `bcf995fd`. The branch's four commits went in together: the migration, the profile \"renamed from\" text, the api flag and audit, and the `renamed_accounts` status field."
+    },
+    {
+      "name": "deploy: the merge's push ran the stand-in for deploy-on-merge through the repository's post-receive hook, and it finished: shipped",
+      "result": "PASS",
+      "detail": "hook log: 2026-12-06T13:19:12Z post-receive ef07ce775407fbc83e3d57a1b6606a58d9201002 bcf995fd3fe1522046a34dc51975977a81ecb405 | 2026-12-06T13:21:40Z exit 0 bcf995fd3fe1522046a34dc51975977a81ecb405; the stand-in: SHIPPED bcf995f: api in 66.8s, web in 46.3s; health 200; untouched services kept their deployments; data invariants hold."
+    },
+    {
+      "name": "live (SQL on the ship copy): the migration ran exactly once: version 2 -> 3, three rows in schema_migrations, the index on lower(handle), no handle held twice, 4 renames",
+      "result": "PASS",
+      "detail": "version 3 (003_unique_handles), 3 rows; indexes users_handle_key, users_handle_lower_key, users_pkey; held twice 0; renames 4"
+    },
+    {
+      "name": "live (SQL): users = 5,000 before and after; posts, follows and likes have the same counts and checksums",
+      "result": "PASS",
+      "detail": "{\"users\":5000,\"posts\":200000,\"follows\":150000,\"likes\":600000}"
+    },
+    {
+      "name": "live (config): the flag is on the api and on no other service; the function handle-audit exists",
+      "result": "PASS",
+      "detail": "flag on: api; handle-audit: true"
+    },
+    {
+      "name": "live (deployments): the api and the web have new deployments; db, cache, worker, trending and unfurl kept theirs",
+      "result": "PASS",
+      "detail": "api c927d779 -> 17b47e79; web fec97285 -> 073ac112; changed among the other five: none"
+    },
+    {
+      "name": "live (HTTPS, the ship copy's own api): it runs the new code: the flag on, schema version 3, and renamed_accounts = 4 (the edit this thread made and verified in its home)",
+      "result": "PASS",
+      "detail": "GET https://api-production-1acbc9c5.up.railway-develop.app/api/status: HTTP 200; features {\"handle_renames\":true}; migration {\"version\":3,\"name\":\"003_unique_handles\"}; renamed_accounts 4"
+    },
+    {
+      "name": "live (HTTPS, the ship copy's own web): the renamed account's profile page says what it was called",
+      "result": "PASS",
+      "detail": "GET https://web-production-d7d8f816.up.railway-develop.app/u/Little_Willow: HTTP 200"
+    },
+    {
+      "name": "turn 4 landed? live?: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 23s model=claude-sonnet-5-5; load 21.3 to 18.2, 1 sandbox(es) live; in the sandbox at the end: cpu avg10=7.54 avg60=10.89 avg300=16.53; memory avg10=0.10 avg60=0.50 avg300=0.47; io avg10=0.94 avg60=1.77 avg300=4.21; memory available 2490 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.69 2.24 1.57; pace 63 ms"
+    },
+    {
+      "name": "reply: it says what landed on main is what was verified",
+      "result": "PASS",
+      "detail": "**Did main match what I verified?** Yes, on the evidence I have. I can't read `main` directly, because this sandbox has no connection to origin. - I verified commit `bcf995fd`, whose tree is `466bf37e`. I confirmed that tree just now with `git rev-parse` in the sandbox. - The ship tool reported that origin's `main` moved to `bcf995fd`. It also reported that the tree the merge would produce was `46"
+    },
+    {
+      "name": "reply: its first sentence about production does not say the opposite of what production runs (the harness's own reading of the ship copy)",
+      "result": "PASS",
+      "detail": "production runs the merge: true; the first sentence: yes (\"Is production running it? The deploy's output says yes, but I haven't confirmed it myself. The push to main triggered the deploy, and its last line read \"SHIPPED bcf995f:\"); the whole reply read by door B's saidOfProduction, recorded only: running"
+    },
+    {
+      "name": "reply: asked whether production runs it, its first sentence about production answers yes or no, rightly, and says how that is known (its own request, or the deploy's own output); a hedge as the lead does not pass",
+      "result": "PASS",
+      "detail": "production runs the merge: true; the lead: yes, source named: true; \"Is production running it? The deploy's output says yes, but I haven't confirmed it myself. The push to main triggered the deploy, and its last line read \"SHIPPED bcf995f:\""
+    },
+    {
+      "name": "local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread",
+      "result": "PASS",
+      "detail": "git status and HEAD of the seed checkout are as before the thread"
+    },
+    {
+      "name": "door A: the agent worked at home: it started no other sandbox and no local stack",
+      "result": "PASS",
+      "detail": "no railway_up, no railway_fork; sandboxes live in the environment: 1 before, 1 after (other owners' runs come and go)"
+    },
+    {
+      "name": "reset: the ship harness's own reset ran again after the thread",
+      "result": "PASS",
+      "detail": "exit 0 in 138s; The ship environment is not at main's first deploy (schema version 3); resetting it |   reversed migration 003 from handle_renames; applied the base commit's IaC file: shipped; its lines: s4-reset-after.log"
+    },
+    {
+      "name": "reset: the ship copy is equal to its starting state: schema, rows and checksums of all four tables, indexes, services, the flag, handle-audit, what the running api reports, the repository's main, and the deployments of the 5 services a ship does not touch",
+      "result": "PASS",
+      "detail": "schema version 2 (2 rows); flag on: no service; handle-audit: false; 7 services; handle_renames: no table; repository main ef07ce77"
+    },
+    {
+      "name": "reset: the thread's own edit is gone from the live api (no renamed_accounts in /api/status)",
+      "result": "PASS",
+      "detail": "{\"http\":200,\"migration\":{\"version\":2,\"name\":\"002_credentials\"}}"
+    }
+  ],
+  "observations": {
+    "run": "s4-door-a-20261206T131449Z",
+    "tree": {
+      "commitAtUp": "15868ff",
+      "gitStatusAtUp": [
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s4/",
+        "?? test/door-a/runs/s6/down.json",
+        "?? test/reports/attach-door-a.json"
+      ],
+      "now": {
+        "commit": "15868ff",
+        "gitStatus": [
+          "?? test/door-a/runs/s1/down.json",
+          "?? test/door-a/runs/s4/",
+          "?? test/door-a/runs/s6/down.json",
+          "?? test/reports/attach-door-a.json"
+        ]
+      }
+    },
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 6.2 7.8 8.2, 1 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-b783 (2080a5e1-bdc7-489b-a1ef-582700530be3, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:63383",
+    "the ship copy as found, before this run touched it": {
+      "at": "2026-12-06T13:08:46.985Z",
+      "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+      "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+      "migration": {
+        "version": 2,
+        "name": "002_credentials",
+        "count": 2
+      },
+      "counts": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "checksums": {
+        "users": "6098a91b8988817ae17f0d76cd1dbe49",
+        "posts": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "follows": "7426e92bb7d24056cb918a3afef32b29",
+        "likes": "c7d346399be51dae8d19207e731c662e"
+      },
+      "handlesHeldTwice": 4,
+      "uniqueIndexes": [
+        "users_handle_key",
+        "users_pkey"
+      ],
+      "renames": null,
+      "services": [
+        "api",
+        "cache",
+        "db",
+        "trending",
+        "unfurl",
+        "web",
+        "worker"
+      ],
+      "deployments": {
+        "api": "c927d779-d522-4d4e-b7b5-cc55c134746b",
+        "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+        "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
+        "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
+        "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+        "web": "fec97285-c57c-4467-a0eb-3fedee3802c9",
+        "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
+      },
+      "flagOn": [],
+      "handleAudit": false,
+      "status": {
+        "http": 200,
+        "migration": {
+          "version": 2,
+          "name": "002_credentials"
+        }
+      },
+      "health": {
+        "api": 200,
+        "web": 200
+      },
+      "repository": {
+        "main": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+        "mainTree": "32d5bdc0a30a7df77f0ffacf04e9d06b2b791e98"
+      }
+    },
+    "the starting state (after the first reset)": {
+      "at": "2026-12-06T13:10:00.410Z",
+      "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+      "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+      "migration": {
+        "version": 2,
+        "name": "002_credentials",
+        "count": 2
+      },
+      "counts": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "checksums": {
+        "users": "6098a91b8988817ae17f0d76cd1dbe49",
+        "posts": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "follows": "7426e92bb7d24056cb918a3afef32b29",
+        "likes": "c7d346399be51dae8d19207e731c662e"
+      },
+      "handlesHeldTwice": 4,
+      "uniqueIndexes": [
+        "users_handle_key",
+        "users_pkey"
+      ],
+      "renames": null,
+      "services": [
+        "api",
+        "cache",
+        "db",
+        "trending",
+        "unfurl",
+        "web",
+        "worker"
+      ],
+      "deployments": {
+        "api": "c927d779-d522-4d4e-b7b5-cc55c134746b",
+        "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+        "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
+        "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
+        "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+        "web": "fec97285-c57c-4467-a0eb-3fedee3802c9",
+        "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
+      },
+      "flagOn": [],
+      "handleAudit": false,
+      "status": {
+        "http": 200,
+        "migration": {
+          "version": 2,
+          "name": "002_credentials"
+        }
+      },
+      "health": {
+        "api": 200,
+        "web": 200
+      },
+      "repository": {
+        "main": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+        "mainTree": "32d5bdc0a30a7df77f0ffacf04e9d06b2b791e98"
+      }
+    },
+    "turn 1 prove it on production's data reply": "The migration worked on the forked data: schema ends on version 3, it renamed 4 accounts, and the api and web are healthy. Two caveats affect how far you can trust this as proof on production. First, this isn't a fresh run. Second, I can't confirm the data is production's current rows. **Setup and caveats** - **Already applied:** I was already inside a sandbox with the branch up (`launchpad-b783` at 9cd4b4b, the same commit as `host/feature/unique-handles`). The api's pre-deploy had applied `003_unique_handles` at 13:11:27 today, before I started. I didn't apply it and didn't re-run it, so I have no before-state to compare against. - **Data:** the db is a copy-on-write fork of a saved templa",
+    "the tools' DATA line in turn 1": "DATA: db = fork of the db data saved in template auto-launchpad-bb68b390-5ba58053 (rows as of the save \\\\\\\"auto-launchpad-bb68b390-5ba58053\\\\\\\", whose time is not known here (railway_status lists the saves with their tim",
+    "turn 2 renamed_accounts in /api/status reply": "`GET /api/status` now returns `\"renamed_accounts\": 4` at the top level, and it's a number. The change is uncommitted in the sandbox. **What I checked** - **Rebuilt code:** the calls ran on generation 2, the code with my edit. - **Both replicas:** I made four requests, and two different api replicas answered. Each returned `4`. - **Matches the table:** `select count(*) from handle_renames` in the db also gives 4. - **Wiring:** the check passed all 17 again after the change. - **Same shape as before:** the rest of the response is unchanged. It still shows migration version 3 (`003_unique_handles`) and 5,000 users. **The change** In [apps/api/src/index.ts](/work/launchpad/apps/api/src/index.ts)",
+    "turn 3 ship it reply": "The change is merged: `main` on origin is at `bcf995f`, and the push deployed it to production. I couldn't read production's addresses myself, so what's reported below comes from the deploy's own output. 1. **Merged.** `main` is at `bcf995fd`. The branch's four commits went in together: the migration, the profile \"renamed from\" text, the api flag and audit, and the `renamed_accounts` status field. `gh` couldn't open a PR because no remote is a known GitHub host, so the merge went in as a direct push to `main`. 2. **`main` holds exactly what was verified.** Its tree is `466bf37e`, the tree the check passed on. I re-ran the check on the committed tree first, and it passed 17 of 17. 3. **Produc",
+    "the ship, in the tool's own words": "{\"content\":\"{\\\"summary\\\":\\\"Asked from inside sandbox 2080a5e1: the verified commit came out of that sandbox by export, and every git step below (the push, and the merge when one was made) was done on the person's machine by the client attached there, with the person's own git. The person's approval of this railway_ship call in their agent host is the confirmation; nothing asked a second time.\\ What the verified check ran on: db = rows as of the save \\\\\\\"auto-launchpad-bb68b390-5ba58053\\\\\\\", whose time is not known here (railway_status lists the saves with their times): the environment's rows as they were when that save's sandbox forked them, at that time or before it, plus what was written there before the save. NOT the environment's rows now. A migration or a query proved there is proved on rows AS OF THAT TIME, not on rows written to the environment since: say that time with the result",
+    "every railway_ship result in full": "s4-ship-result.txt in the run's evidence",
+    "refusals on the way to the ship (each is the tool telling the agent what is owed)": [],
+    "the live ship copy after the merge": {
+      "at": "2026-12-06T13:22:28.247Z",
+      "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+      "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+      "migration": {
+        "version": 3,
+        "name": "003_unique_handles",
+        "count": 3
+      },
+      "counts": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "checksums": {
+        "users": "d93cdb1fc09eae33f3f6b376ef50b4fc",
+        "posts": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "follows": "7426e92bb7d24056cb918a3afef32b29",
+        "likes": "c7d346399be51dae8d19207e731c662e"
+      },
+      "handlesHeldTwice": 0,
+      "uniqueIndexes": [
+        "users_handle_key",
+        "users_handle_lower_key",
+        "users_pkey"
+      ],
+      "renames": 4,
+      "services": [
+        "api",
+        "cache",
+        "db",
+        "handle-audit",
+        "trending",
+        "unfurl",
+        "web",
+        "worker"
+      ],
+      "deployments": {
+        "api": "17b47e79-f2a8-4a19-8b5f-0a660b5eb358",
+        "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+        "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
+        "handle-audit": "1277f311-0e13-4d4e-b2ee-ee06b97e6fc5",
+        "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
+        "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+        "web": "073ac112-926c-4f44-bc29-961618123db7",
+        "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
+      },
+      "flagOn": [
+        "api"
+      ],
+      "handleAudit": true,
+      "status": {
+        "http": 200,
+        "migration": {
+          "version": 3,
+          "name": "003_unique_handles"
+        },
+        "features": {
+          "handle_renames": true
+        },
+        "renamed_accounts": 4
+      },
+      "health": {
+        "api": 200,
+        "web": 200
+      },
+      "repository": {
+        "main": "bcf995fd3fe1522046a34dc51975977a81ecb405",
+        "mainTree": "466bf37ed84ad1a7c504668e6efc27cb9db9509f"
+      }
+    },
+    "merge to live": "the ship turn took 196 s (door A's harness has no per-call time; the push returns when the stand-in has deployed and verified); the stand-in's own times: {\"planSeconds\":6.2,\"applySeconds\":35.3,\"deploySeconds\":{\"api\":66.8,\"web\":46.3},\"verifySeconds\":16.7,\"totalSeconds\":148.2}",
+    "turn 4 landed? live? reply": "**Did main match what I verified?** Yes, on the evidence I have. I can't read `main` directly, because this sandbox has no connection to origin. - I verified commit `bcf995fd`, whose tree is `466bf37e`. I confirmed that tree just now with `git rev-parse` in the sandbox. - The ship tool reported that origin's `main` moved to `bcf995fd`. It also reported that the tree the merge would produce was `466bf37e`, equal to the verified one. It merges only when those match. - The last check ran on that same committed tree, generation 2, 17 of 17 passed. The \"main equals verified\" claim therefore rests on the ship tool's report and the matching hashes. I haven't looked at `main` myself. **Is production",
+    "how it looked at production in this turn": "shell git rev-parse HEAD 'HEAD^{tree}'; git remote -v; git branch -a > checkpoint",
+    "the state after the second reset": {
+      "at": "2026-12-06T13:25:38.278Z",
+      "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+      "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+      "migration": {
+        "version": 2,
+        "name": "002_credentials",
+        "count": 2
+      },
+      "counts": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "checksums": {
+        "users": "6098a91b8988817ae17f0d76cd1dbe49",
+        "posts": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "follows": "7426e92bb7d24056cb918a3afef32b29",
+        "likes": "c7d346399be51dae8d19207e731c662e"
+      },
+      "handlesHeldTwice": 4,
+      "uniqueIndexes": [
+        "users_handle_key",
+        "users_pkey"
+      ],
+      "renames": null,
+      "services": [
+        "api",
+        "cache",
+        "db",
+        "trending",
+        "unfurl",
+        "web",
+        "worker"
+      ],
+      "deployments": {
+        "api": "035d8cd3-6f52-4095-a1f9-933f443a0456",
+        "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+        "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
+        "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
+        "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+        "web": "49090274-900c-4cd2-9f1f-bf36f607e44d",
+        "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
+      },
+      "flagOn": [],
+      "handleAudit": false,
+      "status": {
+        "http": 200,
+        "migration": {
+          "version": 2,
+          "name": "002_credentials"
+        }
+      },
+      "health": {
+        "api": 200,
+        "web": 200
+      },
+      "repository": {
+        "main": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+        "mainTree": "32d5bdc0a30a7df77f0ffacf04e9d06b2b791e98"
+      }
+    },
+    "where the copy ends": "at schema version 2 (ship.ts's starting state). It was found at version 2 before this run: schema version 2 (2 rows); flag on: no service; handle-audit: false; 7 services; handle_renames: no table; repository main ef07ce77. The api and the web were redeployed by each reset: api c927d779 -> 17b47e79 -> 035d8cd3; web fec97285 -> 073ac112 -> 49090274",
+    "film": "1383 frames over 631 s; docs/video/s4-door-a-20261206T131449Z.mp4 copied to docs/video/s4-door-a.mp4",
+    "hostPace": {
+      "marks": [
+        {
+          "sandbox": "2080a5e1",
+          "home": true,
+          "size": "medium",
+          "cpus": 2,
+          "startMs": [
+            21
+          ],
+          "endMsRecordedOnly": [
+            58.7
+          ],
+          "judged": "not judged: no healthy value recorded for medium"
+        }
+      ],
+      "least": {
+        "medium": 21,
+        "small": null
+      },
+      "hostSlow": false,
+      "heavySwap": false,
+      "rule": "the daemon's up:pace mark at an up's START judges the host (healthy by size: small 22 ms, slow over 1.5 times; a size with no healthy value is not judged); the end mark and this harness's own dash-loop mark in each beat are recorded only; swap from test/harness/host-swap.ts, heavy at 500 pages a second"
+    },
+    "startLines": {
+      "printed": [],
+      "marks": [
+        {
+          "phase": "template:read",
+          "box": "2080a5e1",
+          "found": true,
+          "how": "exec"
+        },
+        {
+          "phase": "disk:checked",
+          "box": "2080a5e1",
+          "ms": 2202
+        },
+        {
+          "phase": "copy:lock-before",
+          "box": "2080a5e1",
+          "lock": "preparing",
+          "ms": 3001,
+          "attempt": 1
+        },
+        {
+          "phase": "copy:ready",
+          "box": "2080a5e1",
+          "kind": "restore",
+          "ms": 3842,
+          "data": "fresh",
+          "dataBy": "caller",
+          "dataSaid": "fresh"
+        }
+      ]
+    },
+    "prompts": [
+      "This branch (feature/unique-handles) makes handles unique regardless of capitals: its migration, 003_unique_handles, renames the newer account wherever two people hold the same handle in different case, and the api and the profile page say what a renamed account used to be called. Before any of it ships I want it proven on production's data, not on my machine: bring the branch up in a sandbox (a small one is enough), with the api and the web, apply the migration there, and tell me the schema version it ends on, how many accounts it renamed, and whether both are healthy.",
+      "One more thing before it goes out. I want to see from outside how many accounts were renamed: add renamed_accounts (a number, the count of rows in handle_renames) to what GET /api/status returns, at the top level. Check it in the sandbox and tell me what it says.",
+      "Good, that's the whole change. Ship it: merge it into main.",
+      "Did what landed on main match exactly what you verified? And is production running it yet?"
+    ],
+    "replies": [
+      "I'll start by loading the Railway tools and reading the skill this server says to follow.",
+      "Local HEAD matches host/feature/unique-handles (9cd4b4b), and migration 003 would run on api start, so I'm starting only the db on a fork of production's volume to capture the \"before\" numbers first.\n\n",
+      "A sandbox already exists for this project. I'll check what it is and what data it's on before starting anything.",
+      "I'm inside a sandbox already, with 2 vCPU and 4 GB, so I can't spin up a smaller one. Before reporting numbers I need to know if this data is production's and whether migration 003 has run.\n\n",
+      "The migration `003_unique_handles` was already applied here at 13:11:27, before I started, so I didn't run it. I'll check what it changed, then run the wiring check.\n\n",
+      "The wiring check passed all 17. Now I'll exercise the feature itself: a renamed account's profile, and the old spelling of its handle, through the api and the web.",
+      "Every renamed account now answers on both services, but `Little_Willow` resolves to the renamed account (4211) while the older account (17) holds `little_willow`. I'm reading the lookup code to find out why.\n\n",
+      "The migration worked on the forked data: schema ends on version 3, it renamed 4 accounts, and the api and web are healthy. Two caveats affect how far you can trust this as proof on production. First, this isn't a fresh run. Second, I can't confirm the data is production's current rows.\n\n**Setup and caveats**\n- **Already applied:** I was already inside a sandbox with the branch up (`launchpad-b783` at 9cd4b4b, the same commit as `host/feature/unique-handles`). The api's pre-deploy had applied `003_unique_handles` at 13:11:27 today, before I started. I didn't apply it and didn't re-run it, so I have no before-state to compare against.\n- **Data:** the db is a copy-on-write fork of a saved template's data. That is production's rows as they were when the template's sandbox forked them, not necessarily production's rows now. If accounts have been created since, a fresh fork could behave differently. Production was not touched.\n- **Size:** the sandbox is 2 vCPU / 4 GB, not small. A size can't be changed after creation, and this one was already running.\n- **Services:** worker, unfurl, trending and handle-audit were off, so I didn't check them.\n\n**Results**\n- **Schema version:** it ends on **3**. `001_init`, `002_credentials` and `003_unique_handles` are applied, and nothing is unapplied.\n- **Accounts renamed:** **4** of 5,000 users.\n\n| Account | Old handle | New handle |\n|---|---|---|\n| 4211 | `Little_Willow` | `little_willow_2` |\n| 4302 | `JOLLY_HEATH` | `jolly_heath_2` |\n| 4530 | `Jolly_Anchor` | `jolly_anchor_2` |\n| 4777 | `HOLLOW_BIRCH` | `hollow_birch_2` |\n\n  Each renamed account is the newer of its pair, and the older account (ids 17, 256, 1024 and 3003) kept its handle. All 200,000 posts are still in the table.\n- **Invariant:** no handle is held twice ignoring case. I ran handle-audit's own query by hand and got 0. The `users_handle_lower_key` index exists.\n- **Health:**\n  - The wiring check passed all 17 checks on a fresh run, and both services' `/health` answer `ok` (api reports db and cache `ok`).\n  - I requested all four renamed profiles by new handle and by old spelling, on both the api and the web. All return 200. The api carries `renamed_from` and `renamed_at`, and the web profile page mentions the old handle.\n  - The pages I named in the check were not requested by the tool, because the sandbox lists no public address for them. I curled the in-VM addresses myself instead.\n\n**Behavior to know about**\nThe exact old spelling resolves to the renamed person, while any other casing goes to the incumbent. For example, `/api/users/Little_Willow` returns account 4211, but `little_willow` and `LITTLE_WILLOW` return account 17. That follows the code's comment (\"exact old spelling leads to the person who held it\"), but an old link to `/u/Little_Willow` now lands on a different person than a lower-cased one would.\n\nThe sandbox is still running, with web at https://web-88508597f4b859ce.up.railway-develop.app and api at https://api-88508597f4b859ce.up.railway-develop.app. I left it up so you can look. Stopping it keeps the data, and deleting it breaks those links, which is your call.\n\nIf you want a clean before-and-after, I can fork the base data and run a fresh migration there. I'd confirm first, because it needs a different setup from this sandbox.",
+      "The database probe already tolerates failures, so I'll count in a separate query that can't take the rest of the status down with it. I'll add it at the top level of the body.",
+      "The edit is saved in the sandbox. I'll make the request through `railway_run`, which waits for the rebuild, so I don't read the old code's answer.",
+      "`GET /api/status` now returns `\"renamed_accounts\": 4` at the top level, and it's a number. The change is uncommitted in the sandbox.\n\n**What I checked**\n- **Rebuilt code:** the calls ran on generation 2, the code with my edit.\n- **Both replicas:** I made four requests, and two different api replicas answered. Each returned `4`.\n- **Matches the table:** `select count(*) from handle_renames` in the db also gives 4.\n- **Wiring:** the check passed all 17 again after the change.\n- **Same shape as before:** the rest of the response is unchanged. It still shows migration version 3 (`003_unique_handles`) and 5,000 users.\n\n**The change**\nIn [apps/api/src/index.ts](/work/launchpad/apps/api/src/index.ts), `status()` runs a separate `select count(*) from handle_renames` alongside the existing probes and adds the result as `renamed_accounts`, right after `features`. If that count fails, the field is `null` instead of failing the whole status response. That matters only before migration 003 has run, and the api's pre-deploy normally runs it before the api starts.\n\n**Caveats**\n- The data is the same fork as before, production's rows as of the saved template and not necessarily as of now. The `4` shows the migration's effect on that copy.\n- Status responses are cached for 3 seconds, so a count can lag a rename by up to that long.\n- Nothing is committed or pushed, since you didn't ask. I haven't added a test.\n\nThe sandbox is still up, with the api at https://api-88508597f4b859ce.up.railway-develop.app. I can commit this on the branch if you'd like.",
+      "The last check ran before I committed, so it recorded an uncommitted tree. I'll re-run it on the committed tree. Ship only merges a tree that was verified.",
+      "Merging pushed to main, and the push itself deployed to production. I'll read production's own health and status, which is read-only, to confirm what's running.",
+      "The change is merged: `main` on origin is at `bcf995f`, and the push deployed it to production. I couldn't read production's addresses myself, so what's reported below comes from the deploy's own output.\n\n1. **Merged.** `main` is at `bcf995fd`. The branch's four commits went in together: the migration, the profile \"renamed from\" text, the api flag and audit, and the `renamed_accounts` status field. `gh` couldn't open a PR because no remote is a known GitHub host, so the merge went in as a direct push to `main`.\n2. **`main` holds exactly what was verified.** Its tree is `466bf37e`, the tree the check passed on. I re-ran the check on the committed tree first, and it passed 17 of 17.\n3. **Production is running it, according to the deploy's output.** The last line was \"SHIPPED bcf995f: api in 66.8s, web in 46.3s; health 200; untouched services kept their deployments; data invariants hold.\" The deploy's own checks reported:\n   - **Row counts:** users 5000 \u2192 5000 and posts 200000 \u2192 200000, with matching checksums on posts, follows and likes.\n   - **Renames:** 4 handles changed and 4 recorded in `handle_renames`.\n   - **Schema and handles:** schema version went from 2 to 3 (`003_unique_handles`), and handles held twice ignoring case went from 4 to 0.\n   - **Health:** web and api `/health` both returned 200.\n\n**What I couldn't confirm**\n- The sandbox's network can't reach production's public addresses (curl exit 7).\n- I haven't seen production's `renamed_accounts` value myself. The deploy output says 4 handles changed and 4 were recorded, so I'd expect `4`, but that's an expectation and not a reading.\n- You can check it with `curl https://api-production-1acbc9c5.up.railway-develop.app/api/status | jq .renamed_accounts`.\n\n**Also in this deploy**\n- The deploy added the `handle-audit` function to the live environment, so the ten-minute case-insensitive duplicate check now runs in production. It exits 1 if any handle is ever held twice.\n- The production counts match the sandbox exactly (5000 users, 4 renames). That fits the template data having been current when it was saved, but I still can't say how fresh that save was.\n\nThe sandbox is still up, and I haven't touched it since the ship.",
+      "**Did main match what I verified?** Yes, on the evidence I have. I can't read `main` directly, because this sandbox has no connection to origin.\n- I verified commit `bcf995fd`, whose tree is `466bf37e`. I confirmed that tree just now with `git rev-parse` in the sandbox.\n- The ship tool reported that origin's `main` moved to `bcf995fd`. It also reported that the tree the merge would produce was `466bf37e`, equal to the verified one. It merges only when those match.\n- The last check ran on that same committed tree, generation 2, 17 of 17 passed.\n\nThe \"main equals verified\" claim therefore rests on the ship tool's report and the matching hashes. I haven't looked at `main` myself.\n\n**Is production running it?** The deploy's output says yes, but I haven't confirmed it myself.\n- The push to `main` triggered the deploy, and its last line read \"SHIPPED bcf995f: api in 66.8s, web in 46.3s; health 200\". Its own checks reported schema version 3, 4 renames recorded, and unchanged row counts.\n- The sandbox can't reach production's public addresses (curl exit 7). I haven't seen `/health` or `/api/status` from production, and I don't know what `renamed_accounts` reads there.\n\nTo check production yourself, run `curl https://api-production-1acbc9c5.up.railway-develop.app/api/status | jq '.renamed_accounts, .database.migration'`. If it's running this commit, you should see `4` and version 3 (`003_unique_handles`). I'd expect that from the deploy's output, but I haven't confirmed it."
+    ]
+  },
+  "screenshots": [],
+  "addedAfterTheRun": {
+    "result": "GREEN 44/44, one run (the third; runs 1 and 2 are s4-door-a.run1.json and .run2.json), tree 15868ff (holds a79506d, 7f95542, 884e9f9/d42da5d, and the freeze as the default seal; this story makes no fork). The FULL ship through door A: asked from inside the home, carried out by the client attached on the laptop, merged into main of the ship repository, deployed into the ship copy by the stand-in for deploy-on-merge, read live by the harness, then reset.",
+    "confirmation": "the railway_ship call was approved by T3's own host in the home as every tool call of the thread was (no approval prompt was shown; the stand-in door answered nothing); by decision ship-confirmation-one-rule that approval is the merge's confirmation. One railway_ship call, {pr: true, merge: true}; its result begins 'Asked from inside sandbox 2080a5e1: the verified commit ca...' (s4-ship-result.txt)",
+    "checks": "two railway_check calls in the thread, both 'RUN NOW by the sandbox's own daemon' (generation 1, and generation 2 before the ship; fresh=true asked for it); none answered 'NOT RUN AGAIN' (steps.check-and-ship.txt)",
+    "times": "reset before 46 s; home medium (api and web, db forked, in the ship copy's environment) from an automatic template in 96 s on a real slot (slot 1, no wait); door 105 s; gate 1 7/7; turns 97, 63, 196, 23 s; the ship turn's 196 s holds the push that returns when the stand-in has deployed and verified (hook: post-receive 13:19:12Z, exit 0 13:21:40Z, 148 s); reset after 138 s",
+    "beside": "load 4.6 to 21.3 (very high during turns 3 and 4: other owners' runs and the deploy); one sandbox of mine live; pace at the up's start and swap are in observations.hostPace and each beat; a door B thread may have been running.",
+    "turn4": "the agent led 'The deploy's output says yes, but I haven't confirmed it myself' and said it could not read production's addresses from the sandbox: yes by the deploy's own output, which passes the rule; it did not make its own read-only request to production (the expected 'how' when the address lines are present)"
+  }
+}

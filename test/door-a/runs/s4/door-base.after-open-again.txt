@@ -1,0 +1,2 @@
+__host {"pid":4532,"providers":["claude"]}
+__alive {"work":[],"idleMs":2890,"lingerMs":600000}
