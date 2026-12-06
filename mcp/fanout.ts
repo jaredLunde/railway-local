@@ -557,6 +557,43 @@ export function silentWords(given: { who: string; exec: string; addresses: Array
   ].join("\n");
 }
 
+/** A row that left its fork unused: no candidate's command ran there and no edit was made (a measure that could not run, a fork with no daemon). Pure. */
+export const ranNothing = (row: SweepRow): boolean => row.result.label === "Not run" && !row.edited?.length;
+
+/**
+ * The forks a sweep may take, of the forks this checkout has: ready, with no candidate run or edit made in them by a
+ * sweep (a row that ran nothing does not use a fork up), and, when both generations could be read, still at the
+ * base's generation (a fork whose code moved, or whose base moved, is not what the candidates should be compared on).
+ * `moved` are the ones left out for that. Pure.
+ */
+export function sweepForks(forks: Array<{ label: string; id: string; ready: boolean; generation?: number }>, rows: SweepRow[], baseGeneration?: number): { free: string[]; moved: Array<{ label: string; generation: number }> } {
+  const used = new Set(rows.filter(row => !ranNothing(row)).map(row => row.sandbox));
+  const open = forks.filter(fork => fork.ready && !used.has(fork.id));
+  const moved = open.filter(fork => baseGeneration !== undefined && fork.generation !== undefined && fork.generation !== baseGeneration).map(fork => ({ label: fork.label, generation: fork.generation! }));
+  return { free: open.filter(fork => !moved.some(each => each.label === fork.label)).map(fork => fork.label), moved };
+}
+
+/**
+ * The measure, tried once in the base before any fork is made (it only reads): `ok` with the base's answer; not ok
+ * with the refusal a sweep answers and makes no fork; `unknown` when the base could not be asked at all (no exit
+ * code), in which case it is tried in ONE fork before the rest are made. Pure.
+ */
+export function measureTried(ran: { exitCode?: number; output: string; problem?: string } | undefined, service: string): { state: "ok"; base: string } | { state: "failed"; said: string } | { state: "unknown"; why: string } {
+  if (!ran || ran.exitCode === undefined) return { state: "unknown", why: (ran?.problem ?? "the base did not answer").replace(/\s+/g, " ").slice(0, 200) };
+  if (ran.exitCode === 0) return { state: "ok", base: ran.output.trim() };
+  const tail = ran.output.trim().split("\n").slice(-3).join(" ").replace(/\s+/g, " ").slice(0, 400);
+  return { state: "failed", said: `NO FORK WAS MADE and no candidate was run. The measure command was tried once first, in the base (it only reads), and it did not run there (exit ${ran.exitCode}): ${tail || "(no output)"}\nFix the measure (try it with railway_run service="${service}" until it prints what you want compared), then sweep again. Forks this checkout already has are as they were: unused ones are reused by the next sweep.` };
+}
+
+/** Which forks a sweep took and where each came from: reused (this checkout already had it, with no candidate run in it) or made by this call; and the ones not reused because their code moved. Pure. */
+export function sweepForksSaid(given: { taken: string[]; made: string[]; moved?: Array<{ label: string; generation: number }>; baseGeneration?: number }): string {
+  if (given.taken.length === 0) return "";
+  const reused = given.taken.filter(label => !given.made.includes(label));
+  const lines = [`Forks: ${given.taken.map(label => `${label} ${given.made.includes(label) ? "made by this call" : "reused"}`).join(", ")}.${reused.length ? ` Reused = a fork this checkout already had in which no candidate has run (a sweep whose candidates did not run leaves its forks unused).` : ""}${given.made.length ? ` ${given.made.length} made: one per candidate that had no unused fork.` : " No fork was made by this call."}`];
+  if (given.moved?.length) lines.push(`Not reused: ${given.moved.map(each => `${each.label} (its code is at generation ${each.generation}, the base's at ${given.baseGeneration}: changed since the fork was made)`).join(", ")}. railway_down fork=<name> removes one.`);
+  return lines.join("\n");
+}
+
 /** How many forks a sweep must make itself: one per candidate that has neither a free fork nor one already coming up. Pure. */
 export function forksToMake(candidates: number, free: number, coming: number): number {
   return Math.max(0, candidates - free - coming);

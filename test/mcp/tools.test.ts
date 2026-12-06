@@ -2216,3 +2216,47 @@ test("the per-probe view of a check is drawn from what the sandbox's daemon retu
   assert.match(old[1]!.detail, /its count of passing probes, not each one's detail/);
   assert.deepEqual(probesOf({ passed: 0, failed: 1, failures: ["something the daemon said plainly"] }), [{ group: "Check", subject: "", what: "", target: "", ok: false, detail: "something the daemon said plainly" }]);
 });
+
+test("railway_sweep, from door B's try-n-ways run (20b4ae9): a measure that cannot run makes no fork; a sweep that ran nothing leaves its forks unused and the next one reuses them, saying so per fork", async () => {
+  const { forksToMake, measureTried, ranNothing, sweepForks, sweepForksSaid } = await import("../../mcp/fanout.ts");
+  // The run's first call: the measure's SQL was wrong. Tried once in the base first, it is the sweep's whole answer.
+  const error = "ERROR:  UNION types text and integer cannot be matched\nLINE 1: ... from posts union all select 'follows', count(*), 0 from fol...\n                                                             ^";
+  const tried = measureTried({ exitCode: 1, output: error }, "db");
+  assert.equal(tried.state, "failed");
+  assert.equal(tried.state === "failed" && tried.said, `NO FORK WAS MADE and no candidate was run. The measure command was tried once first, in the base (it only reads), and it did not run there (exit 1): ERROR: UNION types text and integer cannot be matched LINE 1: ... from posts union all select 'follows', count(*), 0 from fol... ^\nFix the measure (try it with railway_run service="db" until it prints what you want compared), then sweep again. Forks this checkout already has are as they were: unused ones are reused by the next sweep.`);
+  assert.deepEqual(measureTried({ exitCode: 0, output: "posts 200000 a5c8\nfollows 150000\n" }, "db"), { state: "ok", base: "posts 200000 a5c8\nfollows 150000" });
+  // The base could not be asked at all: unknown, and then ONE fork first.
+  assert.deepEqual(measureTried(undefined, "db"), { state: "unknown", why: "the base did not answer" });
+  assert.equal(measureTried({ exitCode: undefined, output: "", problem: "timed out after 120 s" }, "db").state, "unknown");
+  // What the run's first sweep left: four forks, four rows "Not run" (as it was before this rule). They are unused.
+  const names = ["sweep-01-plain-index", "sweep-02-lowercase-all", "sweep-03-delete-newer", "sweep-05-rename-newer-suffix"];
+  const forks = ["sweep-1", "sweep-3", "sweep-2", "sweep-4"].map(label => ({ label, id: `id-${label}`, ready: true, generation: 2 }));
+  const note = "not run: the measurement did not run in this fork (exit 1): ERROR: UNION types text and integer cannot be matched";
+  const rows = names.map((candidate, index) => ({ fork: forks[index]!.label, sandbox: forks[index]!.id, generation: 2, result: { candidate, verdict: "error" as const, label: "Not run", note, at: "2026-12-06T12:00:00.000Z" } }));
+  assert.ok(rows.every(row => ranNothing(row as never)));
+  const second = sweepForks(forks, rows as never, 2);
+  assert.deepEqual(second.free, ["sweep-1", "sweep-3", "sweep-2", "sweep-4"]);
+  assert.equal(forksToMake(names.length, second.free.length, 0), 0, "the run's second call makes NO fork (it made four more)");
+  assert.equal(sweepForksSaid({ taken: second.free, made: [], baseGeneration: 2 }), "Forks: sweep-1 reused, sweep-3 reused, sweep-2 reused, sweep-4 reused. Reused = a fork this checkout already had in which no candidate has run (a sweep whose candidates did not run leaves its forks unused). No fork was made by this call.");
+  // A fork a candidate ran in, or was edited in, is used up; one whose code moved from the base's generation is not reused and is named.
+  const ran = [{ ...rows[0]!, result: { ...rows[0]!.result, verdict: "fail" as const, label: "Failed" } }, { ...rows[1]!, edited: ["a.ts"] }, rows[2]!, rows[3]!];
+  assert.deepEqual(ran.map(row => ranNothing(row as never)), [false, false, true, true]);
+  const mixed = sweepForks([...forks.slice(0, 3), { ...forks[3]!, generation: 4 }, { label: "sweep-9", id: "id-9", ready: false }], ran as never, 2);
+  assert.deepEqual(mixed, { free: ["sweep-2"], moved: [{ label: "sweep-4", generation: 4 }] });
+  assert.equal(forksToMake(4, mixed.free.length, 0), 3);
+  assert.equal(sweepForksSaid({ taken: ["sweep-2", "sweep-5", "sweep-6", "sweep-7"], made: ["sweep-5", "sweep-6", "sweep-7"], moved: mixed.moved, baseGeneration: 2 }), "Forks: sweep-2 reused, sweep-5 made by this call, sweep-6 made by this call, sweep-7 made by this call. Reused = a fork this checkout already had in which no candidate has run (a sweep whose candidates did not run leaves its forks unused). 3 made: one per candidate that had no unused fork.\nNot reused: sweep-4 (its code is at generation 4, the base's at 2: changed since the fork was made). railway_down fork=<name> removes one.");
+  // Generations that could not be read rule nothing out.
+  assert.deepEqual(sweepForks(forks.map(({ generation: _generation, ...fork }) => fork), [], 2).free.length, 4);
+  // In the tool: the measure is tried in the base BEFORE the first fork is made, a failure answers there, and with a base that cannot be asked one fork goes first.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("async function toolSweep"), source.indexOf("/** The reference a fork's measurement is compared with"));
+  const triedAt = body.indexOf("const tried = measure ? measureTried(await runInSandbox(site, remote.record(site) ?? saved, plan, measureService, measureCommand!, 120, { look: true })");
+  const refusedAt = body.indexOf('if (tried?.state === "failed") return { ...text(tried.said');
+  const forkAt = body.indexOf("await toolFork(");
+  const ensuredAt = body.indexOf("await ensure(oneFirst ? 1 : names.length);");
+  assert.ok(triedAt > 0 && refusedAt > triedAt && forkAt > refusedAt && ensuredAt > refusedAt, "tried, refused, and only then a fork");
+  assert.equal(body.match(/await toolFork\(/g)?.length, 1);
+  assert.match(body, /const first = await runPair\(take\(names\.slice\(0, 1\)\)\[0\]!\);\n    if \(ranNothing\(first\) && \/the measurement did not run\/\.test\(first\.result\.note \?\? ""\)\) \{/);
+  assert.match(body, /await ensure\(names\.length - 1\);/);
+  assert.doesNotMatch(source, /one per candidate that had none/);
+});

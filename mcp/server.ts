@@ -37,7 +37,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
+import { assign, measureTried, ranNothing, sweepForks, sweepForksSaid, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -209,7 +209,7 @@ const TOOLS = [
     name: "railway_sweep",
     title: "Try every candidate, one per fork",
     description:
-      "Runs n alternatives at the same time, each in its own fork of the sandbox, and compares them: candidate 1 in one fork, candidate 2 in the next, and so on, never in the base. Use it when there are several ways to do something risky to data (candidate migrations, fix scripts, settings) and the question is which of them survive the real data. One call: it makes the forks it lacks (one per candidate), waits for them, and runs. " +
+      "Runs n alternatives at the same time, each in its own fork of the sandbox, and compares them: candidate 1 in one fork, candidate 2 in the next, and so on, never in the base. Use it when there are several ways to do something risky to data (candidate migrations, fix scripts, settings) and the question is which of them survive the real data. One call: it reuses the unused forks this checkout already has (a fork in which no candidate has run; the result says \"reused\" for each), makes the ones it lacks (one per candidate without one), waits for them, and runs. " +
       "Each candidate's command runs with sh -c inside the service's container in its fork. A verdict is given per fork from three things kept apart: the exit code (non-zero = FAIL); the measurement, if you give one: a command (usually a query in the database's service) that prints what must NOT change, such as row counts and checksums of the tables the change has no business touching, one \"name value\" per line. It is run in the untouched base first and then in every fork after its candidate, and any line that differs is reported with both values (a candidate that goes green and loses rows is a WARN, not a pass); and the command's own report, if its last line of output is a JSON object: a boolean ok / acceptable / pass decides against it, reason(s) / why / error is quoted, and its numbers are shown. " +
       "Returns one line per candidate (PASS / WARN / FAIL with the reason and the numbers). Every fork is left in the state its candidate produced, so you can look closer with railway_run fork=<label>; a fork that has run a candidate is not reused. Then railway_down keep=<fork> keeps the winner and deletes the rest. Nothing reaches the base or the Railway environment the data was forked from. " +
       "The user is shown the fork tree as the comparison table: per fork the candidate, its verdict, what the measurement found and the numbers. Do not repeat it.",
@@ -224,7 +224,7 @@ const TOOLS = [
           anyOf: [{ type: "array", items: { type: "string" } }, { type: "object", additionalProperties: { anyOf: [{ type: "string" }, { type: "object", properties: { command: { type: "string" }, edits: { type: "array", items: { type: "object" } } } }] } }],
         },
         command: { type: "string", description: 'With a list of names: the command to run for each, with {candidate} where the name goes, e.g. "bun run migrations/pending/try.ts {candidate}".' },
-        measure: { type: "string", description: "Optional but recommended: a command that prints what must stay the same, one \"name value\" per line (for example psql -Atc with a select per table of count and md5). Run in the base and in every fork after its candidate; differences are reported per fork." },
+        measure: { type: "string", description: "Optional but recommended: a command that prints what must stay the same, one \"name value\" per line (for example psql -Atc with a select per table of count and md5). It is tried once in the base BEFORE any fork is made (it only reads): if it does not run there, no fork is made, nothing is run and the result is its error. Then run in every fork after its candidate; differences are reported per fork." },
         measure_service: { type: "string", description: "The service whose container runs measure, e.g. db. Default: the same as service." },
         timeout_seconds: { type: "number", description: "How long each candidate may run, 1 to 600. Default 300." },
       },
@@ -1855,44 +1855,78 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   // Whatever is still coming up is waited for here, not sent back to the agent to wait for: the base, then the forks.
   await Promise.all([remote.settle(site, undefined, Date.now() + MAX_WAIT_SECONDS * 1000, { forks: false }), remote.connect()]);
   if (remote.readJob(site)?.job.state !== "succeeded" && remote.readJob(site)) throw new Error("The sandbox's last railway_up did not come up, so there is nothing to fork and sweep. railway_status says why.");
-  // A fork is usable when its slice came up and nothing has been tried in it: a candidate leaves its fork used up.
-  const usable = () => {
-    const now = remote.record(site);
-    const used = new Set((remote.readSweep(site)?.rows ?? []).map(row => row.sandbox));
-    return (now?.forks ?? []).filter(fork => Object.keys(fork.domains).length > 0 && remote.readJob(site, fork.label)?.job.state !== "failed" && !used.has(fork.id));
+  // The generation the base's code is at, and each existing fork's (asked of each one's own daemon): a fork whose code
+  // moved since it was made, or whose base moved, is not what the candidates should be compared on, and is not reused.
+  const generationOf = async (fork?: string): Promise<number | undefined> => {
+    if (!workspaceMode()) return undefined;
+    const channel = channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) });
+    if (!channel) return undefined;
+    return channel.request("/state", {}, { timeoutMs: 4000 }).then(reply => (reply as { where?: Where }).where?.applied, () => undefined);
   };
-  // Too few free forks: the missing ones are made by this call (one per candidate still without one), then waited for.
+  const existing = new Set((remote.record(site)?.forks ?? []).map(fork => fork.id));
+  const baseGeneration = existing.size ? await generationOf() : undefined;
+  const generations = new Map<string, number | undefined>(await Promise.all((remote.record(site)?.forks ?? []).map(async fork => [fork.id, baseGeneration === undefined ? undefined : await generationOf(fork.label)] as const)));
+  // A fork is usable when its slice came up and no candidate has run in it: a candidate leaves its fork used up, a
+  // sweep whose candidates did not run (its measure could not) leaves its forks unused, and they are taken again.
+  const sorted = () =>
+    sweepForks(
+      (remote.record(site)?.forks ?? []).map(fork => ({ label: fork.label, id: fork.id, ready: Object.keys(fork.domains).length > 0 && remote.readJob(site, fork.label)?.job.state !== "failed", ...(generations.get(fork.id) === undefined ? {} : { generation: generations.get(fork.id)! }) })),
+      remote.readSweep(site)?.rows ?? [],
+      baseGeneration,
+    );
+  const usable = () => ((free: string[]) => (remote.record(site)?.forks ?? []).filter(fork => free.includes(fork.label)))(sorted().free);
+  const measure = measureCommand ? { service: measureService, command: measureCommand } : undefined;
+  // The measure is tried ONCE, in the base, BEFORE any fork is made: it only reads, and what it says there is the
+  // reference every candidate is compared with. A measure that does not run makes no fork and runs nothing. (Door B's
+  // try-n-ways run: a measure with wrong SQL made four forks, ran nothing, and the corrected sweep made four more.)
+  const tried = measure ? measureTried(await runInSandbox(site, remote.record(site) ?? saved, plan, measureService, measureCommand!, 120, { look: true }).catch(() => undefined), measureService) : undefined;
+  if (tried?.state === "failed") return { ...text(tried.said, { sweep: { rows: [], forksMade: 0, measure: "did not run in the base" } }), isError: true };
+  // The base could not be asked at all: the measure is tried in ONE fork first, and the rest are made only when it runs.
+  const oneFirst = tried?.state === "unknown";
+  // Too few unused forks: the missing ones are made by this call (one per candidate still without one), then waited for.
   let made = 0;
   const coming = () => remote.forksInFlight(site).length;
-  if (forksToMake(candidates.length, usable().length, coming()) > 0) {
-    made = forksToMake(candidates.length, usable().length, coming());
-    const forked = await toolFork({ cwd: input.cwd, instance: input.instance, count: made, label: "sweep" });
-    if (forked.isError) throw new Error(forked.content[0]?.text ?? "the forks could not be made");
-  }
-  if (coming()) await remote.settle(site, undefined, Date.now() + MAX_WAIT_SECONDS * 1000, { failFast: false });
+  const ensure = async (count: number): Promise<void> => {
+    const need = forksToMake(count, usable().length, coming());
+    if (need > 0) {
+      made += need;
+      const forked = await toolFork({ cwd: input.cwd, instance: input.instance, count: need, label: "sweep" });
+      if (forked.isError) throw new Error(forked.content[0]?.text ?? "the forks could not be made");
+    }
+    if (coming()) await remote.settle(site, undefined, Date.now() + MAX_WAIT_SECONDS * 1000, { failFast: false });
+  };
+  const names = candidates.map(candidate => candidate.name);
+  await ensure(oneFirst ? 1 : names.length);
   const before = remote.readSweep(site);
-  const free = usable();
-  const fresh = remote.record(site) ?? saved;
-  const pairs = assign(candidates.map(candidate => candidate.name), free.map(fork => fork.label));
+  let fresh = remote.record(site) ?? saved;
+  const taken = new Map<string, { id: string; label: string }>();
+  const pairs: Array<{ candidate: string; fork: string }> = [];
+  /** The next candidates take unused forks; a row an earlier sweep left for a fork taken now (it ran nothing there) is replaced by this one's. */
+  const take = (wanted: string[]): Array<{ candidate: string; fork: string }> => {
+    fresh = remote.record(site) ?? saved;
+    const free = usable().filter(fork => !taken.has(fork.label));
+    const more = assign(wanted, free.map(fork => fork.label));
+    for (const pair of more) taken.set(pair.fork, free.find(fork => fork.label === pair.fork)!);
+    pairs.push(...more);
+    return more;
+  };
+  const kept = (): SweepRow[] => (before?.rows ?? []).filter(old => (fresh.forks ?? []).some(fork => fork.id === old.sandbox) && ![...taken.values()].some(fork => fork.id === old.sandbox));
   const started = Date.now();
-  const measure = measureCommand ? { service: measureService, command: measureCommand } : undefined;
-  // The reference (what the measurement says in the base, which nothing is run in) is taken while the candidates run,
-  // not before them. Each fork measures itself first, in the exec that runs its candidate: a measurement that cannot
-  // run stops there, with the fork unused.
-  const reference: Promise<Ran | undefined> = measure ? runInSandbox(site, fresh, plan, measureService, measureCommand!, 120, { look: true }).catch(() => undefined) : remote.containersIn(site, fresh, { fresh: true }).then(() => undefined, () => undefined);
+  // With no measure, what the base's containers are is still read while the candidates run (for the view).
+  const reference: Promise<unknown> = measure ? Promise.resolve() : remote.containersIn(site, fresh, { fresh: true }).then(() => undefined, () => undefined);
   const rows: SweepRow[] = [];
   const landed = (row: SweepRow): SweepRow => {
     rows.push(row);
     // Each verdict is on record (and on the comparison view) the moment it exists, not when the slowest candidate ends.
-    remote.writeSweep(site, { at: new Date().toISOString(), service: serviceName, command: template || `${candidates.length} commands, one per candidate`, rows: [...(before?.rows ?? []).filter(old => (fresh.forks ?? []).some(fork => fork.id === old.sandbox)), ...rows], wallMs: Date.now() - started, sumMs: rows.reduce((sum, entry) => sum + (entry.result.ms ?? 0), 0) });
-    progress?.(`${rows.length} of ${pairs.length}: ${row.fork} ${row.result.candidate} ${row.result.label}`, rows.length, pairs.length);
+    remote.writeSweep(site, { at: new Date().toISOString(), service: serviceName, command: template || `${candidates.length} commands, one per candidate`, rows: [...kept(), ...rows], wallMs: Date.now() - started, sumMs: rows.reduce((sum, entry) => sum + (entry.result.ms ?? 0), 0) });
+    progress?.(`${rows.length} of ${candidates.length}: ${row.fork} ${row.result.candidate} ${row.result.label}`, rows.length, candidates.length);
     return row;
   };
-  let base: string | undefined;
+  let base: string | undefined = tried?.state === "ok" ? tried.base : undefined;
   let baseFrom = "the base";
-  await remote.noteSweep(site, Promise.all(
-    pairs.map(async ({ candidate, fork }): Promise<SweepRow> => {
-      const record = free.find(entry => entry.label === fork)!;
+  let stoppedAtOne = "";
+  const runPair = async ({ candidate, fork }: { candidate: string; fork: string }): Promise<SweepRow> => {
+      const record = taken.get(fork)!;
       const box = remote.boxOf(site, fork)!;
       const asked = candidates.find(entry => entry.name === candidate)!;
       const command = asked.command;
@@ -1918,22 +1952,28 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
         }
         const ran = await runInSandbox(site, box, plan, serviceName, command, seconds, { fork, guard: true, ...(measure ? { measure, before: true } : {}) });
         if (ran.exitCode === undefined) return landed({ fork, sandbox: record.id, ...under, result: { candidate, verdict: "error", label: ran.problem?.startsWith("not run") ? "Not run" : "No result", note: `${ran.problem ?? "no result"}${ran.before && ran.before.exitCode !== 0 ? `: ${tailOf(ran.before.output, 3, 300).replace(/\s+/g, " ")}` : ""}`, ms: ran.ms, at: new Date().toISOString() } });
-        if (measure && ran.exitCode === 0) {
-          const inBase = await reference;
-          // The base's own answer is the reference; when the base could not be measured, the fork's own before the candidate is.
-          if (inBase?.exitCode === 0) base = inBase.output.trim();
-          else {
-            base ??= ran.before?.output.trim();
-            baseFrom = "each fork before its candidate (the base could not be measured)";
-          }
+        // The base's own answer (taken before any fork was made) is the reference; when the base could not be asked, the fork's own before the candidate is.
+        if (measure && ran.exitCode === 0 && tried?.state !== "ok") {
+          base ??= ran.before?.output.trim();
+          baseFrom = "each fork before its candidate (the base could not be measured)";
         }
         const now = ran.measure?.exitCode === 0 ? ran.measure.output.trim() : undefined;
         return landed({ fork, sandbox: record.id, ...under, result: verdictOf({ candidate, exitCode: ran.exitCode, output: ran.output, ms: ran.ms, ...(measure && ran.exitCode === 0 ? { measure: { base: inBaseOr(base, ran.before?.output), now } } : {}) }) });
       } catch (error) {
         return landed({ fork, sandbox: record.id, ...under, result: { candidate, verdict: "error", label: "No result", note: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240), at: new Date().toISOString() } });
       }
-    }),
-  ));
+  };
+  await remote.noteSweep(site, (async (): Promise<SweepRow[]> => {
+    if (!oneFirst) return Promise.all(take(names).map(runPair));
+    const first = await runPair(take(names.slice(0, 1))[0]!);
+    if (ranNothing(first) && /the measurement did not run/.test(first.result.note ?? "")) {
+      stoppedAtOne = `The measure could not be tried in the base (${tried?.state === "unknown" ? tried.why : ""}), so it was tried in ONE fork first (${first.fork}), and it did not run there: no other fork was made and no candidate was run. That fork is unused and the next sweep reuses it.`;
+      return [first];
+    }
+    if (names.length === 1) return [first];
+    await ensure(names.length - 1);
+    return [first, ...(await Promise.all(take(names.slice(1)).map(runPair)))];
+  })());
   await reference;
   // The rows in the order the candidates were given, whatever order they finished in.
   rows.sort((a, b) => pairs.findIndex(pair => pair.fork === a.fork) - pairs.findIndex(pair => pair.fork === b.fork));
@@ -1942,7 +1982,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
     service: serviceName,
     command: template || `${candidates.length} commands, one per candidate`,
     ...(measureCommand && base !== undefined ? { measure: { service: measureService, command: measureCommand, base } } : {}),
-    rows: [...(before?.rows ?? []).filter(row => (fresh.forks ?? []).some(fork => fork.id === row.sandbox)), ...rows],
+    rows: [...kept(), ...rows],
     wallMs: Date.now() - started,
     sumMs: rows.reduce((sum, row) => sum + (row.result.ms ?? 0), 0),
   };
@@ -1950,8 +1990,9 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   const canvas = await remote.snapshot({ tool: "railway_sweep", site, withForks: true });
   const shown = onScreen("railway_sweep", canvas.mode);
   const truth = canvas.data ? dataTruthLine(canvas.data).split(" A question about")[0]! : "";
-  const notRun = measure && rows.every(row => row.result.label === "Not run") ? `The measurement did not run, so no candidate was run and every fork is still unused. Fix the measure command (try it with railway_run service="${measureService}"), then sweep again.` : "";
-  const body = [made ? `${made} fork${made === 1 ? " was" : "s were"} made by this call (one per candidate that had none).` : "", ...describeSweep({ ...sweep, rows }), measure && base !== undefined && baseFrom !== "the base" ? `The measurement's reference is ${baseFrom}.` : "", notRun, truth ? `The base: ${truth}` : "", "Keep one and delete the rest in one call: railway_down keep=<fork>.", shown].filter(Boolean).join("\n");
+  const notRun = measure && rows.every(row => row.result.label === "Not run") ? `The measurement did not run, so no candidate was run and every fork is still unused: the next sweep reuses them and makes none. Fix the measure command (try it with railway_run service="${measureService}"), then sweep again.` : "";
+  const forksSaid = sweepForksSaid({ taken: pairs.map(pair => pair.fork), made: pairs.filter(pair => !existing.has(taken.get(pair.fork)!.id)).map(pair => pair.fork), moved: sorted().moved, ...(baseGeneration === undefined ? {} : { baseGeneration }) });
+  const body = [forksSaid, stoppedAtOne, ...describeSweep({ ...sweep, rows }), measure && base !== undefined && baseFrom !== "the base" ? `The measurement's reference is ${baseFrom}.` : "", stoppedAtOne ? "" : notRun, truth ? `The base: ${truth}` : "", "Keep one and delete the rest in one call: railway_down keep=<fork>.", shown].filter(Boolean).join("\n");
   return text(body, { on_screen: shown, sweep: { rows: rows.map(row => ({ fork: row.fork, ...(row.generation === undefined ? {} : { generation: row.generation }), ...(row.edited ? { edited: row.edited } : {}), ...row.result })) }, ...(canvas as unknown as Record<string, unknown>) });
 }
 

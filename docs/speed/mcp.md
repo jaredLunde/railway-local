@@ -87,6 +87,11 @@ Before: 34.3 s for an 11 s command at n=1: 4 execs one after another in the base
 After (`mcp/server.ts` `toolSweep`, `mcp/fanout.ts` `runScript`/`parseRun`):
 
 - One call. `railway_sweep` makes the forks it lacks (one per candidate), waits for them, then runs.
+  Since door B's try-n-ways run (20b4ae9: a wrong measure made 4 forks and ran nothing; the corrected sweep made 4
+  more): the measure is tried once in the base before any fork is made, and a measure that does not run makes none;
+  a fork in which no candidate ran is reused by the next sweep and said as "reused" (only forks still at the base's
+  generation); with a base that cannot be asked, one fork goes first. This adds one exec in the base before the
+  forks (before, the same exec ran beside the candidates). **unit**; not yet live or timed.
 - One exec per fork: mounts and guard read, the guard decided inside the sandbox, the measurement before the
   candidate (a measurement that cannot run stops there with the fork unused), the candidate, the measurement after.
 - The base's reference measurement runs at the same time as the forks (one exec, which also lists its containers
