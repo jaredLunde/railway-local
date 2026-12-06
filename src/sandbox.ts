@@ -673,37 +673,6 @@ const TOOL_EXCLUDES = ["./node_modules", "./.git", "./demo", "./test", "./docs",
 /** Exported for the follower (src/watch.ts), which sends later changes with the same exclusions. */
 export const PROJECT_EXCLUDES = ["node_modules", "./.git", ".railway/local", "__pycache__", ".venv", "./.mcp.json", "./.claude"];
 
-/**
- * Makes one running sandbox's copy of rlocal this checkout's, outside a bring-up: nothing at all when this side's
- * record says it already is; else one exec that applies the difference, or the whole tree when the sandbox holds
- * something this checkout did not send. Returns what travelled.
- */
-export async function bringToolTo(loaded: Pick<Loaded, "state">, box: Box, cwd: string, run: typeof execStreaming = execStreaming, tool = join(dirname(fileURLToPath(import.meta.url)), ".."), remote = TOOL_DIR): Promise<{ sent: number; removed: number; bytes: number; full: boolean; execs: number; ok: boolean }> {
-  const began = performance.now();
-  let execs = 0;
-  for (const full of [false, true]) {
-    const sync = stageSync(loaded, box.id, "tool", tool, remote, TOOL_EXCLUDES, full);
-    const done = (ok: boolean) => {
-      const result = { sent: sync.sent, removed: sync.removed, bytes: sync.bytes, full: sync.full, execs, ok };
-      mark("tool:brought", { box: box.id, ...result, ms: Math.round(performance.now() - began) });
-      return result;
-    };
-    if (!sync.full && sync.sent + sync.removed === 0) return done(true);
-    const command = [`IN=$(mktemp -d) || exit 1`, `trap 'rm -rf "$IN"' EXIT`, ...(sync.part ? [`tar -xf - -C "$IN" || exit 1`] : []), `${sync.script} || exit $?`, signal("staged")].join("\n");
-    let staged = false;
-    const filter = signalFilter(() => {}, line => void (staged ||= line === "staged"));
-    execs += 1;
-    const status = await run(cwd, box, command, sync.part ? packParts([sync.part]) : undefined, filter);
-    filter.flush();
-    if (status === 0 && staged) {
-      sync.commit();
-      return done(true);
-    }
-    if (status !== 42 || full) return done(false);
-  }
-  return { sent: 0, removed: 0, bytes: 0, full: false, execs, ok: false };
-}
-
 /** Files that differ between what two sandboxes were last sent (the project tree only). */
 export function treeDifference(loaded: Loaded, a: string, b: string): string[] | undefined {
   const state = readSync(loaded);
@@ -2045,16 +2014,12 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   // "restart these containers" (src/isolation.ts): held now, released when the last copy has been taken.
   // On the workspace path the one mechanism is the daemon's seal: a sealed disk holds no workload container at all.
   const sealedAt = performance.now();
-  // Beside the seal: the base's copy of rlocal is brought to this checkout's tree, so every copy's disk already holds
-  // it and no fork is sent it (each fork's own exec still checks by digest).
-  const toolSent = ws ? bringToolTo(loaded, { ...source, project: saved.project, environment }, cwd).catch(() => undefined) : undefined;
   const held = ws
     ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string }>("/seal", {}, { timeoutMs: 11 * 60_000 }).then(
         answer => ({ status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
       )
     : await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
-  await toolSent;
   mark(ws ? "copy:sealed" : "copy:held", { box: source.id, ok: held.status === 0, ms: Math.round(performance.now() - sealedAt) });
   if (held.status !== 0) {
     for (const label of labels) {

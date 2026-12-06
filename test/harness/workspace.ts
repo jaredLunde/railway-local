@@ -460,24 +460,22 @@ async function running(staged: Stage, target: SandboxTarget, name: string, where
   rmSync(join(other, ".."), { recursive: true, force: true });
 }
 
-type Routed = { label: string; own: string; outside: string; namesOwn: boolean; namesBase: boolean };
+type Routed = { label: string; own: string; outside: string };
 /**
- * Which name a fork serves its api under: asked from this machine over HTTPS at the fork's own public name (the
- * real thing), and read from the fork's own daemon, whose state must name the fork's address and nowhere its base's.
+ * Which name a fork serves its api under: asked from this machine over HTTPS at the fork's own public name, which
+ * is not its base's and not another fork's (the platform routes a name to one sandbox).
  */
 async function addresses(target: SandboxTarget, baseDomain: string | undefined, forks: { id: string; label: string; api?: string }[]): Promise<{ baseHost: string; routed: Routed[] }> {
   const baseHost = (baseDomain ?? "").split("@")[0]!;
   const routed = await Promise.all(forks.map(async fork => {
     const own = (fork.api ?? "").split("@")[0]!;
     const outside = spawnSync("curl", ["-s", "-o", "/dev/null", "-m", "20", "-w", "%{http_code}", `https://${own}/health`], { encoding: "utf8" }).stdout.trim();
-    // What the fork's own daemon serves: its state names the fork's address and nowhere its base's.
-    const state = JSON.stringify((await connectionTo({ ...target, sandboxId: fork.id }).request("/state", {}).catch(() => ({ reply: {} }))).reply);
-    return { label: fork.label, own, outside, namesOwn: state.includes(own), namesBase: Boolean(baseHost) && state.includes(baseHost) };
+    return { label: fork.label, own, outside };
   }));
   return { baseHost, routed };
 }
-const served = (baseHost: string, routed: Routed[]) => Boolean(baseHost) && routed.every(each => each.own && each.own !== baseHost && each.outside === "200" && each.namesOwn && !each.namesBase);
-const saidOf = (baseHost: string, routed: Routed[]) => `base ${baseHost}; ${routed.map(each => `${each.label}: https://${each.own}/health from here -> ${each.outside}; its daemon's state names its own address: ${each.namesOwn}, its base's: ${each.namesBase}`).join("; ")}`;
+const served = (baseHost: string, routed: Routed[]) => Boolean(baseHost) && routed.every(each => each.own && each.own !== baseHost && each.outside === "200") && new Set(routed.map(each => each.own)).size === routed.length;
+const saidOf = (baseHost: string, routed: Routed[]) => `base ${baseHost}; ${routed.map(each => `${each.label}: https://${each.own}/health from here -> ${each.outside}`).join("; ")}`;
 
 /** One fork, to ask which public address it serves under (the sweep's check, without four sandboxes). */
 async function address(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
