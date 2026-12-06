@@ -536,6 +536,7 @@ import { mkdirSync as mk, mkdtempSync as mkTemp, rmSync as rm, writeFileSync as 
 import { spawnSync as run } from "node:child_process";
 import { tmpdir as tmp } from "node:os";
 import { manifestOf as sentTo, treeArchive } from "../src/sandbox.ts";
+import { dropSeedRefs, makeSeed, secretUntracked } from "../src/seed.ts";
 
 test("a whole-tree sync to a sandbox never carries a .env, a private key or the agent's configuration; rlocal's own local.env goes", () => {
   const root = mkTemp(join(tmp(), "rlocal-upload-"));
@@ -553,6 +554,42 @@ test("a whole-tree sync to a sandbox never carries a .env, a private key or the 
     // And the archive itself, as tar lists it: nothing tar found on its own.
     const listed = run("tar", ["-tzf", "-"], { input: treeArchive(root, excludes), encoding: "utf8" }).stdout.split("\n").filter(Boolean).map(name => name.replace(/^\.\//, "")).sort();
     assert.deepEqual(listed, [".env.example", ".gitignore", ".railway/local.env", ".railway/railway.ts", "src/app.ts"]);
+    // The workspace path sends no tree: a sandbox gets the SEED (src/seed.ts), a bundle of the checkout's commit and of
+    // what is uncommitted in it. The same files, in a repository with one commit and everything else uncommitted; what
+    // the bundle holds is read back out of the bundle itself, in a repository that has nothing else.
+    const git = (cwd: string, ...args: string[]): string => {
+      const ran = run("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+      assert.equal(ran.status, 0, `git ${args.join(" ")}: ${ran.stderr}`);
+      return ran.stdout;
+    };
+    // A private key by its content: the seed leaves a *.pem or *.key out only when it holds one (secretUntracked).
+    put(join(root, "certs/real.key"), "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n");
+    git(root, "init", "-q", "-b", "main");
+    git(root, "add", "src/app.ts", ".gitignore");
+    git(root, "commit", "-q", "-m", "first");
+    const seed = makeSeed(root);
+    const far = mkTemp(join(tmp(), "rlocal-seed-read-"));
+    try {
+      git(far, "init", "-q");
+      git(far, "fetch", "-q", seed.file, seed.refs.work);
+      const carried = git(far, "ls-tree", "-r", "--name-only", "FETCH_HEAD").split("\n").filter(Boolean).sort();
+      // No .env of any kind (rlocal's own local.env included: nothing of this machine's values travels in a seed), no
+      // private key, nothing of the agent's configuration, nothing of rlocal's state, nothing ignored.
+      assert.deepEqual(carried, [".env.example", ".gitignore", ".railway/railway.ts", "certs/server.key", "certs/server.pem", "src/app.ts"]);
+      for (const path of [".env", ".env.production", "apps/api/.env.local", ".railway/local.env", "deploy/id_rsa", "certs/real.key"]) {
+        assert.ok(secretUntracked(root, path), `${path} is a secret to the seed`);
+        assert.ok(seed.leftOut.includes(path) && !carried.includes(path), `${path} is left out of the seed, and named`);
+      }
+      // A certificate that holds no private key travels (the one change the seed makes to the old rule).
+      assert.ok(!secretUntracked(root, "certs/server.pem") && !seed.leftOut.includes("certs/server.pem"));
+      assert.ok(!carried.some(path => path === ".mcp.json" || path.startsWith(".claude/") || path.startsWith(".railway/local/")));
+      // By content too: no secret value is in any file of what was fetched.
+      assert.equal(run("git", ["grep", "-c", "-e", "SECRET=[0-9]", "-e", "PRIVATE KEY", "-e", "PAYMENTS_API_KEY", "FETCH_HEAD"], { cwd: far, encoding: "utf8" }).stdout, "");
+    } finally {
+      dropSeedRefs(root, seed.refs);
+      seed.dispose();
+      rm(far, { recursive: true, force: true });
+    }
   } finally {
     rm(root, { recursive: true, force: true });
   }
