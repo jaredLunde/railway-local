@@ -67,7 +67,7 @@ async function teammate(staged: Stage, run: Run): Promise<void> {
   likesReceived(author.project);
   authorTree = treeOf(author.project);
   const { facts } = staged;
-  const args = ["sandbox", "up", "--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId, "--size", "small", "--idle-minutes", "90", "--no-auto-template", "--volume", "db=fork", "--only", "api,web", "--no-watch"];
+  const args = ["sandbox", "up", "--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId, "--size", "small", "--idle-minutes", "90", "--volume", "db=fork", "--only", "api,web", "--no-watch"];
   const began = Date.now();
   const up = await new Promise<{ status: number; output: string }>(resolve => {
     const child = spawn(join(REPO, "bin", "rlocal"), args, { cwd: author!.project, stdio: ["ignore", "pipe", "pipe"], env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1" }).filter(([name]) => name !== "FORCE_COLOR")) as NodeJS.ProcessEnv });
@@ -88,6 +88,11 @@ async function teammate(staged: Stage, run: Run): Promise<void> {
     });
   });
   authorBox = recordOf(author.project);
+  // The story needs no cold build: the client's default applies (start from the automatic template when one matches the
+  // branch's build inputs, save one otherwise), as a teammate's own bring-up would. Which it was is recorded.
+  const fromTemplate = /started from the automatic template (\S+)/.exec(up.output.replace(/\u001b\[[0-9;]*m/g, ""))?.[1];
+  run.note("the teammate's bring-up", fromTemplate ? `started from the automatic template ${fromTemplate}` : "from nothing (no automatic template matched this branch's build inputs)");
+  run.numbers.teammateBringUp = { from: fromTemplate ? "automatic template" : "nothing", template: fromTemplate ?? null };
   run.timings.teammateBringUpSeconds = Math.round((Date.now() - began) / 1000);
   const ok = run.check("setup: the teammate's sandbox is up (their branch, the api and the web, db on a fork of production's volume), brought up by the CLI on the workspace path from THEIR checkout", up.status === 0 && Boolean(authorBox?.id && authorBox.name) && /Ready in/.test(up.output), `exit ${up.status} in ${run.timings.teammateBringUpSeconds}s; sandbox ${authorBox?.name ?? "?"} (${authorBox?.id?.slice(0, 8) ?? "none"}); ${run.oneLine(up.output.split("\n").filter(line => /Ready in|could not|rror/i.test(line)).join(" | "), 200)}`);
   if (!ok) throw new Error(`the teammate's sandbox did not come up: ${run.oneLine(up.output.slice(-600), 500)}`);
