@@ -1,0 +1,155 @@
+{
+  "suite": "mcp-down-base",
+  "startedAt": "2026-12-06T21:57:06.221Z",
+  "durationMs": 314932,
+  "result": "PASS",
+  "passed": 20,
+  "total": 20,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's fixture environment",
+  "workspace": "sandbox",
+  "door": "the tools from the person's machine (B), with the platform's own list of sandboxes read before and after each call",
+  "timings": {
+    "setup: railway_up starts a small sandbox (api on a forked db)": 1447,
+    "setup: one railway_status waits to READY": 88731,
+    "setup: one small fork": 9538,
+    "setup: railway_status waits for it": 84930,
+    "railway_down fork=\"base\" is refused, in words that say nothing was deleted and what deletes what": 55,
+    "railway_down fork=\"base\" destroy=true is refused, in words that say nothing was deleted and what deletes what": 58,
+    "railway_down fork=<the base's id> destroy=true is refused, in words that say nothing was deleted and what deletes what": 59,
+    "after the refusals the base still answers: railway_run in the base": 753,
+    "railway_down fork=\"f-1\" deletes that fork and says the base is untouched": 21297,
+    "railway_down destroy=true with no fork deletes the base": 14072
+  },
+  "numbers": {
+    "commit": "64bdce9c307e218377425c4790c26eb94a317be4",
+    "platformLists": {
+      "before": [
+        "b194b85b-32c0-411c-bc9a-554b30831b98",
+        "d210f2be-a78c-4f4a-97f4-8aff35907c59"
+      ],
+      "after fork=\"base\"": [
+        "b194b85b-32c0-411c-bc9a-554b30831b98",
+        "d210f2be-a78c-4f4a-97f4-8aff35907c59"
+      ],
+      "after fork=\"base\" destroy=true": [
+        "b194b85b-32c0-411c-bc9a-554b30831b98",
+        "d210f2be-a78c-4f4a-97f4-8aff35907c59"
+      ],
+      "after fork=<the base's id> destroy=true": [
+        "b194b85b-32c0-411c-bc9a-554b30831b98",
+        "d210f2be-a78c-4f4a-97f4-8aff35907c59"
+      ],
+      "after fork=f-1": [
+        "b194b85b-32c0-411c-bc9a-554b30831b98"
+      ],
+      "after destroy=true": []
+    }
+  },
+  "checks": [
+    {
+      "name": "setup: railway_up starts a small sandbox (api on a forked db)",
+      "result": "PASS",
+      "detail": "1447 ms: Started in the background (job b3e95a17): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as it is now; it does not use the saves of another checkout or machine \"teardown.60834725-17ec-4edb-b9c6-0f07ddcc3413\", \"teardown.482466f1-d7c3-4363-a963-a78e4bb0fb65\", \"auto-launchpad-279b653c-173cc421\", \"auto-launchpad-1268b2c0-173cc421\", \"auto-launchpad-0bc31f11-173cc421\". This checkout has saved nothing itself: none of those is known to be the person's earlier work.\nlaunchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in a Railway sandbox that is being created. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  api       starting   railpack       0/2 replicas  http://api.launchpad.localhost  (waiting for the sandbox)\n  db        starting   postgres       data: volume db-data (named, kept between runs)  (waiting for the sandbox)\n  cache     starting   redis          data: volume cache-data (named, kept between runs)  (waiting for the sandbox)\n  media     starting   S3-compatible  (starting)\nup job b3e95a17: running for 0s, creating the sandbox.\nnote: api: DEMO_PASSWORD is preserve"
+    },
+    {
+      "name": "setup: one railway_status waits to READY",
+      "result": "PASS",
+      "detail": "88731 ms: The sandbox's daemon was held by 1 slow call of its own in the last five minutes, and answers nothing while one runs (a tool call, an edit included, waits behind it): docker rm 1.1 s (src/cli.ts:1008). That is the daemon's own account; if calls to this sandbox were slow, this is one reason, and it is rlocal's, not your code's.\nYour workspace is sandbox launchpad-d8bc: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox b194b85b-32c0-411c-bc9a-554b30831b98 (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was creat"
+    },
+    {
+      "name": "setup: one small fork",
+      "result": "PASS",
+      "detail": "9538 ms: Forking sandbox b194b85b-32c0-411c-bc9a-554b30831b98 once in the background (f-1), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>.\nThe platform copies one sandbox at a time (about 2 s each), so the last of 1 exists after about 6 s; each boots and starts its slice as soon as it exists.\nCapacity: the plan allows 100 running sandboxes in this environment and 3 were running before this call. 1 fork of 2 GB can use up to 2 GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.\nCall railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one. railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork.\nlaunchpad: STOPPED (nothing is running). slice of 4 of 8 r"
+    },
+    {
+      "name": "setup: railway_status waits for it",
+      "result": "PASS",
+      "detail": "84930 ms: The sandbox's daemon was held by 1 slow call of its own in the last five minutes, and answers nothing while one runs (a tool call, an edit included, waits behind it): docker rm 1.1 s (src/cli.ts:1008). That is the daemon's own account; if calls to this sandbox were slow, this is one reason, and it is rlocal's, not your code's.\nYour workspace is sandbox launchpad-d8bc: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox b194b85b-32c0-411c-bc9a-554b30831b98 (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was creat"
+    },
+    {
+      "name": "before: the platform lists the base and the fork",
+      "result": "PASS",
+      "detail": "base b194b85b-32c0-411c-bc9a-554b30831b98, fork f-1 d210f2be-a78c-4f4a-97f4-8aff35907c59; listed: b194b85b-32c0-411c-bc9a-554b30831b98, d210f2be-a78c-4f4a-97f4-8aff35907c59"
+    },
+    {
+      "name": "railway_down fork=\"base\" is refused, in words that say nothing was deleted and what deletes what",
+      "result": "PASS",
+      "detail": "55 ms (isError): launchpad: Nothing was deleted or stopped. fork=\"base\" names the base sandbox, and the base is not a fork: railway_down fork=<label> deletes one fork (f-1) and leaves the base. To delete the base sandbox itself, call railway_down destroy=true with no fork (that deletes its fork too: f-1). To stop the containers and keep the sandbox, call railway_down with no fork and no destroy."
+    },
+    {
+      "name": "railway_down fork=\"base\": the result is an error result",
+      "result": "PASS",
+      "detail": "true"
+    },
+    {
+      "name": "railway_down fork=\"base\": 20 s later the platform still lists the base and the fork, and the checkout's record still has both",
+      "result": "PASS",
+      "detail": "listed: b194b85b-32c0-411c-bc9a-554b30831b98, d210f2be-a78c-4f4a-97f4-8aff35907c59; record: b194b85b-32c0-411c-bc9a-554b30831b98 with forks f-1"
+    },
+    {
+      "name": "railway_down fork=\"base\" destroy=true is refused, in words that say nothing was deleted and what deletes what",
+      "result": "PASS",
+      "detail": "58 ms (isError): launchpad: Nothing was deleted or stopped. fork=\"base\" names the base sandbox, and the base is not a fork: railway_down fork=<label> deletes one fork (f-1) and leaves the base. To delete the base sandbox itself, call railway_down destroy=true with no fork (that deletes its fork too: f-1). To stop the containers and keep the sandbox, call railway_down with no fork and no destroy."
+    },
+    {
+      "name": "railway_down fork=\"base\" destroy=true: the result is an error result",
+      "result": "PASS",
+      "detail": "true"
+    },
+    {
+      "name": "railway_down fork=\"base\" destroy=true: 20 s later the platform still lists the base and the fork, and the checkout's record still has both",
+      "result": "PASS",
+      "detail": "listed: b194b85b-32c0-411c-bc9a-554b30831b98, d210f2be-a78c-4f4a-97f4-8aff35907c59; record: b194b85b-32c0-411c-bc9a-554b30831b98 with forks f-1"
+    },
+    {
+      "name": "railway_down fork=<the base's id> destroy=true is refused, in words that say nothing was deleted and what deletes what",
+      "result": "PASS",
+      "detail": "59 ms (isError): launchpad: Nothing was deleted or stopped. fork=\"b194b85b-32c0-411c-bc9a-554b30831b98\" names the base sandbox, and the base is not a fork: railway_down fork=<label> deletes one fork (f-1) and leaves the base. To delete the base sandbox itself, call railway_down destroy=true with no fork (that deletes its fork too: f-1). To stop the containers and keep the sandbox, call railway_down with no fork and no destroy."
+    },
+    {
+      "name": "railway_down fork=<the base's id> destroy=true: the result is an error result",
+      "result": "PASS",
+      "detail": "true"
+    },
+    {
+      "name": "railway_down fork=<the base's id> destroy=true: 20 s later the platform still lists the base and the fork, and the checkout's record still has both",
+      "result": "PASS",
+      "detail": "listed: b194b85b-32c0-411c-bc9a-554b30831b98, d210f2be-a78c-4f4a-97f4-8aff35907c59; record: b194b85b-32c0-411c-bc9a-554b30831b98 with forks f-1"
+    },
+    {
+      "name": "after the refusals the base still answers: railway_run in the base",
+      "result": "PASS",
+      "detail": "753 ms: In sandbox launchpad-d8bc (b194b85b), branch launchpad-d8bc, generation 1 (live).\nexit 0, on generation 1.\nstill-here"
+    },
+    {
+      "name": "railway_down fork=\"f-1\" deletes that fork and says the base is untouched",
+      "result": "PASS",
+      "detail": "21297 ms: launchpad: fork f-1 deleted, with its own forks of the data. The base sandbox and the other forks are untouched. The work is in your repository as the branch rlocal-d210f2be/launchpad-d8bc-f-1 (fork f-1): remote-tracking branches, exported before the delete (git log rlocal-d210f2be/launchpad-d8bc-f-1). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/d210f2be/wip/launchpad-d8bc-f-1 (git diff rlocal-d210f2be/launchpad-d8bc-f-1 refs/rlocal/d210f2be/wip/launchpad-d8bc-f-1 shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
+    },
+    {
+      "name": "railway_down fork=\"f-1\": the platform lists the base and no longer the fork",
+      "result": "PASS",
+      "detail": "listed: b194b85b-32c0-411c-bc9a-554b30831b98"
+    },
+    {
+      "name": "railway_down destroy=true with no fork deletes the base",
+      "result": "PASS",
+      "detail": "14072 ms: launchpad: sandbox b194b85b-32c0-411c-bc9a-554b30831b98 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.\nThe work is in your repository as the branch rlocal-b194b85b/launchpad-d8bc: remote-tracking branches, exported before the delete (git log rlocal-b194b85b/launchpad-d8bc). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/b194b85b/wip/launchpad-d8bc (git diff rlocal-b194b85b/launchpad-d8bc refs/rlocal/b194b85b/wip/launchpad-d8bc shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
+    },
+    {
+      "name": "railway_down destroy=true: the platform lists neither",
+      "result": "PASS",
+      "detail": "listed: "
+    },
+    {
+      "name": "cleanup: every sandbox this run created is gone from the platform's list",
+      "result": "PASS",
+      "detail": "2 destroyed by id"
+    }
+  ],
+  "observations": {
+    "evidence": "the directory given with --evidence (its name: mcp-down-base-2)"
+  },
+  "screenshots": []
+}
