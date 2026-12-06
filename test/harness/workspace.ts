@@ -879,17 +879,27 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
     `echo "fresh=$(sha256sum apps/api/named-save.harness.txt 2>/dev/null | cut -d' ' -f1)"`,
     `echo "status=$(git status --porcelain | sort | tr '\\n' ';')"`,
     `echo "rows=$(docker exec launchpad-db-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select (select count(*) from users) || chr(58) || (select count(*) from posts) || chr(58) || (select count(*) from follows) || chr(58) || (select count(*) from likes) || chr(58) || (select note from named_save_marker)"' 2>&1 | tail -1)"`,
+    // The tree a writer was filling when the save was asked for: every file's hash, how many, how many empty.
+    `echo "tree=$(cd /opt/rlocal/node_modules/.whole-proof 2>/dev/null && find . -type f -exec sha256sum {} + | sort -k2 | sha256sum | cut -d' ' -f1)"`,
+    `echo "treefiles=$(find /opt/rlocal/node_modules/.whole-proof -type f 2>/dev/null | wc -l | tr -d ' ') empty $(find /opt/rlocal/node_modules/.whole-proof -type f -size 0 2>/dev/null | wc -l | tr -d ' ')"`,
     `echo "cpu=$({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
     `echo "load=$(cut -d' ' -f1-3 /proc/loadavg)"`,
   ].join("\n");
   const read = async (at: SandboxTarget) => Object.fromEntries([...(await execOnce(at, facts, { cwd: at.projectDir })).output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
   await execOnce(target, `f=$(git ls-files '*.md' | head -1); echo "named save ${Date.now().toString(36)}" >> "$f"; echo "new at the named save ${Date.now().toString(36)}" > apps/api/named-save.harness.txt`, { cwd: target.projectDir });
   await execOnce(target, `docker exec launchpad-db-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "create table named_save_marker as select chr(109) || ${Date.now()}::text as note"'`, { cwd: target.projectDir });
-  const before = await read(target);
+  // A writer is filling a tree beside rlocal (as an install does) when the save is asked for: 3000 files of 4 KB.
+  await execOnce(target, `mkdir -p /opt/rlocal/node_modules/.whole-proof && (nohup sh -c 'for i in $(seq 1 3000); do head -c 4096 /dev/urandom > /opt/rlocal/node_modules/.whole-proof/f$i; sleep 0.004; done' >/dev/null 2>&1 &)`, { cwd: target.projectDir });
   const saveName = `harness-named-${Date.now().toString(36)}`;
   disconnect(target);
-  const done = await cli(project, ["sandbox", "save", saveName, ...where], "10-named-save", 20 * 60_000);
+  const saveTiming = join(LOGS, "named-save-timing.jsonl");
+  rmSync(saveTiming, { force: true });
+  const done = await cli(project, ["sandbox", "save", saveName, ...where], "10-named-save", 20 * 60_000, { RLOCAL_TIMING_FILE: saveTiming });
   savedTemplates.push(saveName);
+  const before = await read(target);
+  const wholeMark = marksOf(saveTiming).find(entry => entry.phase === "save:whole");
+  const afterMark = marksOf(saveTiming).find(entry => entry.phase === "save:after");
+  run.note("named: the save waited for the writer and made the disk whole", `waited ${wholeMark?.waitedS} s for the trees to be still; the two syncs and the manifest ${wholeMark?.ms} ms; the trees unmoved when the platform acknowledged: ${afterMark?.ok}; the written tree in the base after the save: ${before.treefiles}, sha256 of its listing ${before.tree}`);
   if (!run.check("named: the base, holding uncommitted work (a tracked file changed and a new file), is saved under a name", done.status === 0 && Boolean(before.tracked) && Boolean(before.fresh) && /named-save\.harness/.test(before.status ?? ""), `exit ${done.status} in ${done.seconds} s as ${saveName}; HEAD ${before.head?.slice(0, 8)} on ${before.branch}; git status: ${before.status}`)) return;
   disconnect(target);
   const gone = await cli(project, ["sandbox", "destroy", ...where], "10-named-destroy", 10 * 60_000);
@@ -934,8 +944,8 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   run.note("named: load, and steal then CPU pressure, on the base at the save and on the new sandbox after", `base: load ${before.load}, ${before.cpu}; new: load ${after.load}, ${after.cpu}`);
   run.check(
     "named: the workspace is the one the save carried: the same commit and branch, the same `git status`, the same bytes in the changed file and in the new one, the same rows; nothing was seeded over it",
-    after.head === before.head && after.branch === before.branch && after.status === before.status && after.tracked === before.tracked && after.fresh === before.fresh && after.rows === before.rows && /^\d+:\d+:\d+:\d+:m\d+$/.test(after.rows ?? "") && !/is a clone of this repository/.test(up.output) && !marks.some(entry => entry.phase === "template:no-workspace"),
-    `HEAD ${after.head?.slice(0, 8)} (saved ${before.head?.slice(0, 8)}); branch ${after.branch} (saved ${before.branch}); git status: ${after.status} (saved: ${before.status}); changed file sha256 ${after.tracked?.slice(0, 16)} (saved ${before.tracked?.slice(0, 16)}); new file sha256 ${after.fresh?.slice(0, 16)} (saved ${before.fresh?.slice(0, 16)}); rows users:posts:follows:likes:marker ${after.rows} (saved ${before.rows}); said "a clone of this repository": ${/is a clone of this repository/.test(up.output)}`,
+    after.head === before.head && after.branch === before.branch && after.status === before.status && after.tracked === before.tracked && after.fresh === before.fresh && after.tree === before.tree && after.treefiles === before.treefiles && /^3000 empty 0$/.test(after.treefiles ?? "") && after.rows === before.rows && /^\d+:\d+:\d+:\d+:m\d+$/.test(after.rows ?? "") && !/is a clone of this repository/.test(up.output) && !marks.some(entry => entry.phase === "template:no-workspace"),
+    `HEAD ${after.head?.slice(0, 8)} (saved ${before.head?.slice(0, 8)}); branch ${after.branch} (saved ${before.branch}); git status: ${after.status} (saved: ${before.status}); changed file sha256 ${after.tracked?.slice(0, 16)} (saved ${before.tracked?.slice(0, 16)}); new file sha256 ${after.fresh?.slice(0, 16)} (saved ${before.fresh?.slice(0, 16)}); rows users:posts:follows:likes:marker ${after.rows} (saved ${before.rows}); the tree written while the save was asked for: files ${after.treefiles} (saved ${before.treefiles}), sha256 of the full listing with every file's hash ${after.tree} (saved ${before.tree}); said "a clone of this repository": ${/is a clone of this repository/.test(up.output)}`,
   );
   disconnect(there);
 }

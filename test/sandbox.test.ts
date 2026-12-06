@@ -851,3 +851,31 @@ test("resume from the repository: a name is the sandbox's that owned it, not a f
   assert.equal(chooseResume("never-was", [], [], refs).how, "nothing");
   assert.deepEqual(exportedNames(refs), ["launchpad-2c94", "launchpad-2c94-sweep-1", "launchpad-2c94-sweep-2"]);
 });
+
+test("a save is taken only of a disk whose writes are on it: quiet, synced to the end, the manifest written last and synced; the start checks it first; the source checks it after the capture", async () => {
+  const { wholeWriteShell, wholeCheckShell, wholeAfterShell, diskNotWhole, WHOLE_FILE } = await import("../src/sandbox.ts");
+  const write = wholeWriteShell("app").split("\n");
+  const at = (pattern: RegExp) => write.findIndex(line => pattern.test(line));
+  // Order: wait for quiet, sync everything, the manifest, its closing line and the rename, sync again.
+  assert.ok(at(/^while :; do/) < at(/^sync$/), "the wait for quiet comes before the sync");
+  assert.equal(write.filter(line => line === "sync").length, 2, "a whole-disk sync before the manifest and one after it");
+  assert.ok(at(/^sync$/) < at(/> "\$M\.tmp"$/) && at(/> "\$M\.tmp"$/) < at(/^echo "end /) && at(/^echo "end /) < write.lastIndexOf("sync"));
+  assert.match(write[at(/^echo "end /)]!, /mv "\$M\.tmp" "\$M"/, "the manifest appears under its name only once it is closed");
+  assert.match(write.join("\n"), /exit 47/, "a disk that keeps moving is not saved");
+  assert.doesNotMatch(write.join("\n"), /pgrep -f 'npm/, "the pattern cannot match the shell that carries it");
+  // The trees: rlocal's own and the project's; never git's objects or rlocal's state, which a start rewrites.
+  assert.match(write.join("\n"), /find \/opt\/rlocal \/work\/app -xdev -type f ! -path '\*\/\.git\/\*' ! -path '\*\/\.railway\/\*' ! -path '\*\/\.rlocal\/\*'/);
+  assert.equal(WHOLE_FILE, "/work/.rlocal/template-whole");
+  // The start: refuses with a line the bring-up reads; a save a person named, made before there was a manifest, is let through.
+  const strict = wholeCheckShell("app");
+  assert.match(strict, /it holds no manifest of the save/);
+  assert.match(strict, /stale disk \$why/);
+  assert.match(strict, /exit 45/);
+  assert.doesNotMatch(strict, /whole\(\) \{ :; \}/);
+  assert.match(wholeCheckShell("app", true), /\[ -e \/work\/\.rlocal\/template-whole \] \|\| whole\(\) \{ :; \}/);
+  assert.match(wholeAfterShell("app"), /whole=ok/);
+  assert.match(wholeAfterShell("app"), /exit 48/);
+  assert.equal(diskNotWhole("stale disk the save recorded files 10 empty 0 and the disk holds files 10 empty 9"), "the save recorded files 10 empty 0 and the disk holds files 10 empty 9");
+  assert.equal(diskNotWhole("stale template"), undefined);
+  assert.equal(diskNotWhole(undefined), undefined);
+});

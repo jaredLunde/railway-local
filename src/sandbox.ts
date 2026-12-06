@@ -1048,7 +1048,7 @@ interface BringUpOptions {
    */
   handedFrom?: string | undefined;
   /** Shell run in the exec before anything is synced (a template's identity check, waiting for Docker), with the parts it needs. Each must exit non-zero, after a `stale …` line, to refuse. */
-  before?: { scripts: string[]; parts?: Array<{ name: string; data: Buffer }> };
+  before?: { scripts: string[]; parts?: Array<{ name: string; data: Buffer }>; /** Run before everything else in the exec, whatever the order of the rest. */ first?: string };
   /** Told the machine's size as soon as it reports it (the first line the exec prints). */
   onSize?: (size: { cpu: number; memoryMb: number }) => void;
   /** Environment variables for the `rlocal up` inside (names and values this side chose; never a secret). */
@@ -1168,7 +1168,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     const early = workspace && Boolean(options.copy) && Boolean(options.ready);
     // The copied machine's dockerd is started by its first client (the platform activates it by its socket): asked
     // for at once, in the background, so it comes up while the trees are checked and the session starts.
-    const stage: string[] = early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
+    const stage: string[] = [...(options.before?.first ? [options.before.first] : []), ...(early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)])];
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
     // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
@@ -1641,6 +1641,63 @@ export function supersededTemplates(listed: Array<Pick<TemplateFacts, "name" | "
   return gone;
 }
 
+/** Written LAST at a save, after the disk is synced: what the saved trees held, so a start can tell a disk whose writes were not on it. */
+export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
+/** The trees a save vouches for: rlocal's own (with what was installed beside it) and the project's, less what a start rewrites anyway. */
+const wholeFind = (slug: string, more = ""): string => `find ${TOOL_DIR} ${remoteProjectDir(slug)} -xdev -type f ! -path '*/.git/*' ! -path '*/.railway/*' ! -path '*/.rlocal/*'${more ? ` ${more}` : ""} 2>/dev/null`;
+/** Line 1 of the manifest: how many files the trees hold and how many of them are empty. A capture that took names without contents has more empty ones. */
+const wholeCount = (slug: string): string => `echo "files $(${wholeFind(slug)} | wc -l | tr -d ' ') empty $(${wholeFind(slug, "-size 0")} | wc -l | tr -d ' ')"`;
+
+/**
+ * Shell for a save, run before the platform is asked for the capture. In order: wait until nothing is installing into
+ * the trees (an installer running, or the file count still moving; the wait ends when two readings a second apart
+ * agree, and after two minutes of movement it saves nothing: exit 47); `sync`, every filesystem, to the end; the
+ * manifest (the counts, then the 200 files written last with their hashes, then a line that closes it); `sync` again.
+ * Prints `whole_ms=<n>` (what the two syncs and the manifest cost) and `waited_s=<n>`.
+ *
+ * Why this and not a freeze held over the capture: the platform's capture freezes and thaws the guest's root itself
+ * and fails when it finds it frozen already, and the guest runs on while the blocks are claimed. So this side makes
+ * the disk whole BEFORE, keeps its own writers off it, and checks AFTER (wholeAfterShell) that the trees did not move.
+ */
+export function wholeWriteShell(slug: string): string {
+  const moving = `{ pgrep -f '[n]pm (install|ci|i)\\b|[b]un (install|i)\\b|[p]npm (install|i)\\b|[y]arn install' >/dev/null 2>&1 && echo installing; ${wholeCount(slug)}; }`;
+  return [
+    `M=${WHOLE_FILE}; mkdir -p "$(dirname "$M")"; W0=$(date +%s); was=`,
+    `while :; do now=$(${moving} | tr '\\n' ' '); case "$now" in installing*) ;; *) [ "$now" = "$was" ] && break;; esac; [ $(( $(date +%s) - W0 )) -ge 120 ] && { echo "whole=moving $now"; exit 47; }; was=$now; sleep 1; done`,
+    `echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
+    `sync`,
+    `{ ${wholeCount(slug)}; ${wholeFind(slug, "-size -2048k -printf '%T@ %p\\n'")} | sort -rn | head -200 | cut -d' ' -f2- | while IFS= read -r p; do [ -f "$p" ] && echo "$(sha256sum < "$p" | cut -d' ' -f1) $p"; done; } > "$M.tmp"`,
+    `echo "end $(sha256sum < "$M.tmp" | cut -d' ' -f1)" >> "$M.tmp" && mv "$M.tmp" "$M" || exit 1`,
+    `sync`,
+    `echo "whole_ms=$(( ($(date +%s%N) - T0) / 1000000 ))"`,
+  ].join("\n");
+}
+
+/** The check both sides share: prints why the trees are not what the manifest says, and fails; prints nothing when they are. */
+const wholeTest = (slug: string): string =>
+  [
+    `whole() { M=${WHOLE_FILE}`,
+    `  [ -s "$M" ] || { echo "it holds no manifest of the save"; return 1; }`,
+    `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
+    `  now=$(${wholeCount(slug)}); [ "$(head -n 1 "$M")" = "$now" ] || { echo "the save recorded $(head -n 1 "$M") and the disk holds $now"; return 1; }`,
+    `  bad=$(sed '1d;$d' "$M" | while IFS=' ' read -r h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || echo "$p"; done | head -3 | tr '\\n' ' ')`,
+    `  [ -z "$bad" ] || { echo "contents are not what was saved: $bad"; return 1; }`,
+    `}`,
+  ].join("\n");
+
+/** Shell run in the SOURCE once the platform has acknowledged the capture: the trees did not move between the sync and the acknowledgement (`whole=ok`), or what moved (`whole=<why>`, exit 48). */
+export const wholeAfterShell = (slug: string): string => `${wholeTest(slug)}\nwhy=$(whole) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+
+/**
+ * The first thing a sandbox started from a save does, before anything is sent to it: the disk is the one that was
+ * saved. A disk that is not refuses with a `stale disk …` line (exit 45). `lenient`: a save made before there was a
+ * manifest is let through (a save a person named is never thrown away on that ground).
+ */
+export const wholeCheckShell = (slug: string, lenient = false): string => `${wholeTest(slug)}\n${lenient ? `[ -e ${WHOLE_FILE} ] || whole() { :; }\n` : ""}why=$(whole) || { ${signal("stale disk $why")}; exit 45; }`;
+
+/** Whether a refusal is the disk check's. */
+export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
+
 /** The first things the exec does in a sandbox started from a template. */
 function templateChecks(restored: TemplateInside | undefined): string[] {
   return [
@@ -1943,7 +2000,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
           writeFileSync(syncFile(loaded), JSON.stringify(sync));
         }
         // An automatic template's disk is taken for its images, never for its data: the stores it carries are emptied before anything starts.
-        before = { scripts: [...templateChecks(restored), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
+        before = { ...(fromCapture ? {} : { first: wholeCheckShell(loaded.plan.slug, template === named) }), scripts: [...templateChecks(restored), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
       }
     } else {
       if (wantedForks.length) await resolveVolumes(loaded, "", flags.volumes ?? {});
@@ -1982,7 +2039,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     for (const line of beganLines(began, restored, mounted)) out(line);
     // For the state feed inside (src/state-feed.ts, ORIGIN_FILE): how this machine began, and what each volume began as.
     const origin = { kind: "rlocal.origin", start: began.path, ...(began.path === "cold" && began.reason ? { reason: began.reason } : {}), ...(template ? { template: { name: template, automatic: template !== named, data: template !== named && began.path === "automatic-template" ? began.data : "template", ...(restored ? { savedAt: restored.savedAt, from: restored.from } : {}), volumes: Object.fromEntries(Object.entries(mounted ?? {}).map(([name, fork]) => [name, { mountPath: fork.mountPath, source: fork.source }])) } } : {}) };
-    before = { scripts: [...(before?.scripts ?? []), `cp "$IN/origin.json" ${WORK_DIR}/.rlocal-origin.json`], parts: [{ name: "origin.json", data: Buffer.from(JSON.stringify(origin)) }] };
+    before = { ...(before?.first ? { first: before.first } : {}), scripts: [...(before?.scripts ?? []), `cp "$IN/origin.json" ${WORK_DIR}/.rlocal-origin.json`], parts: [{ name: "origin.json", data: Buffer.from(JSON.stringify(origin)) }] };
   } else {
     const missing = wantedForks.filter(name => !saved!.volumes?.[name]);
     if (missing.length) throw new Error(`This sandbox was created without a fork of ${missing.join(", ")}: volumes are attached when a sandbox is created. Destroy it (rlocal sandbox destroy) and start again with the volumes you want.`);
@@ -2024,7 +2081,23 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     // The named template's disk holds no workspace (saved before this path, or not by rlocal): the one case the checkout's code goes in.
     out(c.dim("  the template's disk holds no workspace; sending this repository as a git bundle"));
     mark("template:no-workspace", { box: record.id });
-    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, before, onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd)), idleMinutes: flags.idleMinutes });
+    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, ...(before ? { before: { scripts: before.scripts, ...(before.parts ? { parts: before.parts } : {}) } } : {}), onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd)), idleMinutes: flags.idleMinutes });
+  }
+  const notWhole = diskNotWhole(up.refused);
+  if (notWhole && record.template) {
+    // The disk is not the one that was saved (a capture that took names without their contents): nothing was started on it.
+    mark("template:not-whole", { box: record.id, template: record.template, why: notWhole, automatic: began.path === "automatic-template" });
+    if (began.path !== "automatic-template") throw new Error(`Template ${record.template} cannot be started from: its disk is not what was saved (${notWhole}). Nothing was started in sandbox ${record.id}; destroy it (rlocal sandbox destroy) and save the template again from a running sandbox.`);
+    out(`${sym.warn} ${c.dim(`the automatic template ${record.template} is not whole (${notWhole}); it is deleted, and this bring-up starts from nothing`)}`);
+    disconnect(targetOf(record, loaded.plan.slug));
+    await destroySandbox(record.id, record.environment!, { discard: true }).catch(() => {});
+    await deleteTemplate(record.environment!, record.template).catch(() => false);
+    const { [record.template]: _gone, ...rest } = readTemplates(loaded);
+    writeTemplates(loaded, rest);
+    forgetSync(loaded, Object.keys(readSync(loaded)).filter(key => key === record.id || key.startsWith(`template:${record.template}@`)));
+    const { id: _id, name: _name, template: _template, volumes: _volumes, domains: _domains, ...kept } = record as Saved & { template?: string };
+    writeSaved(loaded, { ...kept, id: "", domains: {} } as Saved);
+    return sandboxUpHeld(loaded, flags, rlocalArgs);
   }
   if (up.refused === "stale template" && record.template) {
     // This checkout's record of the template is of an earlier save under the same name: ask the disk itself, and go again.
@@ -2587,13 +2660,26 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   // A named save on the workspace path is taken under the daemon's seal instead (below): the repository on it is the work.
   // An automatic template stays on the hold: nothing of its repository is kept by the seed that goes onto it (src/seed.ts).
   const sealedSave = workspacePath() && !automatic;
-  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
+  // Then the disk is made whole: nothing installing, every filesystem synced to the end, the manifest written last (wholeWriteShell).
+  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "" : `${HOLD_SHELL}\n`}${wholeWriteShell(loaded.plan.slug)}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 300_000 });
+  const wholeMs = Number(/^whole_ms=(\d+)$/m.exec(wrote.output)?.[1] ?? -1);
   mark("save:record-written", { box: box.id });
+  mark("save:whole", { box: box.id, ok: wrote.status === 0, ms: wholeMs, waitedS: Number(/^waited_s=(\d+)$/m.exec(wrote.output)?.[1] ?? -1) });
+  if (wrote.status === 47) {
+    // Files were still being written after two minutes: a capture now could hold names without their contents.
+    const moving = /^whole=moving (.*)$/m.exec(wrote.output)?.[1]?.trim() ?? "";
+    if (!sealedSave) await execIn(cwd, box, RELEASE_SHELL, { timeoutMs: 120_000 }).catch(() => undefined);
+    if (!automatic) throw new Error(`Nothing was saved: files in sandbox ${box.id} were still being written after two minutes (${moving}). Save again when what is installing there has finished.`);
+    out(`${sym.warn} ${c.dim(`no automatic template was saved: files in the sandbox were still being written after two minutes (${moving})`)}`);
+    return 0;
+  }
   if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
   const started = performance.now();
   let facts: TemplateFacts | undefined;
+  let released = false;
   const letGo = async (): Promise<void> => {
-    if (sealedSave) return;
+    if (sealedSave || released) return;
+    released = true;
     const done = await execIn(cwd, box, RELEASE_SHELL, { timeoutMs: 120_000 });
     mark("copy:released", { box: box.id, ok: done.status === 0 });
     if (done.status !== 0) out(`${sym.warn} ${c.dim(`the containers' restart policies could not be put back in sandbox ${box.id} (exit ${done.status}); the next rlocal sandbox up there does it`)}`);
@@ -2606,6 +2692,17 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
       mark("save:request", { box: box.id, attempt, automatic });
       facts = await saveTemplate(saved.environment, box.id, name, automatic && mounts ? { includeVolumes: false } : {});
       mark("save:answered", { box: box.id, volumes: facts.volumeMountPaths.length });
+      // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
+      const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug), { timeoutMs: 120_000 });
+      const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
+      mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
+      if (moved) {
+        await deleteTemplate(saved.environment!, name).catch(() => false);
+        await letGo();
+        if (!automatic) throw new Error(`Nothing was saved: files in sandbox ${box.id} changed while the platform took the disk (${moved}), so the copy could hold names without their contents; it was deleted. Save again when nothing is writing there.`);
+        out(`${sym.warn} ${c.dim(`no automatic template was kept: files in the sandbox changed while the platform took the disk (${moved})`)}`);
+        return true;
+      }
     } catch (error) {
       if (automatic && NO_DATALESS_SAVE.test(String(error))) {
         // The hard rule first: a template that carried the data would start the next sandbox on a stale copy of it. Better none.
