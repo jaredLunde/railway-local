@@ -15,31 +15,32 @@ cd "$(dirname "$0")/../.." || exit 1
 story="$1"; kind="$2"; log="$3"; shift 3
 LOCK=/tmp/t3-harness.lock
 if [ "$kind" = "local" ]; then slots=""; elif [ "$kind" = "forks" ]; then slots="/tmp/raildev-slot-1 /tmp/raildev-slot-2"; else slots="/tmp/raildev-slot-3 /tmp/raildev-slot-1 /tmp/raildev-slot-2"; fi
-lock=""; slot=""; waited=0
+# The slot is taken here; the thread lock is taken by the story itself (test/probe/story.ts, STORY_THREAD_LOCK=1) just
+# before its thread starts and released at its end, so a story's own staging does not hold it. A start is not tried
+# while another holds the thread lock or /tmp/raildev-hold exists.
+slot=""; waited=0
 while [ -z "$slot" ]; do
-  if [ ! -e /tmp/raildev-hold ] && mkdir "$LOCK" 2>/dev/null; then
-    printf 'thread\nstory agent (test/probe): door-B story %s, one real T3 thread, about 20 min\npid %s, since %s\n' "$story" "$$" "$(date -u +%H:%M:%SZ)" > "$LOCK/owner"
+  if [ ! -e /tmp/raildev-hold ] && [ ! -e "$LOCK" ]; then
     if [ "$kind" = "local" ]; then slot="none"; fi
     for candidate in $slots; do
       if mkdir "$candidate" 2>/dev/null; then slot="$candidate"; break; fi
     done
-    if [ -z "$slot" ]; then rm -f "$LOCK/owner"; rmdir "$LOCK"; else lock="$LOCK"; fi
   fi
   if [ -z "$slot" ] && [ -n "$STORY_TRY" ]; then exit 75; fi
   if [ -z "$slot" ]; then
     sleep 10; waited=$((waited + 10))
-    if [ $((waited % 300)) -eq 0 ]; then echo "story.sh: still waiting for the thread lock and a slot after ${waited}s" >&2; fi
+    if [ $((waited % 300)) -eq 0 ]; then echo "story.sh: still waiting for a free thread lock and a slot after ${waited}s" >&2; fi
   fi
 done
-release() { if [ "$slot" != "none" ]; then rm -f "$slot/owner"; rmdir "$slot" 2>/dev/null; fi; rm -f "$lock/owner"; rmdir "$lock" 2>/dev/null; }
+release() { if [ "$slot" != "none" ]; then rm -f "$slot/owner"; rmdir "$slot" 2>/dev/null; fi; }
 trap release EXIT
 trap 'exit 130' INT TERM
 [ "$slot" = "none" ] || printf 'story agent (test/probe): door-B story %s (%s): the sandboxes of one real T3 thread, small\npid %s, since %s\n' "$story" "$kind" "$$" "$(date -u +%H:%M:%SZ)" > "$slot/owner"
-echo "story.sh: holding $lock and $slot after ${waited}s" >&2
+echo "story.sh: holding $slot after ${waited}s (the thread lock is taken by the story when its thread starts)" >&2
 # STORY_MAIN: the main checkout, when this runs from a clean worktree pinned to a commit (a ledger run): the film is
 # recorded there, and the report and the trace are copied there when the run ends.
 film="${STORY_MAIN:-$PWD}/test/probe/film"
-T3_RECORD=1 T3_RECORD_FPS=2 T3_RECORD_MAX_MB=250 T3_RECORD_DIR="$film" RLOCAL_RAILDEV_ROOT="${RLOCAL_RAILDEV_ROOT:-$HOME/Code/monorepo}" \
+STORY_THREAD_LOCK=1 T3_RECORD=1 T3_RECORD_FPS=2 T3_RECORD_MAX_MB=250 T3_RECORD_DIR="$film" RLOCAL_RAILDEV_ROOT="${RLOCAL_RAILDEV_ROOT:-$HOME/Code/monorepo}" \
   node --experimental-strip-types --disable-warning=ExperimentalWarning --use-system-ca "test/probe/$story.ts" "$@" > "$log" 2>&1
 code=$?
 release; trap - EXIT

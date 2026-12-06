@@ -23,7 +23,7 @@
 import { spawnSync } from "node:child_process";
 import { cpus, loadavg } from "node:os";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { REPO, SERVER_NAME, cleanup, git, inputText, inside, newRun, openSession, option, recordOf, stage } from "../loops/lib.ts";
 import type { Copy, Fixture, Inside, Run, Session, Stage, Step } from "../loops/lib.ts";
@@ -327,6 +327,40 @@ function filmOf(id: string): Record<string, unknown> | undefined {
   return label ? { path: relative(process.env.STORY_MAIN || REPO, join(dir, `${label}.mp4`)), framesPerSecond: Number(process.env.T3_RECORD_FPS ?? 6), note: "encoded when the browser closes (test/t3/cdp.ts); the wrapper test/probe/story.sh waits for it and removes the raw frames" } : { dir: relative(REPO, dir) };
 }
 
+const THREAD_LOCK = "/tmp/t3-harness.lock";
+/** Takes /tmp/t3-harness.lock (first line `thread`) when STORY_THREAD_LOCK=1, waiting while another holds it or /tmp/raildev-hold exists. Returns the release. */
+async function takeThreadLock(id: string, run: Run): Promise<() => void> {
+  if (process.env.STORY_THREAD_LOCK !== "1") return () => {};
+  const mine = `pid ${process.pid},`;
+  const began = Date.now();
+  for (;;) {
+    if (!existsSync("/tmp/raildev-hold")) {
+      try {
+        mkdirSync(THREAD_LOCK);
+        writeFileSync(join(THREAD_LOCK, "owner"), `thread\nstory agent (test/probe): door-B story ${id}, one real T3 thread (held from the thread's start to its end)\n${mine} since ${new Date().toISOString().slice(11, 19)}Z\n`);
+        break;
+      } catch {
+        // Held by another.
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+  run.note("thread lock", `taken after ${Math.round((Date.now() - began) / 1000)}s of waiting`);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    try {
+      if (readFileSync(join(THREAD_LOCK, "owner"), "utf8").includes(mine)) {
+        rmSync(join(THREAD_LOCK, "owner"), { force: true });
+        rmdirSync(THREAD_LOCK);
+      }
+    } catch {
+      // Not there, or not this process's.
+    }
+  };
+}
+
 export async function openStory(options: StoryOptions): Promise<Story | undefined> {
   const run = newRun(`${options.id}-door-b`);
   if (!option("--model", "")) run.model = "claude-sonnet-5-5";
@@ -367,8 +401,13 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
     }
     extraSandboxes.push(...(options.sandboxes?.() ?? []));
   }
+  // The thread lock (one local T3 app at a time) is held from just before the thread starts to the end of the run, and
+  // not during a story's own staging; only a lock whose owner file names this process is ever removed.
+  const releaseLock = await takeThreadLock(options.id, run);
+  process.on("exit", releaseLock);
   const session = await openSession(run, copy);
   if (!session) {
+    releaseLock();
     await cleanup(run, staged, undefined, extraSandboxes);
     run.finish({ loop: options.loop, door: "B", workspace: "sandbox", threads: 0, localTouches: null }, "no T3 session");
     return undefined;
@@ -472,6 +511,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       }
       const film = filmOf(options.id);
       await cleanup(run, staged, session, [...story.sandboxes]);
+      releaseLock();
       const commit = spawnSync("git", ["-C", REPO, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).stdout.trim();
       const editTimes = story.beats.flatMap(beat => (beat.editsToVerified as Measures["editsToVerified"]).map(entry => entry.seconds)).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
       run.numbers = {
