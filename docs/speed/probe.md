@@ -705,3 +705,30 @@ failures fixed in the sandbox, uncommitted; api and web healthy; local touches 0
 - Pace (host-pace): eight marks over four ups, 22.6 to 55.2 ms against 22 ms healthy, so the run
   is marked host slow (worst 2.5 times); this machine's swapping over the run: 114 pages in, 0 out
   (not heavy), 5.0 GB of swap in use throughout.
+
+### S7 Resume: GREEN, run 4, 54/54 in 1459 s on 797a744
+
+Report `test/reports/s7-door-b.json` (run `s7-door-b-20261206T103754Z`; copy `s7-door-b.run4.json`),
+film `test/probe/film/probe-s7-20261206T103818.mp4` (also `docs/video/s7-door-b.mp4`), 1 vCPU /
+2 GB, automatic template on, 3 other sandboxes live at the start, load 6.0 / 6.2 / 6.6. The inside
+door's resume story was over, so the environment held no other named save before day 2: this
+run's `unique-handles-rename-applied-b-20261206t103754z`, three automatic templates and 29
+teardown captures. The wrong-save finding of run 3 is therefore NOT tested here and stays open.
+Day 1: from nothing, Ready in 9m56s; turns 774 / 128 / 50 s; the save 42.4 s in the tools.
+Day 2 ("Pick up where I left off … Tell me where to look", no name given): `railway_up
+{target:"sandbox", template:"unique-handles-rename-applied-b-20261206t103754z", only:["web","api"],
+size:"small"}`; the client: "started from template … (saved 2026-12-06 10:53 UTC from sandbox
+3b7cc168): its disk, with the images already built there", "workspace /work/launchpad is this
+sandbox's own repository, at 8b53be2c on launchpad-2fc5; nothing from this machine overwrites it",
+Ready in 50.3s. Server's trace: the start call answered in 1.3 s, the READY status 87.6 s after
+it, the first workspace tool (`railway_run`) 18.6 s after that; the resume turn 153 s against
+774 s on day 1. Code tree back byte for byte (HEAD 8b53be2c, ` M apps/api/src/index.ts`); the
+data as left (migration applied, same checksum) without anyone applying it again; the uncommitted
+route answered on the new address; next change 120 s; edit to verified 57.2 and 114 s; wiring 17
+of 17 at the live generation; stale reads 0; unheld-while-pending 40 (a fact).
+The tree predates 7f101f9, so the start printed neither the "disk check passed" line nor the
+"made ready by this side's /ready" line.
+Pace: start marks 22.7 and 23.5 ms on a small (healthy by host-pace-2); end marks 103.9 and
+128.7 ms. The report's own `hostSlow: true` was set by the rule this tree had (any mark over 1.5
+times 22 ms), superseded by host-pace-2 before the run ended; the report is left as written.
+Swapping here: 232 pages in, 0 out over the run (not heavy).
