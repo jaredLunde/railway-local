@@ -5638,6 +5638,55 @@ test("the seal-quiet switch: under a seal the daemon keeps its replies in memory
   assert.deepEqual(JSON.parse(readFileSync(join(state, "replies", "state-2.json"), "utf8")), first);
   daemon.close();
 
+  // With a directory aside (a tmpfs in a sandbox), a daemon that dies under a quiet seal loses nothing: its
+  // successor knows the joiner and a renewal, answers a repeated id as it was answered, and the lapse rule holds.
+  const aside = scratchDir("rlocal-quiet-");
+  const again = await sealable({ sealQuiet: () => true, quietDir: aside });
+  const before = await again.make();
+  await before.handle("/seal", { token: "first", forSec: 600 }, "q-seal-1");
+  const onDisk = readFileSync(join(again.state, "lock.json"), "utf8");
+  await before.handle("/seal", { token: "joiner", forSec: 1 }, "q-seal-2");
+  const stated = await before.handle("/state", {}, "q-state");
+  assert.equal(readFileSync(join(again.state, "lock.json"), "utf8"), onDisk, "the disk's lock is not written again");
+  assert.deepEqual((JSON.parse(readFileSync(join(aside, "lock.json"), "utf8")) as { holders: Array<{ token: string }> }).holders.map(each => each.token), ["first", "joiner"]);
+  assert.deepEqual(readdirSync(join(aside, "replies")).sort(), ["q-seal-1.json", "q-seal-2.json", "q-state.json"]);
+  before.close();
+  const after = await again.make();
+  type Held = { sealHolders?: Array<{ token?: string }>; lock: string };
+  assert.deepEqual([(after.state() as Held).lock, ((after.state() as Held).sealHolders ?? []).map(each => each.token)], ["sealed", ["first", "joiner"]]);
+  assert.deepEqual(await after.handle("/state", {}, "q-state"), stated);
+  // The joiner's second passes: it lapses in the successor, is told so, and the seal stays for the first.
+  await new Promise(resolve => setTimeout(resolve, 1300));
+  assert.equal(((await after.handle("/unseal", { token: "joiner" })).reply as { lapsed?: boolean }).lapsed, true);
+  assert.equal((after.state() as Held).lock, "sealed");
+  assert.equal(((await after.handle("/unseal", { token: "first", wait: true })).reply as { ok: boolean }).ok, true);
+  for (const name of ["q-seal-1.json", "q-seal-2.json", "q-state.json"]) assert.ok(readdirSync(join(again.state, "replies")).includes(name), name);
+  assert.deepEqual([existsSync(join(aside, "lock.json")), existsSync(join(aside, "replies"))], [false, false]);
+  after.close();
+
+  // The order, with no switch: when the seal's sync is called the lock file already says sealed, with its holder
+  // (and, frozen, its kind), and the check record has lost the check's answer. A copy's daemon reads exactly these.
+  const seen: Array<Record<string, unknown>> = [];
+  const ordered = await sealable({
+    freezeServices: async () => ({ ok: true, durable: ["db: CHECKPOINT"] }),
+    thawServices: async () => ({ ok: true, missing: [] }),
+    sealKind: () => "freeze",
+  });
+  const second = await ordered.make({
+    sync: () => {
+      const said = JSON.parse(readFileSync(join(ordered.state, "lock.json"), "utf8")) as { lock: string; kind?: string; frozen?: boolean; holders?: Array<{ token: string }> };
+      let record: { check?: unknown; head?: string } = {};
+      try {
+        record = JSON.parse(readFileSync(join(ordered.state, "verified.json"), "utf8")) as typeof record;
+      } catch {}
+      seen.push({ lock: said.lock, kind: said.kind, frozen: said.frozen, holders: (said.holders ?? []).map(each => each.token), recordHasCheck: "check" in record, recordHasHead: Boolean(record.head) });
+    },
+  });
+  assert.equal(((await second.handle("/run", { check: true }, "check-1")).reply as { passed?: number; error?: string }).error, undefined);
+  assert.equal(((await second.handle("/seal", { token: "order" }, "seal-order")).reply as { ok: boolean }).ok, true);
+  assert.deepEqual(seen, [{ lock: "sealed", kind: "freeze", frozen: true, holders: ["order"], recordHasCheck: false, recordHasHead: existsSync(join(ordered.state, "verified.json")) }]);
+  second.close();
+
   // The switch is a file beside the teardown record, or the variable.
   const { root: project } = scratch();
   assert.deepEqual([sealQuietAsked(project, {}), sealQuietAsked(project, { RLOCAL_SEAL_QUIET: "1" })], [false, true]);

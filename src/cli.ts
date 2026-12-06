@@ -933,6 +933,8 @@ async function serve(flags: Flags): Promise<void> {
     // switch back. A store is a database service or rlocal's bucket storage.
     sealKind: () => sealKindOf(process.env),
     sealQuiet: () => sealQuietAsked(first.evaluated.root),
+    // A tmpfs where there is one (a sandbox): not on the disk a copy is taken of, and it outlives the daemon.
+    ...(existsSync("/dev/shm") ? { quietDir: join("/dev/shm", `rlocal-${slug}`) } : {}),
     // A service that is not a store and mounts a volume has no durable command: with one in the plan the whole
     // workload is stopped, as under RLOCAL_SEAL=stop, and /state says so (`sealFellBack`).
     freezeServices: () =>
