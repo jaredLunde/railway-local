@@ -437,7 +437,7 @@ test("a health probe is one cheap process: the tool is found once per container 
   }
   // What Docker is told.
   assert.equal(HEALTH_INTERVAL_SEC, 10);
-  assert.deepEqual([healthStartIntervalMs(1), healthStartIntervalMs(2), healthStartIntervalMs(3), healthStartIntervalMs(4), healthStartIntervalMs(16)], [2000, 1000, 1000, 500, 500]);
+  assert.deepEqual([healthStartIntervalMs(1), healthStartIntervalMs(2), healthStartIntervalMs(3), healthStartIntervalMs(4), healthStartIntervalMs(16)], [5000, 1000, 1000, 500, 500]);
   const { render } = await import("../src/compose.ts");
   const { planLocal } = await import("../src/plan.ts");
   const { evaluate } = await import("../src/evaluate.ts");
@@ -585,4 +585,91 @@ test("a follower lists the containers when something changed or a second has pas
   const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
   assert.ok(cli.includes("if (!events.live && now - lastInspect > 1000) {"), "docker inspect per container per second only when events could not be had");
   assert.ok(cli.includes("live: events.live })) {"));
+});
+
+test("the follower's own asking is a connection from its process, and healthy means what the container's check means: a 2xx on the health path, Postgres past 'starting up', Redis PONG after AUTH", async () => {
+  const { createServer } = await import("node:net");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { httpProbe, postgresProbe, postgresAnswer, postgresStartup, redisProbe, redisAnswer, directProbe, DIRECT_GIVE_UP_MS } = await import("../src/probe.ts");
+  const { containerAddresses } = await import("../src/docker.ts");
+  // A server that answers each connection's first bytes with what `answer` says (undefined: says nothing, holds the connection).
+  const serve = async (answer: (asked: Buffer) => Buffer | string | undefined) => {
+    const asked: Buffer[] = [];
+    const server = createServer(socket => {
+      socket.on("error", () => undefined);
+      socket.once("data", chunk => {
+        asked.push(chunk);
+        const reply = answer(chunk);
+        if (reply !== undefined) socket.end(reply);
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    return { port: (server.address() as { port: number }).port, asked, close: () => new Promise<void>(resolve => server.close(() => resolve())) };
+  };
+  const pgError = (code: string, message: string) => {
+    const body = Buffer.from(`SFATAL\0C${code}\0M${message}\0\0`, "utf8");
+    const head = Buffer.alloc(5);
+    head.write("E");
+    head.writeInt32BE(body.length + 4, 1);
+    return Buffer.concat([head, body]);
+  };
+  const authRequest = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 5]);
+
+  // HTTP: the check's own request; 2xx is healthy, anything else is not; no redirect is followed.
+  const ok = await serve(() => "HTTP/1.1 204 No Content\r\n\r\n");
+  const moved = await serve(() => "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\n\r\n");
+  const broken = await serve(() => "HTTP/1.1 503 Service Unavailable\r\n\r\n");
+  const silent = await serve(() => undefined);
+  // Postgres: listening and saying "starting up" is not accepting; an auth request is; so is a refusal of this user (as pg_isready has it).
+  const starting = await serve(() => pgError("57P03", "the database system is starting up"));
+  const accepting = await serve(() => authRequest);
+  const refusing = await serve(() => pgError("28000", "no pg_hba.conf entry for host"));
+  // Redis: PONG after AUTH; a server that is loading, or that wants a password it was not given, is not healthy.
+  const pong = await serve(() => "+OK\r\n+PONG\r\n");
+  const loading = await serve(() => "-LOADING Redis is loading the dataset in memory\r\n-LOADING Redis is loading the dataset in memory\r\n");
+  const noauth = await serve(() => "-NOAUTH Authentication required.\r\n");
+  const open = await serve(() => "+PONG\r\n");
+  try {
+    assert.deepEqual(await Promise.all([httpProbe("127.0.0.1", ok.port, "/health"), httpProbe("127.0.0.1", moved.port, "/health"), httpProbe("127.0.0.1", broken.port, "/health"), httpProbe("127.0.0.1", silent.port, "/health", 200)]), ["healthy", "not-yet", "not-yet", "not-yet"]);
+    assert.equal(ok.asked[0]!.toString(), "GET /health HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assert.deepEqual(await Promise.all([postgresProbe("127.0.0.1", starting.port, "postgres", "railway"), postgresProbe("127.0.0.1", accepting.port, "postgres", "railway"), postgresProbe("127.0.0.1", refusing.port, "postgres", "railway")]), ["not-yet", "healthy", "healthy"]);
+    assert.deepEqual(accepting.asked[0], postgresStartup("postgres", "railway"));
+    assert.equal(postgresStartup("postgres", "railway").readInt32BE(0), postgresStartup("postgres", "railway").length);
+    assert.equal(postgresAnswer(pgError("57P03", "x").subarray(0, 7)), undefined, "an answer that is not all there yet decides nothing");
+    assert.deepEqual(await Promise.all([redisProbe("127.0.0.1", pong.port, "secret"), redisProbe("127.0.0.1", loading.port, "secret"), redisProbe("127.0.0.1", noauth.port, undefined), redisProbe("127.0.0.1", open.port, undefined)]), ["healthy", "not-yet", "not-yet", "healthy"]);
+    assert.equal(pong.asked[0]!.toString(), "*2\r\n$4\r\nAUTH\r\n$6\r\nsecret\r\n*1\r\n$4\r\nPING\r\n");
+    assert.equal(redisAnswer(Buffer.from("+OK\r\n"), true), undefined);
+    // Nothing listening: not yet (the container is still starting), not "unreachable".
+    await open.close();
+    assert.equal(await redisProbe("127.0.0.1", open.port, undefined), "not-yet");
+    // An address that cannot be reached from here: the caller falls back to the check in the container.
+    assert.equal(await httpProbe("240.0.0.1", 80, "/health", 300), "unreachable");
+
+    // Which asking a container gets, from its service as planned.
+    const env = { PORT: String(ok.port), POSTGRES_USER: "postgres", POSTGRES_DB: "railway", REDIS_PASSWORD: "secret" };
+    assert.equal(await directProbe({ host: "127.0.0.1", env, path: "/health" })!(), "healthy");
+    assert.ok(directProbe({ host: "172.18.0.3", engine: "redis", env: {} }), "Redis is asked with or without a password");
+    assert.ok(directProbe({ host: "172.18.0.3", engine: "postgres", env }));
+    // No asking of this kind: another store, a test with no path, a path the shell's check would not take, no port, no address.
+    assert.equal(directProbe({ host: "172.18.0.3", engine: "mysql", env }), undefined);
+    assert.equal(directProbe({ host: "172.18.0.3", engine: "postgres", env: {} }), undefined);
+    assert.equal(directProbe({ host: "172.18.0.3", env }), undefined);
+    assert.equal(directProbe({ host: "172.18.0.3", env, path: "/he alth" }), undefined);
+    assert.equal(directProbe({ host: "172.18.0.3", env: {}, path: "/health" }), undefined);
+    assert.equal(directProbe({ host: "", env, path: "/health" }), undefined);
+    assert.equal(DIRECT_GIVE_UP_MS, 5000);
+  } finally {
+    await Promise.all([ok, moved, broken, silent, starting, accepting, refusing, pong, loading, noauth].map(server => server.close()));
+  }
+  // The addresses: one docker inspect for every container, by id.
+  const calls: string[][] = [];
+  const found = await containerAddresses(["aaa", "bbb", "ccc"], async args => (calls.push(args), { status: 0, stdout: "aaa 172.18.0.3 \nbbb 172.18.0.4 172.19.0.2 \nccc \n", stderr: "" }));
+  assert.deepEqual([...found], [["aaa", "172.18.0.3"], ["bbb", "172.18.0.4"]]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual((await containerAddresses([], async () => assert.fail("nothing to ask"))).size, 0);
+  // In the follower: by a connection on Linux, the check in the container where there is no asking of this kind, when
+  // the address is unreachable, and once every few seconds beside it; RLOCAL_PROBE=exec is the old asking.
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  for (const needle of ['process.platform === "linux" && process.env.RLOCAL_PROBE !== "exec"', 'if (answer === "unreachable") probe.noDirect = true;', "const inside = !ask || (now - probe.since >= DIRECT_GIVE_UP_MS && now - (probe.execAt ?? probe.since) >= DIRECT_GIVE_UP_MS);", 'how: inside ? "exec" : "direct"']) assert.ok(cli.includes(needle), needle);
 });

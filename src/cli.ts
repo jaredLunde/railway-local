@@ -18,10 +18,12 @@ import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, thawWorkload } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardGate, resolveAttached } from "./isolation.ts";
+import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
+import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
@@ -1697,7 +1699,12 @@ async function follow(
     nudge();
   });
   // Our own asking of a new container's healthcheck: id -> where it stands.
-  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number }>();
+  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number; since?: number; execAt?: number; noDirect?: boolean }>();
+  // Asked from this process where the container's address can be reached (Linux, where Docker's networks are this
+  // machine's own): a connection, not a `docker exec` (src/probe.ts). RLOCAL_PROBE=exec is the old asking.
+  const direct = process.platform === "linux" && process.env.RLOCAL_PROBE !== "exec";
+  const addresses = new Map<string, string>();
+  let addressing = false;
   const crashes = new Map<string, number>();
   const lastExit = new Map<string, number>();
   // The workspace path: a container of this wave that exits on start is started again here, by its own policy.
@@ -1831,12 +1838,33 @@ async function follow(
             probes.set(row.id, probe);
             if (probe.passed) continue;
             if (!probe.asking && now >= probe.nextAt) {
+              probe.since ??= now;
+              // The container's address, asked of Docker once for every new container that has none yet.
+              if (direct && !probe.noDirect && !addresses.has(row.id)) {
+                if (!addressing) {
+                  addressing = true;
+                  const wanted = rows.filter(each => !before.has(each.id) && each.state === "running" && !addresses.has(each.id)).map(each => each.id);
+                  void containerAddresses(wanted).then(found => {
+                    for (const id of wanted) addresses.set(id, found.get(id) ?? "");
+                    addressing = false;
+                    nudge();
+                  });
+                }
+                continue;
+              }
+              const ask = direct && !probe.noDirect ? directProbe({ host: addresses.get(row.id) ?? "", ...(service!.engine ? { engine: service!.engine } : {}), env: Object.fromEntries(Object.entries(service!.env).map(([name, entry]) => [name, entry.value])), ...(service!.healthcheck!.path ? { path: service!.healthcheck!.path } : {}) }) : undefined;
+              // The check in the container: where there is no asking of our own; and once every few seconds beside
+              // it, for a service that answers its own check and not this one (it listens on 127.0.0.1 only).
+              const inside = !ask || (now - probe.since >= DIRECT_GIVE_UP_MS && now - (probe.execAt ?? probe.since) >= DIRECT_GIVE_UP_MS);
+              if (inside) probe.execAt = now;
               probe.asking = true;
               const askedAt = performance.now();
-              void execOk(row.name, ["/bin/sh", "-c", test]).then(ok => {
+              void (inside ? execOk(row.name, ["/bin/sh", "-c", test]).then(ok => (ok ? "healthy" : "not-yet") as ProbeAnswer) : ask!()).then(answer => {
                 probe.asking = false;
+                if (answer === "unreachable") probe.noDirect = true;
+                const ok = answer === "healthy";
                 probe.passed = ok;
-                if (ok) mark("up:probe-passed", { service: key });
+                if (ok) mark("up:probe-passed", { service: key, how: inside ? "exec" : "direct" });
                 probe.asked += 1;
                 probe.delay = nextProbeDelay(probe.asked, probe.delay, performance.now() - askedAt);
                 probe.nextAt = Date.now() + probe.delay;

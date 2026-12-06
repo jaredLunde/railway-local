@@ -326,9 +326,11 @@ export const HEALTH_INTERVAL_SEC = 10;
 /**
  * While a container starts, Docker asks this often. The follower of an `up` asks by itself, sooner (src/cli.ts), so
  * Docker's own asking need not be quick; and on a machine with one CPU every probe competes with the service that is
- * starting, once per replica. 500 ms where there are CPUs to spare, 1 s with two or three, 2 s with one.
+ * starting, once per replica. 500 ms where there are CPUs to spare, 1 s with two or three, 5 s with one: there the
+ * follower asks from its own process by a connection (src/probe.ts), which costs the engine nothing, and Docker's
+ * word is only what stands when no follower is asking.
  */
-export const healthStartIntervalMs = (cpus: number = availableParallelism()): number => (cpus >= 4 ? 500 : cpus >= 2 ? 1000 : 2000);
+export const healthStartIntervalMs = (cpus: number = availableParallelism()): number => (cpus >= 4 ? 500 : cpus >= 2 ? 1000 : 5000);
 
 /** The follower's first wait between two askings of a starting container's health. */
 export const PROBE_FIRST_MS = 100;

@@ -516,6 +516,21 @@ export class WaveRetries {
   }
 }
 
+/**
+ * Each container's address on its (first) network, by id: one `docker inspect` for all of them. A container with no
+ * address (not running, host network) is left out.
+ */
+export async function containerAddresses(ids: string[], run: DockerRun = docker): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  if (ids.length === 0) return found;
+  const ran = await run(["inspect", "--format", "{{.Id}} {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", ...ids]);
+  for (const line of ran.stdout.split("\n")) {
+    const [id, address] = line.trim().split(/\s+/);
+    if (id && address) found.set(id, address);
+  }
+  return found;
+}
+
 /** One `docker` command, awaited: what the restart code asks Docker with (a test gives its own). */
 export type DockerRun = (args: string[]) => Promise<{ status: number; stdout: string; stderr: string }>;
 
