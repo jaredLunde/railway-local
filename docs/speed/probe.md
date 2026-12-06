@@ -732,3 +732,23 @@ Pace: start marks 22.7 and 23.5 ms on a small (healthy by host-pace-2); end mark
 128.7 ms. The report's own `hostSlow: true` was set by the rule this tree had (any mark over 1.5
 times 22 ms), superseded by host-pace-2 before the run ended; the report is left as written.
 Swapping here: 232 pages in, 0 out over the run (not heavy).
+
+### S2 Migration three ways: run 1, 56/57 in 755 s on bc41bf5; not green (one harness check, as first written)
+
+Report `test/reports/s2-door-b.run1.json` (run `s2-door-b-20261206T110321Z`), film
+`test/probe/film/probe-s2-20261206T110341.mp4`, one small base and three small forks, automatic
+template on: the base started "from an automatic template (auto-launchpad-279b653c-173cc421);
+Ready in 40.6s". 1 other sandbox live at the start, load 4.7 / 5.7 / 6.8.
+Turns 156 / 147 / 30 / 196 / 65 / 21 s; edit to verified 18.7 and 170.1 s. The agent used one
+`railway_sweep {service:"api", candidates:[three], command:"bun run src/migrate.ts --pending
+{candidate} --json", measure: counts}`: "3 forks were made by this call … 3 candidates, one per
+fork, all at once in 12.5 s (19.4 s of runs): 1 passed, 1 passed but should not ship, 1 failed"
+(lowercase FAIL duplicate key; delete WARN users 5000 → 4996, posts 200000 → 199870; rename
+PASS). It kept sweep-2 (rename), deleted the other two by name, and went on in the kept fork.
+After the forks the base answered 200 at its own api address (b5fc2e3 seen live). Stale reads 0;
+unheld-while-pending 0; local touches 0.
+- The one failed check: "it forked the sandbox" was written for `railway_fork` alone; the sweep
+  made the three forks itself (recorded, live, each naming the base as its source: three other
+  checks). The check now counts a sweep that made forks; run 1 is not re-scored.
+Pace: the base's start mark 22.8 ms on a small (healthy), end mark 97.8 ms; swapping here 234
+pages in, 0 out over the run: not host slow.

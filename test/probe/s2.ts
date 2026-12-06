@@ -100,7 +100,10 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   // ---- turn 2: three forks, three fixes -----------------------------------------------------------------------
   const forked = await story.turn("turn 2 three forks", PROMPTS.forks, 45);
   const forkCalls = forked.steps.filter(step => step.tool === "railway_fork");
-  run.check("transcript: it forked the sandbox", forkCalls.length > 0, forkCalls.map(step => JSON.stringify(step.input)).join(" ") || "no railway_fork");
+  // A sweep makes the forks itself ("3 forks were made by this call"): that is forking the sandbox too. (Run 1 failed
+  // this check as it was first written, for railway_fork alone; it is not re-scored.)
+  const sweepMade = forked.steps.filter(step => step.tool === "railway_sweep").map(step => Number(/^(\d+) forks? (?:were|was) made by this call/m.exec(step.output)?.[1] ?? 0)).reduce((sum, n) => sum + n, 0);
+  run.check("transcript: it forked the sandbox (railway_fork, or a railway_sweep that made the forks itself)", forkCalls.length > 0 || sweepMade > 0, forkCalls.map(step => JSON.stringify(step.input)).join(" ") || (sweepMade ? `railway_sweep made ${sweepMade} fork(s)` : "no railway_fork and no sweep that made a fork"));
   const sweptForks = forked.steps.filter(step => step.tool === "railway_sweep").flatMap(step => [...step.output.matchAll(/^\s*(PASS|WARN|FAIL|ERROR)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ verdict: match[1]!, candidate: match[2]!, fork: match[3]! })));
   const sweepErrors = sweptForks.filter(row => row.verdict === "ERROR");
   run.check("transcript: no candidate of a sweep was left not run or not built (a row ERROR is that candidate's failure, not dropped)", sweepErrors.length === 0 || sweepErrors.every(row => sweptForks.some(other => other.candidate === row.candidate && other.verdict !== "ERROR")), sweepErrors.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "no ERROR row");
