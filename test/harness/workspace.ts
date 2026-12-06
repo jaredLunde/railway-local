@@ -790,6 +790,61 @@ function lineage(order: "together" | "chain", made: Array<{ id: string; label: s
 }
 
 const QUIET_FILE = "/tmp/raildev-quiet";
+/**
+ * The quiet rule, with three agents live at once (coordinator, 2026-12-06 21:56Z): whoever makes the file writes its
+ * own agent id and a UTC time into it; it is made only when it is not there (another's is waited for, never
+ * overwritten), removed only when its content is still this run's, and a pass during which it stopped being this
+ * run's is HOST SHARED and not quoted.
+ */
+const QUIET_OWNER = `${process.env.HARNESS_AGENT ?? "sandbox-client aded9891fcff06d66"} pid ${process.pid}`;
+const quietSaid = (): string | undefined => {
+  try {
+    return readFileSync(QUIET_FILE, "utf8");
+  } catch {
+    return undefined;
+  }
+};
+async function quietHeld<T>(name: string, timed: () => Promise<T>): Promise<T> {
+  const mine = `${QUIET_OWNER} ${name} ${new Date().toISOString()}\n`;
+  const waitBegan = Date.now();
+  let waitedFor = "";
+  for (;;) {
+    try {
+      // Exclusive: made only if it is not there.
+      writeFileSync(QUIET_FILE, mine, { flag: "wx" });
+      break;
+    } catch {
+      waitedFor ||= run.oneLine(quietSaid() ?? "a file that went away", 120);
+      if (Date.now() - waitBegan > 20 * 60_000) throw new Error(`${QUIET_FILE} was another's for 20 minutes (${waitedFor}); this pass was not started`);
+      await sleep(1000);
+    }
+  }
+  let lostAt: number | undefined;
+  let lostTo = "";
+  const began = Date.now();
+  const waitedS = Math.round((began - waitBegan) / 1000);
+  const watch = setInterval(() => {
+    const now = quietSaid();
+    if (now !== mine && lostAt === undefined) {
+      lostAt = Date.now();
+      lostTo = now === undefined ? "removed" : `replaced by: ${run.oneLine(now, 120)}`;
+    }
+  }, 500);
+  try {
+    return await timed();
+  } finally {
+    clearInterval(watch);
+    const atEnd = quietSaid();
+    if (atEnd !== mine && lostAt === undefined) {
+      lostAt = Date.now();
+      lostTo = atEnd === undefined ? "removed" : `replaced by: ${run.oneLine(atEnd, 120)}`;
+    }
+    // Removed only if it is still this run's.
+    if (atEnd === mine) rmSync(QUIET_FILE, { force: true });
+    run.timings[`${name}QuietMine`] = lostAt === undefined ? 1 : 0;
+    run.note(`${name}: the quiet file over the timed command`, `${lostAt === undefined ? "this run's throughout" : `HOST SHARED, not to be quoted: the file stopped being this run's ${((lostAt - began) / 1000).toFixed(1)} s into the command (${lostTo})`}; made after waiting ${waitedS} s${waitedFor ? ` for another's (${waitedFor})` : ""}; content: ${mine.trim()}`);
+  }
+}
 
 /**
  * The same four forks asked through door B (`--with doorb`): this process is the MCP server (mcp/server.ts, loaded
@@ -838,12 +893,13 @@ async function forkByTool(staged: Stage, target: SandboxTarget, name: string, la
   const held = await connectionTo(target).request<{ lock?: string }>("/state", {}, { timeoutMs: 20_000 }).then(answer => `${answer.status} in ${answer.ms} ms, lock ${answer.reply.lock}`, error => `failed: ${String(error).slice(0, 120)}`);
   run.check(`${name}: this process is the MCP server attached to the base, its stream held and lent before the fork is asked`, attached === true && before !== undefined && /^200 /.test(held), `relay ${relay ? `attached ${attached}` : "never started"}; lending ${before === undefined ? "not listening" : `listening, ${before} carried so far`}; /state on the held stream: ${held}; status said: ${run.oneLine(status, 160)}`);
   const swapBefore = hostSwap();
-  writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`);
-  const began = Date.now();
+  let began = Date.now();
   let asked = "";
   let state: "running" | "succeeded" | "failed" | "never started" = "never started";
   let log = "";
-  try {
+  await quietHeld(name, async () => {
+   began = Date.now();
+   try {
     // The job is spawned with this process's environment: the timing file is named for it only while it is started.
     process.env.RLOCAL_TIMING_FILE = timing;
     asked = said(await server.callTool("railway_fork", { cwd: project, labels, size: SIZE }).catch(error => ({ content: [{ text: `railway_fork threw: ${String(error)}` }] })));
@@ -856,10 +912,10 @@ async function forkByTool(staged: Stage, target: SandboxTarget, name: string, la
       log = job.log;
       if (job.state !== "running") break;
     }
-  } finally {
+   } finally {
     delete process.env.RLOCAL_TIMING_FILE;
-    rmSync(QUIET_FILE, { force: true });
-  }
+   }
+  });
   const seconds = Math.round((Date.now() - began) / 100) / 10;
   const swap = swapDelta(swapBefore, hostSwap());
   writeFileSync(join(LOGS, `8-${name}-fork.log`), run.redact(`railway_fork said:\n${asked}\n\nthe job's log:\n${log}`));
@@ -923,7 +979,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   const watching = stealWatch(target, name);
   // The quiet rule: while this file is there the other agents on this machine hold off their browsers and test runs.
   // Made just before the timed command and removed right after it, whatever it did.
-  const forked = options.door === "tool" ? await forkByTool(staged, target, name, labels, timing) : await (writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`), cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env })).finally(() => rmSync(QUIET_FILE, { force: true }));
+  const forked = options.door === "tool" ? await forkByTool(staged, target, name, labels, timing) : await quietHeld(name, () => cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env }));
   run.timings[`${name}ForkS`] = forked.seconds;
   const stolen = (await watching.stop()).overall;
   const saved = recordOf(project)!;
