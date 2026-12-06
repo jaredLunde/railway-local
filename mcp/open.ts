@@ -171,6 +171,38 @@ export interface Carried {
   claimed?: false;
 }
 
+/** What the sandbox's daemon says of the sandbox as an agent's home (`/state`): each printed as given. */
+export interface HomeState {
+  /** A host's turn is in flight in its own state and its server is not running there: one sentence each. */
+  orphanedTurns?: string[];
+  /** Present only while a host is registered and the machine has under 4 GB. */
+  homeFit?: string;
+}
+
+/** Those two fields out of a `/state` reply, whatever else it holds. Pure. */
+export function homeStateOf(state: unknown): HomeState {
+  const read = (state ?? {}) as { orphanedTurns?: unknown; homeFit?: unknown };
+  const turns = Array.isArray(read.orphanedTurns) ? read.orphanedTurns.filter((each): each is string => typeof each === "string" && each.trim() !== "") : [];
+  return { ...(turns.length ? { orphanedTurns: turns } : {}), ...(typeof read.homeFit === "string" && read.homeFit.trim() ? { homeFit: read.homeFit } : {}) };
+}
+
+/**
+ * What leads railway_open's result and a railway_status of that sandbox when its daemon says a turn has nobody
+ * carrying it out, or that the machine is too small to be an agent's home: the daemon's sentences as given, then what
+ * the person can do. Seen live (door A): a small home ran out of memory, the platform restarted everything in it, the
+ * host's server did not come back, and the thread read "running" for ever. "" when the daemon says neither. Pure.
+ */
+export function describeHome(home: HomeState | undefined, tool: "open" | "status"): string {
+  const turns = home?.orphanedTurns ?? [];
+  return [
+    ...turns.map(sentence => `NOTHING IS CARRYING OUT A TURN: ${sentence}`),
+    turns.length
+      ? `What to do: ${tool === "open" ? "open the sandbox in the host application now (the steps below)" : "open the sandbox in the host application again (railway_open says how)"}, so that the host's server starts there. Until then the thread's turn will go on reading as running in the host application, and nothing is working on it; tell the person that.`
+      : "",
+    home?.homeFit ? `TOO SMALL TO BE AN AGENT'S HOME: ${home.homeFit}. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the default). Tell the person before more work is started in this one.` : "",
+  ].filter(Boolean).join("\n");
+}
+
 /**
  * What the person sees in the host application for ANY copy (a fork, a start from a template, a resume): said in the
  * copy words of every open. Seen live once (T3 0.1.13, after a resume): the old entry never connects again, and by
@@ -379,7 +411,7 @@ export function handoverNote(input: { sandbox: string; asked?: string; changes?:
 export const SSH_ENDPOINT = { raildev: { host: "ssh.railway-develop.com", port: 2222 } } as const;
 
 /** The result of railway_open: each stage as it came out, the exact target, and the steps that are the person's. Pure. */
-export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered, session?: Session, carried?: Carried): string {
+export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered, session?: Session, carried?: Carried, home?: HomeState): string {
   const user = `sbx:${target.environmentId}:${target.sandboxId}`;
   const { host, port } = SSH_ENDPOINT.raildev;
   const alias = `sandbox-${target.name ?? target.sandboxId.slice(0, 8)}`;
@@ -389,6 +421,7 @@ export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms:
   const lines = `the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line`;
   const also = prepared.bashFile && prepared.bashFile !== "failed" ? `, and in ${prepared.bashFile}, which a login bash reads INSTEAD of .profile` : "";
   return [
+    describeHome(home, "open"),
     `Sandbox ${who} is ${ready ? "prepared to be opened" : "NOT ready to be opened"} as a remote environment (${(took.ms / 1000).toFixed(1)} s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.`,
     "Prepared in the sandbox:",
     stage(

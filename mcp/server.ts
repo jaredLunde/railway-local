@@ -36,7 +36,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
+import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -55,8 +55,8 @@ import { changesOf, describeChanges, newestVerified, verifiedOf } from "./change
 import type { VerifiedRecord } from "./changes.ts";
 import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
-import type { Carried } from "./open.ts";
-import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
+import type { Carried, HomeState } from "./open.ts";
+import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
 import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, checkVerdict, failureWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
@@ -98,7 +98,7 @@ const volumesProperty = {
   volumes: { type: "object", additionalProperties: { type: "string", enum: ["fork", "new"] }, description: 'Sandbox only, and only when the sandbox is first created. Which data each stateful service starts on, by service name: {"db": "fork"} mounts a copy-on-write fork of the Railway environment\'s real db volume (its real rows, cheaply; writes stay in the sandbox and never reach the source, and the service uses the credentials that data was created with), {"db": "new"} or leaving it out starts on a new empty volume.' },
 };
 const sizeProperty = {
-  size: { type: "string", enum: ["small", "medium", "large"], description: `Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default, large: builds are several times faster on it, and a build needs memory beside the services already running. ${SMALL_IS}; choose it only for a project with no front-end build, or to run what is already built. ${SMALL_SEEN}. A size cannot be changed afterwards: a larger one is a new sandbox. Forks do not have to match: railway_fork takes its own size.` },
+  size: { type: "string", enum: ["small", "medium", "large"], description: `Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default, large: builds are several times faster on it, and a build needs memory beside the services already running. ${SMALL_IS}; choose it only for a project with no front-end build, or to run what is already built. ${SMALL_SEEN}. ${HOME_NEEDS}. A size cannot be changed afterwards: a larger one is a new sandbox. Forks do not have to match: railway_fork takes its own size.` },
 };
 const templateProperty = {
   template: { type: "string", description: 'Sandbox only, and only on the start that creates the sandbox. The name of a template saved earlier with railway_save: the new sandbox starts from that template\'s disk (the code as it was, the images already built) and its own copy-on-write fork of the data the template was saved with, so it is ready in about a minute with nothing to build, and holds what had been written when it was saved (a migration applied, rows added). The code in it is the code as it was saved; you go on editing it there. Do not pass volumes with it. railway_plan and railway_status list the saved templates when there is no sandbox.' },
@@ -1201,6 +1201,9 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   // Workspace mode: every status begins with the one instruction about the agent's home, and carries the local-change note.
   if (workspaceMode() && !input.view && answer.content[0] && canvas.sandbox?.id) {
     const described = remote.boxOf(site, fork);
+    // What the sandbox's own daemon says of it as an agent's home (a turn nobody carries out, a machine too small): first, as given.
+    const homeChannel = !gone && canvas.job?.state !== "running" ? channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }) : undefined;
+    const homeSaid = homeChannel ? describeHome(homeStateOf(await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined)), "status") : "";
     // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
     if (!gone && described) attachRelay(site, described);
     // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
@@ -1211,8 +1214,8 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const otherName = described ? `${described.name ?? described.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` : "";
     const otherNaming = fork ? `fork="${fork}"` : `sandbox="${described?.name ?? described?.id.slice(0, 8) ?? ""}"`;
     const lead = inside ? [homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }), verifyInside(addressesInside(site))].join("\n") : caller && described ? [homeLine({ kind: "sandbox-inside-other", name: callerBox?.name ?? caller.slice(0, 8), other: otherName, naming: otherNaming }), verifyInside(addressesInside(site), { name: otherName, naming: otherNaming })].join("\n") : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
-    answer.content[0].text = `${lead}\n${answer.content[0].text}`;
-    if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
+    answer.content[0].text = [homeSaid, lead, answer.content[0].text].filter(Boolean).join("\n");
+    if (answer.structuredContent) answer.structuredContent.summary = [homeSaid, lead, String(answer.structuredContent.summary ?? "")].filter(Boolean).join("\n");
   }
   // The copy on this machine against the sandbox: asked from this machine about its home, the files that are now old here are named.
   // (When the person's uncommitted work was carried in at the seed, the difference from the base includes files that are the same here: only what is uncommitted in the sandbox, and what this server edited, is counted then.)
@@ -2069,8 +2072,10 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
   const reached = await reach(input);
   const { facts } = reached;
   let doing: Doing;
+  let homeSaid = "";
   try {
     const state = (await reached.channel.request("/state", {}, { timeoutMs: 20_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
+    homeSaid = describeHome(homeStateOf(state), "status");
     doing = { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) };
   } catch (error) {
     doing = { error: error instanceof Error ? error.message : String(error) };
@@ -2079,6 +2084,7 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
   const call = `sandbox="${facts.name ?? facts.id.slice(0, 8)}"`;
   const previews = (facts.domains ?? []).map(domain => `https://${domain.domain}`);
   const lines = [
+    homeSaid,
     reached.home ? `Sandbox ${nameOf(facts)} is your home workspace: calls that name no sandbox act there.` : `Sandbox ${nameOf(facts)} is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: ${call}.`,
     doing.where ? whereLine(doing.where) : "",
     [lineageWords(reached.live, facts), doingWords({ status: facts.status, doing })].filter(Boolean).join("; ") + ".",
@@ -2347,8 +2353,11 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
     start: () => startSession({ sandboxId: box.id, environmentId: environment, projectDir: target.projectDir }, { force: true }),
   });
   const registered = await registerHost(prepared, channel ? (route, body) => channel.request(route, body) : undefined);
+  // What the daemon says of this sandbox as a home, asked AFTER the host is registered (its size is judged only then):
+  // a turn nobody is carrying out, a machine under the floor. Both lead the result.
+  const asHome: HomeState = channel ? homeStateOf(await within(channel.request("/state", {}, { timeoutMs: 8000 }).catch(() => undefined), 9000, undefined)) : {};
   progress("prepared", 3, 3);
-  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered, session, carried), { session: session as unknown as Record<string, unknown>, sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
+  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered, session, carried, asHome), { session: session as unknown as Record<string, unknown>, sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
 }
 
 /** Inside a sandbox: the hand-over note left by whoever opened it, shown once per server (design 6.1). */

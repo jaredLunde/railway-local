@@ -748,7 +748,7 @@ test("railway_open makes sure the sandbox's counted session runs before it repor
   assert.match(describeOpen(TARGET, prepared, { ms: 1 }, undefined, { failed: "the counted session could not be started (exec refused)" }), /^Sandbox pinned-posts \(4aa004c5\) is NOT ready to be opened[\s\S]*\n {2}NOT DONE {2}counted session: the counted session could not be started/);
   // In the server: railway_open asks before it reports, on whatever sandbox it was pointed at (home, a fork, a named one), through the client's one gate.
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-  assert.match(source, /const session = await ensureSession\(\{[\s\S]{0,400}startSession\(\{ sandboxId: box\.id, environmentId: environment, projectDir: target\.projectDir \}, \{ force: true \}\)[\s\S]{0,900}describeOpen\(target, prepared, \{ ms: Date\.now\(\) - started \}, registered, session, carried\)/);
+  assert.match(source, /const session = await ensureSession\(\{[\s\S]{0,400}startSession\(\{ sandboxId: box\.id, environmentId: environment, projectDir: target\.projectDir \}, \{ force: true \}\)[\s\S]{0,1400}describeOpen\(target, prepared, \{ ms: Date\.now\(\) - started \}, registered, session, carried, asHome\)/);
 });
 
 test("S8, a project read from a linked environment: railway_up takes `tree`; a service that runs its deployed image is named with the directory taken for its code, how sure that is, and the exact call that makes edits run; an edit under it says it does not run; two directories that fit are never chosen between", async () => {
@@ -1396,4 +1396,44 @@ test("the door's local port belongs to the one host identity it was first opened
   const prepared = { guard: "present", agents: ["claude"], login: true, deps: "present", serverLoads: true, registered: "claude", note: true, warm: true, repo: true, hostState: ["t3"] } as never;
   for (const copy of ["fork", "template", "resume"] as const) assert.ok(describeCopy({ sandboxId: "s", environmentId: "e", projectDir: "/work/p", copy }, prepared).includes(NEW_ENTRY), copy);
   assert.ok(!describeCopy({ sandboxId: "s", environmentId: "e", projectDir: "/work/p" }, prepared).includes(NEW_ENTRY));
+});
+
+test("what the daemon says of a sandbox as an agent's home leads railway_open and railway_status: a turn nobody carries out, and a machine too small, each as given, with what the person can do", async () => {
+  const { describeHome, describeOpen, homeStateOf } = await import("../../mcp/open.ts");
+  const { HOME_NEEDS } = await import("../../mcp/fanout.ts");
+  // The daemon's fields, as src/workspace-server.ts gives them in /state.
+  const daemon = readFileSync(new URL("../../src/workspace-server.ts", import.meta.url), "utf8");
+  assert.match(daemon, /orphanedTurns: orphaned/);
+  assert.match(daemon, /homeFit: fit/);
+  const turn = "t3's state shows a turn in flight (thread 4f1c, since 2026-12-06T06:08:00.000Z) and its server is not running on this machine: nothing is carrying it out.";
+  const fit = "this sandbox has 2,259 MB and an agent lives in it; a home needs 4 GB or more (the next size up)";
+  const state = { where: { applied: 3 }, orphanedTurns: [turn, "", 7], homeFit: fit };
+  assert.deepEqual(homeStateOf(state), { orphanedTurns: [turn], homeFit: fit });
+  assert.deepEqual(homeStateOf({ where: {} }), {});
+  assert.deepEqual(homeStateOf(undefined), {});
+  assert.equal(describeHome({}, "open"), "");
+  const open = describeHome(homeStateOf(state), "open");
+  assert.match(open, new RegExp(`^NOTHING IS CARRYING OUT A TURN: ${turn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n`));
+  assert.match(open, /What to do: open the sandbox in the host application now \(the steps below\), so that the host's server starts there\. Until then the thread's turn will go on reading as running in the host application, and nothing is working on it; tell the person that\./);
+  assert.match(open, new RegExp(`\nTOO SMALL TO BE AN AGENT'S HOME: ${fit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\. A sandbox's size cannot be changed`));
+  assert.match(describeHome(homeStateOf(state), "status"), /What to do: open the sandbox in the host application again \(railway_open says how\)/);
+  // First in railway_open's result, before anything else it says.
+  const prepared = { guard: "present", agents: ["claude"], login: true, deps: "present", serverLoads: true, registered: "claude", note: true, warm: true, repo: true } as never;
+  const target = { sandboxId: "2c19784f-0000-4000-8000-000000000000", environmentId: "e", name: "launchpad-88b3", projectDir: "/work/launchpad" };
+  const whole = describeOpen(target, prepared, { ms: 1200 }, undefined, undefined, undefined, homeStateOf(state));
+  assert.ok(whole.startsWith("NOTHING IS CARRYING OUT A TURN: "));
+  assert.ok(whole.indexOf("TOO SMALL TO BE AN AGENT'S HOME") < whole.indexOf("Sandbox launchpad-88b3"));
+  assert.ok(describeOpen(target, prepared, { ms: 1200 }).startsWith("Sandbox launchpad-88b3"), "nothing is added when the daemon says neither");
+  // railway_open asks after the host is registered (the size is judged only then); status puts it before the home line; the by-name status too.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.ok(server.indexOf("const registered = await registerHost(") < server.indexOf("const asHome: HomeState = channel ? homeStateOf("));
+  assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text\]\.filter\(Boolean\)\.join\("\\n"\);/);
+  assert.match(server, /homeSaid = describeHome\(homeStateOf\(state\), "status"\);/);
+  // Before a home exists, where the size is chosen: one clause, said as seen once.
+  assert.match(HOME_NEEDS, /^A sandbox that an agent runs inside \(opened with railway_open\) needs medium or more: seen once, 1 vCPU \/ 2\.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU/);
+  assert.match(server, /\$\{SMALL_SEEN\}\. \$\{HOME_NEEDS\}\. A size cannot be changed afterwards/);
+  // Nothing here assumes the feed's period: a failure is believed on two writes that differ, whatever their distance.
+  const { failingStep } = await import("../../mcp/remote.ts");
+  assert.equal(failingStep({ at: "2026-12-06T07:00:00Z", names: "api" }, { at: "2026-12-06T07:00:10Z", names: "api" }, undefined).report, true);
+  assert.doesNotMatch(readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8"), /every\s+\*?\s*2\.5 s/);
 });

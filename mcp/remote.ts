@@ -619,8 +619,8 @@ export async function envIn(site: Site, box: Box, service: string): Promise<Arra
 // ---- the sandbox's own account of itself: its state feed, read over its public address ---------------
 
 /**
- * The state document the rlocal inside a sandbox publishes through its router (src/state-feed.ts, rewritten every
- * 2.5 s there). An HTTPS GET from this machine: no exec session. Undefined when it could not be read.
+ * The state document the rlocal inside a sandbox publishes through its router (src/state-feed.ts: rewritten at once on
+ * an event or an up, and every 10 s at rest; nothing here assumes a period, only that two writes differ in `updatedAt`). An HTTPS GET from this machine: no exec session. Undefined when it could not be read.
  */
 export async function feedOf(box: Box | undefined, timeoutMs = 4000): Promise<FeedDocument | undefined> {
   const domain = (box?.domains.canvas ?? Object.values(box?.domains ?? {})[0] ?? "").split("@")[0];

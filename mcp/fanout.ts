@@ -489,6 +489,9 @@ export const SMALL_IS = "small is 1 vCPU / 2 GB as asked for (the machine itself
 /** Seen once, live (story S3): what did not fit in a small sandbox. Said as what was seen, not as a rule. */
 export const SMALL_SEEN = "Seen once in a small sandbox: building a web front end while the other services were running took over 12 minutes, the start then printed nothing more, and the whole sandbox stopped answering";
 
+/** Where a size is chosen, before a home exists: what a sandbox an agent will live in needs. Seen once, said as that. */
+export const HOME_NEEDS = "A sandbox that an agent runs inside (opened with railway_open) needs medium or more: seen once, 1 vCPU / 2.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU, and everything in it was killed";
+
 /**
  * A start that has gone quiet, for the caller that was waiting on it: how long since its last own line, at which step,
  * its last lines, which services are not up, and what to do. Never a verdict: the start is still running, and the same
