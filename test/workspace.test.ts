@@ -124,7 +124,7 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
 
   // Two callers with the same base hash: one succeeds, the other is refused with the hash that is there now.
   const first = applyEdit(root, [{ op: "write", path: "src/f0.ts", content: "first\n", hash: base }]);
-  assert.deepEqual(first, { ok: true, hashes: { "src/f0.ts": hashOf("first\n") } });
+  assert.deepEqual(first, { ok: true, hashes: { "src/f0.ts": hashOf("first\n") }, after: [{ path: "src/f0.ts", from: 1, to: 1, text: "first" }] });
   const second = applyEdit(root, [{ op: "write", path: "src/f0.ts", content: "second\n", hash: base }]);
   assert.deepEqual(second, { ok: false, refused: { index: 0, path: "src/f0.ts", reason: "stale", currentHash: hashOf("first\n") } });
   assert.equal(file("src/f0.ts"), "first\n");
@@ -1914,6 +1914,7 @@ test("public-hold-3 (per service): one generation rebuilds api and web, and web'
   const order: string[] = [];
   let daemon: InstanceType<typeof WorkspaceCore>;
   let first = true;
+  let plainMs = 0;
   daemon = new WorkspaceCore({
     root,
     stateDir: state,
@@ -1922,7 +1923,11 @@ test("public-hold-3 (per service): one generation rebuilds api and web, and web'
     services: () => ["api", "web"],
     publish: (applied, pending, services) => void published.push({ applied, ...(pending ? { pending } : {}), services: { ...services } }),
     build: async () => {
-      if (first) return void (first = false), { ok: true };
+      if (first) {
+        first = false;
+        await sleep(plainMs);
+        return { ok: true };
+      }
       // The apply, as `follow` reports it: api's replicas come up; web starts and, starting, asks api by its public address.
       await sleep(150);
       daemon.serviceReady("api");
@@ -1970,6 +1975,7 @@ test("public-hold-3 (per service): one generation rebuilds api and web, and web'
     // One that rebuilds them again: their labels stay where they are until each is ready.
     await daemon.barrier(noted, 5000);
     first = true;
+    plainMs = 600;
     writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 9;\n");
     const again = await daemon.workspace.flush();
     assert.deepEqual([daemon.liveOf("api"), daemon.liveOf("web")], [noted, noted]);
@@ -2008,4 +2014,35 @@ test("public-hold-3 (the counts): the router's log says which public requests we
   } finally {
     daemon.close();
   }
+});
+
+test("/edit shows what it did: each write and replace comes back as the edited region with a few lines around it, as the file now stands, at most 40 lines with the rest counted; a later operation of the same request is reflected; a deleted file has none", async () => {
+  const { applyEdit, regionAfter, AFTER_LINES, hashOf } = await import("../src/workspace.ts");
+  const { root } = scratch();
+  const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+  writeFileSync(join(root, "src", "long.ts"), `${lines.join("\n")}\n`);
+  // One line replaced in the middle: three lines each side, numbered as in the file.
+  const one = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 15\n", new: "line fifteen\nand a new one\n" }]);
+  assert.deepEqual(one.after, [{ path: "src/long.ts", from: 12, to: 19, text: "line 12\nline 13\nline 14\nline fifteen\nand a new one\nline 16\nline 17\nline 18" }]);
+  assert.equal(readFileSync(join(root, "src", "long.ts"), "utf8").split("\n").slice(11, 19).join("\n"), one.after![0]!.text, "it is the file, not the request");
+  // At the top and at the end of a file: no context that does not exist.
+  const edges = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 1\n", new: "first\n" }, { op: "replace", path: "src/long.ts", old: "line 30", new: "last" }]);
+  assert.deepEqual(edges.after!.map(region => [region.from, region.to]), [[1, 4], [28, 31]]);
+  assert.ok(edges.after![1]!.text.endsWith("line 29\nlast"));
+  // A whole file written: its first 40 lines, and how many more there are.
+  const big = applyEdit(root, [{ op: "write", path: "src/new.ts", content: `${Array.from({ length: 100 }, (_, index) => `n${index + 1}`).join("\n")}\n` }]);
+  assert.deepEqual([big.after![0]!.from, big.after![0]!.to, big.after![0]!.cut, big.after![0]!.text.split("\n").length], [1, AFTER_LINES, 60, AFTER_LINES]);
+  // Two operations on one file: the first is shown where it is now, after the second moved it down.
+  const two = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 20", new: "twenty" }, { op: "replace", path: "src/long.ts", old: "first\n", new: "first\ninserted a\ninserted b\n" }]);
+  assert.deepEqual(two.after!.map(region => [region.from, region.to]), [[20, 26], [1, 6]]);
+  assert.ok(two.after![0]!.text.includes("twenty"));
+  // Replaced then deleted in one request: nothing to show for it; an edit that is refused shows nothing.
+  const gone = applyEdit(root, [{ op: "write", path: "src/tmp.ts", content: "x\n" }, { op: "delete", path: "src/tmp.ts" }]);
+  assert.deepEqual([gone.ok, gone.after], [true, undefined]);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "not there", new: "y" }]).after, undefined);
+  // An empty replacement (a deletion of text): the lines around where it was.
+  const cut = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 10\n", new: "", hash: hashOf(readFileSync(join(root, "src", "long.ts"))) }]);
+  assert.equal(cut.ok, true);
+  assert.ok(cut.after![0]!.text.includes("line 9\nline 11"), JSON.stringify(cut.after));
+  assert.deepEqual(regionAfter("a\nb\nc\n", 2, 3), { from: 1, to: 3, text: "a\nb\nc" });
 });

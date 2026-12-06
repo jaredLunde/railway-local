@@ -996,3 +996,54 @@ secret-named file; the work tree has the file too. Resume through the product pa
 4. `heartbeat()` on the SDK handle (`src/connection.ts`) is not needed by this and is still called by nothing.
 
 **unit** (`test/workspace.test.ts`): "W17 (the rule, daemon's half)…" and "W17 (the session)…". **live:** below.
+
+**Lifetime, live** (raildev, sandbox daea73f6 booted from the capture above, created with an idle timeout of 2
+minutes, its seed's record saying 1 so the linger was 30 s; code as in `5eeee3f`; 01:35 to 01:46Z):
+
+- After a re-`up`: two processes, the session (`rlocal alive`, pid 8724, parent 0: the durable exec's own process)
+  and the daemon (pid 8846, a session id of its own); `/alive` answered `{ work: [], idleMs: 15275, lingerMs:
+  30000 }`; `/state` `alive.session.running: true`.
+- A named run of `sleep 420` was started through the daemon (`/alive`: "a run is going (hold-…)"), the stream was
+  closed, and from then only list queries were made. **Held:** the sandbox was RUNNING at every look up to +548 s,
+  which is 4.5 idle timeouts with no client attached and no request. **Then reaped:** the run ended at +420 s; the
+  sandbox was off the active list at +603 s and its capture `teardown.daea73f6…` is from +596 s (176 s after the
+  run ended, so about 146 s after the session's linger ran out), `teardownPrepare: ok`.
+- So in one run: a sandbox with a long named run in flight is not reaped, and an idle sandbox with its services up
+  IS reaped and captured, which before this it never was.
+- Not looked at in this run: the guest's own session list (`sessionsOf`), and the session's recorded end
+  (`alive.ended.json`, on the captured disk): both are read at the next boot of that capture and added here.
+
+**After the round-9 decisions** (`26f5844`; docs/decisions.md "lifetime-and-labels", design v9 4.6), what counts:
+
+| 4.6's row | Built | How the daemon knows |
+|---|---|---|
+| A build, a start, a run through the daemon | yes | its own state; a run by its pid and the absence of a recorded result |
+| An export | as far as it passes the daemon | its `/snapshot` is a request. The bundle is made by an exec of the client's, which is a platform session by itself while it runs; the read through the Files API is seen by nobody inside |
+| A request from a tool; a file change | yes | counted from its end, one linger; only `/alive` itself is not a request |
+| A lock state | sealing and closing: until they end. `failed`, `preparing`, `sealed`: one linger from when entered | the lock |
+| A command in the agent's own shell | yes, once the host's server is registered (`/host { pid, providers? }`) | a process descended from that pid whose command line names no provider: while it runs, for at most 2 h of its life |
+| A door-A agent turn in flight | only while it burns CPU | a descendant whose command line names a provider and whose CPU time advanced between two looks (5 s apart). **Not detectable from a process table: a long think**, when the provider's process waits on the network and uses no CPU. Until the host's server says "a turn is in flight" itself, a sandbox can idle out under a thinking agent that changes no file for a linger |
+| A person attached through door A | **no** | needs the host's server to say so (a connection count would hold a sandbox for an untouched open window) |
+| An explicit hold | yes | `/keep { minutes }` (0 ends it; no `minutes` reads it), at most `KEEP_MAX_MINUTES` (240: "the plan's maximum" is known to nothing in the sandbox), on disk, in `/alive`'s `work` with its end |
+| not in the table: a request the router held | not work, local or public | so that a third party's monitor cannot keep a sandbox alive |
+
+`rlocal alive` starts a daemon that does not answer again (at most every 30 s) and treats one linger of silence
+as the end. The linger comes from `RLOCAL_IDLE_MINUTES` in the session's environment when set, else from the
+seed's record: **for the client owner**, a resume should set one or rewrite the other (review q7).
+
+**The contract for a call from outside:** `POST /state` → `alive.session.running`; when false (with
+`alive.session.ended: { at, why }` once a session has ended), run `startDurable(daemonCommand(slug))` first, then
+the call. Starting it when one runs is harmless: the new session tells the old one to go.
+
+**unit:** "W17 (design 4.6's other rows)…" (real processes for the host's server, a command under it, and a
+provider that burns CPU and then does not).
+
+### `/edit` shows what it did (2026-12-06, for the tools owner)
+
+An `/edit` that is applied answers, beside `hashes`, `after: [{ path, from, to, text, cut? }]`: one entry for each
+`write` and `replace` of the request, in the order asked (at most 20): the edited region as it NOW stands in the
+file with three lines of context each side, `from` and `to` 1-based and inclusive, at most 40 lines; `cut` is the
+number of lines of the region left out when it was longer (a written file shows its first 40). It is read from
+the content that was written, after every operation of the request (an earlier operation that a later one moved
+is shown where it ended up; one that a later operation removed has no entry). A delete, a rename and a refused
+edit have none. `AFTER_LINES`, `regionAfter` in `src/workspace.ts`. **unit:** "/edit shows what it did…".

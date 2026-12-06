@@ -81,6 +81,29 @@ export interface EditResult {
   /** path -> its new hash, or null when the edit removed it. */
   hashes?: Record<string, string | null>;
   refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; matches?: number };
+  /**
+   * For each write and replace, in the order asked: the edited region as it now stands in the file, with a few lines
+   * around it (`from` and `to` are 1-based line numbers, inclusive), so the caller sees the result of its edit with
+   * no second request. At most `AFTER_LINES` lines each; `cut` says how many lines of the region were left out.
+   */
+  after?: Array<{ path: string; from: number; to: number; text: string; cut?: number }>;
+}
+
+/** How much of an edited region an edit's answer shows: lines per edit, lines of context each side, and edits per answer. */
+export const AFTER_LINES = 40;
+const AFTER_CONTEXT = 3;
+const AFTER_EDITS = 20;
+
+/** The lines `[start, end)` (character offsets) of `text` cover, with context, bounded. Pure. */
+export function regionAfter(text: string, start: number, end: number): { from: number; to: number; text: string; cut?: number } {
+  const lines = text.split("\n");
+  const total = text.endsWith("\n") ? lines.length - 1 : lines.length;
+  const lineOf = (offset: number) => text.slice(0, Math.max(0, Math.min(offset, text.length))).split("\n").length;
+  const from = Math.max(1, lineOf(start) - AFTER_CONTEXT);
+  // An edit that ends with a newline ends on the line before the one its end offset is on.
+  const last = Math.min(Math.max(total, 1), lineOf(end > start && text[end - 1] === "\n" ? end - 1 : end) + AFTER_CONTEXT);
+  const to = Math.min(last, from + AFTER_LINES - 1);
+  return { from, to, text: lines.slice(from - 1, to).join("\n"), ...(last > to ? { cut: last - to } : {}) };
 }
 
 /**
@@ -108,6 +131,8 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
     next.set(path, content);
     return content;
   };
+  // What to show of each write and replace once everything is applied: where in its file the new text went.
+  const shown: Array<{ path: string; start: number; text: string }> = [];
   const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; matches?: number } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
 
   for (const [index, operation] of operations.entries()) {
@@ -127,6 +152,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
         if (stale) return stale;
       } else if (operation.hash) return refuse(index, path, "missing");
       next.set(path, Buffer.from(operation.content));
+      shown.push({ path, start: 0, text: operation.content });
     } else if (operation.op === "replace") {
       if (have === null) return refuse(index, path, "missing");
       if (typeof operation.old !== "string" || typeof operation.new !== "string" || !operation.old) return refuse(index, path, "invalid");
@@ -141,6 +167,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
       if (matches === 0) return refuse(index, path, "no-match", { currentHash: hashOf(have) });
       if (matches > 1 && !operation.all) return refuse(index, path, "many-matches", { matches, currentHash: hashOf(have) });
       next.set(path, Buffer.from(operation.all ? text.split(operation.old).join(operation.new) : text.replace(operation.old, () => operation.new!)));
+      shown.push({ path, start: text.indexOf(operation.old), text: operation.new });
     } else if (operation.op === "delete") {
       if (have === null) return refuse(index, path, "missing");
       const stale = seen();
@@ -186,7 +213,18 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
   for (const [path, content] of next) if (content === null && original.get(path) !== null) rmSync(join(root, path), { force: true });
   for (const entry of written) renameSync(entry.temp, entry.file);
   for (const [path, content] of next) hashes[path] = content === null ? null : hashOf(content);
-  return { ok: true, hashes };
+  // The regions, from the files as they now are: a later operation of the same request may have moved or removed
+  // what an earlier one put in, so each is looked for again where it went, then anywhere, and left out if it is gone.
+  const after: NonNullable<EditResult["after"]> = [];
+  for (const edit of shown.slice(0, AFTER_EDITS)) {
+    const content = next.get(edit.path);
+    if (!content || isBinary(content)) continue;
+    const text = content.toString("utf8");
+    const at = text.startsWith(edit.text, edit.start) ? edit.start : text.indexOf(edit.text);
+    if (at < 0) continue;
+    after.push({ path: edit.path, ...regionAfter(text, at, at + edit.text.length) });
+  }
+  return { ok: true, hashes, ...(after.length ? { after } : {}) };
 }
 
 // ---- read, list, search --------------------------------------------------------------------------------------
