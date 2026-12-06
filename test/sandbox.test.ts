@@ -225,7 +225,7 @@ function machine(containers: Record<string, { policy: string; max?: number; runn
 D=${state}
 ids() { for f in "$D"/*.policy; do [ -e "$f" ] && basename "$f" .policy; done; }
 case "$1" in
-  ps) if [ "$2" = "-aq" ]; then ids; else for i in $(ids); do [ "$(cat "$D/$i.running")" = true ] && echo "$i"; done; fi; exit 0 ;;
+  ps) if [ "$2" = "-aq" ]; then ids; else for i in $(ids); do [ "$(cat "$D/$i.running")" = true ] || continue; case "$3 $i" in "--filter railway-router"|" "*) echo "$i" ;; esac; done; fi; exit 0 ;;
   inspect) fmt="$3"; shift 3; for i in "$@"; do [ -e "$D/$i.policy" ] || exit 1; case "$fmt" in *RestartPolicy*) echo "$i $(cat "$D/$i.policy") $(cat "$D/$i.running")" ;; *ExitCode*) cat "$D/$i.code" 2>/dev/null || echo 0 ;; *) cat "$D/$i.running"; echo ;; esac; done ;;
   events) for a in "$@"; do case "$a" in container=*) i="\${a#container=}" ;; esac; done; [ -e "$D/$i.asked" ] && echo stop; exit 0 ;;
   update) how="\${2#--restart=}"; shift 2; for i in "$@"; do case "$how" in *:*) echo "\${how%%:*} \${how##*:}" > "$D/$i.policy" ;; *) echo "$how 0" > "$D/$i.policy" ;; esac; echo "$i"; done ;;
@@ -287,7 +287,7 @@ test("a copy taken under a hold boots with nothing running, and nothing runs in 
   // The copy's first exec: says what it found, puts the policies back, starts nothing.
   const booted = copy.run(COPY_BOOT_SHELL);
   assert.equal(booted.status, 0, booted.output);
-  assert.equal(booted.output.split("\n").at(-1), "guard=off running=0 stopped=0");
+  assert.equal(booted.output.split("\n").at(-1), "guard=off running=0 stopped=0 router=0");
   assert.deepEqual(copy.running(), [], "putting the restart policies back started a container, before the guard");
   assert.deepEqual(Object.fromEntries(Object.entries(copy.all()).map(([id, container]) => [id, container.policy])), Object.fromEntries(Object.entries(before).map(([id, container]) => [id, container.policy])));
   assert.equal(existsSync(join(copy.dir, "held")), false);
@@ -341,7 +341,7 @@ test("a copy that was NOT taken under a hold: its containers are stopped by the 
   const copy = machine(SLICE).copy();
   assert.deepEqual(copy.running(), ["api", "db", "web"]);
   const booted = copy.run(COPY_BOOT_SHELL);
-  assert.equal(booted.output.split("\n").at(-1), "guard=off running=3 stopped=3");
+  assert.equal(booted.output.split("\n").at(-1), "guard=off running=3 stopped=3 router=0");
   assert.deepEqual(copy.running(), []);
   // Their policies are as they were, for when `rlocal up` starts them.
   assert.equal(copy.read("web").policy, "on-failure 10");
@@ -349,8 +349,21 @@ test("a copy that was NOT taken under a hold: its containers are stopped by the 
   // A machine whose guard is already in the kernel is left alone.
   const guarded = machine(SLICE);
   guarded.guardOn();
-  assert.equal(guarded.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=on running=3 stopped=0");
+  assert.equal(guarded.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=on running=3 stopped=0 router=0");
   assert.deepEqual(guarded.running(), ["api", "db", "web"]);
+});
+
+test("a copy taken under a seal boots with rlocal's router and no workload: the router is counted apart and left running", () => {
+  // The workspace path's seal stops every container but the router (it holds requests meanwhile), so the copy boots with it.
+  const copy = machine({ "railway-router": { policy: "always", running: true }, db: { policy: "on-failure", running: false }, api: { policy: "always", running: false } }).copy();
+  assert.deepEqual(copy.running(), ["railway-router"], "the premise: the engine restarts the router in the copy");
+  const booted = copy.run(COPY_BOOT_SHELL);
+  assert.equal(booted.output.split("\n").at(-1), "guard=off running=0 stopped=0 router=1");
+  assert.deepEqual(copy.running(), ["railway-router"]);
+  // Workload that does run beside it with no guard is stopped; the router is not.
+  const loose = machine({ "railway-router": { policy: "always", running: true }, api: { policy: "always", running: true } }).copy();
+  assert.equal(loose.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=off running=1 stopped=1 router=1");
+  assert.deepEqual(loose.running(), ["railway-router"]);
 });
 
 // ---- resume by name: which of the three cases applies (docs/design/workspace.md 5.3) ---------------------------

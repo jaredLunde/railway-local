@@ -232,12 +232,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1160
+  1165
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1026
+  1031
  ],
  [
   "src/cli.ts",
@@ -252,7 +252,7 @@
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1062
+  1067
  ],
  [
   "src/cli.ts",
@@ -292,22 +292,22 @@
  [
   "src/isolation.ts",
   "2. Names (src/compose.ts)",
-  21
+  22
  ],
  [
   "src/isolation.ts",
   "RLOCAL_NETWORK_GUARD?.trim()",
-  210
+  216
  ],
  [
   "src/isolation.ts",
   "export function guardRules",
-  137
+  143
  ],
  [
   "src/isolation.ts",
   "export function guardState",
-  180
+  186
  ],
  [
   "src/link.ts",

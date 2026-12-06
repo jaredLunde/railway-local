@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ROUTER_KEY } from "./plan.ts";
 
 // "Production is never written": what keeps a sandbox off the environment it was made in.
 //
@@ -92,18 +93,23 @@ export const RELEASE_SHELL = locked(`n=$(( $(cat "$H.n" 2>/dev/null || echo 1) -
 
 /**
  * Shell for the first exec in a booted COPY, before anything else is done there. Prints one line,
- * `guard=<on|off> running=<n> stopped=<n>`: what the machine was doing when the exec reached it. A copy taken under a
- * hold boots with nothing running. If containers do run with no guard in the kernel (the copy was taken some other
- * way), they are held and stopped at once. Then the recorded policies are put back, which starts nothing: the
- * `rlocal up` that follows installs the guard before it starts the first container.
+ * `guard=<on|off> running=<n> stopped=<n> router=<n>`: what the machine was doing when the exec reached it. `running`
+ * counts workload containers; rlocal's own router is counted apart and left alone (a seal on the workspace path
+ * stops everything but the router, which holds requests meanwhile, so a copy taken under a seal boots with it: it
+ * serves what is behind it and calls nothing). A copy taken under a hold or a seal boots with no workload running.
+ * If workload containers do run with no guard in the kernel (the copy was taken some other way), they are held and
+ * stopped at once. Then the recorded policies are put back, which starts nothing: the `rlocal up` that follows
+ * installs the guard before it starts the first container.
  */
 export const COPY_BOOT_SHELL = [
   WHERE,
   `g=off; if nft list table inet ${GUARD_TABLE} >/dev/null 2>&1; then g=on; fi`,
-  `r=$(docker ps -q 2>/dev/null | wc -l | tr -d ' '); s=0`,
-  `if [ "$g" = off ] && [ "$r" -gt 0 ]; then ${RECORD_AND_STOP_RESTARTS}; docker stop -t 0 $(docker ps -q) >/dev/null 2>&1; s=$r; fi`,
+  `own=$(docker ps -q --filter "label=com.docker.compose.service=${ROUTER_KEY}" 2>/dev/null | tr '\\n' ' ')`,
+  `w=""; for i in $(docker ps -q 2>/dev/null); do case " $own" in *" $i "*) ;; *) w="$w $i" ;; esac; done`,
+  `r=$(echo $w | wc -w | tr -d ' '); o=$(echo $own | wc -w | tr -d ' '); s=0`,
+  `if [ "$g" = off ] && [ "$r" -gt 0 ]; then ${RECORD_AND_STOP_RESTARTS}; docker stop -t 0 $w >/dev/null 2>&1; s=$r; fi`,
   RESTORE_RESTARTS(false),
-  `echo "guard=$g running=$r stopped=$s"`,
+  `echo "guard=$g running=$r stopped=$s router=$o"`,
 ].join("\n");
 
 export function hostResolvConf(): string | undefined {

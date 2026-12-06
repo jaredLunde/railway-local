@@ -1025,8 +1025,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         options.onSize?.(result.size);
       } else if (line.startsWith("boot ")) {
         // What a machine booted from a copy of a disk was doing when the first exec reached it: is the guard in the kernel, how many containers run.
-        const seen = /^boot guard=(\w+) running=(\d+) stopped=(\d+)/.exec(line);
-        mark("boot:state", { box: box.id, guard: seen?.[1] ?? "?", running: Number(seen?.[2] ?? -1), stopped: Number(seen?.[3] ?? -1) });
+        const seen = /^boot guard=(\w+) running=(\d+) stopped=(\d+)(?: router=(\d+))?/.exec(line);
+        mark("boot:state", { box: box.id, guard: seen?.[1] ?? "?", running: Number(seen?.[2] ?? -1), stopped: Number(seen?.[3] ?? -1), router: Number(seen?.[4] ?? -1) });
         if (Number(seen?.[3] ?? 0) > 0) say(`${sym.warn} ${c.dim(`${seen![3]} container(s) were running in this copy before the isolation guard was in place (it was not copied by rlocal); they were stopped at once and are started again under the guard`)}`);
       } else if (line === "staged") {
         staged = true;
