@@ -370,3 +370,44 @@ Film: `test/probe/film/probe-s1-20261206T010957.mp4` (20.7 MB, not committed).
 - Every sandbox I made is destroyed (measured: listed live sandboxes after each run; the orphan
   `fac128f4` left by the crash destroyed by id and seen gone). The fixture's counts and checksums
   were unchanged after every thread (measured by the harness).
+
+## Stories S2 to S9 through door B (test/probe/story.ts, one file per story)
+
+A real Sonnet 5.5 thread in real T3 Code on this machine, the product's own server (`mcp/server.ts`,
+`RAILWAY_MCP_WORKSPACE=1`), prompts in a person's words with no tool names. One script per story
+(`test/probe/s2.ts` … `s9.ts`) on the shared harness `test/probe/story.ts`; pure judgements are unit
+tested without raildev (`test/probe/story.test.ts`). Each run writes `test/reports/sN-door-b.json`
+(every check, wall time, per-turn times, edit to verified, local touches, refused edits, hash
+refusals, stale reads, model, the tree it ran on, the film) and a film under `test/probe/film/`.
+Runs that count are made from a clean git worktree pinned to a commit (`tree.clean` in the report);
+a run on a tree with uncommitted product files labels itself a baseline. All times are under load:
+other agents' runs share this Mac and raildev.
+
+### S8 No Railway file, local: baseline, NOT green (31/36, 273 s; old contract, not for the ledger)
+
+Report `test/reports/s8-door-b.baseline.json`, film `test/probe/film/probe-s8-20261206T023759.mp4`,
+tree a4651cf. Measured by the harness: turn 1 (51 s) brought the api up on this machine from the
+linked environment, wiring 6/6, `/health` 200 through the local router.
+
+- **The edit beat had nothing to rebuild.** `railway_edit` on the local target answered "Changed 1
+  file … generation 2. No service is built from these files, so nothing is rebuilt." and said no
+  more; the agent saw `/health` unchanged, said the change was not running and declined to patch the
+  container (right). Reproduction without a model: `test/probe/s8-repro.ts`. Decided by the
+  coordinator: the story stays; the tools must say how to run the directory's code (a tree build).
+- **`railway_check` twice answered "No workspace daemon is running for this project on this
+  machine"** (15.0 s each, 02:41:15Z and 02:41:39Z), two minutes after the edit, while
+  `railway_status` said READY and the harness's own `rlocal check` then passed 6 of 6. Not
+  reproduced by four model-free variants of `s8-repro.ts` (idle, the CLI's plan beside it, 90 s of
+  polling, a server restart). The daemon owner's reading, not proven by me: the daemon left when
+  rlocal's own source stamp changed (files saved under `src/` by other agents); fixed in 9950aa0.
+- Two of the five failures were my harness (a trimmed `git status` line; a result wrapped in JSON
+  whose first line the harness did not read as "In local"): fixed, unit tested.
+
+### S5 Reproduce a production bug: baseline green (46/46, 1067 s), not for the ledger
+
+Report `test/reports/s5-door-b.baseline.json`, film `test/probe/film/probe-s5-20261206T025401.mp4`,
+tree ffb5838 with 8 product files uncommitted (the hash rule among them). Measured: turns 834 s
+(of which about 9 min is bring-up), 105 s, 26 s; edit to verified 81 s and 109 s (server's trace);
+local touches 0, stale reads 0, refused calls 0, hash refusals 0 (the agent carried hashes unaided).
+Her address, asked from this Mac during the turn: HTTP 500 at 574 s (before the first edit at
+680 s), HTTP 200 with her own account at 759 s. Production's checksums unchanged.
