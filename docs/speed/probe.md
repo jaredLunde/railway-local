@@ -860,3 +860,18 @@ The four failed checks:
 The further change (old profile links of the renamed accounts still find them) was made in the
 kept fork and held from outside; wiring 12 of 12 at generation 3; stale reads 0; production
 unchanged; 9 sandboxes destroyed by id.
+
+### S1 Iterate (story harness, product's tools): GREEN, run 2, 58/58 in 1043 s on 20b4ae9
+
+Report `test/reports/s1-door-b.json` (run `s1-door-b-20261206T125942Z`; copy `s1-door-b.run2.json`),
+film `test/probe/film/probe-s1-door-b-20261206T130004.mp4` (also `docs/video/s1-door-b.mp4`).
+No size in the prompt: the default gave 4 vCPU / 7.9 GB; from nothing, Ready in 1m55s; 1 other
+sandbox live at the start, load 4.9 / 6.7 / 8.1.
+Eight turns, none added by the harness: 459 / 17 / 124 / 46 / 52 / 98 / 67 / 25 s. Edit to
+verified 12.2 to 49.6 s, median 19.5 s (n=10; turn 1's four edits are counted now that calls are
+matched per tool). `railway_up {only:["web","api"], target:"sandbox", volumes:{db:"fork",
+cache:"fork"}}`; the feature built on production's rows, her most-liked post pinned and shown
+first, the five further changes each true from outside the moment its turn ended, wiring 17 of
+17 at generation 11, nothing committed, production unchanged, local touches 0, stale reads 0.
+Pace: not judged (no healthy value is recorded for a 4 vCPU sandbox); swapping here 877 pages in,
+0 out over the run: not heavy.
