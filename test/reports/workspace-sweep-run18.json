@@ -1,0 +1,121 @@
+{
+  "suite": "workspace-sweep",
+  "startedAt": "2026-12-06T05:11:15.006Z",
+  "durationMs": 2646683,
+  "result": "FAIL",
+  "passed": 12,
+  "total": 17,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "workspace": "sandbox",
+  "size": "small",
+  "idleTimeoutMinutes": 1,
+  "timings": {
+    "upS": 371.1,
+    "sweepForkS": 644.5,
+    "sweepRunsS": 19.9,
+    "sweepKeepS": 12.7,
+    "togetherForkS": 662.7,
+    "againForkS": 657.1
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 14.1s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started",
+      "result": "PASS",
+      "detail": "exit 0 in 371.1 s; Ready in 5m38s | The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."
+    },
+    {
+      "name": "sweep: four forks of one base, asked for together, all end ready",
+      "result": "FAIL",
+      "detail": "exit 1 in 644.5 s; ✓ fork c ready 4m18s after the request https://web-3bf2eac054f1aa8c.up.railway-develop.app | ✓ fork b ready 4m38s after the request https://web-73fb03adcdb936fe.up.railway-develop.app | ✓ fork d ready"
+    },
+    {
+      "name": "sweep: the base was sealed, by one daemon, while its copy was taken",
+      "result": "PASS",
+      "detail": "/seal replied 9.6 | forks asked 9.6 to 20.6, answered 15.8 to 26.1, RUNNING 20.6 to 32.6 | exec reached 29.5 to 36.1, session asked 34.3 to 42.8, Docker answered 42.4 to 49.1, /ready 200 at 50.4 to 51.3 (2566 ms, 1804 ms, 2113 ms) | rlocal up ended 258.2 to 643.0 | base while copied: sealed: lock sealed, daemon 201, load 11.59; copied: lock sealed, daemon 201, load 10.66; unseal ok true (pending true) with the base sealed 17.5 s (includes the second reading) | daemon:unreachable 3, whole tool tree resent 0, files of rlocal sent to a fork 0,0,0,0 | this machine's load 4.6 5.4 5.8"
+    },
+    {
+      "name": "sweep: each fork serves its api under its own public address, and not under its base's",
+      "result": "PASS",
+      "detail": "base api-c0d27c84b1778789.up.railway-develop.app; a: https://api-8a4d90536a55b8a4.up.railway-develop.app/health from here -> 200; b: https://api-73fb03adcdb936fe.up.railway-develop.app/health from here -> 200; c: https://api-3bf2eac054f1aa8c.up.railway-develop.app/health from here -> 200; d: https://api-3b2ac3dd632720da.up.railway-develop.app/health from here -> 200; /ready answered in 2565 ms, 1804 ms, 2113 ms; whole tool tree resent to a fork: 0 time(s)"
+    },
+    {
+      "name": "sweep: a different command in each fork, all at once through `rlocal sandbox run --box`, each result gathered with its own exit code",
+      "result": "FAIL",
+      "detail": "19.9 s for the four side by side; a: exit 1 in 4.2 s (); b: exit 0 in 14.7 s (result b 034ee99 containers=6); c: exit 0 in 17.9 s (result c 44f55a3 containers=6); d: exit 3 in 19.9 s (result d 5a4891d containers=6)"
+    },
+    {
+      "name": "sweep: keep one: the other three are destroyed with discard only after each one's candidate commit is verified in the checkout on its own branch; home is the kept fork",
+      "result": "FAIL",
+      "detail": "exit 0 in 12.7 s; the others: DESTROYED, DESTROYED, DESTROYED; captures taken: 1; their branches' tips in the checkout: no ref | candidate c | candidate d; home 72b58947 (b 72b58947)"
+    },
+    {
+      "name": "together: four forks of the same base, every copy asked of the sealed base at once, all end ready, the base sealed by one daemon while they were taken",
+      "result": "FAIL",
+      "detail": "exit 1 in 662.7 s; base before: lock open, down undefined; /seal replied 17.1 | forks asked 17.1 to 17.1, answered 28.5 to 28.8, RUNNING 37.9 to 41.0 | exec reached 42.7 to 44.3, session asked 50.4 to 52.1, Docker answered 58.5 to 62.0, /ready 200 at 61.6 to 65.2 (2865 ms, 2790 ms, 2986 ms) | rlocal up ended 495.1 to 660.0 | base while copied: sealed: lock sealed, daemon 201, load 3.24; copied: lock sealed, daemon 201, load 2.52; unseal ok true (pending true) with the base sealed 30.8 s (includes the second reading) | daemon:unreachable 3, whole tool tree resent 0, files of rlocal sent to a fork 0,0,0,0 | this machine's load 4.2 5.1 5.6"
+    },
+    {
+      "name": "together: each fork serves its api under its own public address",
+      "result": "PASS",
+      "detail": "base api-c0d27c84b1778789.up.railway-develop.app; e: https://api-988d348a99d2df5e.up.railway-develop.app/health from here -> 200; f: https://api-accf84a74e5ad16a.up.railway-develop.app/health from here -> 200; g: https://api-7e0d8d3866f60c77.up.railway-develop.app/health from here -> 200; h: https://api-13f386684f1e679e.up.railway-develop.app/health from here -> 200"
+    },
+    {
+      "name": "again: four forks of the same base, one copy of the sealed base, the rest from that fork (the chain, a second time), all end ready, the base sealed by one daemon while they were taken",
+      "result": "FAIL",
+      "detail": "exit 1 in 657.1 s; base before: lock open, down undefined; /seal replied 13.8 | forks asked 13.8 to 25.8, answered 21.2 to 31.0, RUNNING 25.8 to 37.2 | exec reached 34.5 to 40.8, session asked 40.1 to 48.0, Docker answered 50.2 to 58.9, /ready 200 at 57.8 to 61.8 (2394 ms, 2630 ms) | rlocal up ended 343.3 to 655.6 | base while copied: sealed: lock sealed, daemon 201, load 4.01; copied: lock sealed, daemon 201, load 3.39; unseal ok true (pending true) with the base sealed 23.1 s (includes the second reading) | daemon:unreachable 6, whole tool tree resent 0, files of rlocal sent to a fork 0,0,0,0 | this machine's load 6.7 5.2 5.1"
+    },
+    {
+      "name": "again: each fork serves its api under its own public address",
+      "result": "PASS",
+      "detail": "base api-c0d27c84b1778789.up.railway-develop.app; i: https://api-006234f5f29cb6c9.up.railway-develop.app/health from here -> 200; j: https://api-6324d83fa39a4357.up.railway-develop.app/health from here -> 200; k: https://api-023fd0eb51127a54.up.railway-develop.app/health from here -> 200; l: https://api-bf8f2f8bd2b3aed4.up.railway-develop.app/health from here -> 200"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "5 destroyed in 26s: d9f2dff4, 6febac6c, 80ba153a, 80566eb7, 9c986aa2"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "room before the bring-up": "this machine's load 5.40 5.92 5.97; 4 other live sandbox(es) (launchpad-c077, launchpad-88b3-in-1, launchpad-7ec9, launchpad-88b3); waited 1 s",
+    "room before the four forks": "this machine's load 4.82 6.03 6.06; 2 other live sandbox(es) (launchpad-88b3-in-1, launchpad-88b3); waited 1 s",
+    "together: fork b of the pass before destroyed": "exit 0 in 11.3 s; DESTROYED",
+    "room before the four forks (together)": "this machine's load 5.85 5.74 5.91; 3 other live sandbox(es) (launchpad-ac78, launchpad-feda, launchpad-88b3); waited 1 s",
+    "again: fork e of the pass before destroyed": "exit 0 in 15.5 s; DESTROYED",
+    "again: fork f of the pass before destroyed": "exit 0 in 4.3 s; DESTROYED",
+    "again: fork g of the pass before destroyed": "exit 0 in 15 s; DESTROYED",
+    "again: fork h of the pass before destroyed": "exit 0 in 16.8 s; DESTROYED",
+    "room before the four forks (again)": "this machine's load 4.74 4.95 5.50; 3 other live sandbox(es) (launchpad-ac78, launchpad-feda, launchpad-88b3); waited 1 s"
+  },
+  "screenshots": []
+}

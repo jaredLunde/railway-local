@@ -720,7 +720,57 @@ The returning user (design 4.6), one sandbox with a 2 minute idle timeout and a 
 75 s after this side let go; one `/run` from outside answered in 5415 ms and the connection asked for one session
 start; a session was running 8 s later; the sandbox was still RUNNING 257 s after its session had ended.
 
+### Three fork passes on one base (run 18): FAIL, 12/17, with its causes; no usable times
+
+Tree b1967e4, small sandboxes, three passes on one base (chain a-d, together e-h, chain i-l), 2 to 3 other
+sandboxes live, this machine's load 4.7 to 5.9. Report: `test/reports/workspace-sweep-run18.json`. The passes ended
+in 644.5 s, 662.7 s and 657.1 s, each at the 600 s bound of one or two forks' wait. Two causes, neither in the copy:
+
+1. **A copied daemon record was believed.** In forks a, f, i and l (1, 1 and 2 of 4) `apply-server.json` still
+   named the base's daemon (pid 201, the base's socket) and every daemon started there left; `/ready` never
+   answered 200. In the other eight the fresh daemon's pid was 268 to 282. Fixed by the daemon's owner in f96292f
+   (a record is believed only if something answers on its socket as the daemon it names); not yet run live.
+2. **The services' probes waited minutes on machines short of CPU.** Fork e: staged at 19 s, `db` healthy only at
+   268 s, the two api replicas without a line of output 170 s after starting. A base at rest, 1 vCPU, one minute:
+
+   | window (UTC) | used | steal | processes created | notes |
+   |---|---|---|---|---|
+   | 05:42:13 | 48% | 2.4% | 3330 (55/s) | 966 Docker events; 116 health execs |
+   | 05:44:04 | 78% | 5% | 3825 (64/s) | the third pass's forks booting |
+   | 05:45:35 | 57% | 24% | 1752 (29/s) | 59% of the CPU used went to processes born and gone in the minute |
+
+   Every container's check runs each 2 s (each 500 ms while starting); a check is about 29 processes (runc, a
+   shell, six `command -v`, then `bun -e fetch` in this image) and takes 0.44 to 1.3 s. With dockerd, containerd
+   and the shims that serve them, about half of a small sandbox's CPU at rest. With the daemon's owner.
+
+Up to `/ready` the copies were as before (seal 9.6 to 17.1 s, `/ready` 200 at 50 to 62 s after the request, 1.8 to
+3.0 s each); every fork answered 200 over HTTPS under its own api name, the four without a daemon too. The base
+was sealed, by one daemon, at each copy.
+
+**Steal is recorded from now on.** The load average did not show the change from 2% to 24% (4.06 and 5.49). The
+base marks of a fork (`copy:base`: `stealPct`, `cpuWaitPct`), the stall facts and the harness's evidence carry the
+percent of a second the host took and the percent of ten seconds tasks waited for a CPU (`STEAL_SHELL`).
+
+Evidence of run 18, not committed (container logs): `scratchpad/evidence/run-18/` of the session that ran it:
+`<label>.txt` and `<label>-late.txt` per fork (the record, the pid it names and what that pid is, rlocal's
+processes, the lock, `docker ps -a`, the api containers' health logs and last 200 lines, the fork's timing file),
+`base-minute*.txt` and `base-state.txt` (the table above), the three passes' timing files and logs. The harness now
+keeps the same for every fork under `test/.tmp/workspace/evidence-<pass>-<label>.txt` before anything destroys it.
+
 ### Rules added on this side since run 10 (unit tested; live where said)
+
+- **A start from an automatic template empties the data stores its disk carries** (`templateDataShell`; unit
+  tested for shape, live check in the harness's template leg, not yet run): a cache or the bucket store whose
+  platform volume was not forked would otherwise serve what the template was saved with.
+- **One automatic template per slice** (`auto-<project>-<slice>-<inputs>`, `supersededTemplates`): a new one
+  replaces the others of its slice; three slices and fourteen days at most. Behind `RLOCAL_NEAREST_TEMPLATE=1`
+  until its live test: with no exact name, the latest of the same slice (`chooseStart`).
+- **A silent `rlocal up` is asked about beside the stream** (`STALL_SHELL`, `stallFacts`): memory, swap, load,
+  steal, the kernel's out-of-memory kills, container states, each minute of silence; a sandbox that answers
+  neither the stream nor that ask for five minutes ends the wait, naming the likely cause. Unit tested.
+- **The machine's size is kept in the sandbox** (`/work/.rlocal/size.json`, `SIZE_FILE`) for a warning before a
+  build it may not carry.
+- **No second session beside a daemon that is starting** (`untilOpen` reads `daemon.starting.json`). Unit tested.
 
 - **A bound is on no progress, never on total time** (`stepWatch`, unit tested, not yet forced live): reaching the
   sandbox, 45 s plus 1 s per 50 KB sent; staging, 180 s with no new line; `rlocal up`, never ended, its silence
