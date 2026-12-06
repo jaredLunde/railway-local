@@ -770,7 +770,7 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
       if (answer.status === 200 && answer.reply.lock === "open") {
         // What the DAEMON took the data to be (it may have read the disk, and may answer `unknown`), beside what this side said.
         const data = readyDataOf(answer.reply, dataSaid(ready));
-        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), data: data.is, dataBy: data.by, dataSaid: dataSaid(ready), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
+        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), data: data.is, dataBy: data.by, dataSaid: dataSaid(ready), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}), ...(Array.isArray((answer.reply as { steps?: unknown }).steps) ? { steps: stepsSaid((answer.reply as { steps: Array<{ step: string; ms: number }> }).steps) } : {}) });
         return void say((data.is === "unknown" ? (text: string) => `${sym.warn}${c.dim(text.slice(1))}` : c.dim)(madeReadySaid({ kind: ready.kind, data: data.is, by: data.by, ...(data.why ? { why: data.why } : {}) }, found, Math.round(performance.now() - began))));
       }
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
@@ -1367,6 +1367,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         reached = true;
         result.size = { cpu: Number(size[1]), memoryMb: Number(size[2]) };
         mark("vm:reachable", { box: box.id, ok: true });
+        // A copy: its relay is started now, beside the wait for Docker that follows, so the first question to its
+        // daemon (`makeReady`) does not wait for a Node process to start on a guest that is busy booting.
+        if (options.ready && workspacePath()) connectionTo(targetOf(box, slug)).warm();
         options.onSize?.(result.size);
       } else if (line.startsWith("boot ")) {
         // What a machine booted from a copy of a disk was doing when the first exec reached it: is the guard in the kernel, how many containers run.
@@ -1386,6 +1389,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         // What the check of a copy's disk against its save's manifest cost, inside the first exec.
         mark("disk:checked", { box: box.id, ms: Number(line.slice("disk-checked ".length)) });
         say(c.dim(diskCheckedSaid(Number(line.slice("disk-checked ".length)))));
+      } else if (line === "prepare-record ignored") {
+        // A teardown record on the capture's disk that is not of the sandbox it was taken of (decision resume-record-is-of-this-sandbox): the manifest decides.
+        mark("resume:record-ignored", { box: box.id });
       } else if (line.startsWith("disk ")) {
         // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image, whole or by tree (capture-one-take).
         const disk = captureDiskSaid(line);
@@ -1882,6 +1888,18 @@ const wholeLib = (file: string = WHOLE_FILE): string => [
   // One pass, stopped at the first file found: newer than the reference by content or by inode.
   `wnew() { wf "$1" \\( -newer "$2" -o -cnewer "$2" \\) -print -quit; }`,
   `wimg() { docker images -q --no-trunc 2>/dev/null | sort -u; }`,
+  // The manifest's line for Docker's images, from ONE call to Docker, which also says whether Docker answers (it
+  // fails when it does not): \`images <count> <sha256 of the sorted ids>\`, as three calls wrote it before.
+  `wimgline() { i=$(docker images -q --no-trunc 2>/dev/null) || return 1; if [ -z "$i" ]; then echo "images 0 $(printf '' | sha256sum | cut -d' ' -f1)"; else i=$(printf '%s\\n' "$i" | sort -u); echo "images $(printf '%s\\n' "$i" | wc -l | tr -d ' ') $(printf '%s\\n' "$i" | sha256sum | cut -d' ' -f1)"; fi; }`,
+  // Paths on stdin, one a line: \`hash <sha256> <path>\` for each, in the order given, from ONE sha256sum process (a
+  // process a file was about 3 ms each in a guest, for 200 files and three times a fork). A file that cannot be read
+  // has no line. sha256sum marks a name that holds a backslash by a leading one and doubles it: undone, so the line is the name.
+  `whash() { tr '\\n' '\\0' | xargs -0 -r sha256sum 2>/dev/null | sed -e '/^\\\\/{s/^\\\\//;s/\\\\\\\\/\\\\/g;}' -e 's/^\\([0-9a-f]*\\)  /hash \\1 /'; }`,
+  // The hashed files of the manifest that are not now what it says, one path a line: one hashing of them all, compared with the manifest's own lines.
+  `wdiff() { grep '^hash ' "$M" | cut -d' ' -f3- | whash | awk 'NR==FNR { now[substr($0, 71)] = substr($0, 6, 64); next } /^hash / { p = substr($0, 71); if (now[p] != substr($0, 6, 64)) print p }' - "$M"; }`,
+  // Nanoseconds now (seconds where date knows no %N), and the milliseconds since: what each step cost, printed as \`<name>_ms=\`.
+  `wt() { date +%s%N | tr -d N; }`,
+  `wms() { n=$(wt); if [ "\${#n}" -gt 12 ]; then echo $(( (n - $1) / 1000000 )); else echo $(( (n - $1) * 1000 )); fi; }`,
 ].join("\n");
 
 /**
@@ -1918,19 +1936,25 @@ export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" |
     wholeLib(file),
     `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
     `while :; do touch "$M.mark"; sleep ${still}; moved=$(for t in ${all}; do wnew "$t" "$M.mark"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
-    `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
+    `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(wt); T=$T0`,
     `sync`,
+    `echo "sync_ms=$(wms $T)"; T=$(wt); exec 3>&1`,
     `{ echo "save ${sandboxId} ${kind}"`,
-    `  for t in ${quoted(vouched.trees)}; do echo "tree $(wf "$t" | wc -l | tr -d ' ') $t"; done`,
-    `  if docker info >/dev/null 2>&1; then echo "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)"; fi`,
+    // One walk of each tree serves its count and the list of its files (size, time, name): it was walked twice.
+    `  : > "$M.walk"; for t in ${quoted(vouched.trees)}; do wf "$t" -printf '%s %T@ %p\\n' > "$M.w"; echo "tree $(wc -l < "$M.w" | tr -d ' ') $t"; cat "$M.w" >> "$M.walk"; done; rm -f "$M.w"`,
+    `  echo "walk_ms=$(wms $T)" >&3; T=$(wt)`,
+    `  wimgline`,
+    `  echo "images_ms=$(wms $T)" >&3; T=$(wt)`,
     ...(vouched.stores.length ? [`  for s in ${quoted(vouched.stores)}; do echo "store $s"; done`] : []),
     ...HOME_LIVE.map(path => `  echo "checked-at-start ${path}"`),
-    // Hashes only of the 200 files written last, as a second witness; everything is vouched by "not newer".
-    `  for t in ${quoted(vouched.trees)}; do wf "$t" -size -2048k -printf '%T@ %p\\n'; done | sort -rn | head -200 | cut -d' ' -f2- | while IFS= read -r p; do echo "hash $(sha256sum < "$p" | cut -d' ' -f1) $p"; done`,
+    // Hashes only of the 200 files written last (those under 2048 KiB, as \`find -size -2048k\` counted them), as a second witness; everything is vouched by "not newer".
+    `  awk '$1 <= 2096128 { sub(/^[0-9]+ /, ""); print }' "$M.walk" | sort -rn | head -200 | cut -d' ' -f2- | whash; rm -f "$M.walk"`,
+    `  echo "hash_ms=$(wms $T)" >&3; T=$(wt)`,
     `} > "$M.tmp"`,
     `echo "end $(sha256sum < "$M.tmp" | cut -d' ' -f1)" >> "$M.tmp" && mv "$M.tmp" "$M" || exit 1`,
     `sync`,
-    `echo "whole_ms=$(( ($(date +%s%N) - T0) / 1000000 ))"`,
+    `echo "sync2_ms=$(wms $T)"`,
+    `echo "whole_ms=$(wms $T0)"`,
   ].join("\n");
 }
 
@@ -1969,12 +1993,13 @@ const wholeTest = (file: string = WHOLE_FILE): string => [
   `}`,
   `whole_trees() {`,
   `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t" "$M.at"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
-  `  grep '^hash ' "$M" | while read -r _ h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved"; exit 1; }; done || return 1`,
   `}`,
+  // Every hashed file is what was saved: one hashing of them all (\`wdiff\`), the first that differs said.
+  `whole_hashes() { wdiff | while IFS= read -r p; do echo "$p is not what was saved"; exit 1; done || return 1; }`,
   `whole_stores() {`,
   `  grep '^store ' "$M" | while read -r _ s; do new=$(find "$s" \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print -quit 2>/dev/null); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
   `}`,
-  `whole() { whole_closed && whole_trees && whole_stores; }`,
+  `whole() { whole_closed && whole_trees && whole_hashes && whole_stores; }`,
   // The same question asked on a COPY, which has booted: the platform, Docker and rlocal's own daemon have already
   // written to it, so nothing here is judged by what is newer than the save. A file the copy itself wrote since (newer
   // than the save's mark, or gone from a directory that is) is the copy's own and is not judged; every hashed file the
@@ -1982,12 +2007,13 @@ const wholeTest = (file: string = WHOLE_FILE): string => [
   // seal, on the source.
   `whole_copy() {`,
   `  whole_closed || return 1`,
-  `  grep '^hash ' "$M" | while read -r _ h p; do`,
+  // Only the files that differ are looked at one by one (none, on a sound copy): each is the copy's own, or it is the refusal.
+  `  wdiff | while IFS= read -r p; do`,
   `    if [ -e "$p" ]; then own=$(find "$p" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); else own=$(find "$(dirname "$p")" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); [ -e "$(dirname "$p")" ] || own=gone; fi`,
-  `    [ -n "$own" ] || [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved, and nothing wrote it since the save"; exit 1; }`,
+  `    [ -n "$own" ] || { echo "$p is not what was saved, and nothing wrote it since the save"; exit 1; }`,
   `  done || return 1`,
   `}`,
-  `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,
+  `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "$(wimgline)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,
 ].join("\n");
 
 /**
@@ -2002,7 +2028,9 @@ export function wholeAfterShell(slug: string, vouched: Vouched, file: string = W
   // The router is rlocal's own and holds requests through a seal; every other container of the project is workload.
   const ran = vouched.stores.length ? `ran=$(docker ps --filter status=running --filter label=com.docker.compose.project=${slug} --format '{{.Names}}' 2>/dev/null | grep -v -- '-railway-router-' | head -1); [ -z "$ran" ] || why="the container $ran was running while a disk with data was taken"\n` : "";
   // Only this take's own file is read and removed: another take's, in flight beside it, is not this check's to touch.
-  return `${wholeTest(file)}\nwhy=\n${ran}[ -n "$why" ] || { why=$(whole) && why=$(whole_images) && why=; }\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+  // The same steps as \`whole\` and \`whole_images\`, in their order, each timed (\`<name>_ms=\`, on stderr: stdout is the verdict's alone); the first that fails is the answer.
+  const steps = `[ -n "$why" ] || for s in closed trees hashes stores images; do T=$(wt); if why=$(whole_$s); then why=; echo "\${s}_ms=$(wms $T)" >&2; else echo "\${s}_ms=$(wms $T)" >&2; [ -n "$why" ] || why="the check of the disk ($s) failed without saying why"; break; fi; done`;
+  return `${wholeTest(file)}\nwhy=\nT=$(wt)\n${ran}echo "ran_ms=$(wms $T)" >&2\n${steps}\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 }
 
 /**
@@ -2011,7 +2039,7 @@ export function wholeAfterShell(slug: string, vouched: Vouched, file: string = W
  * base. `whole=ok`, or `whole=<why>` and exit 48. Its stores are not asked: it has booted, and its Docker has written
  * its own directory. The manifest stays: this copy's own start checks it next.
  */
-export const wholeTreesShell = (file: string = WHOLE_FILE): string => `${wholeTest(file)}\nwhy=$(whole_closed) && why=$(whole_trees) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+export const wholeTreesShell = (file: string = WHOLE_FILE): string => `${wholeTest(file)}\nwhy=$(whole_closed) && why=$(whole_trees) && why=$(whole_hashes) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 
 /**
  * The first thing a sandbox started from a save does, before anything is sent to it: the disk is the one that was
@@ -2100,6 +2128,8 @@ export function prepareRecordShell(capturedFrom: string): string {
     `      next=$(echo ${order.join(" ")} done | cut -d' ' -f$((good + 1)))`,
     `      prep="its teardown step's own record says it was cut short $([ "$next" = done ] && echo "after its last step, before it was closed" || echo "before its $next step ended"), so nothing is vouched for whatever manifest is on the disk"`,
     `    fi`,
+    // Another sandbox's record, or one that names none: not this capture's word. Said once, as a mark; the manifest decides.
+    `  else ${signal("prepare-record ignored")}`,
     `  fi`,
     `fi`,
   ].join("\n");
@@ -3090,7 +3120,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
           mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
           if (answer.status === 200 && answer.reply.ok) sealedSaid = { ...(answer.reply.take ? { take: answer.reply.take } : {}), ...(answer.reply.parts ? { parts: answer.reply.parts } : {}) };
           const parts = sealParts(answer.reply);
-          if (parts) mark("seal:parts", { box: source.id, ...parts });
+          if (parts) mark("seal:parts", { box: source.id, ...parts, all: JSON.stringify(answer.reply.parts) });
           return { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` };
         },
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
@@ -3450,7 +3480,8 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
   mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps), ...sealTook(sealed.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
   const parts = sealParts(sealed.reply);
-  if (parts) mark("seal:parts", parts);
+  // `all`: every part the daemon gave, as it gave them (the request's, the seal's, the relay's, the manifest shell's own steps), kept for the evidence.
+  if (parts) mark("seal:parts", { ...parts, all: JSON.stringify(sealed.reply.parts) });
   const sealMs = Math.round(performance.now() - began);
   let lifted: { status: number; reply: { ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] } } | undefined;
   const lift = async (): Promise<void> => void (lifted = await channel.request<{ ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] }>("/unseal", options.token ? { token: options.token } : {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined));

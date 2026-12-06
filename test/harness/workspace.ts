@@ -942,16 +942,19 @@ const EVIDENCE_SHELL = [
   `echo "== docker ps -a"; timeout 10 docker ps -a --format '{{.Names}} | {{.Status}} | created {{.CreatedAt}}'`,
   `for c in $(timeout 10 docker ps -a --format '{{.Names}}' | grep -E -- '-(api|web)-' | head -3); do echo "== inspect $c"; docker inspect -f 'started {{.State.StartedAt}} status {{.State.Status}} health {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts {{.RestartCount}} exit {{.State.ExitCode}}' $c; docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Start}} exit {{.ExitCode}} {{.Output}}{{end}}{{end}}' $c | cut -c1-1500; echo "== logs $c (last 200)"; docker logs --timestamps --tail 200 $c 2>&1 | cut -c1-300; done`,
   `echo "== timing"; cut -c1-400 /work/.rlocal-timing.jsonl 2>/dev/null`,
+  // Whatever the daemon and the session keep as logs beside their records (the daemon itself runs with no stdio): names, then the end of each.
+  `echo "== logs"; ls -la . 2>/dev/null | cut -c1-200; for f in *.log; do [ -f "$f" ] && { echo "== log $f"; tail -c 20000 "$f"; }; done`,
 ].join("\n");
 
 async function evidence(target: SandboxTarget, name: string, forks: Array<{ id: string; label: string } | undefined>): Promise<void> {
-  const said = await Promise.all(forks.filter(fork => fork?.id).map(async fork => {
+  // The base too, after every pass: its records, its lock, its containers, its own marks and logs (evidence-<pass>-base.txt).
+  const said = await Promise.all([...forks, { id: target.sandboxId, label: "base" }].filter(fork => fork?.id).map(async fork => {
     const there: SandboxTarget = { ...target, sandboxId: fork!.id };
     const [seen, state] = await Promise.all([
       execOnce(there, EVIDENCE_SHELL, { cwd: there.projectDir, timeoutSec: 60 }).catch(error => ({ status: 1, output: String(error) })),
       connectionTo(there).request("/state", {}, { timeoutMs: 8000 }).then(answer => JSON.stringify(answer.reply)).catch(error => `no answer: ${error instanceof Error ? error.message : String(error)}`),
     ]);
-    disconnect(there);
+    if (fork!.id !== target.sandboxId) disconnect(there);
     writeFileSync(join(LOGS, `evidence-${name}-${fork!.label}.txt`), `${run.redact(seen.output)}\n== /state\n${run.redact(state)}\n`);
     return `${fork!.label}: ${/^record-pid=.*$/m.exec(seen.output)?.[0] ?? `no answer (exit ${seen.status})`}; ${/^== when .*$/m.exec(seen.output)?.[0].slice(3) ?? ""}`;
   }));

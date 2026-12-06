@@ -870,8 +870,14 @@ test("save-vouched 2, 3: the manifest names the trees it vouches for, by kind; i
   assert.ok(at(/^echo "end /) < write.lastIndexOf("sync"), "and synced itself");
   assert.match(write[at(/^echo "end /)]!, /mv "\$M\.tmp" "\$M"/, "under its name only once closed");
   const body = write.join("\n");
-  assert.match(body, /for t in \/opt\/rlocal \/root\/\.profile .* \/work\/app; do echo "tree /, "each vouched tree is named with its count");
-  assert.match(body, /echo "images \$\(wimg \| wc -l/, "Docker's images by id");
+  assert.match(body, /for t in \/opt\/rlocal \/root\/\.profile .* \/work\/app; do wf "\$t" -printf '%s %T@ %p\\n' > "\$M\.w"; echo "tree \$\(wc -l < "\$M\.w" \| tr -d ' '\) \$t"/, "each vouched tree is named with its count, from the one walk that also lists its files");
+  assert.match(body, /\n  wimgline\n/, "Docker's images by id, from one call that also says whether Docker answers");
+  assert.match(body, /wimgline\(\) \{ i=\$\(docker images -q --no-trunc 2>\/dev\/null\) \|\| return 1;/);
+  // The 200 newest files are hashed by one process, not one a file; each step says what it cost.
+  assert.match(body, /sort -rn \| head -200 \| cut -d' ' -f2- \| whash; rm -f "\$M\.walk"/);
+  assert.match(body, /whash\(\) \{ tr '\\n' '\\0' \| xargs -0 -r sha256sum 2>\/dev\/null \| sed /);
+  assert.doesNotMatch(body, /while IFS= read -r p; do echo "hash \$\(sha256sum/);
+  for (const name of ["sync", "walk", "images", "hash", "sync2", "whole"]) assert.ok(body.includes(`echo "${name}_ms=$(wms `), `${name}_ms is printed`);
   assert.match(body, /for s in \/data\/db; do echo "store \$s"/);
   assert.match(body, /! -path '\*\/\.railway\/local\/\*'/, "rlocal's own state is nobody's work");
 });
@@ -905,8 +911,9 @@ test("save-vouched 4: a save with data is taken only under a seal; the after-che
   assert.match(after, /docker ps --filter status=running --filter label=com\.docker\.compose\.project=app .*grep -v -- '-railway-router-'/);
   assert.match(after, /why="the container \$ran was running while a disk with data was taken"/);
   assert.match(after, /find "\$s" \\\( -newer "\$M\.at" -o -cnewer "\$M\.at" \\\) -print -quit/);
-  assert.ok(after.indexOf("docker ps") < after.indexOf("why=$(whole)"));
-  assert.match(after, /\[ -n "\$why" \] \|\| \{ why=\$\(whole\)/, "a container that ran is the answer; the trees are not asked after it");
+  assert.ok(after.indexOf("docker ps") < after.indexOf("for s in closed trees hashes stores images"));
+  assert.match(after, /\[ -n "\$why" \] \|\| for s in closed trees hashes stores images; do T=\$\(wt\); if why=\$\(whole_\$s\); then/, "a container that ran is the answer; the trees are not asked after it");
+  assert.match(after, /whole\(\) \{ whole_closed && whole_trees && whole_hashes && whole_stores; \}/, "the steps the after-check times are those of the one test, in its order, and then the images");
 });
 
 test("save-vouched 5, 6: a start checks first; an automatic template or a named save that fails refuses; a capture without a good manifest is a crash image, said, with the workspace kept only if git finds it whole", async () => {
@@ -1064,7 +1071,7 @@ test("a copy has booted before anything of ours runs in it: its check judges not
   assert.match(refused.stdout, /tool\/c is not what was saved, and nothing wrote it since the save/);
   // The source's after-check keeps the strict test, stores included.
   const after = wholeAfterShell("app", vouchedFor("app", "named", ["/data/db"]));
-  assert.match(after, /why=\$\(whole\) && why=\$\(whole_images\)/);
+  assert.match(after, /for s in closed trees hashes stores images; do T=\$\(wt\); if why=\$\(whole_\$s\)/);
   assert.doesNotMatch(wholeCheckShell().split("\n").filter(line => line.startsWith("C0=")).join(""), /\$\(whole\)/);
   // A named save that is refused leaves no sandbox behind, and keeps the save.
   const said = notWholeSaid("mine", "x is not what was saved", "box-9", true);
@@ -1289,7 +1296,7 @@ test("fork-copies-together: the default order is every fork a copy of the one se
   assert.match(fork, /firstRuns\(undefined\);\n[^\n]*\n\s*firstVouch\(`the first fork/, "a first fork that fails never leaves its siblings waiting, nor vouched");
   // The first fork is asked for its trees alone, against the mark it inherited: it has booted, so its stores are not asked; its manifest stays for its own start.
   const trees = wholeTreesShell();
-  assert.match(trees, /why=\$\(whole_closed\) && why=\$\(whole_trees\) && echo "whole=ok" \|\| \{ echo "whole=\$why"; exit 48; \}$/);
+  assert.match(trees, /why=\$\(whole_closed\) && why=\$\(whole_trees\) && why=\$\(whole_hashes\) && echo "whole=ok" \|\| \{ echo "whole=\$why"; exit 48; \}$/);
   assert.doesNotMatch(trees.split("\n").at(-1)!, /whole_stores|rm -f/);
 });
 
@@ -1415,9 +1422,10 @@ test("capture-one-take: an after-check removes the manifest from the live source
   reset();
   write("save box-1 capture");
   recorded([step("snapshot", false)], {}, "box-0");
-  assert.deepEqual(signals(run(check)), [`disk whole trees=${trees.length} hashes=1`]);
+  assert.deepEqual(signals(run(check)), ["prepare-record ignored", `disk whole trees=${trees.length} hashes=1`], "said once that a record was there and was not this capture's");
   writeFileSync(record, "not json");
-  assert.deepEqual(signals(run(check)), [`disk whole trees=${trees.length} hashes=1`]);
+  assert.deepEqual(signals(run(check)), ["prepare-record ignored", `disk whole trees=${trees.length} hashes=1`]);
+  assert.ok(readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8").includes('mark("resume:record-ignored", { box: box.id });'));
   rmSync(record);
   // The resume says it once: the opening line no longer repeats the platform's word for the step.
   const resumeSource = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
