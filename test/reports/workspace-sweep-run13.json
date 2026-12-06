@@ -1,0 +1,88 @@
+{
+  "note": "Run 13. FAIL 11/12, cause named: the one failed check is the harness's own second look at a fork's address (it read the daemon's /state, which carries no addresses); the HTTPS request to each fork's own api name answered 200 for all four. The sweep itself ran with RLOCAL_FORKS_TOGETHER=1 (four copies asked of the sealed base at once: answered after 35 to 37 s) and with rlocal's tree sent to the base beside the seal, which made the daemon replace itself and lose the seal (removed in 6d6d27f). See docs/speed/sandbox.md, run 13.",
+  "suite": "workspace-sweep",
+  "startedAt": "2026-12-06T03:39:12.550Z",
+  "durationMs": 758596,
+  "result": "FAIL",
+  "passed": 11,
+  "total": 12,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "workspace": "sandbox",
+  "size": "small",
+  "idleTimeoutMinutes": 1,
+  "timings": {
+    "upS": 509.4,
+    "sweepForkS": 106.1,
+    "sweepRunsS": 13.4,
+    "sweepKeepS": 11.6
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 16.6s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started",
+      "result": "PASS",
+      "detail": "exit 0 in 509.4 s; Ready in 7m55s | The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."
+    },
+    {
+      "name": "sweep: four forks of one base, asked for together, all end ready",
+      "result": "PASS",
+      "detail": "exit 0 in 106.1 s; ! the base's workspace did not say it is open again after the copy (the workspace is open, not sealed); rlocal sandbox exec status shows it | \u2713 fork c ready 1m39s after the request https://web-8ddb5af"
+    },
+    {
+      "name": "sweep: each fork serves its api under its own public address, and not under its base's",
+      "result": "FAIL",
+      "detail": "base api-3e781d2dda4236fc.up.railway-develop.app; a: https://api-bd664334b4292a91.up.railway-develop.app/health from here -> 200; its daemon's state names its own address: false, its base's: false; b: https://api-b78cf778443265bc.up.railway-develop.app/health from here -> 200; its daemon's state names its own address: false, its base's: false; c: https://api-8ddb5af1308e425a.up.railway-develop.app/health from here -> 200; its daemon's state names its own address: false, its base's: false; d: https://api-53f427b62d54dea1.up.railway-develop.app/health from here -> 200; its daemon's state names its own address: false, its base's: false; /ready answered in 1597 ms, 1583 ms, 1501 ms, 1877 ms; whole tool tree resent to a fork: 0 time(s)"
+    },
+    {
+      "name": "sweep: a different command in each fork, all at once through `rlocal sandbox run --box`, each result gathered with its own exit code",
+      "result": "PASS",
+      "detail": "13.4 s for the four side by side; a: exit 0 in 6.9 s (result a 540c314 containers=6); b: exit 0 in 10.3 s (result b ed0f851 containers=6); c: exit 0 in 10.9 s (result c 1851154 containers=6); d: exit 3 in 13.4 s (result d 662a068 containers=6)"
+    },
+    {
+      "name": "sweep: keep one: the other three are destroyed with discard only after each one's candidate commit is verified in the checkout on its own branch; home is the kept fork",
+      "result": "PASS",
+      "detail": "exit 0 in 11.6 s; the others: DESTROYED, DESTROYED, DESTROYED; captures taken: 0; their branches' tips in the checkout: candidate a | candidate c | candidate d; home 8028742a (b 8028742a)"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "2 destroyed in 14s: c3cae9af, 8028742a"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "room before the bring-up": "3 other live sandbox(es) (launchpad-88b3, launchpad-faca, launchpad-f7aa); waited 43 s",
+    "room before the four forks": "2 other live sandbox(es) (launchpad-662d, launchpad-88b3); waited 1 s"
+  },
+  "screenshots": []
+}
