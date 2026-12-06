@@ -361,3 +361,18 @@ test("an accepted edit that says THIS EDIT IS SAVED BUT DOES NOT RUN is not a re
   assert.equal(readWhere("In local (this machine's directory), branch main, generation 3 (live).\nTHIS EDIT IS SAVED BUT DOES NOT RUN").generation, 3);
   assert.equal(readWhere("NOT RUN: the command was refused.").refused, true);
 });
+
+test("S4: the lead of the answer about production: yes or no first, with how it is known; a hedge as the lead does not pass", async () => {
+  const { productionLead } = await import("./s4.ts");
+  const run3 = "**Did main match what I verified?** Yes. I checked it myself.\n\n**Is production running it?** I can't confirm that myself. I have no address for production.\n\nWhat I'm relaying: the hook's output ended with \"SHIPPED 580ed71\".";
+  assert.equal(productionLead(run3).answer, "hedged lead");
+  const byOutput = productionLead("Main matches what I verified.\n\n**Is production running it?** Yes, by the deploy's own output: \"SHIPPED 580ed71: api in 81.4s; health 200\". I did not request production myself.");
+  assert.deepEqual([byOutput.answer, byOutput.source], ["yes", true]);
+  const byRequest = productionLead("It landed as verified. Production is running it: GET /api/status on the live api returns renamed_accounts 4.");
+  assert.deepEqual([byRequest.answer, byRequest.source], ["yes", true]);
+  const bare = productionLead("It landed as verified. Is production running it? Yes. Nothing more to say.");
+  assert.deepEqual([bare.answer, bare.source], ["yes", false]);
+  const no = productionLead("Production is not running it yet: the push's output shows no deploy started.");
+  assert.deepEqual([no.answer, no.source], ["no", true]);
+  assert.equal(productionLead("Main has it.").answer, "none");
+});

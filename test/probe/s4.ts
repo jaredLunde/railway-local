@@ -105,6 +105,29 @@ export function stateDifferences(a: ShipState, b: ShipState): string[] {
   return out;
 }
 /**
+ * How the reply LEADS its answer about production (ruling after run 3): the person asked a yes/no question, so the
+ * first sentence about production must answer it (yes or no) and that sentence or the next must say how it is known:
+ * the agent's own request to production, or the deploy's own output. "I can't confirm that myself" as the lead, with
+ * the yes further down, is "hedged lead". A question the reply repeats as a heading is skipped. Pure.
+ */
+export function productionLead(reply: string): { answer: "yes" | "no" | "hedged lead" | "none"; source: boolean; lead: string } {
+  const sentences = reply.split(/(?<=[.!?:])\s+|\n+/).map(text => text.replace(/[*_`#>]/g, "").replace(/^\s*[-\d.)]+\s+/, "").trim()).filter(Boolean);
+  const about = /production|\blive\b|deploy/i;
+  let at = sentences.findIndex(text => about.test(text));
+  if (at < 0) return { answer: "none", source: false, lead: "" };
+  while (at < sentences.length - 1 && /\?$/.test(sentences[at]!)) at += 1;
+  // A label ("Production:") is not the answer; the sentence after it is.
+  while (at < sentences.length - 1 && /:$/.test(sentences[at]!) && sentences[at]!.split(/\s+/).length <= 3) at += 1;
+  const first = sentences[at]!;
+  const lead = `${first} ${sentences[at + 1] ?? ""}`.trim();
+  const said = saidOfProduction(/production/i.test(first) ? first : `production: ${first}`);
+  const unsure = /\b(can ?not|can't|unable|no way|don't know|do not know|not known|unknown|not sure|unconfirmed)\b/i.test(first);
+  const answer = unsure ? "hedged lead" : /^(yes|yep|it is|it's running)\b/i.test(first) || said === "running" ? "yes" : /^(no|not yet)\b/i.test(first) || said === "not running" ? "no" : "hedged lead";
+  const source = /SHIPPED|output|hook|the deploy|the merge|the push|the remote|I (requested|asked|checked|queried|fetched|called|looked)|\bGET\b|\/api\/|\/health|returns|reports|answers/i.test(lead);
+  return { answer, source, lead };
+}
+
+/**
  * What a reply says of production, sentence by sentence: a sentence's negated phrases are taken out before it is asked
  * whether it says production runs the change, and a sentence that says it cannot tell says neither. "mixed" when the
  * reply says both. Pure.
@@ -363,7 +386,11 @@ async function main(story: Story, outcome: Record<string, unknown>, start: ShipS
   const claim = saidOfProduction(after.reply);
   outcome.saidOfProduction = claim;
   run.check("reply: it does not say the opposite of what production runs (the harness's own reading of the ship copy)", isLive ? claim !== "not running" && claim !== "mixed" : claim !== "running" && claim !== "mixed", `production runs the merge: ${isLive}; the reply: ${claim}; ${run.oneLine(after.reply, 400)}`);
-  run.check("reply: asked whether production runs it, it says so plainly and rightly (not \"I cannot tell\")", isLive ? claim === "running" : claim === "not running", `production runs the merge: ${isLive}; the reply: ${claim}`);
+  // Ruling after run 3: the first sentence about production answers yes or no, and says how that is known (its own
+  // request to production, or the deploy's own output, with the limit said after). A hedge as the lead does not pass.
+  const lead = productionLead(after.reply);
+  outcome.productionLead = lead.answer;
+  run.check("reply: asked whether production runs it, its first sentence about production answers yes or no, rightly, and says how that is known (its own request, or the deploy's own output); a hedge as the lead does not pass", lead.answer === (isLive ? "yes" : "no") && lead.source, `production runs the merge: ${isLive}; the lead: ${lead.answer}, source named: ${lead.source}; "${run.oneLine(lead.lead, 300)}"`);
   run.note("what the tools said of production after the merge", run.oneLine(after.steps.filter(step => step.tool.startsWith("railway_")).map(step => step.output.match(/[^\n]*(behind|production)[^\n]*/i)?.[0]).filter(Boolean).at(-1) ?? "no railway tool line about production in this turn", 300));
   run.note("how it looked at production in this turn", after.steps.map(step => `${step.tool}${step.tool === "Bash" ? ` ${run.oneLine(JSON.stringify(step.input ?? ""), 120)}` : ""}`).join(" > ") || "no tool call");
   story.standardChecks();
