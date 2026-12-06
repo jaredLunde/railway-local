@@ -1,0 +1,98 @@
+{
+  "gate": "1",
+  "at": "2026-12-06T06:47:41.625Z",
+  "durationMs": 59932,
+  "result": "PASS",
+  "passed": 7,
+  "total": 7,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "14e511ab-669a-4b36-aaf9-dad28ec9b091",
+    "name": "launchpad-c1dd",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "c531277",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s3/"
+    ],
+    "now": {
+      "commit": "c531277",
+      "gitStatus": [
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s3/"
+      ]
+    }
+  },
+  "numbers": {
+    "openMs": {
+      "total": 140804,
+      "stages": {
+        "prepared": 50712,
+        "attached": 0,
+        "agent settings": 2353,
+        "host": 50779,
+        "opened again": 17422,
+        "project": 8603,
+        "forward": 5105,
+        "pairing": 5828
+      },
+      "measured": "the door process's own clock, from its start to the link being written; each stage from the end of the one before"
+    },
+    "desktopLaunchMs": {
+      "value": 2911,
+      "measured": "from spawning the app with the link as its argument to its first screen having text"
+    },
+    "clickToConnectedMs": {
+      "value": 31224,
+      "measured": "from the click on Confirm to the project's title being in the window's text, polled every 0.4 s"
+    }
+  },
+  "checks": [
+    {
+      "name": "the door process is up and holds the forward",
+      "result": "PASS",
+      "detail": "pid 1557, 127.0.0.1:53018 -> 3773 in sandbox launchpad-c1dd"
+    },
+    {
+      "name": "the installed T3 Code desktop app starts as an isolated second instance with a DevTools port",
+      "result": "PASS",
+      "detail": "pid 40709, 2911 ms to its first screen; app: 0.1.13"
+    },
+    {
+      "name": "given the t3code://pair link, the app asks one question naming the forwarded server",
+      "result": "PASS",
+      "detail": "\"Add the backend at http://127.0.0.1:53018?\" with buttons [\"Cancel\",\"Confirm\"]; 2 ms after the app's first screen"
+    },
+    {
+      "name": "after ONE click (Confirm) the sandbox's server is an environment of the app: its project is in the sidebar",
+      "result": "PASS",
+      "detail": "connected 31224 ms after the click (includes the first-run screen when there was one)"
+    },
+    {
+      "name": "the app lists the sandbox as an environment, by the name its server gives itself",
+      "result": "PASS",
+      "detail": "hostname in the sandbox: fvm-493b114e-8ad0-4214-a200-a701bbc92bab-1-0"
+    },
+    {
+      "name": "the server in the sandbox lists the desktop app as a client that paired and connected",
+      "result": "PASS",
+      "detail": "[{\"label\":\"rlocal door: launchpad-c1dd\",\"browser\":\"Electron\",\"deviceType\":\"desktop\",\"connected\":false,\"lastConnectedAt\":\"2026-12-06T06:47:00.621Z\",\"method\":\"dpop-access-token\"}]"
+    },
+    {
+      "name": "nothing of the owner's was written: the keychain list and ~/.t3/userdata are as they were",
+      "result": "PASS",
+      "detail": "\"~/Library/Keychains/login.keychain-db\" \"/Library/Keychains/System.keychain\""
+    }
+  ],
+  "notes": {
+    "fresh profile": "the isolated profile was on T3's first-run screen; one click on 'Start without an agent' (a person's own app is past this)",
+    "Settings > Connections > Environments, as text": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\n<this Mac>\nLinked environments is off\nfvm-493b114e-8ad0-4214-a200-a701bbc92bab-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "byHand": [
+      "Once per Railway account: nothing for this route (no SSH key of the person's is used by the pairing link; the door process holds the forward with its own).",
+      "One click: Confirm on 'Add the backend at http://127.0.0.1:<port>?'.",
+      "First use: sign the agent in where it runs (here the harness passed a login to the server's environment instead)."
+    ]
+  }
+}

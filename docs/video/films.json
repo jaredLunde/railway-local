@@ -9,6 +9,11 @@
       "file": "docs/video/s5-door-a.mp4",
       "report": "test/reports/s5-door-a.json",
       "run": "s5-door-a-20261206T062702Z"
+    },
+    {
+      "file": "docs/video/s3-door-a.mp4",
+      "report": "test/reports/s3-door-a.json",
+      "run": "s3-door-a-20261206T064750Z"
     }
   ]
 }

@@ -1,0 +1,29 @@
+[06:44:00Z +14.1s] preparing the sandbox
+[06:44:36Z +50.7s] prepared: Sandbox launchpad-c1dd (14e511ab) is prepared to be opened as a remote environment (36.6 s). Nothing was copied or converted: it is the same sandbox, code and d (50.7 s)
+[06:44:36Z +50.7s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[06:44:39Z +53.1s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.4 s)
+[06:44:39Z +53.5s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[06:45:29Z +103.8s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[06:45:29Z +103.8s] host: install cold 185312913 bytes 19748 ms; server started pid 5749 21166 ms; as root uid=0 home=/root; 4051 total 2292 available cpus 2; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (50.8 s)
+[06:45:29Z +103.8s] carried state: not judged by the door (its own settle is off)
+[06:45:47Z +121.3s] opened again: TOO SMALL TO BE AN AGENT'S HOME: this sandbox has 4,051 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up). A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the def || daemon: __host {"pid":5749,"providers":["claude"]} __alive {"work":[],"idleMs":3054,"lingerMs":600000}  (17.4 s)
+[06:45:55Z +129.9s] project: Added project 548cf2cc-2bbe-4556-96c1-5f3098a678a2 (launchpad) at /work/launchpad. (8.6 s)
+[06:45:55Z +129.9s] forwarding
+[06:45:55Z +129.9s] Opened on local port 53018, a port no sandbox was opened on from this machine before.
+[06:45:57Z +131.3s] the forward ended (exit 255: sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:14e511ab-669a-4b36-aaf9-dad28ec9b091@ssh.railway-develop.com: Permission denied (publickey,keyboard-interactive).); starting it again (1)
+[06:46:00Z +135.0s] forward: 127.0.0.1:53018 answers HTTP 200 from the server in the sandbox (port 3773 there) (5.1 s)
+[06:46:00Z +135.0s] pairing
+[06:46:06Z +140.8s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T07:16:06.301Z); the app link is in a file of mode 600 outside the repository (5.8 s)
+[06:46:06Z +140.8s] open: launchpad-c1dd (140.8 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:53018?", one click on Confirm.
+[06:47:06Z +200.8s] holding: forward pid 8976 (restarted 1×), 0 tool call(s) from inside answered
+[06:48:06Z +260.8s] holding: forward pid 8976 (restarted 1×), 0 tool call(s) from inside answered
+[06:49:06Z +320.8s] holding: forward pid 8976 (restarted 1×), 1 tool call(s) from inside answered
+[06:50:06Z +380.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:51:06Z +440.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:52:06Z +500.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:53:06Z +560.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:54:06Z +620.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:55:06Z +680.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:56:06Z +740.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:57:06Z +800.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered
+[06:58:06Z +860.8s] holding: forward pid 8976 (restarted 1×), 2 tool call(s) from inside answered

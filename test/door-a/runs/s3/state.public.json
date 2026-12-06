@@ -1,0 +1,52 @@
+{
+  "label": "s3",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-sP6rsm",
+  "startedAt": "2026-12-06T06:38:36.416Z",
+  "commit": "c531277",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s3/"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "14e511ab-669a-4b36-aaf9-dad28ec9b091"
+  ],
+  "doors": {
+    "base": {
+      "pid": 1557,
+      "localPort": 53018,
+      "remotePort": 3773,
+      "sandboxId": "14e511ab-669a-4b36-aaf9-dad28ec9b091",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-sP6rsm/door-base.link",
+      "log": "/private/tmp/claude-501/-Users-<user>-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s3/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-lsz0Jt",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-lsz0Jt/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-lsz0Jt/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-lsz0Jt/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "14e511ab-669a-4b36-aaf9-dad28ec9b091",
+    "name": "launchpad-c1dd",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-sP6rsm/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-sP6rsm/known_hosts",
+    "keyId": "989fa3ad-d055-48eb-bdda-a053e8dc7dc0"
+  },
+  "desktop": {
+    "pid": 40709,
+    "debugPort": 53681,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s3-sP6rsm/desktop-home"
+  }
+}
