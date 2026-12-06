@@ -1923,3 +1923,14 @@ time, 0.3 s after the relay was up in the quiet case and 2.4 s in base 2. One st
 was open, nothing paused, `/wait` 200, `/state.sealLapsed` naming it. The dead holder's `/unseal` is answered
 `ok: false, lapsed: true` with the time; its take's after-check says `whole=the container launchpad-api-1 was
 running while a disk with data was taken` and removes the take's file. The take is never vouched.
+
+**The 10 s listing in a seal taken right after an unseal (base 2 above): the listing asked for sizes.** Every
+listing of containers used `docker ps --format '{{json .}}'`. The whole row has `Size`, and the engine
+measures each container's writable layer whenever the template reaches it (measured locally, Docker 29.8: the
+row comes back with `Size: 197kB (virtual 298MB)`; 30 containers list in 0.31 to 0.46 s that way and 0.12 to
+0.16 s with the five fields named). A seal waits on no probe and lists once before it pauses anything, so
+that one call was the 10 s: a walk of every layer on a one-CPU guest whose stores had just been thawed. That
+it is the cause in the sandbox is inferred, not yet measured there. Now every listing (`PS_FORMAT` in
+`src/docker.ts`) names `ID`, `Names`, `State`, `Status` and `Labels` and nothing else; the rows read as
+before. `parts.freeze.list` already carries the listing's time. The same format is in `mcp/fanout.ts` and
+`mcp/remote.ts` (the tools owner's).

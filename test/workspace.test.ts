@@ -2263,6 +2263,21 @@ async function served() {
   return { ...made, stream, close: () => (made.core.close(), server.closeAllConnections(), server.close()) };
 }
 
+test("the listing of containers asks the engine for five fields and never for sizes, and its rows read as before", async () => {
+  const { PS_FORMAT, containerRows } = await import("../src/docker.ts");
+  // `Size` in a template (and the whole row, `{{json .}}`, has it) makes the engine walk every container's layer.
+  assert.doesNotMatch(PS_FORMAT, /Size|json \.\}\}/);
+  assert.deepEqual([...PS_FORMAT.matchAll(/\{\{json \.(\w+)\}\}/g)].map(found => found[1]), ["ID", "Names", "State", "Status", "Labels"]);
+  // A line as the engine prints it for that format.
+  const line = (id: string, name: string, state: string, status: string, service: string) => JSON.stringify({ ID: id, Names: name, State: state, Status: status, Labels: `com.docker.compose.project=p,com.docker.compose.service=${service},dev.railway.local.root=/w` });
+  const rows = containerRows([line("a1", "p-api-1", "running", "Up 2 minutes (unhealthy)", "api"), line("b2", "p-db-1", "paused", "Up 2 minutes (Paused)", "db"), line("c3", "p-api-predeploy-1", "exited", "Exited (3) 1 minute ago", "api-predeploy"), "", "not json"].join("\n"));
+  assert.deepEqual(rows, [
+    { id: "a1", service: "api", name: "p-api-1", state: "running", health: "unhealthy", exitCode: 0, root: "/w" },
+    { id: "b2", service: "db", name: "p-db-1", state: "paused", health: "", exitCode: 0, root: "/w" },
+    { id: "c3", service: "api-predeploy", name: "p-api-predeploy-1", state: "exited", health: "", exitCode: 3, root: "/w" },
+  ]);
+});
+
 test("where a seal's wait goes: the request's marks, the seal's and the relay's are in its parts, and the first request on a stream says when its relay began", async () => {
   const { withPart } = await import("../src/apply-client.ts");
   const { requestBlocks } = await import("../src/workspace-server.ts");

@@ -124,9 +124,18 @@ export function docker(args: string[]): Promise<{ status: number; stdout: string
   });
 }
 
-const psArgs = (project: string): string[] => ["ps", "-a", "--filter", `label=com.docker.compose.project=${project}`, "--format", "{{json .}}"];
+/**
+ * The listing's format: the five fields `containerRows` reads, each as JSON, and nothing else. NOT `{{json .}}`:
+ * the whole row has `Size`, and a template that names it makes the engine measure every container's writable
+ * layer for each listing (measured: 0.31 to 0.46 s against 0.16 s for 30 containers on a quiet machine; in a
+ * one-CPU sandbox just thawed, one listing took 10 s of a seal).
+ */
+export const PS_FORMAT = '{"ID":{{json .ID}},"Names":{{json .Names}},"State":{{json .State}},"Status":{{json .Status}},"Labels":{{json .Labels}}}';
 
-function containerRows(stdout: string): Container[] {
+const psArgs = (project: string): string[] => ["ps", "-a", "--filter", `label=com.docker.compose.project=${project}`, "--format", PS_FORMAT];
+
+/** The rows of one listing in `PS_FORMAT`. Pure. */
+export function containerRows(stdout: string): Container[] {
   const rows: Container[] = [];
   for (const line of stdout.split("\n")) {
     if (!line.trim()) continue;
