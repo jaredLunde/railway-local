@@ -1,8 +1,50 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v20, proposed 2026-12-06. Replaces v19, which did not pass review (round 18, `9b50a1e`: 0 blocker, 2 major, 7 minor). The last version to pass review is v16 (round 16, `97a7862`).
+Status: v21, proposed 2026-12-06. Replaces v20, which did not pass review (round 19, `7cb3555`: 0 blocker, 1 major, 4 minor). The last version to pass review is v16 (round 16, `97a7862`).
 
-**What changed in v20.** v20 answers the review of v19 (`docs/design/workspace-review.md`,
+**What changed in v21.** v21 answers the review of v20 (`docs/design/workspace-review.md`,
+"Review of v20 (round 19)", `7cb3555`) and carries the decisions made on it
+(`docs/decisions.md`: verified-is-the-last-check; hosted-ship-needs-a-person, which
+hosted-ship-follows-destructive-rule then replaces). Every finding of round 18 is closed
+by the reviewer's own reading of the code; round 19's major is new ground. A short pass
+again: sections keep their numbers.
+
+`[code-21]` is the reading of this repository at `442f324`, first-hand, nothing run. Every
+commit of `a79506d..442f324` that touches `src/` or `mcp/` was read by `git show`, and the
+lines cited were read in the files at `442f324`: `90eadb8` (the sweep tries its measure
+before any fork, and reuses unused forks; 9.4), `41e0b34` (the guard for the plan last applied; the unnamed manifest
+said and retried; 5.2), `a57422b` (verified is the last check's answer; 6.5), `362b526`
+(`nameChecked` asks the platform's list first; 5.3 point 5; its harness half is the
+sweep's ten conditions, 4.4), `442f324` (ship's two refusals in words; 6.5). There is no
+other. "Unit" is by each commit's own account; the writer ran no test. Reports looked for
+and not found at `442f324`: door A's third ship run (`test/reports/s4-door-a*.json` ends
+at run 2) and door B's second try-it-n-ways run (`s9-door-b.json` is run 1, 46 of 50, not
+green, on a tree before `90eadb8`). Read in the platform's monorepo at `6f6c85bcf0`, by
+the writer, for d3: the three Backboard passages the decision cites (16.2).
+
+**Round 19 findings.**
+
+| | What the design now says | Commit | How it is known |
+|---|---|---|---|
+| c1 | **Verified is the last check's answer, not the last pass** (verified-is-the-last-check; 6.5). A real check that fails withdraws an earlier pass, and ship refuses in words. The record answers a repeated check only while, since it was written, no `/run` command started, ended or is running and no workload container died, started or restarted. The record names its sandbox; on a copy it is said as the source's, answers no check there and lets no ship go: a copy checks for itself first. The daemon's own further choices, and what the rule still does not see, are listed in 6.5. | `a57422b`, `442f324` | read, unit. **Not seen live, any part.** |
+| d1 | **seal-freeze-3 is decided, not shown.** 4.4 lists the reviewer's ten things as the conditions under which it is called shown, and who runs which: the sweep harness 1, 2, 3, 5, 6, 7; the daemon owner's live slot 4, 8, 9, 10. The harness records and checks its six (`362b526`). | `362b526` (the harness) | read; **none of the ten has run** |
+| d2 | `nameChecked` no longer decides "nothing under the name" by an error's words: it asks the platform's list first. One exact message is still read, for one race. Its first live success is owed (5.3 point 5; section 10). | `362b526` | read, unit; not seen live |
+| d3 | A hosted ship's merge is gated exactly as Backboard already gates a destructive tool, with no rule of its own (hosted-ship-follows-destructive-rule). 16.2's cell, 16.3's row and 6.5's host sentence are rewritten to it. | none: **decided, not built** | the Backboard lines read by the writer |
+| d4 | Both defects v20 called "being fixed" are fixed: the guard is asked for the plan last applied; a failed write of the daemon's id is said in `/state.manifestUnnamed` and tried again at every settle (5.2). What is weaker meanwhile, and what is still not shown live, is said there. | `41e0b34` | read, unit; not seen live |
+
+**The reviewer's note under its first question, kept** (5.1): a fork request the platform
+never answered is counted as taken after its look, so the after-check can run while the
+platform is still making a copy nobody will be handed. The rule holds, since that copy is
+never handed over; what is left is a sandbox left behind. The sweep counts them
+(`leftBehind`, `test/harness/sweep-facts.ts:113`; `362b526`; not run).
+
+**The live legs owed, by the reviewer's table of round 19**: guard-at-start and its retry;
+a capture read as a crash image; the freeze taken as the default (the ten conditions);
+every check of a sandbox run by its daemon, asked from the laptop; `nameChecked`'s success
+path, once; a check answered from the record, on the new rule; and, owed to W23 and not to
+a pass, a merge by a relayed ship. **None has run at `442f324`.**
+
+**What changed in v20.** v20 answered the review of v19 (`docs/design/workspace-review.md`,
 "Review of v19 (round 18)", `9b50a1e`) and carries the decisions made on it and since
 (`docs/decisions.md`: capture-one-take, fork-copies-together, ready-data-unknown,
 named-save-never-neither, home-is-where-you-run, seal-freeze-3, guard-at-start; and two made
@@ -375,7 +417,7 @@ how the settle is now understood, and 6.7 gains items 8 and 9.
   before the host's server starts, so no turn ever runs in a fork unasked. Not built: a stated
   hazard until it is (6.6, 6.7, W24). 16.7 lists the product capabilities this showed missing.
 
-**v20 has not been reviewed.** The last verdict is on v19 (round 18, `9b50a1e`): does not pass; 0 blocker, 2 major, 7 minor. v18 was not sent. v16 passed (round 16, `97a7862`).
+**v21 has not been reviewed.** The last verdict is on v20 (round 19, `7cb3555`): does not pass; 0 blocker, 1 major, 4 minor. v19 did not pass (round 18, `9b50a1e`); v18 was not sent. v16 passed (round 16, `97a7862`).
 
 **What changed in v11.** v11 carries one decision (`docs/decisions.md`, production-home-3), closes
 the nine minors of the review of v10 (`docs/design/workspace-review.md`, "Review of v10 (round
@@ -584,6 +626,10 @@ facts are not mistaken for the earlier writer's:
   `docs/speed/loop.md`, `[measured-T]` for `docs/speed/mcp.md`, `[measured-D]` for
   `docs/speed/door-a.md`; the writer ran none of them. Runs 23 to 29 keep their evidence
   outside the repository, by their record's own word.
+- `[code-21]`: read first-hand on 2026-12-06 for v21, nothing run: this repository at
+  `442f324` (every commit of `a79506d..442f324` that touches `src/` or `mcp/`, and the
+  lines cited, in the files at that commit); and, in the platform's monorepo at
+  `6f6c85bcf0`, three passages of Backboard's MCP route named in 16.2.
 - `[code-20]`: read first-hand on 2026-12-06 for v20, nothing run: this repository at
   `a79506d`. Every commit of `ae2c7b5..a79506d` that touches `src/` or `mcp/` by
   `git show`, and the lines cited in `src/sandbox.ts`, `src/workspace-server.ts`,
@@ -1405,6 +1451,39 @@ scratch scripts by the report's own word). What each shows and does not:
    recovery, 12 of 12 checks. The base afterwards: open, 200 at its address in under a
    second, the same Postgres process.
 
+**Decided, not shown** (d1 of round 19). The three runs were enough to decide: the data
+was equal on the base before, the base after and every copy, and the stop is one variable
+away. They do not meet seal-freeze-2's conditions to the letter, and no sentence here says
+they do: condition 1 asked for `git fsck`, which is not in the record; condition 2 asked
+for the machine's processes restarted, which the platform would not do, and that leaves
+unshown the case that can happen (Docker gone or a container dead while the lock says
+frozen, where the unseal finds nothing to thaw and must start the services: `thawWorkload`'s
+`missing`, unit only); all three were driven by hand with `RLOCAL_SEAL=freeze` set, so
+`sealKindOf` as the default and the client's `sealAsked` and `sealTook` have not run; and
+one prepare's container step timed out for a reason nobody knows.
+
+**seal-freeze-3 is called SHOWN when the first default-freeze sweep has these ten in its
+report** (the reviewer's list, kept in its order). Until 1 to 6 are in, W7's freeze leg is
+"seen by hand behind the old switch".
+
+| # | What must be in the report | Who runs it |
+|---|---|---|
+| 1 | No `RLOCAL_SEAL` in the daemon's or the client's environment, and the seal's reply says frozen and not `fellBack`, each pass | the sweep harness |
+| 2 | The base's after-check ok with the workload paused, and no fork refused | the sweep harness |
+| 3 | In every fork: Postgres's log says it recovered and the redo was empty; a marker row written just before the seal is there; rows and checksums equal the base's at the seal; the Redis key and the bucket's object equal; `rlocal check` n of n | the sweep harness |
+| 4 | W7's leg as written: a loop writing rows and files until the seal, and the fork's last row matches its last file | the daemon owner's live slot |
+| 5 | `git fsck --full` and `git status` in the base after and in each fork | the sweep harness |
+| 6 | The base after the unseal: the same container processes (start times unchanged), 200 at its address, the time from unseal to the barrier, and how long it was sealed for n forks, with pace and steal | the sweep harness |
+| 7 | The `stop` pass on the same base, at like pace, for the comparison | the sweep harness |
+| 8 | At the end a teardown of a fork and of the base: the prepare's container step timed and its manifest written | the daemon owner's live slot |
+| 9 | Once: a container killed while frozen, then the unseal: services started and data equal | the daemon owner's live slot |
+| 10 | Once: a service with a volume that is not a store, and the reply says it fell back | the daemon owner's live slot |
+
+The harness records and checks its six, and counts sandboxes left behind (`362b526`;
+`sealFacts`, `test/harness/workspace.ts:619`; the rules in `test/harness/sweep-facts.ts`,
+unit by the commit's account; read by name and header, not line by line). **None of the
+ten has run.**
+
 **Stop against freeze, one sample each at like pace** (the same report): the seal answered
 in 5.5 s against 1.4 s, and the services were back 15.9 s against 1.5 s after the unseal.
 A direction, not a distribution. **Not established**: why one teardown prepare's container
@@ -2093,6 +2172,14 @@ but the first.
   does not cover is said here and not claimed**: a write to the first fork's stores, and a
   write that leaves no newer file in a vouched tree. That is one reason the chain is not
   the default.
+- *A request the platform never answered* (the round-19 reviewer's note; `[code-21]`).
+  A fork request that gets no answer at all is looked for once, 5 s later, among the
+  platform's sandboxes; found, it is adopted as that fork (`src/sandbox.ts:2838-2847`);
+  not found, the request fails and is counted as taken all the same, so the after-check
+  can run while the platform is still making a copy. **That copy is never handed over,
+  so the rule holds. It is a sandbox left behind**, and nothing in the client removes
+  it. The sweep counts any sandbox copied from the run's base or forks that nobody
+  received (`leftBehind`; `362b526`; not run).
 - *How it is known.* Read, and unit by the commit's account. Together has run live with
   no fork refused: five forks of a frozen base, data equal in each
   (`seal-freeze-live.json`, run 3); three and four forks from inside a home with the home
@@ -2162,11 +2249,15 @@ container** (decided: copy-always-preparing, on y2 of round 17). **Built, both h
   rests on (the route stays: it records the turns in flight at a save, 5.3). Two limits,
   by the code. A disk already another sandbox's by its settle mark is not named: it
   prepares (`:580-582`). And a disk no daemon ever started on names nobody; a copy of it
-  holds no workspace of rlocal's to prepare. **A defect, being fixed by the daemon's
-  owner**: the first-start write swallows a failure (`:585-588`, an empty `catch`). If
-  the manifest cannot be written the daemon goes on as open, says nothing, and a later
-  copy of that disk comes up open; until it is fixed "every copy" holds only where that
-  write succeeded. **Not seen live**: a resume from the capture
+  holds no workspace of rlocal's to prepare. **The first-start write no longer swallows its failure**
+  (d4 of round 19; `41e0b34`; `nameManifest`, `src/workspace-server.ts:841-855`
+  `[code-21]`; unit). v20 named it as a defect: an empty `catch`, so a disk whose
+  manifest could not be written went on open and silent, and a later copy came up open.
+  Now the reason is kept, `/state.manifestUnnamed` says it, and the write is tried again
+  at every settle until it holds. **What is weaker meanwhile, and only meanwhile**: W6's
+  "every copy comes up `preparing`" does not hold for a copy taken while
+  `manifestUnnamed` is set; `/state` says so, and nothing stops a save or a fork on it.
+  **Not seen live**: a resume from the capture
   of a never-saved sandbox reading `preparing` has not been run. The resumes that were
   run (4.4, two) read `preparing`, of bases that had been sealed.
 - **The daemon installs the guard and reads it back at its own start, before anything is
@@ -2177,11 +2268,16 @@ container** (decided: copy-always-preparing, on y2 of round 17). **Built, both h
   is, as built**: the asking is begun before the core is made and is not waited for
   there; the gate waits for it. So nothing found on the disk is started before the
   answer, but the daemon can listen and `/state` can answer while the first asking still
-  runs, and `/state.guard` is then absent until it ends. **A defect, being fixed by the
-  daemon's owner**: the hosts the guard lets through are those of the plan the daemon
-  started with (`first.plan.attached`, `src/cli.ts:875`), not of the plan last applied,
-  so a host attached by a later edit is not in the guard this asking installs. It is the
-  same fault b3 closed for the freeze. Ready's step 2 and an apply,
+  runs, and `/state.guard` is then absent until it ends. **The guard is asked for the plan last
+  applied** (d4 of round 19; `41e0b34`; `src/cli.ts:877` and `:992` `[code-21]`; unit):
+  in every asking the daemon makes, at its start, in its retry and at ready's step 2;
+  an apply installs it for the plan it applies, as before. v20 named the defect: the
+  hosts let through were those of the plan the daemon started with, so a host attached
+  by a later edit was cut off until an apply (an error on the closed side; b3 again in
+  another place). **Still not shown live, of both fixes and of guard-at-start whole**:
+  the guard installed at a daemon's start in a real sandbox; its retry; a host attached
+  by an edit let through after a daemon's restart; `manifestUnnamed` said and cleared.
+  Ready's step 2 and an apply,
   which install the guard anyway, write what they found to the same record. **A guard
   that could not be installed is asked again by the daemon itself**, 10 s apart for the
   first minute and then once a minute, **and the first asking that holds releases what
@@ -2774,6 +2870,17 @@ copy is reported not to be a point in time (5.1) and may not be changed by this 
    `396f892`, `nameChecked`, `src/sandbox.ts:2055-2082` `[code-20]`; unit, the platform's
    calls passed in; **not seen live, on any path**). v19 deleted the earlier save of that
    name before the new one was renamed into its place, so a failed rename left neither.
+   **It asks the platform's list first whether a save stands under the name**
+   (d2 of round 19; `362b526`; `templateExists`, `src/raildev.ts:497`; asked at
+   `src/sandbox.ts:2068` `[code-21]`; unit): v20's build decided "nothing under the
+   name" by matching `/not found/i` in the rename's error, so had the platform said it
+   another way, the first save of any new name would have failed. Not knowing is not
+   "no": if the list cannot be read, nothing is renamed and the error says so. One
+   message is still read by its words, `Sandbox checkpoint not found`, and only for a
+   save that was listed and is gone before its rename aside; Backboard answers a rename
+   of a missing checkpoint with that sentence and no code or type `[reported]` (the
+   client owner's reading, in the commit's message; not read by the writer). **The first
+   live success of this path is owed: every named save goes through it.**
    Now: the earlier save is renamed aside (`replaced.<time>.<name>`); the new one is
    renamed to the name; only then is the earlier one deleted. A new one that cannot be
    renamed puts the earlier one back, and if that fails too the earlier one stays under
@@ -3282,9 +3389,7 @@ describe the prototype.
    `884e9f9`, `d42da5d`, the daemon's `4a68b34` and `2f2f619`; `[code-20]`; unit).
    - **Every check of a sandbox is run by that sandbox's daemon**, from the laptop or from
      inside: one `/run` with `check: true` and no command (`daemonCheck`,
-     `mcp/server.ts:2403`). The daemon records the generation, commit and tree only for a
-     check it ran itself, that passed, on a tree nobody changed while it ran
-     (`src/workspace-server.ts:2291-2297`). Its answer carries each check's row
+     `mcp/server.ts:2403`). The daemon records only a check it ran itself (below). Its answer carries each check's row
      (`4a68b34`), from which the laptop builds its per-probe view.
    - **The daemon's record is the one authority.** Ship and the hand-over note read it.
      The file on the user's machine (`verified-<id8>.json`) is a copy, read only when the
@@ -3296,15 +3401,64 @@ describe the prototype.
      daemon never had the route. Why: a record must not be a claim the daemon did not see.
      A caller that could write "verified" could write it for a tree no probe ever ran on,
      and ship would push it.
-   - **A check asked again where nothing changed answers from the record** (`2f2f619`;
-     `checkFromRecord`, `src/workspace-server.ts:2088-2094`): the same generation, applied,
-     the same commit and tree. No probe runs, and the result says so: "NOT RUN AGAIN ...
-     verified at <time> at generation N", against "Every probe was RUN NOW"
-     (`mcp/workspace.ts:106`; structured `check.ran`). An edit, a commit, an apply, a
-     seal, a command in the same request, a failed check, or `again: true` (sent only when
-     the caller passes `fresh=true`) makes it a real run. After an apply or a seal the
-     record keeps what was verified and drops the check's own answer, since the
-     containers a probe would see may be others.
+   - **Verified is the last check's answer, not the last pass** (decided:
+     verified-is-the-last-check, on c1 of round 19; **built**, the daemon's `a57422b`, the
+     tools' `442f324`; `[code-21]`; unit; **not seen live, any part**). v20's record was
+     written only by a pass and removed by nothing, and the reviewer showed three holes by
+     the code: a pass survived a later failed check of the same tree; a repeated check was
+     answered from the record after a command or a crash; and every copy carried its
+     source's record with no name on it. By code a ship could have merged on each. The
+     rule, three sentences:
+     1. **A real check that fails withdraws the record.** Every real run writes the record
+        anew (`recordCheck`, `src/workspace-server.ts:2207-2213`; called at `:2389-2393`): a
+        pass as what was verified, a failure as a failure. `/state` and `/git` then carry
+        `lastCheckFailed { at, generation, head, tree, failures }` and no `verified`
+        (`verifiedState`, `:2117-2123`). Ship refuses in words: "The last check of
+        <sandbox> FAILED at <time> ... not shippable until one passes. An earlier pass
+        does not count" (`lastCheckSaid`, `mcp/changes.ts`). Status, plan and the hand-over
+        note say the same sentence.
+     2. **The record answers a repeated check only while nothing a probe could see has
+        happened since it was written** (`checkFromRecord`, `:2149-2167`): the same
+        generation, applied; the same commit and tree; no `/run` command that started,
+        ended or is running since (`commandSince`, `:2170-2186`); no workload container
+        that died, started or restarted since (the supervisor's events, else Docker's own
+        start and finish times, `workloadChangedSince`, `src/docker.ts:549`). Otherwise,
+        and with `again: true` (sent only for `fresh=true`), every probe runs. The result
+        says which: "NOT RUN AGAIN ... verified at <time> at generation N", against
+        "Every probe was RUN NOW" (`mcp/workspace.ts`; structured `check.ran`). After an
+        apply or a seal the record keeps what was verified and drops the check's own
+        answer, so the next check is a real run.
+     3. **The record names its sandbox** (`ownRecord`, `:2126-2128`). Under another
+        sandbox's daemon, which is any copy of the disk, it is said as
+        `verifiedInSource { sandbox, at, generation, head, tree }`; `verified` is absent;
+        it answers no check there; and ship refuses: "... is a copy, and its record is
+        its source's: verified in sandbox <source> at <time> ..., not here ... run
+        railway_check in this sandbox first". **Decided for every kind of copy alike, a
+        fork included: a copy checks for itself first.**
+   - **The daemon's own choices beyond the decision's words** (`a57422b`; its commit
+     message and `docs/speed/loop.md`, section 15, last part). Each errs toward a real
+     run or toward no record:
+     - a command that **started** or **is running** counts, not only one that ended (the
+       decision says "ended");
+     - **a pass that cannot stand is recorded as a failure**: the check passed, but the
+       build had failed or the tree changed while it ran;
+     - if Docker cannot be asked, or the record's own time cannot be read, the check
+       runs;
+     - with no commit to name, the record is removed;
+     - a record that names no sandbox (one written before this commit) is read as a
+       source's, on its own sandbox too: one more real check, never a wrong answer;
+     - on a copy, a source's *failed* record is said as nothing at all;
+     - the two questions to Docker cost two `docker` calls an answer; not timed.
+   - **The laptop's copy follows the last check** (`442f324`): it is removed when the
+     daemon answers that it has no verified record, so a withdrawn pass does not live on
+     in the checkout.
+   - **What the rule still does not see, said and not claimed.** A command run outside
+     the daemon's `/run`: a door-A agent's own shell, a person's terminal in the VM. Such
+     a command can change a store and neither the generation, the tree, nor the record's
+     test moves. And a container that is up but answering wrongly without having died:
+     the reviewer's "the health the daemon already follows unchanged" is in neither the
+     decision nor the code. For both, `fresh=true` is the way to ask whether it works
+     now. The record's time is its file's modification time.
    - *How it is known.* Read, and unit. **Why it was built** `[measured-D]` (door A, the
      ship story, run 1, `e754362`, 30 of 44): a check passed three times from inside the
      home and the ship, relayed to the laptop, refused four times with "No passing
@@ -3315,7 +3469,9 @@ describe the prototype.
      the verified tree, and stopped at the merge's confirmation (item 4). **Not seen
      live**: a check asked from the laptop and run by the daemon (`884e9f9`; door B's
      green ship, 52 of 52, was at `0e4b428`, before it); the copy read with the sandbox
-     gone; an answer from the record.
+     gone; an answer from the record; a pass withdrawn by a failure; a ship refused on a
+     copy; a real run forced by a command or a container's death. Door A's third ship run
+     is in flight and has no report at `442f324`.
 2. It pushes that commit to a branch on the user's remote:
    `git push <remote> <sha>:refs/heads/<branch>`. Pushing a commit from an exported ref this way
    put exactly that commit on the remote and left the user's branch, index and uncommitted changes
@@ -3342,8 +3498,14 @@ describe the prototype.
      sandbox is relayed to the client on the person's machine and merges on that approval
      exactly as one asked outside does; no process that has no way to ask is put in its
      path. A host the person has set to approve tool calls without showing them shows no
-     question: that is the person's standing answer, through both doors alike, and it is
-     named, not hidden. The result of a relayed ship says who did what: asked from inside,
+     question: that is the person's standing answer, through both doors alike. **The
+     sentence that says so in the result is still to be built** (below); v20 said in this
+     place that the result "names" the setting, which it does not yet. **In the hosted
+     home the gate is Backboard's own for a destructive tool, with no rule of ship's own**
+     (decided, not built: hosted-ship-follows-destructive-rule; 16.2, "Ship"): a client
+     that takes a question is asked; a person's client that cannot be asked runs on its
+     own host's permission prompt; a cloud agent or an unattended turn has the merge held
+     on a card a signed-in person answers in Railway. The result of a relayed ship says who did what: asked from inside,
      the verified commit exported from the sandbox, pushed and merged on the person's
      machine by the client there, with the person's own git. Every other refusal stands: no
      record, code moved, uncommitted work, a tree that differs.
@@ -4151,7 +4313,13 @@ Runs in either home. Added: the six workspace tools, each taking a sandbox by na
 or the local target; when the server runs in a sandbox, "home" resolves to the local daemon and
 everything else to the relay. `railway_open`; `railway_ship`. `railway_run` gains `where`, `edit`, `check`,
 `once`, `rerun`. `railway_fork` reports each fork's branch and state. `railway_sweep` takes a
-command per fork. `railway_down` reports what is exported; `keep=` moves home to the kept fork and offers
+command per fork; **since `90eadb8`** (`[code-21]`; unit; not seen live) it tries its measure once in the base
+before any fork is made, and if the measure does not run no fork is made and the answer is its error (where the
+base cannot be asked it is tried in one fork first); a fork in which no candidate ran and no edit was made is
+left unused and the next sweep takes it and says "reused", unless its code is no longer at the base's
+generation, in which case it is named and not reused. Why, by the commit's own account of door B's try-it-n-ways story, run 1
+(`20b4ae9`; its report, `test/reports/s9-door-b.json`, reads 46 of 50, not green): a measure with wrong SQL
+made four forks and ran nothing, and the corrected sweep made four more. `railway_down` reports what is exported; `keep=` moves home to the kept fork and offers
 `save data=true`; `discard=`. `railway_status`
 carries the local-change note, a hold's end, captures near the cap, verified-versus-merged; `run`
 and `check` carry the local-change note. Instructions and skill say one thing per home: "your
@@ -4195,7 +4363,11 @@ The panel stays read-only.
 | A disk comes up open that is a copy (a save made by a tree older than `a528066`, or a disk no daemon ever started on) | Closed from both sides (copy-always-preparing, ready-data-unknown, guard-at-start; 5.2). Every save writes the manifest, so a copy of it comes up `preparing` (read live, run 29), and a daemon names its own sandbox in the manifest at its first start, so a capture of a never-saved sandbox does too (`30c42d6`; unit, not seen live). And the daemon installs the guard at its own start and starts no carried container before it is verified; what it left is `/state.notStarted` (the gate seen live as built before guard-at-start; guard-at-start itself unit only). An automatic template with no manifest is deleted at its start and the bring-up goes on from nothing (seen, run 24). |
 | The guard cannot be installed | Nothing found on the disk is started. The daemon asks again by itself, 10 s apart for a minute and then once a minute; the first asking that holds releases what was held; a successor daemon takes what was held as due. `/state.guard` and `/state.notStarted` say it (5.2; `dc8f273`, `47e3f94`, `e7f683e`). Held and said: seen live. The retry and the release by the daemon itself: unit only. |
 | Nobody can tell whether a copy's data is the same | `unknown`: once-claims stand, the step, `/state.data` and the tools say so, and a `once` command runs again only when named (5.2, 4.5; ready-data-unknown; unit only). |
-| A checked save cannot be given its name | The earlier save of that name is put back, or kept under its aside name and said; the new one stays unchecked-named and cannot be started from (5.3 point 5; named-save-never-neither; unit only). |
+| A checked save cannot be given its name | The earlier save of that name is put back, or kept under its aside name and said; the new one stays unchecked-named and cannot be started from (5.3 point 5; named-save-never-neither; unit only). Whether an earlier save stands under the name is asked of the platform's list first (`362b526`); if the list cannot be read nothing is renamed. The rule rests on one platform string in one race only (`Sandbox checkpoint not found`, a save listed and then gone). **No named save has gone through this path live.** |
+| A check fails after an earlier check of the same tree passed | The pass is withdrawn: the record is the last check's answer. Ship refuses and says the last check failed and when (6.5; verified-is-the-last-check; unit only). |
+| A check is asked again after a command ran or a container died, started or restarted | It is a real run, never an answer from the record (6.5; unit only). Not seen by the rule: a command run outside the daemon's `/run`, and a container that is up and unhealthy without having died. |
+| A ship is asked of a copy in which no check has run | Refused: the record is its source's, said as "verified in <source> at <time>, not here"; a copy checks for itself first (6.5; unit only). |
+| A fork request the platform never answers | Counted as taken, so the base's after-check and unseal are not held up; the copy, if the platform makes one, is never handed over and is a sandbox left behind (5.1). The sweep counts them. |
 | A check is asked of a sandbox that cannot be reached, then a ship | The ship reads this machine's copy of the daemon's record and says that is what it read (6.5; unit only). Nothing but the daemon's own run of a check ever makes a record. |
 | The workload does not start after an unseal | The daemon tries again after 10 s and 60 s and says it in `/state.startFailed`; it is never refused as "not running here any more" (4.4; found live as a base down after every fork, fixed in `b5fc2e3`, seen live after). After the last try it stays down with the reason until something changes. |
 | A seal waits on a build or a command | `/state.sealing` says what it waits for; at ten minutes, or the caller's bound, the seal is given up and the workspace reopens with the reason (4.4; unit; the words seen live in run 29). |
@@ -4240,8 +4412,8 @@ at once; the results must be the same.
 | W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. Branches named `wip`, `wip/main`, `old`, `foo.1` and `rlocal/x` in the sandbox: all exported, snapshots intact. After an export: `wip/main` deleted and `wip` created; `fix` renamed to `fix/login`; `feat/login` renamed to `feat`; a branch deleted: each next export succeeds and the old tip is under `old/`. Two clients on one target: one exporter. |
 | W4 | A destroy without `discard` captures the disk first, whatever the prepare does. | Backboard | Unit: idle path; explicit destroy; `discard`; prepare ok, failing, hanging, absent (a capture in all four, outcome recorded); capture failure; lock held; expiry; cap and eviction; added time ≤ 210 s. Live: kill the client, let a short idle timer fire, boot the capture, find the uncommitted file. |
 | W5 | An untracked secret-named file is in no snapshot and no exported object, and is named. | daemon, client | An untracked `.env` in the checkout at seed and one created in the sandbox: no exported ref reaches either blob; both are named in the result. |
-| W6 | A copied disk serves nothing and runs nothing **of the daemon's own routes and services** until it is on its own branch behind a verified guard (it does not bind a host's launcher: 5.2); an impossible step ends in `failed`. **And it holds nothing carried once the settle has run** (5.2), which is before the daemon listens: no hold, no host registration, no carried run's pid, no dead session pid, no listed host's identity or in-flight turn from its source. | daemon | Client withheld: no container, all requests refused. A copy of a source with a 240-minute hold, a registered host pid and a live session pid: after ready, `/state` shows none of the three and the copy idles out as an untouched fork does (built in ready at `9950aa0`, unit-tested, not run live). **The same with no `/ready` sent: the daemon started on the copy and nothing else. The same on a copy made to fail at step 1 and at step 2: already settled.** (Both built since `a0b30df`, the settle being first; neither run as a leg.) **And no carried container starts in a boot whose guard is not verified** (copy-always-preparing; built, `0b382d0`, `a528066`): a start from an automatic template whose source had an app with policy `on-failure`, the daemon started first: the copy reads `preparing`, no container is started before the guard is verified, and the supervisor's own start is asserted to have started none. The copy reading `preparing` was seen live (run 29); the rest of the leg is unit only and has not been run. **The round-18 reviewer's required leg, and where it stands**: (i) a service killed in a real sandbox is restarted by its policy, the gate passing there: seen live, on the gate as built before guard-at-start (`seal-freeze-live.json`, second slot); held with the reason while the guard could not be installed, and started by a successor after the fix: seen live in the same run. (ii) guard-at-start itself (`dc8f273`): `/state.guard` reads verified at a daemon's start in a real sandbox before any container is started; with the guard made to fail, the daemon's own retry installs it and releases what was held (`47e3f94`); **unit only, not run**. (iii) on a disk that comes up open nothing starts before the guard: not run. **And every copy of a disk a daemon ran on is `preparing`** (`30c42d6`): a sandbox started from nothing, never saved or forked, destroyed with its capture, resumed: the lock reads `preparing` before `/ready`; unit only, not run. A run in flight on the source reads "unknown" on the copy, not "running", with a live process of that pid present. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
-| W7 | A fork's data matches the code applied at the seal. **Under the stopping seal the database starts from a clean shutdown; under the freezing seal it starts by recovery with nothing to replay** (seal-freeze-2). | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file. **By the stop**: the database starts without recovery. **By the freeze**: every row committed before the seal's reply is in the fork, the store's log says it recovered and that the redo was empty, and rows and checksums equal the base's at the seal; the same for five forks of one frozen base; a service with a volume that is not a known store: the seal's reply says it fell back to the stop (built, `7eabb17`, unit). **The three runs that made the freeze the default are in** (seal-freeze-3; `test/reports/seal-freeze-live.json`; 4.4): a named save under the freeze and a start from it, the daemon killed while frozen, five forks of one frozen base, rows and checksums equal in each and Postgres started by recovery. They were driven by hand, not by the harness's legs, with the freeze behind its old switch. Not run: the loop-writing leg as written here; the stop-fallback for a service with a volume, live; the freeze as the default with no switch. |
+| W6 | A copied disk serves nothing and runs nothing **of the daemon's own routes and services** until it is on its own branch behind a verified guard (it does not bind a host's launcher: 5.2); an impossible step ends in `failed`. **And it holds nothing carried once the settle has run** (5.2), which is before the daemon listens: no hold, no host registration, no carried run's pid, no dead session pid, no listed host's identity or in-flight turn from its source. | daemon | Client withheld: no container, all requests refused. A copy of a source with a 240-minute hold, a registered host pid and a live session pid: after ready, `/state` shows none of the three and the copy idles out as an untouched fork does (built in ready at `9950aa0`, unit-tested, not run live). **The same with no `/ready` sent: the daemon started on the copy and nothing else. The same on a copy made to fail at step 1 and at step 2: already settled.** (Both built since `a0b30df`, the settle being first; neither run as a leg.) **And no carried container starts in a boot whose guard is not verified** (copy-always-preparing; built, `0b382d0`, `a528066`): a start from an automatic template whose source had an app with policy `on-failure`, the daemon started first: the copy reads `preparing`, no container is started before the guard is verified, and the supervisor's own start is asserted to have started none. The copy reading `preparing` was seen live (run 29); the rest of the leg is unit only and has not been run. **The round-18 reviewer's required leg, and where it stands**: (i) a service killed in a real sandbox is restarted by its policy, the gate passing there: seen live, on the gate as built before guard-at-start (`seal-freeze-live.json`, second slot); held with the reason while the guard could not be installed, and started by a successor after the fix: seen live in the same run. (ii) guard-at-start itself (`dc8f273`): `/state.guard` reads verified at a daemon's start in a real sandbox before any container is started; with the guard made to fail, the daemon's own retry installs it and releases what was held (`47e3f94`); **unit only, not run**. (iii) on a disk that comes up open nothing starts before the guard: not run. **And every copy of a disk a daemon ran on is `preparing`** (`30c42d6`): a sandbox started from nothing, never saved or forked, destroyed with its capture, resumed: the lock reads `preparing` before `/ready`; unit only, not run. **Weaker meanwhile** (d4): "every copy" does not hold for a copy taken while the daemon's write of its id has failed; `/state.manifestUnnamed` says so and the write is tried again at every settle (`41e0b34`; unit). The leg: the manifest made unwritable at a daemon's first start: `/state` says it; made writable, the next apply names it. Not run. And the guard is asked for the plan last applied (`41e0b34`; unit): a host attached by an edit, the daemon restarted: the host is let through with no apply. Not run. A run in flight on the source reads "unknown" on the copy, not "running", with a live process of that pid present. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
+| W7 | A fork's data matches the code applied at the seal. **Under the stopping seal the database starts from a clean shutdown; under the freezing seal it starts by recovery with nothing to replay** (seal-freeze-2). | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file. **By the stop**: the database starts without recovery. **By the freeze**: every row committed before the seal's reply is in the fork, the store's log says it recovered and that the redo was empty, and rows and checksums equal the base's at the seal; the same for five forks of one frozen base; a service with a volume that is not a known store: the seal's reply says it fell back to the stop (built, `7eabb17`, unit). **The three runs that made the freeze the default are in** (seal-freeze-3; `test/reports/seal-freeze-live.json`; 4.4): a named save under the freeze and a start from it, the daemon killed while frozen, five forks of one frozen base, rows and checksums equal in each and Postgres started by recovery. They were driven by hand, not by the harness's legs, with the freeze behind its old switch. Not run: the loop-writing leg as written here; the stop-fallback for a service with a volume, live; the freeze as the default with no switch. **So the freeze as the default is decided, not shown** (d1 of round 19): it is called shown when the first default-freeze sweep has the ten conditions of 4.4 in its report, six by the sweep harness and four in the daemon owner's live slot; until the first six are in, this leg is "seen by hand behind the old switch". |
 | W8 | A stale `edit` is refused, never merged; no reader sees half a file. | daemon | Two clients, same base hash: one succeeds. A native write between read and `edit`: refused. 1,000 edits under a looping reader. Named cases: CRLF and `.gitattributes`, modes, symlinks, a file over the cap, paths outside the workspace, a deleted file, a case-only rename. **Every caller, by decision (7.2), and the hash is the caller's:** a replace, a rename, a delete and an overwrite of an existing file with no hash: each refused, **with no hash in the refusal** and told to read the file [u1] (built in the daemon and both homes, 7.2); a create of a file that exists: refused. **A stale edit is refused with no hash too:** refused, the offered text carries none, and the third call cannot be made without a read. **The repeat:** one replace whose new text contains its old, sent twice with the hash the caller read: the second is refused as stale and the file is changed once. **In both homes alike:** the same two legs through the hosted `sandbox-edit` and through the prototype's `railway_edit`, each on a file its thread never read (refused, and no read is made inside the call) and each sent twice (changed once). **A sweep** [u7]: each candidate's edit carries the base's hash as the agent read it; against a new fork it applies, against a fork edited since it is stale. **Where it stands** (7.2): the rule is built in the daemon (`9950aa0`), in the prototype's server (`2850922`) and in the hosted tools (on the branch at `97c39b5619`); the refusal with no hash is built in all three (`65252e5`, `f1ab050`, `97c39b5619`); **the one sentence, the daemon's [v4], is built in the daemon (`refused.message`, `dea8f64`) and printed as given by the prototype's server (`5527531`) `[code-17]`; whether the hosted tools print it was not read: the test asserts the daemon's reply carries the sentence and each home's result contains it unchanged**. Run live through the prototype's server from inside a sandbox `[measured-T]` and through the hosted tools once (16.0). |
 | W9 | A `once` command runs at most once per data, never again after an unknown outcome unless named. | daemon | Live: kill the client mid-migration, retry: one run, one result, not reaped meanwhile. Unit: concurrent claims; no session and no result reports "outcome unknown"; `rerun`; another command under the same name refused; fresh data clears claims. **Whoever makes a copy ready says what its data is, else the daemon reads the disk; fresh data clears the claims whoever called (ready-says-data; 5.2; built, `4b05450`, unit). The leg: a resume from a capture without data, the client killed before `/ready`, completed by `rlocal up`: the claims are cleared. Not run. A second leg: an automatic template started on its own data with only mounted stores, completed by the last resort alone: v19 expected this to fail (the disk read fresh). Decided since (ready-data-unknown) and built (`30c42d6`, `1fd53f5`; unit): the disk reads `unknown`, the claims stand, the `once` command does not run again, and step 7, `/state.data` and the tools say unknown. Not run.** |
 | W12 | No workload container starts before the guard is verified. | daemon | Unit, local Docker: a `restart: no` container that was running is not started by a Docker restart; a service configured never, on-failure with a limit, and always is restarted (or not) by the daemon accordingly; a service killed while the daemon is down is reconciled when it starts. Live: boot a fork, a save, and a teardown capture whose prepare was killed before it removed containers, with the client withheld 60 s: no workload container runs; connect; the guard precedes the first container start in the event log. **A capture as a crash image, the round-18 reviewer's second required leg** (capture-one-take; 5.3 point 6): (i) a resume from a prepared teardown capture reads as vouched: seen live twice (`seal-freeze-live.json`). (ii) a sandbox once saved, then captured with the prepare not begun: the resume finds no manifest of its own and reads a crash image; (iii) a file written into rlocal's tree and into the workspace after the prepare's mark: each tree reads a crash image, the tree is sent again, the workspace goes through `git fsck`; (iv) a prepare whose container step failed: no manifest, a crash image. (ii) to (iv) are unit only and not run. |
@@ -4254,7 +4426,7 @@ at once; the results must be the same.
 | W19 | **The core cannot tell the doors apart.** | harness | Each of the nine stories is run through both doors against the same fixture. Compared: the sequence of generations and builds per logical edit, the check results, the fork states, the branch and tree exported to the user's repository. They must match; what may differ is listed per story (timings, thread location). |
 | W20 | A sandbox can be handed between doors. | harness | Live: start through B, edit, open through A, read the edit, edit natively, close A, read that edit through B, check: one branch, consecutive generations, both edits in the exported tree. Both attached: a stale `edit` is refused, **which is asserted with the hash the caller read, and with none (refused, "read the file first"); the second fails today (7.2)** [t3]. |
 | W22 | A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. The same legs with `curl` at the public address from outside the VM, and with node's `fetch` and with a client that sends no `User-Agent`: each is held. A build longer than the bound answers the words every time it is asked, never the old version and never a 502 (run live once, 288 s). A request to the public address with a browser's `User-Agent` is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`; while a build stays failed it gets the running version and a client that is not a browser gets the 503. The feed's own probe is not held. A workload's request to a sibling by its internal name during a build is not held; by the sibling's public address it is held. A generation that rebuilds two services, one of which calls the other's public address while starting: the apply completes, because the hold on a service is released when that service's replicas are ready. A request to a service the pending generation does not rebuild is not held. Its label is the pending generation's at once: after an edit that rebuilds only the api, an answer from web carries the edit's generation. During the build of two services the first to be ready answers under the new label while `railway_status` still says the generation is pending. `X-Rlocal-Wait: 0` gets the 503 at once. With the daemon stopped: a request on either site is passed on with `X-Rlocal-Daemon: gone` and no generation label. `/state` reports `stale` 0 by the per-service definition of 4.2 (a correctly released request to the first of two rebuilt services is not stale), and the other counts; a pass with the daemon gone appears as `daemonGone` once the daemon is back. The stale-read count of every story run is recorded and zero. |
-| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. **The confirmation is one rule** (ship-confirmation-one-rule; `a79506d`, unit): a `merge=true` asked from B and the same asked from A and relayed both merge on the approval of the tool call, neither is asked a second question, and the relayed one's result says it was asked from inside and pushed and merged on the person's machine. Live, owed: door A's third ship run, the merge made and main's tree equal to the verified tree. With no client attached, from A: "needs your machine". |
+| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. **The confirmation is one rule** (ship-confirmation-one-rule; `a79506d`, unit): a `merge=true` asked from B and the same asked from A and relayed both merge on the approval of the tool call, neither is asked a second question, and the relayed one's result says it was asked from inside and pushed and merged on the person's machine. Live, owed: door A's third ship run, the merge made and main's tree equal to the verified tree (in flight; no report at `442f324`). **And what ships is the last check's answer** (verified-is-the-last-check; `a57422b`, `442f324`; unit): a pass, then a failed check of the same tree with `fresh=true`: ship refuses and says the last check failed and when; a pass, then a command through `/run`, then a check: every probe runs; a pass, then a workload container killed, then a check: every probe runs and the crash is in the answer; a fork, a start from a named save and a resume, each of a source with a pass on record: status says "verified in <source>", a check there is a real run, and ship refuses until it passes. None run live. With no client attached, from A: "needs your machine". |
 | W25 | **Backboard holds no session; it may hold a stream.** No answer depends on which Backboard process or which stream carried a call or the one before it, and nothing is done twice by a resend. | Backboard, daemon | New in v12 [s8]; no test exists. Unit, against a stand-in socket: with two transports standing for two processes, a read by one and an edit with its hash by the other is applied; the same sequence with every stream closed between calls gives the same answers. Live: between two calls, kill the Backboard process (or close the stream from the gateway's side): the next call answers as it would have. Under a call: close the stream after the daemon has the request: the call is answered from the kept reply, and the daemon's log shows the request carried out once. Kill the Backboard process after the daemon applied an edit and before the reply, and repeat the call: the file is changed once (needs 7.2's rule built). **Known not to hold, and asserted as such until closed** (16.0): a repeat of a command that is not `once` runs it again. **Closed in code since v13** (`5c7c395`, unit-tested by its commit, not run live): a daemon restarted between carrying a request out and keeping its reply answers a resent id "interrupted, not known" and does not carry it out again. |
 | W24 | After keep-one, "carry on" works from either home. **No turn runs in a copy unasked, claimed per host** (5.2; copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers (T3 0.1.x, once these legs pass) and for a host that keeps no turn that restarts by itself. **Every copy gets a new host identity, a resume included** (copy-identity). **Not claimed**: a host started through no login shell before any daemon started there; a host found already running when the settle first runs; a sandbox rlocal did not make; a host or version with no entry. | daemon, harness | **Seen once, from outside, by a stand-in** (5.2): the T3 mechanism held. **The legs, all live, none run as a leg.** The daemon doing the settle has been sighted once, inside gate 6c's rerun (5.2); a sighting is not a leg**:** (1) from inside the base, a turn forks the base; the host's server is started on the fork each way it can be (the door, `railway_open`, T3's own launcher with no tool of ours): an identity of its own, no run running or started, no step added to any thread until a person or the agent in the base asks. (2) **The server started while the copy is still `preparing`** (the client withheld): the same. (3) **On a copy made to fail at each ready step**: the same, the settle being first. (3a) [x2] [z1] **The settle made to fail at the daemon's start, and no `/ready` ever sent**: the copy reads `failed` at step 0 with the reason, in the lock and in the manifest; the daemon serves nothing; `/state` `carried` says `failed` and `claimed: false`. (4) **On a copy the platform made with no rlocal client**: with a daemon started there, the same; with none, asserted as not claimed and said so by `railway_status`. (5) **T3's own launcher, no `/host` from any tool**: the daemon finds the server among the processes, and the setting is back as it was, server-wide and in each per-project override, after the recovery; and the host's work is counted (4.6). (6) A project override set true before the fork. (7) A second plain restart of the server on the copy: nothing starts. (8) A start from a template, a resume from a save and a resume from a teardown capture, each taken mid-turn: nothing runs, and **each has an identity of its own, different from its source's**; after the resume the host application shows a new environment and the old entry dead, and whether the carried threads show in it is recorded. (8a) **A save resumed while its source still runs**: two live sandboxes, two identities. (8b) **One capture resumed twice**: two identities, neither the source's. (8c) **A fork of a resumed sandbox**: a new identity, whatever `continues` its carried record says. (8d) **The host started on a resumed disk before the client has written its record** (the daemon's start alone): a new identity. (8e) `continues` is in the record after a resume and absent after a fork, and nothing reads it to decide anything. (9) **One owner**: after the daemon settled a copy and T3's launcher opened it, `railway_open` with the server stopped leaves the copy's identity in place. (10) **Home**: in a server the host's launcher started on a fork, before and after ready, the tools say the fork is home, with the base's registration carried and with `RAILWAY_SANDBOX_ID` absent. (11) A version of the host with no entry: settled, and marked not claimed. (12) The login-profile point: whether T3's launcher reaches it before its server starts (`[unknown]`); the login files begin with the settle line since `5527531`; which login files the image has, and that the launcher's shell reads them, is not yet read. (13) **A host already running on a copy when the settle first runs**: nothing of it is changed, `/state` and the opener's result say it is not settled, and the claim is asserted as not made. Older legs [t9]: B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
 | W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep (each candidate's edit sent with the base's hash as read [u7]), keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
@@ -4400,6 +4572,30 @@ harness and the reports, not of the product).
   the ship-copy project on local raildev and nowhere else, the live service is verified to
   run the new code, and the harness resets the copy and verifies the reset. The narrow ship
   (s4-ship-copy) is withdrawn: a ship that deploys nothing does not prove shipping.
+
+**Decided on round 19: what is built, and what is still open** (v21). Built and read
+(`[code-21]`), unit by each commit's account: verified is the last check's answer, names
+its sandbox, and answers a repeat only while nothing a probe could see has happened (6.5;
+`a57422b`, `442f324`); the guard for the plan last applied, and an unnamed manifest said
+and retried (5.2; `41e0b34`); `nameChecked` asks the platform's list (5.3; `362b526`); a
+sweep tries its measure before any fork and reuses unused forks (9.4; `90eadb8`).
+**Decided, not built**: a hosted ship's merge follows Backboard's rule for a destructive
+tool (16.2). **Decided, not shown**: the freeze as the default, until the ten conditions
+of 4.4 are in a report. **Seen live since v20: nothing.** No report newer than v20's was
+found for any item below. **Open, each a run that is owed**, beside round 18's list which
+stands as written:
+
+- **the first default-freeze sweep**, conditions 1, 2, 3, 5, 6, 7 by the sweep harness,
+  and 4, 8, 9, 10 in the daemon owner's live slot (4.4);
+- **the verified record's three rules**, live (6.5, W23);
+- **`nameChecked`'s first live success** (5.3 point 5);
+- **the two fixes of `41e0b34`** in a real sandbox (5.2);
+- **door A's third ship run**: a merge by a relayed ship (6.5; in flight);
+- **door B's second try-it-n-ways run**: the sweep's measure tried first (9.4; in flight);
+- **sandboxes left behind by an unanswered fork request**: counted by the sweep, never
+  yet counted in a run (5.1);
+- **a command outside `/run`, and a container up and unhealthy**: not seen by the
+  record's rule, and not decided whether they should be (6.5).
 
 **Decided on round 18: what is built, and what is still open** (v20; each named in its
 section). Built and read (`[code-20]`), unit by each commit's account: a manifest vouches
@@ -5046,7 +5242,7 @@ row and are not repeated. "Hosted server" is Railway's hosted MCP server in Back
 | Down, and `keep=` | As the row above, plus: before a destroy with `discard` the client verifies its export complete (5.4; `exportForDestroy`, `sandboxDestroy`) `[code-6]`. **Needs the user's repository**, for that export. | Follows "Export" (16.4): the hosted server destroys with `discard` only when the daemon reports that every commit and the last snapshot are in the place the export goes, with no file changed since; otherwise it destroys without `discard` and Backboard captures (5.4 as written). | The client's check of its own fetch stands in for a check the daemon and the remote can answer. | The row "Verification before `discard`" below. |
 | Seed | `src/seed.ts`, on the user's machine with the user's git: a bundle of the checkout's history plus one labelled commit of uncommitted changes, through the Files API `[code-6]`. **Needs the user's repository.** | **By `git clone` in the sandbox at create, so nothing local is needed**, when the start commit is on a remote the platform can read. Where it is not (uncommitted changes, unpushed commits, a repository with no remote, a directory that is not a repository): the **CLI (outside directive 5)** makes and sends the bundle, as `src/seed.ts` does; the CLI's `deploy` tool already uploads the user's directory from the same process `[code-7]`. The mixed case is 16.6. | The bundle from the checkout stands in for a clone at create. | A clone at create for a plain sandbox: `create-sandbox` clones nothing; `fork-create` clones, but only for an environment fork, and only GitHub repositories the fork's services deploy from `[code-6]`. Other git hosts: nothing found `[unknown]`. Whether a raildev sandbox can reach a git host at all is `[unknown]`; it cannot reach raildev's own gateway `[measured-S]`. A bundle seed in the CLI: not there, and not this project's to add. Seed time by either route is unmeasured. |
 | Export | `src/export.ts`, in the attached client: the daemon writes a thin bundle, the client reads it through the Files API and fetches it into the user's local repository as refs `[code-6]`. **Needs the user's repository.** Nothing reaches a shared remote. | **A proposal with unknowns, written out in 16.4. Fixed whatever its answer: no work in progress and no unverified commit is ever pushed to a branch; only the verified commit goes to a branch, at ship.** Proposed: the daemon pushes snapshots to the user's remote under a ref namespace that is not a branch; where that is not possible, snapshots stay on the sandbox's disk and in its capture, and the CLI (outside directive 5) fetches them to the user's repository as the prototype does. | The fetch into the local repository stands in for a place off the sandbox that the work is always in. | Everything in 16.4: whether a host accepts the namespace; what fires on such a push; a push credential for a plain sandbox (`fork-push` refuses anything that is not an environment fork's sandbox and pushes only to the fork's own branch `[code-6]`); the cost of a push per generation, unmeasured. |
-| Ship | `mcp/ship.ts`, on the user's machine: the user's `git` pushes the verified commit, the user's `gh` opens the pull request, `git merge-tree` predicts the merge `[code-6]`. The confirmation before a merge is the person's approval of the tool call in their agent host, through either door (6.5; ship-confirmation-one-rule, `a79506d`, unit only). **Needs the user's repository.** | With the tools, on the hosted server: the push of the verified commit runs in the sandbox, the pull request is opened through the hosting site's API (as `manage-pr` does for a cloud agent `[code-6]`), and the merge prediction runs in the sandbox's repository after a fetch of the target. **The rule is the same in every home: the person's approval of the ship call in their agent host is the confirmation** (6.5; decided since this row was first written, when the rule was "no question shown, no merge"). A host set to approve tool calls without showing them is the person's standing answer. Whether a hosted call carries such an approval at all is not read; where it carries none, nothing has confirmed and ship returns the pull request's address. For a remote the platform cannot push to, and for a commit that changes a workflow file (16.4, unknown d): the CLI (outside directive 5), with the user's own git. | The user's own `git` and `gh` stand in for a push from the sandbox and a pull request through the site's API. | **A way to ask that fails closed.** The hosted mechanism that exists does not meet the rule: `localRunAnswer` returns "accepted" with no question when the client cannot show one (`if (!call.canElicit) return { accepted: true, ask: {} }`, `mcp/tools/localAgent.ts` line 85), and the hosted server's rule for such callers is that "confirm-gated calls run unasked" (the monorepo's `mcp/server.ts` lines 166 to 168) `[code-7]`. What would meet it: a ship tool for which "cannot ask" is a refusal to merge, not consent, so that it is never registered as a confirm-gated call that runs unasked. Whether T3 Code or any given editor shows a server's question is `[unknown]` (the CLI's bridge carries it, 16.1); the rule above is what applies until each is shown to work. Through door B the host's approval of the tool call is the question, as in 6.5, and a host set to approve without showing it is the user's own setting, named in the result. Also lacking: `manage-pr` for editors and for a sandbox (it is `agent` only `[code-6]`); the merge prediction run in a sandbox. What differs for the user is listed in 6.5. |
+| Ship | `mcp/ship.ts`, on the user's machine: the user's `git` pushes the verified commit, the user's `gh` opens the pull request, `git merge-tree` predicts the merge `[code-6]`. The confirmation before a merge is the person's approval of the tool call in their agent host, through either door (6.5; ship-confirmation-one-rule, `a79506d`, unit only). **Needs the user's repository.** | With the tools, on the hosted server: the push of the verified commit runs in the sandbox, the pull request is opened through the hosting site's API (as `manage-pr` does for a cloud agent `[code-6]`), and the merge prediction runs in the sandbox's repository after a fetch of the target. **A hosted ship's merge is gated exactly as Backboard already gates a destructive tool, with no rule of its own** (decided, not built: `docs/decisions.md`, hosted-ship-follows-destructive-rule, which replaces the open question of hosted-ship-needs-a-person; d3 of round 19). Three cases, each a gate that exists: a client that takes a question is asked, and a decline cancels; a person's client that cannot be asked runs on its own host's permission prompt, and the result says "merged on your host's approval of this call"; a cloud agent's VM or an unattended turn has the merge held on a card a signed-in person answers in Railway, and until then gets the pull request's address. For a remote the platform cannot push to, and for a commit that changes a workflow file (16.4, unknown d): the CLI (outside directive 5), with the user's own git. | The user's own `git` and `gh` stand in for a push from the sandbox and a pull request through the site's API. | **Nothing new to ask with: ship registered as a destructive tool, and the result's sentence.** v20's cell asked for "a way to ask that fails closed"; under ship-confirmation-one-rule nothing of ship's own asks, so that is not what is lacking. What the round-19 reviewer asked instead was a way for the hosted server to know that a ship call came from a person's agent host at all. **Read in Backboard, it cannot know that from the token, and it does not need to** (`packages/backboard/src/handlers/http/routes/mcp/` at `6f6c85bcf0`; read by the tools' owner for the decision and then by the writer, `[code-21]`): the call's `authMethod` is one of anonymous, `agent_vm`, `oauth` or `api_token` (`index.ts:920-926`), and none of them says a person approved this call. But the two gates that do place a person already exist for a destructive tool (`tools/createMcpTool.ts:1047-1061`): a client that can take a question is asked, and an agent principal is asked and fails closed; "an editor that cannot be asked ... is left untouched ... it runs on its own permission prompt (destructiveHint)", in the code's own comment; a decline answers "Cancelled — the user did not approve this action" (`:1043-1045`); a cloud agent's destructive call waits for a person to answer its card in Railway (`awaitBrowserAnswer`, `:617-622`; the two kinds of asking and the unattended turn, `tools/oauthAccess.ts:449-467`). So what is lacking is small and all of it is unbuilt: `sandbox-ship` with `merge=true` registered as a destructive tool so these gates apply to it; the sentence "merged on your host's approval of this call" in the result of the middle case; the pull request's address returned while a card is unanswered. **Not built; a change in Backboard, which needs a quiet window. Not read by the writer**: `mcp/tools/localAgent.ts:85` and the monorepo's `mcp/server.ts:166-168`, which v20's cell cited at `[code-7]`; whether a token used by a script with no host at all meets a prompt anywhere is `[unknown]`, and by the code read it is the middle case, running on a host's prompt that does not exist. That gap is Backboard's for every destructive tool, not ship's alone, and the decision accepts it by taking no rule of its own. Also lacking: `manage-pr` for editors and for a sandbox (it is `agent` only `[code-6]`); the merge prediction run in a sandbox. What differs for the user is listed in 6.5. |
 | Client duty: starting the session that keeps a sandbox alive (4.6) | The design's one session is `rlocal-alive` (4.6), started by the first client to attach. Since commit `5eeee3f` the command a client starts becomes `rlocal alive` in a sandbox and starts the daemon detached (4.6) `[code-10]`; no client yet starts it again on a later call. **Needs a process outside the sandbox, nothing of the user's machine.** | **None today.** Needed: the hosted create starts `rlocal-alive` as one durable named session, and **every hosted call that finds it ended starts it again** [r8] (lifetime-and-labels, item 3: every call, not only one made while there is work in hand; the call is itself the work). As in 4.6, it is started on the call's own answer, with no round trip added. The decision "is there work in hand", and so when the session ends, stays with the daemon. | The client stands in for the platform starting it. In the prototype the client now does the second half (4.6, `src/connection.ts`) `[code-11]`. | A hosted tool that starts a durable session, and the sign that the session has ended reaching the handler. Through v14 the hosted tools started only ephemeral sessions, which are never in the session list and hold nothing alive `[code-6]` `[measured-B]`, and Backboard's own connector passed `id`, `status` and `reply` only `[code-11]`, so a sandbox worked on only through hosted calls lived by the idle timer each call resets [s3]. **The second half is built and on the branch** (at `97c39b5619`): the connector saying `session: false` and the transport starting the session (monorepo `f33b97b5bb`, unit-tested, never run live) `[code-12]` `[code-16]`. The first half, the hosted create starting the session, is built nowhere. That a durable session with a running process holds the reaper off is measured (4.6) `[measured-B]`. |
 | Client duty: the heartbeat (4.6) | Designed (4.6: it covers a request that has been sent and has not arrived), not built: `heartbeat()` is one line of an interface in `src/connection.ts`, and nothing in `src/` or `mcp/` calls it or `sandboxHeartbeat` `[reviewer]`. | The hosted server: the handler of each call that names a sandbox resets the sandbox's idle timer in process. The mutation exists (`graphql/v2/schema/sandbox.ts` line 851) `[code-7]`. **The six hosted tools do this**: `openWorkspace` calls `extendSandboxLifetimeSoon` on every call, not waited for `[code-11]`. | The client's heartbeat stands in for the server's own. | For the six tools, nothing. For the other hosted tools that name a sandbox, the same call. |
 | Client duty: the environment's variables at ready step 8 (5.2) | A client reads the environment from Backboard and hands the scoped facts to the sandbox (`readEnvironmentFor`, `scopeSnapshot`, `src/sandbox.ts`) `[code-7]`; a fork "waits in `preparing` for a client". **Needs Backboard, nothing of the user's machine.** | The hosted server, at the call that created the fork or the restore: Backboard holds the variables, so the handler that creates the sandbox delivers them in the same call, and a fork made by a sweep gets them from the sweep's handler. A sandbox that is `preparing` when a later call arrives gets them then. | The client stands in for Backboard delivering what it already holds. | The delivery in the create and fork handlers. "Waits in `preparing` for a client" becomes "waits for the next hosted call"; `status` says so. A fork that the platform makes with no call at all (none is designed) would wait for ever; rule: none is added without this. |
@@ -5105,7 +5301,7 @@ home with no checkout. "Daemon" in the last column means a route on the in-sandb
 | `railway_sweep` | `siteFor`; `record`; the plan from the checkout; the sweep's rows in a local file (`readSweep`, `writeSweep`). | The plan and the rows from the base's daemon. |
 | `railway_save` | `siteFor`; `record`; local job files; runs `bin/rlocal sandbox save` from the checkout (`runCli`). | Backboard's checkpoint controller in process, after the daemon seals. |
 | `railway_down`, and `keep=` | `siteFor`; `record`; the sweep's rows; runs `bin/rlocal sandbox destroy --keep` from the checkout, which exports into the user's repository and verifies it before `discard` (`exportForDestroy`, `sandboxDestroy`); then writes `home: <fork>` into the checkout's target file. **Needs the user's repository.** (v6's 16.2 said "only the plan and its own records"; that was wrong and this row is the one the code supports.) | 16.2, "Down" and "Verification before `discard`"; `home` as 16.2 b. |
-| `railway_ship` | `reach` or `channelFor`; the daemon's verified record, and the checkout's copy (`readVerified`) only when the sandbox cannot be asked (since `884e9f9`; v19: "the newer of it and the daemon's"); `siteFor`; an export into the user's repository (`sandboxExport`); then the user's `git` and `gh` (`mcp/ship.ts`). A person who can be asked, before a merge. | 16.2, "Ship". |
+| `railway_ship` | `reach` or `channelFor`; the daemon's verified record, and the checkout's copy (`readVerified`) only when the sandbox cannot be asked (since `884e9f9`; v19: "the newer of it and the daemon's"); `siteFor`; an export into the user's repository (`sandboxExport`); then the user's `git` and `gh` (`mcp/ship.ts`). Since `442f324` the record is one of three things the daemon says (`verified`, `lastCheckFailed`, `verifiedInSource`) and only the first lets a ship go; the checkout's copy is removed when the daemon has none. The merge's confirmation is the approval of the tool call in the person's host (6.5); nothing here asks. | 16.2, "Ship": the gate is Backboard's own for a destructive tool (decided, not built). |
 | `railway_open` | `reach` or `siteFor`; the verified record from the checkout; one exec in the sandbox; then `attachRelay`, which needs this process to keep running. A port forward for what is designed. | 16.2, the relay's and the forward's rows. |
 | `rlocal forget <sandbox>` (3.2) | Designed, not built as a command (`forgetRefs` in `src/export.ts` has no caller in `src/cli.ts`) `[reviewer]`. It would need the user's repository: it deletes refs there. | 16.2, "Names the user sees". |
 | Skills and canvas resources | Files of the checkout (`mcp/skills.ts`, `mcp/app/document.ts`). | 16.2, "Skills and the canvas". |
@@ -5327,7 +5523,8 @@ pass; 0 open blocker, 1 open major, 8 open minor". Round 14, on v14 at commit `c
 "does not pass; 0 open blocker, 1 open major, 6 open minor". v15 answers that one and those
 six. Rounds 15 to 18 are recorded in the same file. The last, round 18, on v19 at commit
 `ae2c7b5`, reads "does not pass; 0 open blocker, 2 open major, 7 open minor". v20 answers
-those nine; **v20 has not been reviewed.**)
+those nine. Round 19, on v20 at commit `93c6c0a`, reads "does not pass; 0 open blocker, 1 open
+major, 4 open minor". v21 answers those five; **v21 has not been reviewed.**)
 
 **2026-12-05 verdict on v5 (re-review, commit `0f69c66`): the design passes review; 0 open blocker, 0 open major, 1 open minor.**
 Full text: `docs/design/workspace-review.md`, "Re-review of v5".
