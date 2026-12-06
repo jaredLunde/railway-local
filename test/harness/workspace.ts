@@ -1472,7 +1472,9 @@ async function teardownResume(staged: Stage, target: SandboxTarget, where: strin
   const timing = join(LOGS, `${leg}-timing.jsonl`);
   rmSync(timing, { force: true });
   // No slice named: what comes back is the resume's to decide.
-  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...withoutSlice(upArgs)], `12-${leg}-resume`, 20 * 60_000, { RLOCAL_RESUME: name, RLOCAL_TIMING_FILE: timing });
+  // The cut leg names the sandbox by its id: after the first leg two captures carry the one name (the resumed sandbox
+  // keeps it), and a resume by that name is refused with both listed (run 32-T).
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...withoutSlice(upArgs)], `12-${leg}-resume`, 20 * 60_000, { RLOCAL_RESUME: cut ? target.sandboxId : name, RLOCAL_TIMING_FILE: timing });
   const saved = recordOf(project);
   const lines = up.output.split("\n").map(line => run.oneLine(line, 600));
   const about = lines.filter(line => /teardown step|crash image|capture's manifest/.test(line));
@@ -1589,7 +1591,7 @@ try {
       if (WITH.has("teardown")) {
         const resumed = await teardownResume(staged, target, where, upArgs, false);
         if (resumed && WITH.has("teardowncut")) await teardownResume(staged, resumed, where, upArgs, true);
-      }
+      } else if (WITH.has("teardowncut")) await teardownResume(staged, target, where, upArgs, true);
       if (WITH.has("named")) await named(staged, target, where, upArgs);
       else if (WITH.has("refs")) await refs(staged, target, where, saved.name ?? "", upArgs);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
