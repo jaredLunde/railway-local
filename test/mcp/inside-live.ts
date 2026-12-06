@@ -100,12 +100,46 @@ try {
     const record = recordOf(home.project);
     created = [...new Set([...created, record?.id, ...(record?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id)))];
   };
+  // Beside every time: this machine's load when the call returned, and the newest reading of the sandbox's own CPU
+  // pressure and steal (one small exec, at most every 45 s, so the readings do not become the load they measure).
+  const { loadavg } = await import("node:os");
+  const { execIn } = await import("../../src/sandbox.ts");
+  numbers.commit = spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
+  const beside: Record<string, { load1: number; sandbox?: { at: string; pressure: string; stealPercent: number | null } }> = {};
+  numbers.beside = beside;
+  let sampled: { at: number; said: { at: string; pressure: string; stealPercent: number | null }; steal: number; total: number } | undefined;
+  const sample = async (): Promise<void> => {
+    const record = recordOf(home.project);
+    if (!record?.id || (sampled && Date.now() - sampled.at < 45_000)) return;
+    const ran = await execIn(home.project, record, "head -1 /proc/pressure/cpu; grep '^cpu ' /proc/stat", { timeoutMs: 15_000 }).catch(() => undefined);
+    const pressure = /avg10=\S+ avg60=\S+ avg300=\S+/.exec(ran?.output ?? "")?.[0];
+    const stat = /^cpu\s+(.*)$/m.exec(ran?.output ?? "")?.[1]?.trim().split(/\s+/).map(Number);
+    if (!pressure || !stat) return;
+    const total = stat.reduce((sum, value) => sum + value, 0);
+    const steal = stat[7] ?? 0;
+    const stealPercent = sampled && total > sampled.total ? Math.round(((steal - sampled.steal) / (total - sampled.total)) * 1000) / 10 : null;
+    sampled = { at: Date.now(), said: { at: new Date().toISOString(), pressure, stealPercent }, steal, total };
+  };
+  // A step that fails: what the sandbox is, kept before anything is destroyed (the record, its daemon's /state as the by-name status prints it, docker ps -a).
+  const evidence: Record<string, unknown> = {};
+  numbers.evidence = evidence;
+  const keep = async (name: string): Promise<void> => {
+    const record = recordOf(home.project);
+    if (!record?.id) return;
+    const ps = await execIn(home.project, record, "docker ps -a --format '{{.Names}}|{{.Status}}' 2>&1 | head -40", { timeoutMs: 30_000 }).catch(error => ({ status: -1, output: String(error) }));
+    const state = words((await server.callTool("railway_status", { sandbox: record.id, wait_seconds: 0 }).catch(error => ({ content: [{ text: String(error) }] }))) as { content: Array<{ text: string }> });
+    evidence[name] = { at: new Date().toISOString(), record: { id: record.id, name: record.name, forks: (record.forks ?? []).map(fork => ({ id: fork.id, label: fork.label })) }, state: run.redact(state).slice(0, 2000), ps: run.redact(ps.output).slice(0, 3000) };
+  };
   const call = async (name: string, tool: string, input: Record<string, unknown>, expect: RegExp): Promise<string> => {
     const began = Date.now();
     const said = words((await server.callTool(tool, input)) as { content: Array<{ text: string }> });
     track();
     run.timings[name] = Date.now() - began;
-    run.check(name, expect.test(said), `${Date.now() - began} ms: ${said.slice(0, expect.test(said) ? 300 : 1500)}`);
+    await sample().catch(() => {});
+    beside[name] = { load1: Math.round(loadavg()[0]! * 10) / 10, ...(sampled ? { sandbox: sampled.said } : {}) };
+    const ok = expect.test(said);
+    run.check(name, ok, `${Date.now() - began} ms (load ${beside[name]!.load1}${sampled ? `; sandbox cpu ${sampled.said.pressure}, steal ${sampled.said.stealPercent ?? "n/a"} %` : ""}): ${said.slice(0, ok ? 300 : 1500)}`);
+    if (!ok && Object.keys(evidence).length < 6) await keep(name).catch(() => {});
     return said;
   };
 
@@ -362,6 +396,7 @@ try {
     await sleep(4000);
   }
   run.check("cleanup: every sandbox this run created is gone from the platform's list", left.length === 0, left.length ? `still listed: ${left.join(", ")}` : `${created.length} destroyed by id`);
+  Object.assign(run.numbers, numbers);
   releaseSlot();
 }
 run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve" }, crashed);
