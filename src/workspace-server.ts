@@ -286,6 +286,8 @@ export interface CoreOptions {
    * `notStarted`, the newest ten.
    */
   notStarted?: () => Array<{ at: number; container: string; why: string }>;
+  /** What the disk says the data is (cli.ts gathers the stores; `dataFromDisk` decides): asked by a ready procedure whose caller did not say. */
+  dataOnDisk?: () => { is: DataIs; why: string } | undefined;
   /** For the settle of a copied disk (src/hosts.ts): another home or another table of hosts than this machine's (tests). */
   carried?: { home?: string; hosts?: Host[] };
   /** Unseal: the services of this same workspace started again on the data they had at the seal. Absent: `startServices`. */
@@ -319,8 +321,101 @@ export interface CoreOptions {
 export type LockState = "preparing" | "failed" | "open" | "sealing" | "sealed" | "closing";
 
 /** What the sandbox says of itself, written by the daemon only. */
+/** What a copy's data is to the commands that ran once on the source's: the same data, a copy of it, or fresh (decision ready-says-data). */
+export type DataIs = "same" | "copy" | "fresh";
+
+/** One data store of the plan, as the disk holds it now. `missing`: its volume or directory is not there at all. */
+export interface StoreOnDisk {
+  service: string;
+  /** A volume of the platform's, mounted into the machine; otherwise Docker's own on the disk. */
+  mounted: boolean;
+  holds: "data" | "nothing" | "missing" | "unknown";
+}
+
+export interface DataOnDisk {
+  /** Written by whoever staged this start (the client), when it did: which sandbox it staged and what it made of the data. */
+  record?: { sandbox?: string; data?: string };
+  sandboxId?: string;
+  /** The kind of save this disk came from, by the save's own manifest: an automatic template vouches for no data. */
+  savedAs?: string;
+  stores: StoreOnDisk[];
+}
+
+/**
+ * What the data is, read from the disk, for a ready procedure whose caller did not say (it cannot know: `rlocal up`
+ * completing a copy whose client died). Pure. In order: the start's own record, if it is of this sandbox; no store
+ * in the plan; a store that is not there (a start from an automatic template removes the stores the disk carried),
+ * or a mounted volume that holds nothing (a resume without its data): fresh; an automatic template with a mounted
+ * volume: fresh, since such a start forks its volumes anew and the save vouched for no data; otherwise every store
+ * holds what the disk was copied with. A store Docker keeps on the disk that is there and empty decides nothing: a
+ * cache that never wrote is as empty on the source.
+ */
+export function dataFromDisk(disk: DataOnDisk): { is: DataIs; why: string } {
+  const recorded = disk.record?.data;
+  if (disk.record && disk.sandboxId && disk.record.sandbox === disk.sandboxId && (recorded === "same" || recorded === "copy" || recorded === "fresh")) return { is: recorded, why: "the record of this sandbox's start says so" };
+  if (disk.stores.length === 0) return { is: "same", why: "the project has no data store" };
+  const gone = disk.stores.find(store => store.holds === "missing");
+  if (gone) return { is: "fresh", why: `${gone.service}'s store is not on the disk: it starts empty` };
+  const emptied = disk.stores.find(store => store.mounted && store.holds === "nothing");
+  if (emptied) return { is: "fresh", why: `${emptied.service}'s mounted volume holds nothing` };
+  const forked = disk.savedAs === "automatic" ? disk.stores.find(store => store.mounted) : undefined;
+  if (forked) return { is: "fresh", why: `the disk is an automatic template's, which vouches for no data: ${forked.service}'s volume was forked anew at the start` };
+  return { is: "copy", why: "every store holds the data the disk was copied with" };
+}
+
+/** Written into the daemon's state directory by whoever staged a start (the client), read by ready when its caller did not say: `{ "sandbox": "<this sandbox's id>", "data": "same" | "copy" | "fresh" }`. */
+export const START_DATA_FILE = "start-data.json";
+
+export function startRecord(stateDir: string): { record?: { sandbox?: string; data?: string } } {
+  try {
+    const read = JSON.parse(readFileSync(join(stateDir, START_DATA_FILE), "utf8")) as { sandbox?: string; data?: string };
+    return read && typeof read === "object" ? { record: read } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The kind of save a disk came from, by the first line of the save's own manifest (`save <sandbox> <kind>`; src/sandbox.ts). */
+export function savedAs(file: string): { savedAs?: string } {
+  try {
+    const kind = /^save \S+ (\S+)/.exec(readFileSync(file, "utf8").split("\n")[0] ?? "")?.[1];
+    return kind ? { savedAs: kind } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What a store's directory holds now. A Docker volume whose volumes directory is not there to be read (not this machine's Docker) is unknown, not missing. */
+export function storeHolds(path: string, dockerVolume = false): StoreOnDisk["holds"] {
+  try {
+    return readdirSync(path).some(name => name !== "lost+found") ? "data" : "nothing";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return "unknown";
+    if (!dockerVolume) return "missing";
+    // <volumes>/<name>/_data: the volume is missing only if the place volumes are kept is there.
+    return existsSync(dirname(dirname(path))) ? "missing" : "unknown";
+  }
+}
+
+/**
+ * What the ready procedure takes the data to be: the caller's word when it gave one (`data`, or the older
+ * `freshData`), otherwise what the disk says. Never a constant.
+ */
+export function dataAtReady(said: { data?: DataIs; freshData?: boolean }, disk: () => { is: DataIs; why: string } | undefined): { is: DataIs; by: "caller" | "disk"; why: string } {
+  if (said.data === "same" || said.data === "copy" || said.data === "fresh") return { is: said.data, by: "caller", why: "the caller said so" };
+  if (typeof said.freshData === "boolean") return { is: said.freshData ? "fresh" : "copy", by: "caller", why: "the caller said so" };
+  let read: { is: DataIs; why: string } | undefined;
+  try {
+    read = disk();
+  } catch {}
+  // A daemon that was given no way to look (not one of a sandbox) has no stores to speak of.
+  return { ...(read ?? { is: "same" as const, why: "this daemon was given no store to look at" }), by: "disk" };
+}
+
 export interface Manifest {
   sandboxId?: string;
+  /** What the last ready procedure took the data to be, who said, and why. */
+  data?: { is: DataIs; by: "caller" | "disk"; why: string };
   branch?: string;
   /** HEAD and the generation at the last seal. */
   head?: string;
@@ -687,6 +782,25 @@ export class WorkspaceCore {
     }
   }
 
+  /**
+   * A save that is not under a seal (the automatic one) is about to be taken of this disk: the manifest names this
+   * sandbox, so a sandbox started from the save comes up `preparing` and the ready procedure is its one path to a
+   * running container (decision copy-always-preparing). The daemon writes its own file: the saver asks, by this
+   * route, before its last sync. Not answered by a copy that is not ready (503 before this is reached): its manifest
+   * names its source and must go on doing so.
+   */
+  saved(): { ok: boolean; sandboxId?: string; reason?: string } {
+    const id = this.options.sandbox?.id;
+    if (!id) return { ok: false, reason: "this daemon is not one of a sandbox: it has no id to write" };
+    try {
+      const was = this.manifest();
+      if (was.sandboxId !== id) this.writeManifest({ ...was, sandboxId: id });
+      return { ok: true, sandboxId: id };
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   private writeManifest(next: Manifest): void {
     mkdirSync(this.options.stateDir, { recursive: true });
     const temp = `${this.manifestFile()}.tmp-${process.pid}`;
@@ -858,7 +972,7 @@ export class WorkspaceCore {
    * step that cannot be completed ends in `failed`, which is terminal. Nothing is served and nothing runs until it
    * is through: `preparing` refuses every request.
    */
-  async ready(options: { kind?: "fork" | "restore"; id?: string; branch?: string; freshData?: boolean; start?: boolean } = {}): Promise<Record<string, unknown>> {
+  async ready(options: { kind?: "fork" | "restore"; id?: string; branch?: string; data?: DataIs; freshData?: boolean; start?: boolean } = {}): Promise<Record<string, unknown>> {
     const kind = options.kind ?? "fork";
     const id = options.id ?? this.options.sandbox?.id ?? "";
     const was = this.manifest();
@@ -925,9 +1039,12 @@ export class WorkspaceCore {
     }
     at(7, "write the manifest with this sandbox's id");
     try {
-      this.writeManifest({ ...was, ...(id ? { sandboxId: id } : {}), branch, head: head.out, preparing: true });
-      // Restored onto fresh data: what ran once there has not run here.
-      if (options.freshData) rmSync(join(this.options.stateDir, "runs"), { recursive: true, force: true });
+      // What the data is: the caller's word, or the disk's when the caller gave none (decision ready-says-data).
+      const data = dataAtReady(options, () => this.options.dataOnDisk?.());
+      this.writeManifest({ ...was, ...(id ? { sandboxId: id } : {}), branch, head: head.out, data, preparing: true });
+      // Onto fresh data, whoever called: what ran once on the source's data has not run on this.
+      if (data.is === "fresh") rmSync(join(this.options.stateDir, "runs"), { recursive: true, force: true });
+      did(`the data is ${data.is === "fresh" ? "fresh: once-claims are cleared" : data.is === "copy" ? "a copy of the source's: once-claims stand" : "the same: once-claims stand"} (${data.by === "caller" ? "said by the caller" : `read from the disk: ${data.why}`})`);
     } catch (error) {
       return fail(7, this.step!.what, String(error));
     }
@@ -1622,6 +1739,7 @@ export class WorkspaceCore {
     if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore"; start?: boolean })) } };
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
+    if (route === "/saved") return { status: 200, reply: { where: this.where(), ...this.saved() } };
     if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal()) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };

@@ -9,8 +9,8 @@ import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
-import { WorkspaceCore, answerHttp, lockOnDisk, processTable, watchSyncCalls } from "./workspace-server.ts";
-import { installTeardownPrepare, readTeardown } from "./teardown.ts";
+import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
+import { installTeardownPrepare, readTeardown, savedManifestFile } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -569,7 +569,8 @@ async function readyBeforeUp(flags: Flags): Promise<void> {
     if (decided.action === "refuse") throw new Error(`rlocal's daemon answers, but ${decided.why}; nothing is applied. ${state?.lock === "failed" ? "A sandbox that failed to become ready is not used: start another." : "It is lifted by whoever set it (a seal by its unseal; closing is final)."}`);
     if (decided.action === "ready") {
       out(c.dim(`  ${decided.why}; nobody has asked for it, so this up makes the copy ready first`));
-      const answer = await requestServer(stateDir, "/ready", { kind: "restore", start: false, freshData: false, ...(process.env.RAILWAY_SANDBOX_ID ? { id: process.env.RAILWAY_SANDBOX_ID } : {}) }).catch(() => undefined);
+      // What the data is, is not this caller's to say: it does not know how the copy was made. The daemon reads it from the disk.
+      const answer = await requestServer(stateDir, "/ready", { kind: "restore", start: false, ...(process.env.RAILWAY_SANDBOX_ID ? { id: process.env.RAILWAY_SANDBOX_ID } : {}) }).catch(() => undefined);
       state = answer?.status === 200 ? (answer.reply as LockSeen) : await seen();
       if (state?.lock === "open") return void mark("up:made-ready", { ok: true });
       // Still preparing after the procedure returned: it stopped at a step it cannot pass by itself (step 8 waits for the environment's variables from a client).
@@ -915,6 +916,17 @@ async function serve(flags: Flags): Promise<void> {
     healthBack: () => healthBack(slug, ROUTER_KEY),
     homeFit: () => homeFitWarning(machineFacts()?.memoryMb),
     notStarted: () => restarts?.notStarted() ?? [],
+    // Ready, step 7, when its caller did not say what the data is: the start's own record, the kind of save the
+    // disk came from, and each database's store as the disk holds it now (decision ready-says-data).
+    dataOnDisk: () =>
+      dataFromDisk({
+        ...startRecord(join(stateDir, "workspace")),
+        ...(process.env.RAILWAY_SANDBOX_ID ? { sandboxId: process.env.RAILWAY_SANDBOX_ID } : {}),
+        ...savedAs(savedManifestFile(first.evaluated.root)),
+        stores: first.plan.services
+          .filter(service => service.kind === "database")
+          .flatMap(service => service.volumes.map(volume => ({ service: service.key, mounted: Boolean(volume.hostPath), holds: storeHolds(volume.hostPath ?? join(DOCKER_VOLUMES, `${slug}_${volume.volume}`, "_data"), !volume.hostPath) }))),
+      }),
     // While a build is in hand: the machine's memory as it is now, and the warning said before the build if one was.
     machine: () => {
       const facts = machineFacts();

@@ -3605,6 +3605,98 @@ test("a synchronous child process that holds the daemon's loop for 100 ms or mor
   }
 });
 
+test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or the disk does; never a constant; once-claims are cleared whenever the data is fresh, whoever called", async () => {
+  const { dataFromDisk, dataAtReady, storeHolds, savedAs, startRecord, START_DATA_FILE } = await import("../src/workspace-server.ts");
+  const me = "cccccccc-0000-0000-0000-000000000000";
+  const store = (service: string, mounted: boolean, holds: "data" | "nothing" | "missing" | "unknown") => ({ service, mounted, holds });
+  // The rule, by what a start leaves on the disk.
+  // A fork, a named save, a capture resumed with its data: every store holds what was copied.
+  assert.equal(dataFromDisk({ sandboxId: me, savedAs: "fork", stores: [store("db", true, "data"), store("cache", false, "data")] }).is, "copy");
+  // A start from an automatic template: the stores the disk carried were removed, the mounted volume forked anew.
+  assert.deepEqual(dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data"), store("cache", false, "missing")] }), { is: "fresh", why: "cache's store is not on the disk: it starts empty" });
+  assert.match(dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).why, /automatic template's, which vouches for no data: db's volume was forked anew/);
+  // An automatic template started on its own data (nothing removed, nothing mounted): a copy.
+  assert.equal(dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", false, "data")] }).is, "copy");
+  // A capture resumed without its data: the mounted volume is new.
+  assert.deepEqual(dataFromDisk({ sandboxId: me, savedAs: "capture", stores: [store("db", true, "nothing"), store("cache", false, "data")] }), { is: "fresh", why: "db's mounted volume holds nothing" });
+  // A cache that never wrote is as empty on the source: it decides nothing. Nor does a store that cannot be looked at.
+  assert.equal(dataFromDisk({ sandboxId: me, savedAs: "fork", stores: [store("db", true, "data"), store("cache", false, "nothing"), store("other", false, "unknown")] }).is, "copy");
+  assert.deepEqual(dataFromDisk({ sandboxId: me, stores: [] }), { is: "same", why: "the project has no data store" });
+  // The start's own record wins, when it is of this sandbox; another sandbox's (carried by the disk) says nothing.
+  assert.equal(dataFromDisk({ record: { sandbox: me, data: "copy" }, sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).is, "copy");
+  assert.equal(dataFromDisk({ record: { sandbox: "aaaaaaaa", data: "copy" }, sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).is, "fresh");
+  assert.equal(dataFromDisk({ record: { sandbox: me, data: "whatever" }, sandboxId: me, stores: [store("db", false, "missing")] }).is, "fresh");
+  // The caller's word first; the disk when it gave none.
+  const disk = () => ({ is: "fresh" as const, why: "db's store is not on the disk: it starts empty" });
+  assert.deepEqual([dataAtReady({ data: "copy" }, disk).is, dataAtReady({ freshData: false }, disk).is, dataAtReady({ freshData: true }, () => undefined).is], ["copy", "copy", "fresh"]);
+  assert.deepEqual(dataAtReady({}, disk), { is: "fresh", by: "disk", why: "db's store is not on the disk: it starts empty" });
+  assert.equal(dataAtReady({}, () => { throw new Error("unreadable"); }).by, "disk");
+  // What the daemon reads: a store's directory, and the kind of save by the save's own manifest.
+  const place = scratchDir("rlocal-stores-");
+  mkdirSync(join(place, "volumes", "app_db", "_data", "pgdata"), { recursive: true });
+  mkdirSync(join(place, "volumes", "app_cache", "_data", "lost+found"), { recursive: true });
+  assert.deepEqual(
+    [storeHolds(join(place, "volumes", "app_db", "_data"), true), storeHolds(join(place, "volumes", "app_cache", "_data"), true), storeHolds(join(place, "volumes", "app_gone", "_data"), true), storeHolds(join(place, "nowhere", "app_gone", "_data"), true), storeHolds(join(place, "mount"))],
+    ["data", "nothing", "missing", "unknown", "missing"],
+  );
+  writeFileSync(join(place, "whole"), "save aaaaaaaa automatic\ntree 3 /opt/rlocal\n");
+  assert.deepEqual([savedAs(join(place, "whole")), savedAs(join(place, "none"))], [{ savedAs: "automatic" }, {}]);
+  writeFileSync(join(place, START_DATA_FILE), JSON.stringify({ sandbox: me, data: "fresh" }));
+  assert.deepEqual([startRecord(place), startRecord(join(place, "none"))], [{ record: { sandbox: me, data: "fresh" } }, {}]);
+
+  // In the procedure: a copy with once-claims on its disk, made ready by a caller that says nothing of the data
+  // (`rlocal up`, the last resort). The disk decides, and the claims go exactly when the data is fresh.
+  const claims = async (said: Record<string, unknown>, onDisk: "fresh" | "copy") => {
+    const base = await sealable();
+    const source = (base.options as { sandbox: { id: string } }).sandbox.id;
+    mkdirSync(join(base.state, "runs"), { recursive: true });
+    writeFileSync(join(base.state, "runs", "migrate.json"), "{}");
+    writeFileSync(join(base.state, "manifest.json"), JSON.stringify({ sandboxId: source, branch: "main" }));
+    const copy = base.make({ sandbox: { id: me }, dataOnDisk: () => ({ is: onDisk, why: "the test's disk" }) });
+    try {
+      const made = (await copy.handle("/ready", { kind: "restore", start: false, id: me, ...said })).reply as { lock: string };
+      assert.equal(made.lock, "open");
+      const manifest = JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")) as { data?: { is: string; by: string } };
+      return { kept: existsSync(join(base.state, "runs", "migrate.json")), data: `${manifest.data?.is} by ${manifest.data?.by}` };
+    } finally {
+      copy.close();
+    }
+  };
+  assert.deepEqual(await claims({}, "fresh"), { kept: false, data: "fresh by disk" });
+  assert.deepEqual(await claims({}, "copy"), { kept: true, data: "copy by disk" });
+  assert.deepEqual(await claims({ freshData: true }, "copy"), { kept: false, data: "fresh by caller" });
+  assert.deepEqual(await claims({ freshData: false }, "fresh"), { kept: true, data: "copy by caller" });
+  assert.deepEqual(await claims({ data: "fresh" }, "copy"), { kept: false, data: "fresh by caller" });
+  // The last resort sends no word about the data.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  const asked = cli.slice(cli.indexOf("async function readyBeforeUp"), cli.indexOf("// ---- the apply server"));
+  assert.ok(asked.includes('"/ready", { kind: "restore", start: false, ...(process.env.RAILWAY_SANDBOX_ID') && !/freshData|data:/.test(asked));
+});
+
+test("/saved: the daemon writes this sandbox's id into its own manifest when an unsealed save is about to be taken, so a start from it comes up preparing; a copy that is not ready does not answer it", async () => {
+  const base = await sealable();
+  const source = (base.options as { sandbox: { id: string } }).sandbox.id;
+  const daemon = base.make({});
+  try {
+    assert.equal(existsSync(join(base.state, "manifest.json")), false, "never sealed: no manifest");
+    const said = (await daemon.handle("/saved", { kind: "automatic" })).reply as { ok: boolean; sandboxId?: string };
+    assert.deepEqual([said.ok, said.sandboxId], [true, source]);
+    assert.equal(JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")).sandboxId, source);
+    assert.equal((daemon.state() as { lock: string }).lock, "open", "the source goes on as it was");
+  } finally {
+    daemon.close();
+  }
+  // The disk, copied: its daemon is another sandbox's, and comes up preparing.
+  const copy = base.make({ sandbox: { id: "cccccccc-0000-0000-0000-000000000000" } });
+  try {
+    assert.equal((copy.state() as { lock: string }).lock, "preparing");
+    assert.equal((await copy.handle("/saved", { kind: "automatic" })).status, 503);
+    assert.equal(JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")).sandboxId, source, "its manifest still names its source");
+  } finally {
+    copy.close();
+  }
+});
+
 test("a daemon on a copied disk comes up and answers whatever the disk carries (a lock that is sealed, sealing or closing, a manifest that is preparing, another sandbox's daemon record and session file): it says it is a copy waiting for the ready procedure, an up that finds it so asks for the procedure itself, and the copy then serves; only a failed copy does not, and says why in one line", async () => {
   const { upOnLock, lockLine, SERVER_FILE } = await import("../src/apply-client.ts");
   const { ALIVE_FILE, aliveFileText } = await import("../src/alive.ts");
