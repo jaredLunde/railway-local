@@ -1837,7 +1837,7 @@ export class WorkspaceCore {
 
   // ---- what the router saw (its access log): errors since the live generation went live, and stale reads ----
 
-  private readonly seenErrors = new Map<string, { service: string; method: string; path: string; status: number; count: number }>();
+  private readonly seenErrors = new Map<string, { service: string; method: string; path: string; status: number; count: number; lastAt: number }>();
   private appliedAt = 0;
   private readonly raised: Array<{ generation: number; at: number; services?: string[] }> = [];
   private readonly marks = new Map<string, () => void>();
@@ -1868,8 +1868,9 @@ export class WorkspaceCore {
     if (!held && entry.pending !== undefined) this.router.unheldWhilePending += 1;
     if (entry.status >= 500 && entry.answered >= this.appliedAt) {
       const key = `${entry.service} ${entry.method} ${entry.path} ${entry.status}`;
-      const row = this.seenErrors.get(key) ?? { service: entry.service, method: entry.method, path: entry.path, status: entry.status, count: 0 };
+      const row = this.seenErrors.get(key) ?? { service: entry.service, method: entry.method, path: entry.path, status: entry.status, count: 0, lastAt: 0 };
       row.count += 1;
+      row.lastAt = Math.max(row.lastAt, entry.answered);
       this.seenErrors.set(key, row);
       // Bounded: the routes with the most errors are the ones worth saying.
       if (this.seenErrors.size > 200) this.seenErrors.delete([...this.seenErrors.entries()].sort((a, b) => a[1].count - b[1].count)[0]![0]);
@@ -1907,10 +1908,17 @@ export class WorkspaceCore {
   }
 
   /** What the router saw answered with a 5xx since the live generation went live: by service, method, path and status, the most frequent first. Absent when the router's log is not read. */
-  private async seen(): Promise<{ generation: number; errors: Array<{ service: string; method: string; path: string; status: number; count: number }> } | undefined> {
+  /**
+   * The 5xx answers the router has counted on the generation applied. Each says when it was last seen (`lastAt`),
+   * and `beforeLastPass: true` when that was before this sandbox's last passing check (found live: a check that
+   * failed because a store was down left its own probe's 503 in the count, and the next check, which passed,
+   * still led with it): true of that generation, and not of the workload as the check last found it.
+   */
+  private async seen(): Promise<{ generation: number; errors: Array<{ service: string; method: string; path: string; status: number; count: number; lastAt: string; beforeLastPass?: true }> } | undefined> {
     if (!this.options.mark) return undefined;
     await this.drained();
-    return { generation: this.applied, errors: [...this.seenErrors.values()].sort((a, b) => b.count - a.count).slice(0, 20) };
+    const passed = Date.parse(this.verified()?.at ?? "") || 0;
+    return { generation: this.applied, errors: [...this.seenErrors.values()].sort((a, b) => b.count - a.count).slice(0, 20).map(({ lastAt, ...row }) => ({ ...row, lastAt: new Date(lastAt).toISOString(), ...(passed && lastAt <= passed ? { beforeLastPass: true as const } : {}) })) };
   }
 
   /**

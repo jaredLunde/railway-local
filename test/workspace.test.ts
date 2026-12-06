@@ -3021,7 +3021,10 @@ test("seen: /wait and /run say what the router saw answered 5xx since the live g
     // One whose log line has not arrived when the reply is being made: the mark waits for it.
     late.push(() => daemon.observe(request(500, "/late", { service: "web" })));
     const ran = (await daemon.handle("/run", { command: "true" })).reply as Seen;
-    assert.deepEqual(ran.seen, { generation: clean.applied, errors: [{ service: "api", method: "GET", path: "/posts", status: 500, count: 2 }, { service: "api", method: "POST", path: "/posts", status: 502, count: 1 }, { service: "web", method: "GET", path: "/late", status: 500, count: 1 }] });
+    // Each says when it was last seen; none was before a passing check (none has passed here).
+    const said = ran.seen as unknown as { generation: number; errors: Array<Record<string, unknown>> };
+    assert.ok(said.errors.every(row => /^\d{4}-\d\d-\d\dT/.test(String(row.lastAt)) && row.beforeLastPass === undefined));
+    assert.deepEqual({ generation: said.generation, errors: said.errors.map(({ lastAt: _at, ...row }) => row) }, { generation: clean.applied, errors: [{ service: "api", method: "GET", path: "/posts", status: 500, count: 2 }, { service: "api", method: "POST", path: "/posts", status: 502, count: 1 }, { service: "web", method: "GET", path: "/late", status: 500, count: 1 }] });
     assert.deepEqual((daemon.state() as { router: object }).router, { local: 1, publicHeld: 0, publicUnheld: 5, stale: 0, unheldWhilePending: 0, errors: 4 });
     // A new generation goes live: what the version before answered is not held against it; a line of the old version that arrives late is not either.
     const before = Date.now() - 1;
@@ -3030,7 +3033,7 @@ test("seen: /wait and /run say what the router saw answered 5xx since the live g
     assert.deepEqual([fixed.applied, fixed.seen], [clean.applied + 1, { generation: clean.applied + 1, errors: [] }]);
     daemon.observe(request(500, "/posts", { at: before - 5000 }));
     daemon.observe(request(500, "/still-broken"));
-    assert.deepEqual(((await daemon.handle("/wait", {})).reply as Seen).seen?.errors, [{ service: "api", method: "GET", path: "/still-broken", status: 500, count: 1 }]);
+    assert.deepEqual((((await daemon.handle("/wait", {})).reply as Seen).seen?.errors ?? []).map(({ lastAt: _at, ...row }: Record<string, unknown>) => row), [{ service: "api", method: "GET", path: "/still-broken", status: 500, count: 1 }]);
   } finally {
     daemon.close();
   }
