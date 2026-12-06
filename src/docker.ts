@@ -141,30 +141,47 @@ function containerRows(stdout: string): Container[] {
 
 // ---- a seal that freezes instead of stopping (an experiment, RLOCAL_SEAL=freeze; design 4.4 is "stopped and removed") ----
 
-/** Run inside a store's container before it is frozen: makes what it holds durable without stopping it, and says what it did. */
+/**
+ * Run inside a store's container before it is frozen: makes what it holds durable without stopping it, and says what
+ * it did. Three kinds of store are known, by the program found in the container:
+ *  - Postgres: CHECKPOINT. Every committed transaction is in the data files as well as the log; started from this
+ *    disk it replays only what the checkpoint record itself needs.
+ *  - Redis: SAVE, the synchronous one. The dump on disk is the data at that moment, whatever its own save policy.
+ *  - versitygw on a POSIX directory (rlocal's bucket storage): it keeps no state but files and their attributes, and
+ *    an object's request is answered after its file is in place; with every client frozen, `sync` puts every
+ *    answered write on the disk.
+ * Any other store: exit 3, and it is NOT frozen as it is (the caller stops the workload cleanly instead): nothing
+ * here can say what a `sync` would guarantee of a store it does not know.
+ */
 const DURABLE = [
-  'if command -v psql >/dev/null 2>&1; then PGPASSWORD="${POSTGRES_PASSWORD:-$PGPASSWORD}" psql -U "${POSTGRES_USER:-${PGUSER:-postgres}}" -d "${POSTGRES_DB:-${PGDATABASE:-postgres}}" -qAtc CHECKPOINT >/dev/null && echo "postgres: CHECKPOINT";',
-  'elif command -v redis-cli >/dev/null 2>&1; then REDISCLI_AUTH="${REDIS_PASSWORD:-${REDISCLI_AUTH:-}}" redis-cli SAVE >/dev/null && echo "redis: SAVE";',
-  'else sync; echo "no command known for this store: its files are as its own writes left them (sync was run in it)"; fi',
+  'if command -v psql >/dev/null 2>&1; then PGPASSWORD="${POSTGRES_PASSWORD:-${PGPASSWORD:-}}" psql -U "${POSTGRES_USER:-${PGUSER:-postgres}}" -d "${POSTGRES_DB:-${PGDATABASE:-postgres}}" -qAtc CHECKPOINT >/dev/null && echo "postgres: CHECKPOINT";',
+  'elif command -v redis-cli >/dev/null 2>&1; then REDISCLI_AUTH="${REDIS_PASSWORD:-${REDISCLI_AUTH:-}}" redis-cli SAVE | grep -q OK && echo "redis: SAVE";',
+  'elif command -v versitygw >/dev/null 2>&1; then sync && echo "versitygw (files only): sync";',
+  'else echo "no way known to make this store durable without stopping it"; exit 3; fi',
 ].join(" ");
 
 /**
  * Freezes the project's running containers but `keep`'s: first everything that is not a store (so nothing writes any
  * more), then each store is made durable while it still runs (Postgres CHECKPOINT, Redis SAVE; a store with neither
- * gets a `sync` and is as its own writes left it), then the stores. Nothing is stopped or removed. `container` names
- * one that is not frozen afterwards; the caller then thaws.
+ * that fails, or that is of no known kind, is named in `notDurable` and no store is frozen: the caller thaws and stops
+ * cleanly), then the stores. Nothing is stopped or removed. `container` names one that is not frozen afterwards; the
+ * caller then thaws.
  */
-export async function freezeWorkload(project: string, keep: string, isStore: (service: string) => boolean): Promise<{ ok: boolean; frozen: string[]; durable: string[]; container?: string; detail?: string }> {
+export async function freezeWorkload(project: string, keep: string, isStore: (service: string) => boolean): Promise<{ ok: boolean; frozen: string[]; durable: string[]; notDurable?: string[]; container?: string; detail?: string }> {
   const running = (await containersAsync(project)).filter(row => row.service !== keep && row.state === "running");
   const apps = running.filter(row => !isStore(row.service));
   const stores = running.filter(row => isStore(row.service));
   const durable: string[] = [];
+  const notDurable: string[] = [];
   let detail = "";
   if (apps.length) detail = (await docker(["pause", ...apps.map(row => row.id)])).stderr.trim();
   for (const store of stores) {
     const ran = await docker(["exec", store.id, "sh", "-c", DURABLE]);
-    durable.push(`${store.service}: ${ran.status === 0 ? ran.stdout.trim().split("\n").pop() || "done" : `NOT made durable (${(ran.stderr || ran.stdout).trim().split("\n").pop() ?? `exit ${ran.status}`}): as its own writes left it`}`);
+    const said = (ran.stdout.trim() || ran.stderr.trim()).split("\n").pop() ?? "";
+    if (ran.status === 0 && said) durable.push(`${store.service}: ${said}`);
+    else notDurable.push(`${store.service} could not be made durable (${said || `exit ${ran.status}`})`);
   }
+  if (notDurable.length) return { ok: false, frozen: [], durable, notDurable };
   if (stores.length) detail = (await docker(["pause", ...stores.map(row => row.id)])).stderr.trim() || detail;
   const after = (await containersAsync(project)).filter(row => row.service !== keep);
   const left = after.find(row => row.state === "running" || row.state === "restarting");

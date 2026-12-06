@@ -9,21 +9,41 @@
 // It decides nothing itself: the rule is the daemon's (`WorkspaceCore.workInHand`, src/workspace-server.ts). The only
 // judgement here is what to do when the daemon does not answer.
 
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** In the daemon's state directory: the pid of the sandbox's counted session (`rlocal alive`). */
 export const ALIVE_FILE = "alive.pid";
 
-/** Whether the counted session's process is there. Read from the state directory: the relay asks it per reply. */
+/**
+ * Whether `pid` is a process that runs: it exists AND is not a zombie (state Z: exited, waiting for a parent that
+ * has not reaped it). `kill(pid, 0)` alone says yes to a zombie, and a zombie session read as running would mean
+ * nobody asks for a new one. The state is one read of /proc where there is one, and one `ps` elsewhere.
+ */
+export function pidRuns(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
+  }
+  try {
+    // "pid (comm) S ...": the state is the first field after the last ")" (a command may hold spaces and brackets).
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+  } catch {}
+  const state = (spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout ?? "").trim();
+  // No answer from ps: it exists (kill said so) and nothing says it is a zombie.
+  return !state.startsWith("Z");
+}
+
+/** Whether the counted session's process is there and runs. Read from the state directory: the relay asks it per reply. */
 export function aliveRunning(stateDir: string): boolean {
   try {
-    const pid = Number(readFileSync(join(stateDir, ALIVE_FILE), "utf8"));
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return pidRuns(Number(readFileSync(join(stateDir, ALIVE_FILE), "utf8")));
+  } catch {
+    return false;
   }
 }
 

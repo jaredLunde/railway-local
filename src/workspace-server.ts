@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { lingerMs } from "./alive.ts";
+import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
 import { lastSettle, settleCopy, settledHosts, turnsInFlight } from "./hosts.ts";
 import type { Host, Settled } from "./hosts.ts";
@@ -227,7 +227,7 @@ export interface CoreOptions {
    * Design 4.4 is "stopped and removed": this is not the design until it has been proven and decided.
    */
   sealKind?: () => "stop" | "freeze";
-  freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; container?: string; detail?: string }>;
+  freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; notDurable?: string[]; container?: string; detail?: string }>;
   thawServices?: () => Promise<{ ok: boolean; missing?: string[]; detail?: string }>;
   /** For the settle of a copied disk (src/hosts.ts): another home or another table of hosts than this machine's (tests). */
   carried?: { home?: string; hosts?: Host[] };
@@ -462,6 +462,8 @@ export class WorkspaceCore {
   }
   /** What the last freeze made durable, store by store, for the seal's reply and /state. */
   private durable: string[] = [];
+  /** Why the last seal asked to freeze stopped instead, if it did. */
+  private fellBack: string | undefined;
 
   /** The workload was stopped and removed by a seal and has not been started again since. Kept on disk with the lock. */
   private downNow = false;
@@ -662,7 +664,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -671,7 +673,7 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; steps?: StepTime[] }> {
+  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[] }> {
     if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
@@ -694,12 +696,20 @@ export class WorkspaceCore {
     if (taken.error) return reopen(`the work in progress could not be committed (${taken.error})`);
     // What the snapshot holds is not "changed while sealed": only what is written from here on.
     this.sinceSeal.clear();
-    const freeze = this.options.sealKind?.() === "freeze" && this.options.freezeServices ? this.options.freezeServices : undefined;
-    const stopped: { ok: boolean; container?: string; detail?: string; durable?: string[] } = freeze
-      ? await freeze().catch(error => ({ ok: false, container: String(error) }))
-      : this.options.stopServices
-        ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) }))
-        : { ok: true };
+    let freeze = this.options.sealKind?.() === "freeze" && this.options.freezeServices ? this.options.freezeServices : undefined;
+    const stop = async (): Promise<{ ok: boolean; container?: string; detail?: string }> => (this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true });
+    let stopped: { ok: boolean; container?: string; detail?: string; durable?: string[]; notDurable?: string[] } = freeze ? await freeze().catch(error => ({ ok: false, container: String(error) })) : await stop();
+    // Correct before fast: a store that could not be made durable (its command failed, or it is a store no
+    // command is known for) is never frozen as it is. The whole workload is thawed and stopped cleanly, as a seal
+    // without the experiment does, and the reply and /state say so.
+    this.fellBack = undefined;
+    if (freeze && stopped.notDurable?.length) {
+      this.fellBack = `not frozen: ${stopped.notDurable.join("; ")}. The workload was stopped and removed instead, as a seal without the experiment does`;
+      did(`freeze: ${this.fellBack}`);
+      await this.options.thawServices?.().catch(() => undefined);
+      freeze = undefined;
+      stopped = await stop();
+    }
     did(freeze ? `freeze the workload containers (the stores made durable first: ${(stopped.durable ?? []).join("; ") || "none"})` : "stop and remove the workload containers");
     if (!stopped.ok) {
       const { container, detail } = stopped;
@@ -720,7 +730,7 @@ export class WorkspaceCore {
     this.lock = "sealed";
     this.upAgain.clear();
     this.restarted = undefined;
-    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), steps };
+    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps };
   }
 
   /**
@@ -1392,8 +1402,8 @@ export class WorkspaceCore {
   host(): { pid: number; providers: string[] } | undefined {
     try {
       const host = JSON.parse(readFileSync(join(this.options.stateDir, "host.json"), "utf8")) as { pid: number; providers?: string[] };
-      process.kill(host.pid, 0);
-      return { pid: host.pid, providers: host.providers ?? [] };
+      // Alive and not a zombie: a server that has exited and was not reaped is not a registered host.
+      return pidRuns(host.pid) ? { pid: host.pid, providers: host.providers ?? [] } : undefined;
     } catch {
       return undefined;
     }

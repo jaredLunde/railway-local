@@ -1,7 +1,7 @@
 // The workspace core's first pieces (docs/design/workspace.md): the watcher and generation, the flush barrier, and
 // edit as compare-and-replace. Test names carry the invariant they prove (W2, W8).
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2930,6 +2930,30 @@ test("the lock survives the daemon: replaced while sealed stays sealed; started 
   copy.close();
 });
 
+test("a pid counts as running only if it exists and is not a zombie: a zombie session is not a running session, a zombie host server is not a registered host", async () => {
+  const { pidRuns, aliveRunning, ALIVE_FILE } = await import("../src/alive.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  // A real zombie: a child that exits while its parent (a sleep that never waits for it) lives on.
+  const parent = spawn("sh", ["-c", "sleep 0.1 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] });
+  const zombie = Number(await new Promise<string>(resolve => parent.stdout.once("data", chunk => resolve(String(chunk)))));
+  try {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    // It is there for kill(pid, 0), which is why that alone is not enough.
+    assert.doesNotThrow(() => process.kill(zombie, 0));
+    assert.deepEqual([pidRuns(zombie), pidRuns(parent.pid!), pidRuns(process.pid), pidRuns(0), pidRuns(2 ** 22 + 12345)], [false, true, true, false, false]);
+    const dir = scratchDir("rlocal-zombie-");
+    writeFileSync(join(dir, ALIVE_FILE), `${zombie}\n`);
+    assert.equal(aliveRunning(dir), false);
+    writeFileSync(join(dir, ALIVE_FILE), `${process.pid}\n`);
+    assert.equal(aliveRunning(dir), true);
+    const { root, state } = scratch();
+    const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }) });
+    assert.deepEqual([daemon.setHost(zombie, ["claude"]).host, daemon.host(), daemon.setHost(parent.pid!, ["claude"]).host?.pid], [undefined, undefined, parent.pid]);
+  } finally {
+    parent.kill("SIGKILL");
+  }
+});
+
 test("the freezing seal (an experiment, off unless asked): frozen in place of stopped; edits are refused as under any seal; replaced or crashed while frozen it comes back frozen and its unseal thaws; a container that died while frozen has the services started again; a freeze that does not take is undone and the workspace reopens; without the switch a seal stops as before", async () => {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const { root, state } = scratch();
@@ -2940,6 +2964,7 @@ test("the freezing seal (an experiment, off unless asked): frozen in place of st
   let kind: "stop" | "freeze" = "freeze";
   let freezes = true;
   let missing: string[] = [];
+  let notDurable: string[] = [];
   const options = {
     root,
     stateDir: state,
@@ -2948,7 +2973,7 @@ test("the freezing seal (an experiment, off unless asked): frozen in place of st
     build: async () => ({ ok: true }),
     sealKind: () => kind,
     stopServices: async () => (did.push("stop"), { ok: true }),
-    freezeServices: async () => (did.push("freeze"), freezes ? { ok: true, frozen: ["api-1", "db-1"], durable: ["db: postgres: CHECKPOINT", "cache: redis: SAVE"] } : { ok: false, container: "api-1", detail: "cannot pause" }),
+    freezeServices: async () => (did.push("freeze"), notDurable.length ? { ok: false, durable: ["db: postgres: CHECKPOINT"], notDurable } : freezes ? { ok: true, frozen: ["api-1", "db-1"], durable: ["db: postgres: CHECKPOINT", "cache: redis: SAVE"] } : { ok: false, container: "api-1", detail: "cannot pause" }),
     thawServices: async () => (did.push("thaw"), { ok: true, missing }),
     restartServices: async () => (did.push("restart"), { ok: true }),
   };
@@ -2986,6 +3011,17 @@ test("the freezing seal (an experiment, off unless asked): frozen in place of st
   const refused = await third.seal();
   assert.deepEqual([refused.ok, refused.container, third.lock, did.slice(-2), lockOf()], [false, "api-1", "open", ["freeze", "thaw"], undefined]);
   assert.match(refused.reason ?? "", /api-1 would not freeze \(cannot pause\)/);
+  // A store that cannot be made durable (its command failed, or no command is known for it): nothing stays frozen;
+  // the workload is thawed and stopped cleanly, the reply and /state say so, and the unseal starts it again.
+  freezes = true;
+  notDurable = ["cache could not be made durable (NOAUTH Authentication required.)"];
+  const fell = await third.seal();
+  assert.deepEqual([fell.ok, fell.frozen, did.slice(-3), lockOf()?.down, lockOf()?.frozen], [true, undefined, ["freeze", "thaw", "stop"], true, undefined]);
+  assert.match(fell.fellBack ?? "", /^not frozen: cache could not be made durable \(NOAUTH Authentication required\.\)\. The workload was stopped and removed instead/);
+  assert.match(String((third.state() as { sealFellBack?: string }).sealFellBack), /^not frozen: cache could not be made durable/);
+  notDurable = [];
+  assert.equal((await third.unseal({ wait: true })).ok, true);
+  assert.equal(did.at(-1), "restart");
   // Without the switch: stopped and removed, as the design says.
   kind = "stop";
   const stopped = await third.seal();
