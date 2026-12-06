@@ -764,14 +764,50 @@ processes, the lock, `docker ps -a`, the api containers' health logs and last 20
 `base-minute*.txt` and `base-state.txt` (the table above), the three passes' timing files and logs. The harness now
 keeps the same for every fork under `test/.tmp/workspace/evidence-<pass>-<label>.txt` before anything destroys it.
 
+### A start from an automatic template, and from the nearest one of the slice (runs 19 to 22)
+
+Small sandboxes (1 vCPU, 2 GB), other agents' sandboxes live beside each run, this machine's load 7 to 10. None of
+these times is a time on a quiet stacker: the host took about a fifth of the CPU throughout. Two times are set
+side by side only where the steal over the step is within five points (the comparison rule above).
+
+| run | tree | slice | from nothing | exact template | same-slice fallback | result |
+|---|---|---|---|---|---|---|
+| 19 | 571ab4f | api | 418.5 s | 216.2 s (steal 24.2% / 18.5%) | 160.5 s (24.4% / 20%); api built in 28.0 s | 14/14 in 966 s |
+| 20 | 36f3302 | api,web | 851.4 s | FAILED in 60.9 s: `db exited 255` (steal 19.1% / 22.8%) | not run | FAIL |
+| 21 | fed1d3f | api,web | (the base itself started from run 20's template: 99.2 s, Ready in 1m0s) | not run | not run | FAIL 8/9: the leg's first check, no new template was saved |
+| 22 | 01f05ab | api,web | 723.4 s | 112.6 s (22.1% / 21.5%) | 168.3 s (19.8% / 21.4%); web not rebuilt, api built in 36.3 s | 14/14 in 1193 s |
+
+Steal is given as staging / `rlocal up` (`remote:cpu`). What the runs establish:
+
+- **The data.** A start from an automatic template removes every Docker volume the disk carried and makes them
+  again (2 stores, made 42 to 45 s after the bring-up was asked for); the database is a fork of the environment as
+  it is then. Checked in runs 19 and 22.
+- **The fallback** (decision `fallback-default`). A checkout whose api has another dependency manifest finds no
+  template of its inputs, starts from the latest of its slice, and the api is built again there from the checkout's
+  files (the changed manifest is in the running container); a service whose inputs are the template's is not
+  rebuilt. Passed on api (run 19) and on api,web (run 22): on by default, `RLOCAL_NEAREST_TEMPLATE=off` turns it
+  off. In run 19 the fallback (160.5 s) was faster than the exact template (216.2 s) at equal steal: the two
+  bring-ups differ by more than their builds, and one pair is not a rate.
+- **Run 20's failure.** The template's disk carried the database's container as it was when the disk was taken
+  (running; `exited 255` on the copy) and it was never started. The daemon's owner made the apply remove such a
+  container (f0e27a4, mark `up:untrusted-removed`). In runs 21 and 22 the same start passed and that mark did not
+  fire: the failure did not recur and its cause is not established. Run 20's template was also saved without a
+  sync of the disk (below); nothing read shows that an empty file caused it.
+- **The stall watch** (run 22's base, 11m34s to Ready on 1 vCPU): at 60 s of silence the side exec got no answer
+  in 10 s and said "the sandbox itself is not answering"; at 120 s it answered (1377 of 2259 MB available). A
+  10 s side exec can miss on a machine this short of CPU; the line is said once and the wait went on, as designed.
+
+Evidence, not committed: `scratchpad/evidence/run-19/` to `run-22/` of the session that ran them (logs, timing
+files, run 22's report). Run 20's report was lost with its worktree.
+
 ### Rules added on this side since run 10 (unit tested; live where said)
 
 - **A start from an automatic template empties the data stores its disk carries** (`templateDataShell`; unit
   tested for shape, live check in the harness's template leg, not yet run): a cache or the bucket store whose
   platform volume was not forked would otherwise serve what the template was saved with.
 - **One automatic template per slice** (`auto-<project>-<slice>-<inputs>`, `supersededTemplates`): a new one
-  replaces the others of its slice; three slices and fourteen days at most. Behind `RLOCAL_NEAREST_TEMPLATE=1`
-  until its live test: with no exact name, the latest of the same slice (`chooseStart`).
+  replaces the others of its slice; three slices and fourteen days at most. With no exact name, the latest of
+  the same slice (`chooseStart`): on by default since run 22, `RLOCAL_NEAREST_TEMPLATE=off` is the way out.
 - **A silent `rlocal up` is asked about beside the stream** (`STALL_SHELL`, `stallFacts`): memory, swap, load,
   steal, the kernel's out-of-memory kills, container states, each minute of silence; a sandbox that answers
   neither the stream nor that ask for five minutes ends the wait, naming the likely cause. Unit tested.

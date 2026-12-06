@@ -879,3 +879,10 @@ test("a save is taken only of a disk whose writes are on it: quiet, synced to th
   assert.equal(diskNotWhole("stale template"), undefined);
   assert.equal(diskNotWhole(undefined), undefined);
 });
+
+test("the same-slice template fallback is on by default; RLOCAL_NEAREST_TEMPLATE=off is the way out", async () => {
+  const { nearestWanted } = await import("../src/sandbox.ts");
+  assert.equal(nearestWanted({}), true);
+  assert.equal(nearestWanted({ RLOCAL_NEAREST_TEMPLATE: "1" }), true);
+  assert.equal(nearestWanted({ RLOCAL_NEAREST_TEMPLATE: "off" }), false);
+});

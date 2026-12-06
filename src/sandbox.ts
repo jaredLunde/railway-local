@@ -1641,6 +1641,13 @@ export function supersededTemplates(listed: Array<Pick<TemplateFacts, "name" | "
   return gone;
 }
 
+/**
+ * Whether a bring-up with no template of exactly its build inputs starts from the latest one of its slice (decision
+ * `fallback-default`): yes, since its live test passed on the api slice (run 19) and on api,web (run 22).
+ * `RLOCAL_NEAREST_TEMPLATE=off` is the way out.
+ */
+export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_NEAREST_TEMPLATE !== "off";
+
 /** Written LAST at a save, after the disk is synced: what the saved trees held, so a start can tell a disk whose writes were not on it. */
 export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
 /** The trees a save vouches for: rlocal's own (with what was installed beside it) and the project's, less what a start rewrites anyway. */
@@ -1885,7 +1892,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       ]);
       mark("volumes:resolved", { count: volumes.length });
       // The same-slice fallback is behind a switch until its live test has passed (decision template-per-slice, step 2).
-      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: process.env.RLOCAL_NEAREST_TEMPLATE === "1" });
+      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: nearestWanted() });
       if (named) began = { path: "template", template: named };
       else if (fromCapture) began = { path: "capture", template: fromCapture.key, kind: fromCapture.kind };
       else began = choice;
