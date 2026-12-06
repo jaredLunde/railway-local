@@ -460,6 +460,31 @@ test("a copy taken under a seal boots with rlocal's router and no workload: the 
   assert.deepEqual(loose.running(), ["railway-router"]);
 });
 
+test("the guard after a fork or a template boots: on a disk copied under the hold no restored container starts before the guard is back; on one copied another way the first exec stops those that did", () => {
+  // The window (docs/ARCHITECTURE.md, I4): the guard is in the kernel and a copy of the disk boots without it.
+  // A fork's and a template's source is held while its disk is copied, so the engine in the copy restores nothing.
+  const source = machine(SLICE);
+  assert.equal(source.run(HOLD_SHELL).status, 0);
+  const held = source.copy();
+  assert.deepEqual(held.running(), [], "a container restored from the disk ran in the copy, and no guard is in its kernel");
+  assert.equal(held.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=off running=0 stopped=0 router=0");
+  assert.deepEqual(held.running(), [], "the copy's first exec started a container before the guard");
+  // A disk copied some other way: the engine does restore them, and the copy's first exec stops every one. They stay
+  // down until `rlocal up` there, which installs the guard before it starts anything (test/architecture.test.ts).
+  const loose = machine(SLICE).copy();
+  assert.deepEqual(loose.running(), ["api", "db", "web"]);
+  assert.equal(loose.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=off running=3 stopped=3 router=0");
+  assert.deepEqual(loose.running(), []);
+  // That exec is the first thing rlocal runs in a machine started from a template and in every fork, and each copy is
+  // taken between the hold and the release (or, on the workspace path, under the daemon's seal).
+  const client = readFileSync(join(REPO, "src", "sandbox.ts"), "utf8");
+  assert.match(client, /const BOOT_STATE = `[^\n]*\$\{COPY_BOOT_SHELL\}/);
+  assert.match(client, /function templateChecks\([\s\S]{0,900}?BOOT_STATE,\n\s*\];/, "a start from a template runs the boot check before anything else is sent");
+  assert.match(client, /handedFrom: source\.id,[\s\S]{0,600}?before: \{[^\n]*scripts: \[DOCKER_WAIT,[^\n]*BOOT_STATE\] \}/, "a fork's start runs the boot check first");
+  assert.match(client, /await execIn\(cwd, source, HOLD_SHELL,/);
+  assert.match(client, /execIn\(cwd, source, RELEASE_SHELL,/);
+});
+
 // ---- resume by name: which of the three cases applies (docs/design/workspace.md 5.3) ---------------------------
 
 test("resume returns to the code as it was left: a running sandbox first, else its capture or save, else the refs it exported; a shared name is never guessed", async () => {
