@@ -1410,3 +1410,40 @@ Docker's check runs every 2 s on one CPU inside a start period of the service's 
 - **The teardown prepare's step 4** (`c00cb7c`): the save's manifest, by the client's shell, with what is left of
   26 s (15 s at most; not begun with under 2 s). An earlier save's manifest is removed before step 1. Cut anywhere,
   the capture holds no manifest and its resume reads a crash image; the record says which.
+
+### One fork with a sampler inside it (measured; small, 1 vCPU, stop seal; tree `cc542e1`)
+
+The sampler reads `/proc` only (no process started), one line a second from 08:25:49Z: CPU shares, pressure, MB read
+from disk, and every five seconds the processes that used most CPU.
+
+The fork: running 40.9 s after the request, ready 1m24s after it; its `up` took 23.9 s. Postgres "ready to accept
+connections" at 08:26:20.52, db `healthy` 0.9 s later; api `starting` 0.66 s after db `ready`; api `healthy` 10.9 s
+after its `starting`. Early create 4.9 s, the services' `compose up` 5.9 s. Steal by the client's marks: 18.8 %
+(stage), 25.3 % (up). The gaps of the fork read above (60 s, 47 s) did not appear; that fork's steal is unknown and
+`cc542e1` lies between the two, so nothing is attributed to `cc542e1`.
+
+| window | user | system | idle | iowait | steal | read from disk | io pressure, highest |
+|---|---|---|---|---|---|---|---|
+| staging, 08:25:53 to 08:26:08 (16 s) | 28 % | 19 % | 19 % | 20 % | 14 % | 648 MB | 38 % |
+| the `up`, 08:26:09 to 08:26:33 (25 s) | 48 % | 19 % | 2 % | 4 % | 27 % | 755 MB | 50 % |
+
+CPU in the `up`, ticks per 5 s window of 500: dockerd 70 to 82, containerd 58 to 79 (together about 30 % of the
+vCPU throughout), the `up`'s node process 38 to 53, bun (two api replicas) 30 to 66 once started, caddy 15 to 21,
+`docker ps -a` 9, `pg_isready` 8. Memory pressure 0.
+
+What it says: this start was bounded by the CPU (2 % idle for 25 s, a quarter stolen, a third of the rest in
+dockerd and containerd), not by a copied disk's first reads (1.4 GB read in 40 s with iowait at 4 % during the
+`up`; the fork ran on the base's host, where the platform places a fork that has a forked volume). Read in the
+monorepo by a subagent, not re-read line by line: a fork's root disk is a lazy copy-on-write volume fetched on
+first read (host cache, then peers, then object storage); prehydration exists and is off for a root disk, and both
+that and placement are decided inside the platform, not in what Backboard asks.
+
+`cc542e1` (unit only): while a wave starts, the follower lists the containers on an event, on a start of its own,
+when `compose up` ends, or after a second, in place of every turn (a turn comes every 100 ms while a probe of ours
+is due), and asks restart counts only when Docker's events cannot be had.
+
+### The home and build warnings use what the sizes report (`a554e1b`, unit)
+
+Found live by the inside door: a medium sandbox reads 4,051 MB of MemTotal and the floor was 4,096, so every medium
+home was told it was too small and advised the size it has. The floor is 3,500 MB; a small (2,259 MB) is warned,
+named as small, and told a medium or larger.
