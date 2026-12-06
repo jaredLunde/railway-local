@@ -249,6 +249,34 @@ export interface HomeState {
   lock?: string;
   /** Synchronous calls that held the daemon's loop in the last five minutes (`loop.blocks`), the longest first. */
   blocks?: Array<{ ms: number; what: string; where?: string }>;
+  /** What the ready procedure took this copy's data to be, when the daemon says (decision ready-data-unknown): the same, a copy, fresh, or unknown. */
+  data?: { is: string; why?: string };
+}
+
+/**
+ * What the ready procedure took a copy's data to be, out of a `/state` or `/ready` reply: the daemon's own field when
+ * it gives one (`data: { is, why }`, or the bare word), else its step's sentence ("…; the data is unknown: …"). Pure.
+ */
+export function dataOf(state: unknown): { is: string; why?: string } | undefined {
+  const read = (state ?? {}) as { data?: unknown; step?: { what?: unknown } };
+  const known = (word: unknown): word is string => typeof word === "string" && ["same", "copy", "fresh", "unknown"].includes(word);
+  if (known(read.data)) return { is: read.data };
+  const field = read.data as { is?: unknown; why?: unknown } | undefined;
+  if (field && known(field.is)) return { is: field.is, ...(typeof field.why === "string" && field.why.trim() ? { why: field.why.trim() } : {}) };
+  const said = typeof read.step?.what === "string" ? /the data is (unknown|fresh|a copy|the same)\b(?:[^(]*\((?:read from the disk: )?([^)]*)\))?/.exec(read.step.what) : null;
+  if (!said) return undefined;
+  const is = said[1] === "a copy" ? "copy" : said[1] === "the same" ? "same" : said[1]!;
+  return { is, ...(said[2] && said[2] !== "said by the caller" ? { why: said[2] } : {}) };
+}
+
+/**
+ * The third value in words (decision ready-data-unknown): the disk could not tell whether this copy's data is the
+ * source's, so it is NOT taken to be fresh, and a command that ran once keeps its claim. "" for the other three, which
+ * need no warning (same and copy: claims stand, rightly; fresh: claims were cleared). Pure.
+ */
+export function describeData(data: HomeState["data"]): string {
+  if (data?.is !== "unknown") return "";
+  return `THIS COPY'S DATA IS UNKNOWN: the sandbox could not tell whether its data is the same data its source had or new data${data.why ? ` (${data.why})` : ""}. It is not treated as fresh: a command that ran once on the source (railway_run once="<name>") keeps its claim and will NOT run again here. If the data is in fact new, such a command (a migration, a seed) has not run on it: look at the data with railway_run before relying on it, and run one again only with rerun="<name>" and only when the person says so.`;
 }
 
 /** A held loop is said from this long: shorter ones are in /state for whoever measures, and are not news to an agent. */
@@ -261,7 +289,8 @@ export function homeStateOf(state: unknown): HomeState {
   const lock = lockWords(state);
   const rows = (state as { loop?: { blocks?: unknown } } | null | undefined)?.loop?.blocks;
   const blocks = (Array.isArray(rows) ? rows : []).filter((row): row is { ms: number; what: string; where?: string } => Boolean(row) && typeof (row as { ms?: unknown }).ms === "number" && typeof (row as { what?: unknown }).what === "string").map(row => ({ ms: row.ms, what: row.what, ...(typeof row.where === "string" ? { where: row.where } : {}) }));
-  return { ...(turns.length ? { orphanedTurns: turns } : {}), ...(typeof read.homeFit === "string" && read.homeFit.trim() ? { homeFit: read.homeFit } : {}), ...(lock ? { lock } : {}), ...(blocks.length ? { blocks } : {}) };
+  const data = dataOf(state);
+  return { ...(turns.length ? { orphanedTurns: turns } : {}), ...(typeof read.homeFit === "string" && read.homeFit.trim() ? { homeFit: read.homeFit } : {}), ...(lock ? { lock } : {}), ...(blocks.length ? { blocks } : {}), ...(data ? { data } : {}) };
 }
 
 /**
@@ -290,6 +319,7 @@ export function describeHome(home: HomeState | undefined, tool: "open" | "status
       turns.length ? `That is for whoever works in ${other}: do not open it, wake it or act on it unless the person asks you to.` : "",
       home?.lock ? `${other}'s workspace daemon answers, but ${home.lock}: it serves no read, edit or run until that is lifted.` : "",
       home?.homeFit ? `${other} is small for an agent's home (${home.homeFit}): a fact about that sandbox, not about yours.` : "",
+      home?.data?.is === "unknown" ? `${other}'s data is unknown to its own daemon (whether it is its source's data or new): commands that ran once there keep their claims.` : "",
     ].filter(Boolean).join("\n");
   }
   return [
@@ -299,6 +329,7 @@ export function describeHome(home: HomeState | undefined, tool: "open" | "status
       : "",
     home?.lock ? `The sandbox's workspace daemon answers, but ${home.lock}: it serves no read, edit or run until that is lifted${/^its lock is failed/.test(home.lock) ? " (a sandbox that failed to become ready can only be destroyed)" : /^its lock is closing/.test(home.lock) ? " (it is being destroyed)" : ""}.` : "",
     describeBlocks(home?.blocks),
+    describeData(home?.data),
     home?.homeFit ? `TOO SMALL TO BE AN AGENT'S HOME: ${home.homeFit}. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the default). Tell the person before more work is started in this one.` : "",
   ].filter(Boolean).join("\n");
 }

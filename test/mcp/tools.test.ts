@@ -1938,3 +1938,24 @@ test("a save taken of this checkout's sandbox by another caller (the agent insid
   assert.equal(remote.insideSaveOf(""), undefined);
   assert.equal(remote.insideSaveOf('{"name":1}'), undefined);
 });
+
+test("a copy whose data the daemon could not tell (decision ready-data-unknown) is said as unknown, not fresh: once-claims stand, and what that means for a migration; the other three values say nothing", async () => {
+  const { dataOf, describeData, describeHome, homeStateOf } = await import("../../mcp/open.ts");
+  // The daemon's field, in either form, or its step's own sentence while it prepares.
+  assert.deepEqual(dataOf({ data: { is: "unknown", by: "disk", why: "the disk names no record of this sandbox's start" } }), { is: "unknown", why: "the disk names no record of this sandbox's start" });
+  assert.deepEqual(dataOf({ data: "unknown" }), { is: "unknown" });
+  assert.deepEqual(dataOf({ step: { n: 7, what: "write the manifest with this sandbox's id; the data is unknown: once-claims stand (read from the disk: db's store has no mark)" } }), { is: "unknown", why: "db's store has no mark" });
+  assert.deepEqual(dataOf({ step: { n: 7, what: "write the manifest with this sandbox's id; the data is fresh: once-claims are cleared (said by the caller)" } }), { is: "fresh" });
+  assert.deepEqual(dataOf({ step: { n: 7, what: "write the manifest with this sandbox's id; the data is a copy of the source's: once-claims stand (said by the caller)" } }), { is: "copy" });
+  assert.equal(dataOf({ data: "banana" }), undefined);
+  assert.equal(dataOf({ where: {} }), undefined);
+  const said = describeData({ is: "unknown", why: "db's store has no mark" });
+  assert.match(said, /^THIS COPY'S DATA IS UNKNOWN: the sandbox could not tell whether its data is the same data its source had or new data \(db's store has no mark\)\. It is not treated as fresh: a command that ran once on the source \(railway_run once="<name>"\) keeps its claim and will NOT run again here\./);
+  assert.match(said, /run one again only with rerun="<name>" and only when the person says so\.$/);
+  for (const is of ["same", "copy", "fresh"]) assert.equal(describeData({ is }), "", is);
+  assert.equal(describeData(undefined), "");
+  // In a status and an open, with the other home lines; of a sandbox that is not this checkout's, as that sandbox's.
+  assert.match(describeHome(homeStateOf({ where: {}, data: { is: "unknown" } }), "status"), /^THIS COPY'S DATA IS UNKNOWN/);
+  assert.equal(describeHome(homeStateOf({ where: {}, data: { is: "fresh" } }), "open"), "");
+  assert.equal(describeHome(homeStateOf({ where: {}, data: { is: "unknown" } }), "status", "launchpad-41c9"), "launchpad-41c9's data is unknown to its own daemon (whether it is its source's data or new): commands that ran once there keep their claims.");
+});
