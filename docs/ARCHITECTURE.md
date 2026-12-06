@@ -242,7 +242,15 @@ never do. "Runs" says where its processes execute.
     says what was left and why; `0b382d0`, unit only). The ready procedure takes what the copy's data is from its
     caller or reads it from the disk, never a constant, and clears once-claims whenever it is fresh (`dataFromDisk`;
     decision ready-says-data; `4b05450`, unit only); `POST /saved` has the daemon name its sandbox in its own
-    manifest before an unsealed save. **The settle** (decisions copy-settle and copy-settle-2; design 5.2): one idempotent step that clears what a
+    manifest before an unsealed save. `POST /hold` and `/release` keep builds and applies from starting over an
+    automatic save's capture (edits are answered at once, a `/run` is not refused, it lifts by itself in 60 s at
+    most; `9cb5b40`, unit only). A seal says what it waits for (`/state.sealing`) and its wait is bounded
+    (`dd07fd2`, unit only). `/state.services` gives the generation each routed service's live replicas run; the
+    router's hold judges a change by the build contexts of the plan last applied, and a change to the project's
+    definition holds every service (`rebuiltBy`, `src/watch.ts`; unit only). The settle also checks a home's
+    live-written state on every copy (two SQLite databases by SQLite's own integrity check with the -wal beside
+    them, `.claude.json` parses or its newest backup that does, a `.jsonl`'s cut last line; `e6dcd73`, unit only).
+    **The settle** (decisions copy-settle and copy-settle-2; design 5.2): one idempotent step that clears what a
     copied disk carried that can act or hold by itself (the hold, the host's registration, the pids of runs in
     flight on the source, a dead session pid) and, for each host in the host list, that host's carried identity
     and in-flight turns, then marks the disk with this sandbox's id. The host list is `src/hosts.ts`: the one

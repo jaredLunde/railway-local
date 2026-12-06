@@ -2202,6 +2202,7 @@ test("public-hold-3 (per service): one generation rebuilds api and web, and web'
   let daemon: InstanceType<typeof WorkspaceCore>;
   let first = true;
   let plainMs = 0;
+  let midway: Record<string, number> | undefined;
   daemon = new WorkspaceCore({
     root,
     stateDir: state,
@@ -2219,6 +2220,7 @@ test("public-hold-3 (per service): one generation rebuilds api and web, and web'
       await sleep(150);
       daemon.serviceReady("api");
       order.push("api ready");
+      midway = (daemon.state() as { services?: Record<string, number> }).services;
       const answer = await daemon.hold("api", { public: true });
       order.push(`web's call to api answered ${answer.status} under ${answer.headers["X-Rlocal-Generation"]}`);
       if (answer.status !== 200) return { ok: false, service: "web", lines: ["web could not reach api"] };
@@ -2249,6 +2251,9 @@ test("public-hold-3 (per service): one generation rebuilds api and web, and web'
     assert.ok(published.some(row => row.applied === before && row.services.web === generation));
     assert.equal(published.at(-1)!.applied, generation);
     assert.equal(daemon.liveOf("api"), generation);
+    // /state says the same, service by service: mid-apply api is at the new generation and web at the one before.
+    assert.deepEqual(midway, { api: generation, web: before });
+    assert.deepEqual((daemon.state() as { services?: Record<string, number> }).services, { api: generation, web: generation });
     // Nothing pending: a service is said ready only by an apply in hand.
     daemon.serviceReady("api");
     assert.equal(daemon.liveOf("api"), generation);

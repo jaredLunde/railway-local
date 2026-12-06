@@ -1447,3 +1447,57 @@ is due), and asks restart counts only when Docker's events cannot be had.
 Found live by the inside door: a medium sandbox reads 4,051 MB of MemTotal and the floor was 4,096, so every medium
 home was told it was too small and advised the size it has. The floor is 3,500 MB; a small (2,259 MB) is warned,
 named as small, and told a medium or larger.
+
+## 15. Sixth stretch (2026-12-06, 08:30 to 09:40 UTC): asking health without `docker exec`, a seal that says what it waits for, the home's checks, the hold over a capture
+
+Everything in this section is unit tested only unless a line says measured or read. None of it has run in a sandbox
+yet.
+
+### Health asked from the follower's own process (`43419cc`)
+
+On Linux the follower asks a new container's health itself, by a connection to the container's address
+(`src/probe.ts`): a service's health path must answer a 2xx status line; Postgres must answer a startup packet with
+anything but 57P03 ("cannot connect now"), as `pg_isready` judges it; Redis must answer PONG after AUTH. No process
+is started in the container for it. An address that cannot be reached, or does not answer healthy within 5 s, falls
+back to the container's own check run in the container, as before; `RLOCAL_PROBE=exec` is the old asking throughout.
+On one CPU Docker's own start interval is 5 s, since the follower asks. Why: in the sampled fork of section 14,
+dockerd and containerd used about 30 % of the vCPU for the whole `up`. What that share becomes is not measured yet.
+
+### A seal says what it waits for (`dd07fd2`), and what run 24's 107 s were (read)
+
+A named save in another owner's run 24 spent 132.3 s in `/seal`, 107.0 s of it in the first step. That step waits
+for no `/edit` or `/run` call in flight and no build; the harness had changed a tracked file just before the save (a
+rebuild of the api on one vCPU at load 6.5) and had writers running. The client-side marks cannot tell a build from
+a command, and no daemon marks were kept, so which it was is not established. From `dd07fd2` the step's line names
+what was waited for, `/state.sealing { waitingFor, forMs }` says it while it waits, and the wait is bounded (ten
+minutes, or the caller's `waitSec`): at the bound the seal is given up and the workspace reopens with the reason.
+The build is still waited for, not aborted: the saved disk holds the image its workspace asks for.
+
+### The settle checks a home's live-written state on every copy (`e6dcd73`)
+
+Before the hosts are settled: `.t3/userdata/statev2.sqlite` and `server-owner.sqlite` by SQLite's own integrity
+check (node:sqlite in a child process, opened with the -wal and -shm beside it so recovery runs; 20 s for all); one
+that fails is set aside as `<name>.damaged-<UTC stamp>` and the settle's line and `/state.carried` say the home's
+thread history did not come back. `.claude.json` must parse, else the newest backup that parses is put in its place.
+A `.jsonl`'s cut last line is removed. Found by the test: a database whose main file is garbage but whose -wal holds
+the pages passes after recovery and reads back its rows, so a copy must carry the -wal with the main file. Not yet
+established: whether the sandbox image's Node has node:sqlite (22.5 or later); without it the check says "could not
+be checked" and leaves the file.
+
+### The hold over a capture (`9cb5b40`)
+
+An automatic save was deleted by its own after-check because the daemon built the api during the capture. `POST
+/hold { waitSec, forSec, by }` waits (bounded) for the build in hand, a queued generation and edits in flight; then
+no build and no apply starts until `POST /release` or `forSec` (60 s at most) has passed. Edits are answered at once
+and their generations are one build at the lift; a `/run` is not refused, and one that waited for a generation says
+so (`waitedBehindHold`). 409 `{ held: false, waitingFor }` when the wait runs out or the workspace is not open.
+
+### What the router's hold judges a change by (read, then built)
+
+Read for a story's "stale read" (s3-door-b run 2, turn 2): the harness's rule was one of timing; the answer's words
+were the edited api's (its not-found for a user, where the unedited api answers an unknown path differently), and
+the hold lets a service's requests go when that service's new replicas are ready, before the generation as a whole
+is applied. Two gaps read in the same code and closed: the build contexts were those of the plan the daemon started
+with, and a change to the project's definition alone held no service (no context holds it). Now the contexts are
+those of the plan last applied, and a change to the definition holds every service (`rebuiltBy`, `src/watch.ts`);
+`/state.services` gives the generation each service's live replicas run.

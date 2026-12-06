@@ -799,6 +799,19 @@ async function serve(flags: Flags): Promise<void> {
 
   let queue: Promise<void> = Promise.resolve();
   let busy = 0;
+  // The plan as last applied by this daemon: what the hold and the labels judge a change by. An apply that loads a
+  // newer one (the definition was edited) puts it here.
+  let current = first;
+  onApplied = loaded => {
+    if (loaded.plan.slug === slug) current = loaded;
+  };
+  /** The directory of the project's definition, relative to the root; undefined when everything is beside it (always affects). */
+  const definitionDir = (): string | undefined => {
+    const beside = relative(first.evaluated.root, dirname(first.evaluated.file)) || ".";
+    if (beside === "." || beside.startsWith("..")) return undefined;
+    // No file of its own (the definition is the environment's, kept in rlocal's state): `.railway`, as the follower has it.
+    return beside.startsWith(".railway/") ? ".railway" : beside;
+  };
   const applyOnce = async (env: Record<string, string>, write: (text: string) => void, signal?: AbortSignal): Promise<number> => {
     const saved = Object.fromEntries(PER_APPLY_ENV.map(name => [name, process.env[name]]));
     for (const name of PER_APPLY_ENV) {
@@ -949,7 +962,7 @@ async function serve(flags: Flags): Promise<void> {
     // Lifetime (design 4.6): the linger comes from the idle timeout the sandbox was created with; whether the counted
     // session is running is said in /state, so a client that finds it ended starts it again with its next call.
     idleTimeoutMinutes: () => Number(process.env.RLOCAL_IDLE_MINUTES) || seedIdleMinutes(first.evaluated.root),
-    services: () => first.plan.router.routes.map(route => route.upstream),
+    services: () => current.plan.router.routes.map(route => route.upstream),
     ...(process.env.RAILWAY_SANDBOX_ID ? { session: () => (aliveRunning(stateDir) ? { running: true } : { running: false, ...(aliveEnded(stateDir) ? { ended: aliveEnded(stateDir)! } : {}) }) } : {}),
     // Ready, step 8: a project planned with an environment has that environment's facts (its variables) at hand. As
     // built, a client hands them over with the `rlocal up` that precedes this daemon (src/sandbox.ts) and they are kept
@@ -968,18 +981,16 @@ async function serve(flags: Flags): Promise<void> {
     // Whether a change can change what runs: the follower's own rule (src/sync.ts), a service's source or anything
     // beside the project's definition. A definition at the root of the tree has everything beside it: always yes.
     affects: paths => {
-      const beside = relative(first.evaluated.root, dirname(first.evaluated.file)) || ".";
-      if (beside === "." || beside.startsWith("..")) return true;
-      // No file of its own (the definition is the environment's, kept in rlocal's state): `.railway`, as the follower has it.
-      const iac = beside.startsWith(".railway/") ? ".railway" : beside;
-      return affectsStack(classifyPaths(paths, { iac, contexts: watching.contextsOf(first.evaluated.root, first.plan.services) }));
+      const iac = definitionDir();
+      if (iac === undefined) return true;
+      return affectsStack(classifyPaths(paths, { iac, contexts: watching.contextsOf(first.evaluated.root, current.plan.services) }));
     },
     // Which services are built from a directory that holds one of these paths (what the build then leaves out, such
     // as a file `.dockerignore` names, is decided by the build itself: src/build.ts).
-    rebuilds: paths => {
-      const contexts = watching.contextsOf(first.evaluated.root, first.plan.services);
-      return Object.entries(contexts).filter(([, directory]) => paths.some(path => directory === "" || path === directory || path.startsWith(`${directory}/`))).map(([name]) => name).sort();
-    },
+    // The contexts are those of the plan as last applied (`current`), not of the plan this daemon started with; and a
+    // change to the definition itself rebuilds every service, for which contexts it gives is not known until it is
+    // evaluated (src/watch.ts `rebuiltBy`).
+    rebuilds: paths => watching.rebuiltBy(paths, { iac: definitionDir() ?? ".", contexts: watching.contextsOf(first.evaluated.root, current.plan.services), all: current.plan.router.routes.map(route => route.upstream) }),
     check: async () => {
       const results = await check(await load(flags));
       const failures = results.filter(result => !result.ok).map(result => `${result.group}: ${result.subject} ${result.what} -> ${result.target}: ${result.detail}`);
@@ -1228,6 +1239,7 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
     throw error;
   });
   if (loaded instanceof watching.NotRunning || loaded instanceof Superseded) return undefined;
+  if (loaded) onApplied?.(loaded);
   if (!announced) {
     stages.emit({ stage: "up-end", ok: Boolean(loaded), ms: Math.round(performance.now() - began) });
     mark("up:applied", { ok: Boolean(loaded) });
@@ -1669,6 +1681,8 @@ const UNPROBED_SETTLE_MS = 1000;
 // ready in 100 ms without Docker probing every container that often for good.
 /** In the daemon: told each time an apply in hand has one service ready (the hold for that service lets go then). */
 let onServiceReady: ((key: string) => void) | undefined;
+/** In the daemon: told the plan each apply that succeeded was of. */
+let onApplied: ((loaded: Loaded) => void) | undefined;
 
 async function follow(
   loaded: Loaded,

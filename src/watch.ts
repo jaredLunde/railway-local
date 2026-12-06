@@ -408,6 +408,20 @@ export function contextsOf(root: string, services: Array<{ name: string; build?:
 }
 
 /**
+ * Which services a change to `paths` rebuilds, for the router's hold and the per-service generation: the services
+ * built from a directory that holds one of the paths; and EVERY service when a path is the project's definition or
+ * beside it (`iac`: its directory, or `.` for a definition at the root). A definition can change any service (a
+ * variable, a start command, where it is built from), and which is not known until it is evaluated, so none is let
+ * through as untouched. Pure.
+ */
+export function rebuiltBy(paths: string[], scope: { iac: string; contexts: Record<string, string>; all: string[] }): string[] {
+  const iac = scope.iac.replace(/\/+$/, "");
+  const beside = (path: string, directory: string) => directory === "" || directory === "." || path === directory || path.startsWith(`${directory.replace(/\/+$/, "")}/`);
+  if (paths.some(path => beside(path, iac))) return [...new Set([...scope.all, ...Object.keys(scope.contexts)])].sort();
+  return Object.entries(scope.contexts).filter(([, directory]) => paths.some(path => beside(path, directory))).map(([name]) => name).sort();
+}
+
+/**
  * What the services are made from. With a Railway file: read from it without touching Docker. With none (the
  * project is linked to an environment): from the same plan `rlocal up` runs, which is what says where each
  * service's code is (`--tree`, remembered in the state directory).

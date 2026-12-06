@@ -673,3 +673,25 @@ test("the follower's own asking is a connection from its process, and healthy me
   const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
   for (const needle of ['process.platform === "linux" && process.env.RLOCAL_PROBE !== "exec"', 'if (answer === "unreachable") probe.noDirect = true;', "const inside = !ask || (now - probe.since >= DIRECT_GIVE_UP_MS && now - (probe.execAt ?? probe.since) >= DIRECT_GIVE_UP_MS);", 'how: inside ? "exec" : "direct"']) assert.ok(cli.includes(needle), needle);
 });
+
+test("which services a change rebuilds (the router's hold): by build context; a change to the project's definition rebuilds every service, for the contexts it gives are not known until it is evaluated", async () => {
+  const { rebuiltBy } = await import("../src/watch.ts");
+  const scope = { iac: ".railway", contexts: { api: "apps/api", web: "apps/web" }, all: ["api", "web", "docs"] };
+  assert.deepEqual(rebuiltBy(["apps/api/src/server.ts"], scope), ["api"]);
+  assert.deepEqual(rebuiltBy(["apps/api/src/server.ts", "apps/web/views.js"], scope), ["api", "web"]);
+  assert.deepEqual(rebuiltBy(["README.md"], scope), []);
+  assert.deepEqual(rebuiltBy(["apps/apiary/x.ts"], scope), [], "a directory whose name only begins the same is not the context");
+  // The definition: every routed service, an image service with no context included.
+  assert.deepEqual(rebuiltBy([".railway/railway.ts"], scope), ["api", "docs", "web"]);
+  assert.deepEqual(rebuiltBy(["README.md", ".railway/lib/shared.ts"], scope), ["api", "docs", "web"]);
+  // A context that is the whole tree: any path.
+  assert.deepEqual(rebuiltBy(["anything.txt"], { iac: ".railway", contexts: { api: "" }, all: ["api"] }), ["api"]);
+  // The plan as it is now decides: the same path under the contexts before and after a definition moved the api.
+  assert.deepEqual(rebuiltBy(["services/api/main.ts"], scope), []);
+  assert.deepEqual(rebuiltBy(["services/api/main.ts"], { ...scope, contexts: { api: "services/api", web: "apps/web" } }), ["api"]);
+  // The daemon reads the contexts from the plan last applied, not the one it started with.
+  const { readFileSync } = await import("node:fs");
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.match(cli, /rebuilds: paths => watching\.rebuiltBy\(paths, \{[^}]*current\.plan\.services/);
+  assert.match(cli, /if \(loaded\) onApplied\?\.\(loaded\);/);
+});
