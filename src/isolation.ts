@@ -255,3 +255,26 @@ export async function ensureGuard(attached: Attached[] = [], resolvConf: string 
   }
   return now;
 }
+
+/**
+ * The gate for whatever starts a container that was found on the disk rather than made by an apply (the daemon's
+ * restart supervisor): true only once the guard has been verified by THIS process, so in this boot and by this
+ * daemon; until then, the reason. A disk copied from elsewhere holds containers created on its source, and one
+ * started before this machine's guard is read back would run on the environment's network unguarded (decision
+ * copy-always-preparing). A verification that fails is tried again at the next asking; one that held is not repeated.
+ * Not on a private network there is nothing to guard, and RLOCAL_NETWORK_GUARD=off is the user's own word to start
+ * anyway: both let a start through, as they do in an apply.
+ */
+export function guardGate(verify: () => Promise<GuardState>): () => Promise<true | string> {
+  let verified = false;
+  return async () => {
+    if (verified) return true;
+    try {
+      await verify();
+      verified = true;
+      return true;
+    } catch (error) {
+      return `this machine's guard has not been verified in this boot, so nothing found on the disk is started (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)})`;
+    }
+  };
+}

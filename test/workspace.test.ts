@@ -901,7 +901,7 @@ test("W12 (local Docker): the daemon restarts by policy, stops at the limit, lea
     assert.equal(docker("inspect", "--format", "{{.State.Status}}", `${project}-downed`), "exited", "Docker itself restarts nothing (policy no)");
     supervisor = new RestartSupervisor(project, () => allowed);
     await sleep(500);
-    assert.deepEqual(supervisor.reconcile(), [`${project}-downed`]);
+    assert.deepEqual(await supervisor.reconcile(), [`${project}-downed`]);
     for (const name of ["limited", "never", "forever", "stopped"]) docker("start", `${project}-${name}`);
     await sleep(6000);
     assert.equal(starts("limited"), 3, "started once, restarted twice, then left at its limit");
@@ -925,6 +925,85 @@ test("W12 (local Docker): the daemon restarts by policy, stops at the limit, lea
     const ids = docker("ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`).split("\n").filter(Boolean);
     if (ids.length) docker("rm", "-f", ...ids);
   }
+});
+
+test("W6 (y2): the daemon starts no carried container in a boot whose guard it has not verified, exit 255 included; once verified it does; Docker is awaited throughout", async () => {
+  const { RestartSupervisor, WaveRetries } = await import("../src/docker.ts");
+  const { guardGate } = await import("../src/isolation.ts");
+  type Event = { action: string; id: string; exitCode?: number; at?: number; service: string };
+  const queue: Event[] = [];
+  let wake: (() => void) | undefined;
+  const events = {
+    wait: (ms: number) => new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, Math.min(ms, 20)); }),
+    drain: () => queue.splice(0) as never,
+    close: () => undefined,
+  };
+  const calls: string[] = [];
+  // The disk as a copy of an unsealed source holds it: an app and a database, both exited 255, each with its policy.
+  const run = async (args: string[]) => {
+    await sleep(5);
+    calls.push(args.slice(0, 1).concat(args.at(-1)!).join(" "));
+    if (args[0] === "ps") return { status: 0, stdout: "aaa|launchpad-api-1|on-failure|Exited (255) 2 minutes ago\nbbb|launchpad-db-1|always|Exited (255) 2 minutes ago\nccc|launchpad-web-1|on-failure|Exited (0) 2 minutes ago\n", stderr: "" };
+    if (args[0] === "inspect") return { status: 0, stdout: args.some(arg => arg.includes("{{.Name}}")) ? "on-failure|/launchpad-api-1\n" : "on-failure\n", stderr: "" };
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  // The guard cannot be installed yet (nft answers nothing); later it can. The gate asks again each time until it holds, then never again.
+  let verifies = 0;
+  let nft = false;
+  const gate = guardGate(async () => {
+    verifies += 1;
+    if (!nft) throw new Error("the guard that keeps it off the environment's services could not be installed (nft: no such table)\nNothing was started.");
+    return { state: "on", attached: [], detail: "" };
+  });
+  const supervisor = new RestartSupervisor("launchpad", gate, { run, events });
+  try {
+    assert.deepEqual(await supervisor.reconcile(), [], "no guard verified by this daemon: nothing is started");
+    assert.ok(!calls.some(call => call.startsWith("start")), "not one docker start");
+    assert.deepEqual(supervisor.log.map(entry => [entry.container, entry.did]), [["launchpad-api-1", "left"], ["launchpad-db-1", "left"]]);
+    assert.match(supervisor.log[0]!.why, /guard has not been verified in this boot.*could not be installed \(nft: no such table\)/);
+    assert.ok(!/Nothing was started/.test(supervisor.log[0]!.why), "one line");
+    // A container that dies while the guard is unverified is left too, by the same word.
+    queue.push({ action: "die", id: "aaa", exitCode: 255, service: "api" });
+    wake?.();
+    for (let tries = 0; supervisor.log.length < 3 && tries < 200; tries += 1) await sleep(10);
+    assert.match(supervisor.log[2]!.why, /guard has not been verified/);
+    assert.ok(!calls.some(call => call.startsWith("start")));
+    assert.equal(verifies, 2);
+    // Verified: what the policy says runs is started, and the guard is not asked for again.
+    nft = true;
+    assert.deepEqual(await supervisor.reconcile(), ["launchpad-api-1", "launchpad-db-1"]);
+    assert.deepEqual(calls.filter(call => call.startsWith("start")), ["start aaa", "start bbb"]);
+    await supervisor.reconcile();
+    assert.equal(verifies, 3, "a verification that held is not repeated");
+    // A gate that says false (sealed, preparing) or throws starts nothing either.
+    const sealed = new RestartSupervisor("launchpad", () => false, { run, events: { ...events, drain: () => [] as never } });
+    assert.deepEqual(await sealed.reconcile(), []);
+    assert.match(sealed.log[0]!.why, /not open/);
+    sealed.close();
+    const broken = new RestartSupervisor("launchpad", () => { throw new Error("no"); }, { run, events: { ...events, drain: () => [] as never } });
+    assert.deepEqual(await broken.reconcile(), []);
+    broken.close();
+    // The apply's own retries ask Docker the same awaited way; a container whose policy is being read is not "dead".
+    const retries = new WaveRetries(run);
+    const asking = retries.died("aaa", 255, 1, 2, 1000);
+    assert.equal(retries.has("aaa"), true);
+    assert.equal(await asking, true);
+    assert.deepEqual(await retries.run(1000 + 100), ["aaa"]);
+  } finally {
+    supervisor.close();
+  }
+});
+
+test("the restart code holds no synchronous Docker call (src/docker.ts): a die event cannot stop the daemon answering", () => {
+  const source = readFileSync(new URL("../src/docker.ts", import.meta.url), "utf8");
+  const from = source.indexOf("export class WaveRetries");
+  const to = source.indexOf("close(): void", source.indexOf("export class RestartSupervisor"));
+  assert.ok(from > 0 && to > from);
+  assert.ok(!/spawnSync|execSync|execFileSync/.test(source.slice(from, to)));
+  // And the daemon gives its supervisor the gate: the lock open AND the guard verified by this process.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  const made = cli.slice(cli.indexOf("const guarded = guardGate("), cli.indexOf("void supervisor.reconcile()"));
+  assert.ok(made.includes("new RestartSupervisor(slug, async () => {") && made.includes("await guarded()") && made.includes("ensureGuard(resolveAttached("));
 });
 
 test("a run that outlives the call's limit is reported as running, with a name, and read later by that name; it holds no stdin and outlives the daemon", async () => {
@@ -1618,17 +1697,17 @@ test("W12 (an apply's own wait, local Docker): a container of the wave that exit
     assert.equal(status("once"), "exited", "Docker itself restarts nothing (policy no)");
     const retries = new WaveRetries();
     const now = Date.now();
-    assert.equal(retries.died(bare, 4, 1, 2, now), false, "no label: the old path, Docker's own business");
-    assert.equal(retries.died(never, 4, 1, 2, now), false, "its policy is never");
-    assert.equal(retries.died(once, 0, 1, 2, now), false, "it exited 0");
-    assert.equal(retries.died(once, 4, 2, 2, now), false, "the wave's limit is reached: the wait says it keeps crashing");
-    assert.equal(retries.died(once, 4, 1, 1, now), false, "a re-apply allows no crash at all");
+    assert.equal(await retries.died(bare, 4, 1, 2, now), false, "no label: the old path, Docker's own business");
+    assert.equal(await retries.died(never, 4, 1, 2, now), false, "its policy is never");
+    assert.equal(await retries.died(once, 0, 1, 2, now), false, "it exited 0");
+    assert.equal(await retries.died(once, 4, 2, 2, now), false, "the wave's limit is reached: the wait says it keeps crashing");
+    assert.equal(await retries.died(once, 4, 1, 1, now), false, "a re-apply allows no crash at all");
     assert.equal(retries.next(now), Infinity);
-    assert.equal(retries.died(once, 4, 1, 2, now), true);
+    assert.equal(await retries.died(once, 4, 1, 2, now), true);
     assert.ok(retries.has(once) && !retries.has(bare), "while its restart is to come a container is not dead");
     assert.equal(retries.next(now), 100);
-    assert.deepEqual(retries.run(now + 50), [], "not before its time");
-    assert.deepEqual(retries.run(now + 100), [once]);
+    assert.deepEqual(await retries.run(now + 50), [], "not before its time");
+    assert.deepEqual(await retries.run(now + 100), [once]);
     assert.equal(retries.has(once), false);
     await sleep(1500);
     assert.equal(status("once"), "running", "started again, and this time it stays up");

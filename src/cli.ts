@@ -21,7 +21,7 @@ import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
-import { ensureGuard, resolveAttached } from "./isolation.ts";
+import { ensureGuard, guardGate, resolveAttached } from "./isolation.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
@@ -1021,8 +1021,16 @@ async function serve(flags: Flags): Promise<void> {
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
   if (serverMode()) {
-    const supervisor = new RestartSupervisor(slug, () => core.lock === "open" && busy === 0);
-    supervisor.reconcile();
+    // Nor in a boot whose guard this daemon has not itself installed and read back: a disk that came from elsewhere
+    // can come up open (a save that wrote no manifest), and what it carries must not run on the environment's
+    // network unguarded (decision copy-always-preparing). The lock is read last: it can change while the guard is asked.
+    const guarded = guardGate(async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host])))));
+    const supervisor = new RestartSupervisor(slug, async () => {
+      if (core.lock !== "open" || busy !== 0) return false;
+      const said = await guarded();
+      return said === true ? core.lock === "open" && busy === 0 : said;
+    });
+    void supervisor.reconcile();
     process.once("exit", () => supervisor.close());
   }
   onServiceReady = key => core.serviceReady(key);
@@ -1709,12 +1717,12 @@ async function follow(
       if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) {
         crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
         lastExit.set(event.service, event.exitCode ?? 1);
-        retrying.died(event.id, event.exitCode ?? 1, crashes.get(event.service)!, crashLimit, now);
+        await retrying.died(event.id, event.exitCode ?? 1, crashes.get(event.service)!, crashLimit, now);
       }
       // When a container (last) started, by this machine's clock: what "has stayed up since" is counted from.
       if (event.action === "start" || event.action === "die") lastStart.set(event.id, now);
     }
-    for (const id of retrying.run(now)) lastStart.set(id, now);
+    for (const id of await retrying.run(now)) lastStart.set(id, now);
     // Asked without holding this process: the daemon answers reads and edits while a wave is followed.
     const rows = await compose.psAsync();
     // Docker's word for a container's health, or ours when we asked its healthcheck ourselves and it passed.

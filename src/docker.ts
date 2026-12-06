@@ -459,28 +459,40 @@ export function restartDecision(policy: string, exit: { code: number; asked: boo
  */
 export class WaveRetries {
   private readonly due = new Map<string, number>();
+  /** Containers whose policy is being read: not "dead" while the answer is on its way. */
+  private readonly asking = new Set<string>();
+  private readonly run_: DockerRun;
 
-  /** A new container of the wave exited non-zero: `crashed` such exits of its service so far, of `limit` allowed. True when it will be started again. */
-  died(id: string, code: number, crashed: number, limit: number, now = Date.now()): boolean {
+  constructor(run: DockerRun = docker) {
+    this.run_ = run;
+  }
+
+  /** A new container of the wave exited non-zero: `crashed` such exits of its service so far, of `limit` allowed. True when it will be started again. Docker is asked without holding this process. */
+  async died(id: string, code: number, crashed: number, limit: number, now = Date.now()): Promise<boolean> {
     if (crashed >= limit) return false;
-    const labelled = spawnSync("docker", ["inspect", "--format", `{{index .Config.Labels "${RESTART_LABEL}"}}`, id], { encoding: "utf8" });
-    const decision = restartDecision(labelled.status === 0 ? labelled.stdout.trim() : "", { code, asked: false }, crashed - 1);
-    if (decision.restart) this.due.set(id, now + decision.afterMs);
-    return decision.restart;
+    this.asking.add(id);
+    try {
+      const labelled = await this.run_(["inspect", "--format", `{{index .Config.Labels "${RESTART_LABEL}"}}`, id]);
+      const decision = restartDecision(labelled.status === 0 ? labelled.stdout.trim() : "", { code, asked: false }, crashed - 1);
+      if (decision.restart) this.due.set(id, now + decision.afterMs);
+      return decision.restart;
+    } finally {
+      this.asking.delete(id);
+    }
   }
 
   /** True while a container's restart is still to come: it is not "dead". */
   has(id: string): boolean {
-    return this.due.has(id);
+    return this.due.has(id) || this.asking.has(id);
   }
 
   /** Starts each container whose time has come; returns those started. */
-  run(now = Date.now()): string[] {
+  async run(now = Date.now()): Promise<string[]> {
     const started: string[] = [];
-    for (const [id, at] of this.due) {
+    for (const [id, at] of [...this.due]) {
       if (now < at) continue;
       this.due.delete(id);
-      if (spawnSync("docker", ["start", id], { stdio: "ignore" }).status === 0) started.push(id);
+      if ((await this.run_(["start", id])).status === 0) started.push(id);
     }
     return started;
   }
@@ -491,9 +503,21 @@ export class WaveRetries {
   }
 }
 
-/** Applies each container's labelled restart policy for one Compose project. `allowed()` false (sealed, preparing): nothing is started. */
+/** One `docker` command, awaited: what the restart code asks Docker with (a test gives its own). */
+export type DockerRun = (args: string[]) => Promise<{ status: number; stdout: string; stderr: string }>;
+
+/** Whether the supervisor may start a container now: true, or the reason it may not (false: the workspace is not open). */
+export type MayStart = () => boolean | string | Promise<boolean | string>;
+
+const NOT_OPEN = "the workspace is not open (sealed, preparing or closing)";
+
+/**
+ * Applies each container's labelled restart policy for one Compose project. `allowed()` other than true (sealed,
+ * preparing, or a boot whose guard this daemon has not verified): nothing is started, and the log says why. Every
+ * question to Docker is awaited: a container that dies never holds the daemon's loop.
+ */
 export class RestartSupervisor {
-  private readonly events: ContainerEvents;
+  private readonly events: Pick<ContainerEvents, "wait" | "drain" | "close">;
   private readonly restarts = new Map<string, number>();
   private readonly startedAt = new Map<string, number>();
   private readonly asked = new Map<string, number>();
@@ -503,17 +527,29 @@ export class RestartSupervisor {
   readonly log: Array<{ at: number; container: string; did: "restarted" | "left"; why: string }> = [];
 
   private readonly project: string;
-  private readonly allowed: () => boolean;
+  private readonly allowed: MayStart;
+  private readonly run: DockerRun;
 
-  constructor(project: string, allowed: () => boolean = () => true) {
+  constructor(project: string, allowed: MayStart = () => true, deps: { run?: DockerRun; events?: Pick<ContainerEvents, "wait" | "drain" | "close"> } = {}) {
     this.project = project;
     this.allowed = allowed;
-    this.events = new ContainerEvents(project);
+    this.run = deps.run ?? docker;
+    this.events = deps.events ?? new ContainerEvents(project);
     void this.loop();
   }
 
-  private policy(id: string): { policy: string; name: string } | undefined {
-    const ran = spawnSync("docker", ["inspect", "--format", `{{index .Config.Labels "${RESTART_LABEL}"}}|{{.Name}}`, id], { encoding: "utf8" });
+  /** Undefined when a container may be started now; otherwise why not. An `allowed` that throws allows nothing. */
+  private async refusal(): Promise<string | undefined> {
+    try {
+      const said = await this.allowed();
+      return said === true ? undefined : said === false ? NOT_OPEN : said;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  private async policy(id: string): Promise<{ policy: string; name: string } | undefined> {
+    const ran = await this.run(["inspect", "--format", `{{index .Config.Labels "${RESTART_LABEL}"}}|{{.Name}}`, id]);
     if (ran.status !== 0) return undefined;
     const [policy = "", name = ""] = ran.stdout.trim().split("|");
     return policy ? { policy, name: name.replace(/^\//, "") } : undefined;
@@ -526,14 +562,14 @@ export class RestartSupervisor {
         if (event.action === "kill" || event.action === "stop") this.asked.set(event.id, event.at || Date.now());
         else if (event.action === "start") this.startedAt.set(event.id, Date.now());
         else if (event.action === "destroy") for (const map of [this.restarts, this.startedAt, this.asked]) map.delete(event.id);
-        else if (event.action === "die") this.died(event.id, event.exitCode ?? 0, event.at || Date.now());
+        else if (event.action === "die") await this.died(event.id, event.exitCode ?? 0, event.at || Date.now());
       }
     }
   }
 
-  private died(id: string, code: number, at: number): void {
-    const labelled = this.policy(id);
-    if (!labelled) return;
+  private async died(id: string, code: number, at: number): Promise<void> {
+    const labelled = await this.policy(id);
+    if (!labelled || this.closed) return;
     // Ten seconds up is a start that worked: the count begins again, as Docker's does.
     if (Date.now() - (this.startedAt.get(id) ?? 0) > 10_000) this.restarts.set(id, 0);
     const askedAt = this.asked.get(id) ?? 0;
@@ -541,30 +577,44 @@ export class RestartSupervisor {
     if (!decision.restart) return void this.log.push({ at: Date.now(), container: labelled.name, did: "left", why: decision.why });
     const timer = setTimeout(() => {
       this.timers.delete(timer);
-      if (this.closed) return;
-      if (!this.allowed()) return void this.log.push({ at: Date.now(), container: labelled.name, did: "left", why: "the workspace is not open (sealed, preparing or closing)" });
-      this.restarts.set(id, (this.restarts.get(id) ?? 0) + 1);
-      const started = spawnSync("docker", ["start", id], { stdio: "ignore" });
-      this.log.push({ at: Date.now(), container: labelled.name, did: started.status === 0 ? "restarted" : "left", why: started.status === 0 ? decision.why : "it is gone" });
+      void (async () => {
+        if (this.closed) return;
+        const refused = await this.refusal();
+        if (this.closed) return;
+        if (refused) return void this.log.push({ at: Date.now(), container: labelled.name, did: "left", why: refused });
+        this.restarts.set(id, (this.restarts.get(id) ?? 0) + 1);
+        const started = await this.run(["start", id]);
+        this.log.push({ at: Date.now(), container: labelled.name, did: started.status === 0 ? "restarted" : "left", why: started.status === 0 ? decision.why : "it is gone" });
+      })();
     }, decision.afterMs);
     this.timers.add(timer);
   }
 
   /**
    * At the daemon's start: a service that should be running and is not (it died while no daemon was there to apply
-   * its policy) is started, by its policy. Returns the containers started.
+   * its policy) is started, by its policy. Returns the containers started. Nothing is started unless `allowed()` says
+   * true: on a disk that came from elsewhere, a carried container is never started in a boot whose guard this daemon
+   * has not verified (decision copy-always-preparing); what was left, and why, is in the log.
    */
-  reconcile(): string[] {
-    if (!this.allowed()) return [];
-    const listed = spawnSync("docker", ["ps", "-a", "--filter", `label=com.docker.compose.project=${this.project}`, "--filter", "status=exited", "--format", `{{.ID}}|{{.Names}}|{{.Label "${RESTART_LABEL}"}}|{{.Status}}`], { encoding: "utf8" });
-    const started: string[] = [];
+  async reconcile(): Promise<string[]> {
+    const listed = await this.run(["ps", "-a", "--filter", `label=com.docker.compose.project=${this.project}`, "--filter", "status=exited", "--format", `{{.ID}}|{{.Names}}|{{.Label "${RESTART_LABEL}"}}|{{.Status}}`]);
+    const due: Array<{ id: string; name: string }> = [];
     for (const line of (listed.stdout ?? "").split("\n").filter(Boolean)) {
       const [id = "", name = "", policy = "", status = ""] = line.split("|");
       const code = Number(/Exited \((\d+)\)/.exec(status)?.[1] ?? 0);
       // Nobody saw why it stopped. `always` runs; `on-failure` runs if it failed (a container stopped on purpose exits 0 or by signal, 137/143, which a service's own crash does not usually produce).
-      const should = policy === "always" || (/^on-failure/.test(policy) && code !== 0 && code !== 137 && code !== 143);
-      if (!should) continue;
-      if (spawnSync("docker", ["start", id], { stdio: "ignore" }).status === 0) {
+      if (policy === "always" || (/^on-failure/.test(policy) && code !== 0 && code !== 137 && code !== 143)) due.push({ id, name });
+    }
+    if (due.length === 0) return [];
+    const refused = await this.refusal();
+    if (refused) {
+      for (const { name } of due) this.log.push({ at: Date.now(), container: name, did: "left", why: refused });
+      return [];
+    }
+    const started: string[] = [];
+    for (const { id, name } of due) {
+      if (this.closed) break;
+      if ((await this.run(["start", id])).status === 0) {
         started.push(name);
         this.log.push({ at: Date.now(), container: name, did: "restarted", why: "it was down when the daemon started, and its policy says it runs" });
       }
