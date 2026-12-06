@@ -69,15 +69,18 @@ export interface StoryA {
   turn: (name: string, prompt: string, minutes: number, during?: () => Promise<void>) => Promise<TurnResult>;
   /** The checks every door A story ends with: nothing on this machine changed; the agent stayed at home unless the story sent it out. */
   standardChecks: (options?: { mayStartSandboxes?: boolean }) => Promise<void>;
-  finish: (loop: string, outcome: Record<string, unknown>, crashed?: string) => Promise<never>;
+  /** `extra`: fields a harness adds to the report or states itself (a run with a thread through the other door counts its threads). */
+  finish: (loop: string, outcome: Record<string, unknown>, crashed?: string, extra?: Record<string, unknown>) => Promise<never>;
 }
 
-export async function openStoryA(id: string): Promise<StoryA | undefined> {
+/** `suite`: the report's name when it is not `<id>-door-a` (a harness that is not one of the nine stories). */
+export async function openStoryA(id: string, options: { suite?: string } = {}): Promise<StoryA | undefined> {
+  const suite = options.suite ?? `${id}-door-a`;
   const label = option("--label", id);
   const model = option("--model", "claude-sonnet-5-5");
   const filming = !flag("--no-film");
   let state = loadState(label);
-  const run = newRun(`${id}-door-a`);
+  const run = newRun(suite);
   run.model = model;
   const runId = `${id}-door-a-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
   const facts = state.fixture === "ship" ? (JSON.parse(readFileSync((await import("../fixtures/raildev-ship.ts")).FACTS, "utf8")) as Fixture) : fixture();
@@ -253,7 +256,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
       const liveNow = await live();
       if (!options.mayStartSandboxes) run.check("door A: the agent worked at home: it started no other sandbox and no local stack", started.length === 0 && liveNow <= liveBefore, started.length ? started.map(step => `${step.tool} ${inputText(step).slice(0, 120)}`).join(" | ") : `no railway_up, no railway_fork; sandboxes live in the environment: ${liveBefore} before, ${liveNow} after (other owners' runs come and go)`);
     },
-    finish: async (loop, outcome, crashed) => {
+    finish: async (loop, outcome, crashed, extra = {}) => {
       let filmFile = "";
       if (page && filming) {
         try {
@@ -268,7 +271,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
             // The ledger's film check reads the film's hash and size from this record (films are not in git).
             const bytes = readFileSync(join(REPO, filmFile));
             const list: { films: Array<{ file: string; report: string; run: string; sha256?: string; size?: number }> } = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : { films: [] };
-            list.films = [...list.films.filter(film => film.file !== filmFile), { file: filmFile, report: `test/reports/${id}-door-a.json`, run: runId, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }];
+            list.films = [...list.films.filter(film => film.file !== filmFile), { file: filmFile, report: `test/reports/${suite}.json`, run: runId, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }];
             writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`);
           }
         } catch (error) {
@@ -328,6 +331,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
           turns: beats.length,
           ...counts,
           outcome,
+          ...extra,
           beats,
           ...(filmFile ? { film: { file: filmFile, of: "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread" } } : {}),
         },
