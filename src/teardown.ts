@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeWorkloadContainers } from "./docker.ts";
@@ -13,7 +13,13 @@ import { snapshot } from "./workspace.ts";
 //   1. the work in progress is committed to refs/rlocal/wip/<branch> (10 s), so the capture holds it as a commit;
 //   2. the workload containers are force-removed without waiting (10 s), so a disk booted from the capture has none
 //      to start ahead of the guard;
-//   3. `sync` (5 s).
+//   3. `sync` (5 s);
+//   4. the save's manifest (what is left of the budget, 15 s at most): the shell a save runs last (the client's
+//      `teardownWholeShell`, src/sandbox.ts; the daemon writes it beside the record when it installs this file), so
+//      a resume can tell a capture that was prepared from a crash image. The manifest of an earlier save is removed
+//      FIRST, before step 1: if the prepare is cut anywhere, or step 4 has no time left or is cut, the capture holds
+//      no manifest and its resume reads it as a crash image (checked and reinstalled: slower, and it says so). The
+//      work is not at stake in step 4: steps 1 and 3 have already put it on the disk.
 //
 // It never asks the daemon and never takes the lock: the daemon may be the thing that is hung. It uses an index of
 // its own, so a snapshot the daemon is taking at the same moment is not in its way.
@@ -28,8 +34,19 @@ export const PRE_TEARDOWN_FILE = "/etc/sandbox/pre-teardown";
 /** Each step's limit, and the whole prepare's: inside the platform's 30 s with room for this process to start. */
 export const TEARDOWN_LIMITS_MS = { snapshot: 10_000, containers: 10_000, sync: 5_000 };
 
+/** The whole prepare, from its start: step 4 gets what is left of this, and is not begun with less than two seconds. */
+export const TEARDOWN_BUDGET_MS = 26_000;
+const WHOLE_MOST_MS = 15_000;
+const WHOLE_LEAST_MS = 2_000;
+
+/** The shell step 4 runs, written by the daemon: `<workspace's parent>/.rlocal/teardown-whole.sh`. */
+export const teardownWholeFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "teardown-whole.sh");
+
+/** The manifest a save writes last (src/sandbox.ts `WHOLE_FILE`), and the mark beside it: `<workspace's parent>/.rlocal/template-whole`. */
+export const savedManifestFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "template-whole");
+
 export interface TeardownStep {
-  step: "snapshot" | "containers" | "sync";
+  step: "snapshot" | "containers" | "sync" | "whole";
   ok: boolean;
   ms: number;
   detail: string;
@@ -61,8 +78,15 @@ export function readTeardown(root: string): TeardownRecord | undefined {
   }
 }
 
-/** Runs the three steps on the workspace at `root`. Never throws; returns what it recorded. */
-export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number } = TEARDOWN_LIMITS_MS): TeardownRecord {
+/** Runs the steps on the workspace at `root`. Never throws; returns what it recorded. */
+export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS): TeardownRecord {
+  const startedMs = Date.now();
+  // Whatever an earlier save vouched for is no longer what this disk is: a capture cut short must not carry it.
+  for (const stale of [savedManifestFile(root), `${savedManifestFile(root)}.tmp`]) {
+    try {
+      rmSync(stale, { force: true });
+    } catch {}
+  }
   const stateDir = join(root, ".railway", "local", "workspace");
   const record: TeardownRecord = { kind: "rlocal.teardown", startedAt: new Date().toISOString(), ...(process.env.RAILWAY_SANDBOX_ID ? { sandboxId: process.env.RAILWAY_SANDBOX_ID } : {}), steps: [] };
   const write = (durable = false) => {
@@ -121,6 +145,33 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
     record.steps[record.steps.length - 1] = { step: "sync", ok: false, ms: Date.now() - began, detail: synced.error ? `not finished in ${Math.round(limits.sync / 1000)} s` : `sync exited ${synced.status}` };
     write(true);
   }
+  // Step 4, when the daemon left its shell: the save's manifest, last, so the capture is one a resume can vouch for.
+  const shell = teardownWholeFile(root);
+  if (existsSync(shell)) {
+    const left = Math.min(WHOLE_MOST_MS, (limits.budget ?? TEARDOWN_BUDGET_MS) - (Date.now() - startedMs));
+    const unread = "the capture holds no manifest: its resume reads it as a crash image (checked and reinstalled, slower)";
+    if (left < WHOLE_LEAST_MS) {
+      record.steps.push({ step: "whole", ok: false, ms: 0, detail: `not begun: ${Math.max(0, Math.round(left / 100) / 10)} s were left of the prepare's time; ${unread}` });
+      write(true);
+    } else {
+      // On disk before it runs: a prepare cut inside this step has said so.
+      const wholeBegan = Date.now();
+      record.steps.push({ step: "whole", ok: false, ms: 0, detail: `begun and not finished; ${unread}` });
+      write(true);
+      const ran = spawnSync("sh", [shell], { encoding: "utf8", timeout: left, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
+      const said = `${ran.stdout ?? ""}`.trim().split("\n").filter(Boolean).join(", ").slice(0, 200);
+      const ok = ran.status === 0 && existsSync(savedManifestFile(root));
+      record.steps[record.steps.length - 1] = {
+        step: "whole",
+        ok,
+        ms: Date.now() - wholeBegan,
+        detail: ok ? `the save's manifest is written (${said})` : `${ran.error ? `not finished in ${Math.round(left / 100) / 10} s` : ran.status === 47 ? `the disk was still being written (${said})` : `exit ${ran.status} (${(said || `${ran.stderr ?? ""}`.trim().split("\n").pop() || "").slice(0, 200)})`}; ${unread}`,
+      };
+      // A manifest that is there after a step that did not end well is not one to trust.
+      if (!ok) rmSync(savedManifestFile(root), { force: true });
+      write(true);
+    }
+  }
   return record;
 }
 
@@ -140,8 +191,21 @@ export function preTeardownScript(root: string): string {
 const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** Writes the platform's pre-teardown file for the workspace at `root`. Returns false (and changes nothing) where it cannot. */
-export function installTeardownPrepare(root: string, file = PRE_TEARDOWN_FILE): boolean {
+export function installTeardownPrepare(root: string, file = PRE_TEARDOWN_FILE, whole?: string): boolean {
   try {
+    // Step 4's shell, when the caller has one (the daemon in a sandbox): beside the record, rewritten when it changed.
+    if (whole !== undefined) {
+      const shell = teardownWholeFile(root);
+      let same = false;
+      try {
+        same = readFileSync(shell, "utf8") === whole;
+      } catch {}
+      if (!same) {
+        mkdirSync(dirname(shell), { recursive: true });
+        writeFileSync(`${shell}.tmp-${process.pid}`, whole, { mode: 0o700 });
+        renameSync(`${shell}.tmp-${process.pid}`, shell);
+      }
+    }
     const script = preTeardownScript(root);
     try {
       if (readFileSync(file, "utf8") === script) return true;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { READ_LIMIT, Workspace, applyEdit, hashOf, insidePath, readFiles, workspaceDigest, workspaceFiles } from "../src/workspace.ts";
 import { scratchDir } from "./temp.ts";
@@ -1515,6 +1515,58 @@ test("the teardown prepare never refuses and never hangs: a step that fails or p
   assert.ok(second.finishedAt);
   // A place the file cannot be written (not root, on a laptop): install says so and nothing breaks.
   assert.equal(installTeardownPrepare(root, "/proc/nowhere/pre-teardown"), false);
+});
+
+test("the teardown prepare's last step writes the save's manifest; an earlier save's manifest is removed first, and a step that is cut or has no time left leaves none (the resume reads a crash image)", async () => {
+  const { teardownPrepare, installTeardownPrepare, teardownWholeFile, savedManifestFile, readTeardown } = await import("../src/teardown.ts");
+  const { WHOLE_FILE, teardownWholeShell } = await import("../src/sandbox.ts");
+  // The same file the client's save and check read.
+  assert.equal(savedManifestFile("/work/app"), WHOLE_FILE);
+  assert.ok(teardownWholeShell("app", "sbx-1", ["/data/db"]).includes("save sbx-1 capture"));
+  const { root } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+  const manifest = savedManifestFile(root);
+  const limits = { snapshot: 5000, containers: 5000, sync: 5000 };
+  const stale = () => {
+    mkdirSync(dirname(manifest), { recursive: true });
+    writeFileSync(manifest, "save old automatic\n");
+  };
+  // No shell beside the record (not a sandbox's daemon): three steps, as before; the earlier manifest is still removed.
+  stale();
+  assert.deepEqual(teardownPrepare(root, limits).steps.map(step => step.step), ["snapshot", "containers", "sync"]);
+  assert.equal(existsSync(manifest), false);
+  // The daemon's shell, installed with the platform's file: run last, and its manifest is the capture's.
+  const file = join(root, "..", "etc", "pre-teardown");
+  assert.equal(installTeardownPrepare(root, file, `echo "save sbx-1 capture" > '${manifest}'; echo waited_s=1; echo whole_ms=3\n`), true);
+  assert.ok(existsSync(teardownWholeFile(root)));
+  stale();
+  const whole = teardownPrepare(root, limits);
+  assert.deepEqual(whole.steps.map(step => `${step.step}:${step.ok}`).slice(2), ["sync:true", "whole:true"]);
+  assert.match(whole.steps[3]!.detail, /the save's manifest is written \(waited_s=1, whole_ms=3\)/);
+  assert.equal(readFileSync(manifest, "utf8"), "save sbx-1 capture\n");
+  // Cut inside the step (the disk never still, a find that crawls): no manifest, new or old, and the record says what a resume will read.
+  installTeardownPrepare(root, file, `sleep 30; echo late > '${manifest}'\n`);
+  stale();
+  const began = Date.now();
+  const cut = teardownPrepare(root, { ...limits, budget: 2600 + 0 });
+  assert.ok(Date.now() - began < 8000);
+  assert.equal(cut.steps[3]!.ok, false);
+  assert.match(cut.steps[3]!.detail, /^(not finished in [\d.]+ s|not begun: [\d.]+ s were left of the prepare's time); the capture holds no manifest: its resume reads it as a crash image/);
+  assert.equal(existsSync(manifest), false);
+  assert.deepEqual(readTeardown(root)?.steps.map(step => step.step), ["snapshot", "containers", "sync", "whole"]);
+  // No time left at all: not begun, said the same way.
+  stale();
+  const none = teardownPrepare(root, { ...limits, budget: 1 });
+  assert.match(none.steps[3]!.detail, /^not begun: 0 s were left/);
+  assert.equal(existsSync(manifest), false);
+  // The disk still being written (the shell's exit 47): no manifest, and the reason.
+  installTeardownPrepare(root, file, `echo "whole=moving /work/app/x"; exit 47\n`);
+  assert.match(teardownPrepare(root, limits).steps[3]!.detail, /the disk was still being written \(whole=moving \/work\/app\/x\)/);
+  // The daemon gives the shell of this sandbox, its project and its stores.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes("teardownWholeShell(slug, process.env.RAILWAY_SANDBOX_ID, [...mounts, DOCKER_VOLUMES])"));
 });
 
 test("seal (local Docker): every workload container of the project is stopped and removed, whatever plan the daemon was started with: the services are asked of Docker, and one the Compose file does not hold is removed too; the router stays", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {

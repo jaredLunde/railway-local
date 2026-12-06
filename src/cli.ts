@@ -28,7 +28,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, teardownWholeShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -1028,7 +1028,12 @@ async function serve(flags: Flags): Promise<void> {
   core.start();
   // In a sandbox, the platform runs /etc/sandbox/pre-teardown before it captures a disk it is about to delete: the
   // daemon is what has work to lose, so the daemon puts the file there (src/teardown.ts). A copy of the disk carries it.
-  if (serverMode() && process.env.RAILWAY_SANDBOX_ID) installTeardownPrepare(first.evaluated.root);
+  // Its last step writes the manifest a save writes (the client's shell, src/sandbox.ts), of this sandbox, its workspace
+  // and its stores (the mounted volumes and Docker's own): by then the prepare has removed every workload container.
+  if (serverMode() && process.env.RAILWAY_SANDBOX_ID) {
+    const mounts = [...new Set(first.plan.services.flatMap(service => service.volumes.flatMap(volume => (volume.hostPath ? [volume.hostPath] : []))))];
+    installTeardownPrepare(first.evaluated.root, undefined, `${teardownWholeShell(slug, process.env.RAILWAY_SANDBOX_ID, [...mounts, DOCKER_VOLUMES])}\n`);
+  }
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
   if (serverMode()) {
