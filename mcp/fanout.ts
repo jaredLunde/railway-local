@@ -29,6 +29,15 @@ export interface GuardTruth {
  * of the project mounts and which directories under /data are mounted volumes.
  * Its output ends with a marker so it can share an exec with another command.
  */
+/**
+ * The fields of a container listing this server reads, and no others. `{{json .}}` asks Docker for the whole row,
+ * and the row's Size makes the engine measure every container's writable layer: one listing took 10 s in a busy guest
+ * (found by the daemon owner, ac37dbb). The same five fields as src/docker.ts `PS_FORMAT`, written here: not a crossing.
+ */
+export const PS_ROW = '{"ID":{{json .ID}},"Names":{{json .Names}},"State":{{json .State}},"Status":{{json .Status}},"Labels":{{json .Labels}}}';
+/** One listing of every container, a row per line in `PS_ROW`. */
+export const PS_COMMAND = `docker ps -a --format '${PS_ROW}' 2>/dev/null`;
+
 export const MOUNTED_COMMAND = `ids=$(docker ps -q 2>/dev/null); [ -n "$ids" ] && docker inspect --format '__ct|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{range .Mounts}}{{.Type}}>{{.Source}}>{{.Destination}};{{end}}' $ids 2>/dev/null; for d in /data/*; do mountpoint -q "$d" 2>/dev/null && echo "__mp|$d"; done; echo "__guard|$(grep -c 'railway\.internal' /etc/resolv.conf 2>/dev/null)|$(nft list table inet rlocal_guard 2>/dev/null | grep -c reject)|$(nft list table inet rlocal_guard 2>/dev/null | grep -o 'attached: [^"]*' | cut -c11- | sort -u | tr '\\n' ',')"; echo __mounted_done`;
 
 /** Reads MOUNTED_COMMAND's output. Undefined when the command did not run to its end (the sandbox was not asked). */
@@ -438,10 +447,10 @@ export function runScript(input: RunScript): string {
   const measure = input.measure ? `; if [ "$rc" = 0 ]; then m=${find(input.measure.service)}; echo; echo __measure_begin; if [ -n "$m" ]; then docker exec "$m" sh -c ${sq(input.measure.command)} 2>&1; echo "__mexit:$?"; else echo "__mexit:125"; fi; fi` : "";
   const before = input.measure && input.before ? `m=${find(input.measure.service)}; echo __pre_begin; if [ -n "$m" ]; then docker exec "$m" sh -c ${sq(input.measure.command)} 2>&1; prc=$?; else prc=125; fi; echo; echo "__pexit:$prc"; if [ "$prc" != 0 ]; then exit 0; fi` : "";
   return [
-    ...(input.look ? [`docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done`] : []),
+    ...(input.look ? [`${PS_COMMAND}; echo __ps_done`] : []),
     MOUNTED_COMMAND,
     `c=${find(input.service)}`,
-    `if [ -z "$c" ]; then echo __norun; docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done; exit 0; fi`,
+    `if [ -z "$c" ]; then echo __norun; ${PS_COMMAND}; echo __ps_done; exit 0; fi`,
     `echo "__ct_name|$(docker inspect --format '{{.Name}}' "$c" | sed 's#^/##')"`,
     ...(guard ? [guard] : []),
     ...(before ? [before] : []),

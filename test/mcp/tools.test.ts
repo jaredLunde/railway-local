@@ -2406,3 +2406,32 @@ test("fork-job-borrows-the-servers-stream, the server's half: the relay's own co
   assert.match(source, /stopLending\(sandboxId, relays\.get\(sandboxId\)\?\.lending\);\n  relays\.get\(sandboxId\)\?\.serving\.stop\(\);/);
   assert.match(source, /process\.once\("exit", \(\) => \{\n  for \(const \[sandboxId, relay\] of relays\) stopLending\(sandboxId, relay\.lending\);/);
 });
+
+test("a container listing asks Docker only for the five fields that are read: never the whole row, whose Size makes the engine measure every container's writable layer", async () => {
+  const { PS_COMMAND, PS_ROW, runScript } = (await import("../../mcp/fanout.ts")) as unknown as { PS_COMMAND: string; PS_ROW: string; runScript?: unknown };
+  const { LOOK_COMMAND, parsePs } = await import("../../mcp/remote.ts");
+  const { PS_FORMAT } = await import("../../src/docker.ts");
+  void runScript;
+  assert.equal(PS_ROW, PS_FORMAT, "the same five fields as the daemon's own listing (ac37dbb)");
+  assert.deepEqual([...PS_ROW.matchAll(/\{\{json \.(\w+)\}\}/g)].map(match => match[1]), ["ID", "Names", "State", "Status", "Labels"]);
+  assert.equal(PS_COMMAND, `docker ps -a --format '${PS_ROW}' 2>/dev/null`);
+  assert.ok(LOOK_COMMAND.startsWith(`${PS_COMMAND}; echo __ps_done; `));
+  // No listing in mcp/ asks for the whole row or for Size.
+  for (const file of ["fanout.ts", "remote.ts", "server.ts", "workspace.ts", "open.ts"]) {
+    const source = readFileSync(new URL(`../../mcp/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source.replace(/^\s*(\/\/|\*|\/\*).*$/gm, ""), /\{\{json \.\}\}|docker ps[^\n]*--size|\{\{\.Size\}\}/, file);
+  }
+  assert.equal(readFileSync(new URL("../../mcp/fanout.ts", import.meta.url), "utf8").match(/\$\{PS_COMMAND\}; echo __ps_done/g)?.length, 2, "both listings of a run's script");
+  // What Docker prints in that format is all the parser needs: service, state, health, exit code, root; another project's rows are left out.
+  const row = (id: string, names: string, state: string, status: string, labels: string) => JSON.stringify({ ID: id, Names: names, State: state, Status: status, Labels: labels });
+  const listing = [
+    row("a1", "launchpad-api-1", "running", "Up 2 minutes (healthy)", "com.docker.compose.project=launchpad,com.docker.compose.service=api,dev.railway.local.root=/work/launchpad"),
+    row("b2", "launchpad-db-1", "exited", "Exited (137) 3 seconds ago", "com.docker.compose.project=launchpad,com.docker.compose.service=db"),
+    row("c3", "other-db-1", "running", "Up 1 hour", "com.docker.compose.project=other,com.docker.compose.service=db"),
+    "not a row",
+  ].join("\n");
+  assert.deepEqual(parsePs(listing, "launchpad"), [
+    { id: "a1", service: "api", name: "launchpad-api-1", state: "running", health: "healthy", exitCode: 0, root: "/work/launchpad" },
+    { id: "b2", service: "db", name: "launchpad-db-1", state: "exited", health: "", exitCode: 137, root: "" },
+  ]);
+});

@@ -26,7 +26,7 @@ import type { LocalPlan, Slice } from "../src/plan.ts";
 import { heldToken, listCaptures, listTemplates, liveSandboxes, mintToken, panelUrl } from "../src/raildev.ts";
 import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, treeDifference, useTarget } from "../src/sandbox.ts";
 import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
-import { MOUNTED_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
+import { MOUNTED_COMMAND, PS_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
 import { StateDir } from "../src/state.ts";
 import { FEED_PATH, FULL_FEED_FILE } from "../src/state-feed.ts";
@@ -394,7 +394,8 @@ export class Unreachable extends Error {
 
 const lastLine = (output: string): string => maskUrlPasswords(output.trim().split("\n").filter(line => line.trim()).slice(-2).join(" | ")).slice(0, 300);
 
-function parsePs(stdout: string, project: string): Container[] {
+/** The containers of one project in a listing made with `PS_COMMAND` (a row per line; only ID, Names, State, Status and Labels are read). Pure. */
+export function parsePs(stdout: string, project: string): Container[] {
   const rows: Container[] = [];
   for (const line of stdout.split("\n")) {
     if (!line.trim().startsWith("{")) continue;
@@ -418,7 +419,7 @@ function parsePs(stdout: string, project: string): Container[] {
  * (the view refreshing itself) gets it at once while a new one is fetched.
  */
 /** One exec that answers both questions a result needs: what runs there, and what it has mounted (with the network guard). */
-export const LOOK_COMMAND = `docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done; ${MOUNTED_COMMAND}`;
+export const LOOK_COMMAND = `${PS_COMMAND}; echo __ps_done; ${MOUNTED_COMMAND}`;
 
 /** Takes what any exec's output says about the containers and mounts of a sandbox (the look may have shared the exec with another command). */
 export function noteLook(site: Site, box: Box, output: string): { rows?: Container[]; mounted?: Mounted } {
