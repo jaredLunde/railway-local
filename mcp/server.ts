@@ -58,7 +58,7 @@ import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, lookAt, lookedSaid, mayLook, productionOf, ship, userGh } from "./ship.ts";
 import type { Address, Looked } from "./ship.ts";
-import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
+import { describePages, pagesFor, requestPages, seenSaid } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
@@ -2639,24 +2639,26 @@ export function namedCheckResult(given: { lead: string; body: string; pages: { t
  * fresh run. A command in the same request would make it a run every time, so none is sent. `summary` is undefined
  * when the daemon gave no verdict (the build failed).
  */
-export async function daemonCheck(channel: Channel, again = false): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string }> {
+export async function daemonCheck(channel: Channel, again = false): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string; seen?: RunReply["seen"] }> {
   const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), timeoutSec: 600 }, { timeoutMs: 630_000 })) as RunReply;
   const summary = reply.check;
   const said = summary ? checkRanSaid(summary, reply.where?.applied, again) : "";
   const said_ = summary ? [whereLine(reply.where), checkVerdict(summary), said].join("\n") : describeRun(reply);
   const notRun = Boolean(reply.buildFailed || reply.unknown || !summary);
   const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }) };
-  return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said };
+  return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said, ...(reply.seen ? { seen: reply.seen } : {}) };
 }
 
 async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResult> {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   const channel = channelFor(input);
   let lead = "";
-  let routerSaw = "";
+  // What the sandbox's router counted: as the daemon gave it before the check, replaced by what it gives WITH the check
+  // (that one is read after a pass is recorded, so a route that failed before this very pass is already marked as history).
+  let routerSaw = seenSaid(undefined);
   if (channel) {
-    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof describeSeen>[0] };
-    routerSaw = describeSeen(waited.seen);
+    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof seenSaid>[0] };
+    routerSaw = seenSaid(waited.seen);
     if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
     lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}.`;
     // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
@@ -2691,6 +2693,7 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   if (remote_ && channel?.sandboxId) {
     const ran = await daemonCheck(channel, input.fresh === true);
     if (!ran.summary) return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], isError: true };
+    if (ran.seen) routerSaw = seenSaid(ran.seen);
     byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[], said: ran.said };
   }
   const answer = remote_ ? (byDaemon ? await sandboxCheck(checkInput as SliceInput, toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS), byDaemon) : await toolCheck(checkInput as SliceInput)) : await serial(() => toolCheck(checkInput as SliceInput));
@@ -2707,9 +2710,10 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   // The pages a person would open: each public service's root and the paths the caller named (mcp/pages.ts).
   const previews = remote_ && !answer.isError ? ((answer.structuredContent as { sandbox?: { previews?: Array<{ name: string; url: string }> } } | undefined)?.sandbox?.previews ?? []) : [];
   const pages = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages))) : { text: "", failed: false };
-  if (answer.content[0] && (lead || note || pages.text || routerSaw)) {
-    // A page that fails leads: it is the thing most likely to be missed under a passing check.
-    const body = [pages.failed ? pages.text : "", routerSaw, lead, answer.content[0].text, pages.failed ? "" : pages.text, note].filter(Boolean).join("\n");
+  if (answer.content[0] && (lead || note || pages.text || routerSaw.now || routerSaw.before)) {
+    // A page that fails leads: it is the thing most likely to be missed under a passing check. What the router counted
+    // before the last passing check is history: after the verdict, never before it.
+    const body = [pages.failed ? pages.text : "", routerSaw.now, lead, answer.content[0].text, pages.failed ? "" : pages.text, routerSaw.before, note].filter(Boolean).join("\n");
     answer.content[0].text = body;
     if (answer.structuredContent) answer.structuredContent.summary = body;
   }

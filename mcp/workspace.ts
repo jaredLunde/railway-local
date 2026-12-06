@@ -15,6 +15,7 @@
 //   POST /run     { command, in, edit?, check?, once?, rerun?, timeoutSec?, needs? } -> RunReply
 // Every reply carries `where`: the sandbox, the branch, and the generation the reply reflects.
 import { createHash } from "node:crypto";
+import { seenSaid } from "./pages.ts";
 
 // ---- the contract ----------------------------------------------------------------------------------------------
 
@@ -182,7 +183,7 @@ export interface RunReply {
   buildFailed?: { generation: number; service: string; lines: string[] };
   check?: CheckSummary;
   /** What the sandbox's router answered on the generation that is live, when the daemon counts it (mcp/pages.ts `Seen`). */
-  seen?: { generation: number; errors: Array<{ service?: string; method?: string; path: string; status: number; count: number }> };
+  seen?: { generation: number; errors: Array<{ service?: string; method?: string; path: string; status: number; count: number; lastAt?: string; beforeLastPass?: boolean }> };
 }
 
 // ---- what the server remembers per workspace ---------------------------------------------------------------------
@@ -684,12 +685,14 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   lines.push(tail(reply.output) || "(no output)");
   if (reply.edit?.ok && reply.edit.after?.length) lines.push(describeAfter(reply.edit.after));
   // Counted by the sandbox's router, when its daemon reports it: a 5xx on the live generation is said with the result.
-  const failing = (reply.seen?.errors ?? []).filter(entry => entry.status >= 500);
+  // A route last seen failing before the last passing check is history: said last, never as a failure.
+  const failing = (reply.seen?.errors ?? []).filter(entry => entry.status >= 500 && !entry.beforeLastPass);
   if (reply.seen && failing.length) lines.push(`REQUESTS FAILED on generation ${reply.seen.generation}, by the sandbox's own router's count: ${failing.slice(0, 8).map(entry => `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"})`).join("; ")}. Look before you report.`);
   if (reply.check) {
     lines.push(reply.check.failed ? `Check: ${reply.check.failed} of ${reply.check.passed + reply.check.failed} FAILED.` : `Check: all ${reply.check.passed} passed, on the same generation.`);
     for (const failure of reply.check.failures ?? []) lines.push(failureLine(failure));
   }
+  if (seenSaid(reply.seen).before) lines.push(seenSaid(reply.seen).before);
   return lines.join("\n");
 }
 

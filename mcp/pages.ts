@@ -73,12 +73,28 @@ export function describePages(results: PageResult[], options: { unjudged?: strin
 export interface Seen {
   /** The generation these were counted on. */
   generation: number;
-  errors: Array<{ service?: string; method?: string; path: string; status: number; count: number }>;
+  /** `lastAt`: when the route last answered so. `beforeLastPass`: that was before the sandbox's last passing check (the daemon's mark). */
+  errors: Array<{ service?: string; method?: string; path: string; status: number; count: number; lastAt?: string; beforeLastPass?: boolean }>;
 }
 
-/** The router's 5xx by route, in words; "" when the daemon reported none, or does not report. Pure. */
-export function describeSeen(seen: Seen | undefined): string {
+const seenRow = (entry: Seen["errors"][number], when = false): string =>
+  `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"}${when && entry.lastAt ? `, last at ${entry.lastAt.slice(11, 19)} UTC` : ""})`;
+
+/**
+ * The router's 5xx by route, in two parts. `now`: the routes that failed since the sandbox's last passing check (or
+ * with no such check): this leads a result. `before`: the routes the daemon marks as last seen BEFORE its last passing
+ * check: history, said after the verdict and never as a failure (found live: a check that passed after an outage
+ * led with the 503 the outage had drawn). Each is "" when it has no row. Pure.
+ */
+export function seenSaid(seen: Seen | undefined): { now: string; before: string } {
   const errors = (seen?.errors ?? []).filter(entry => entry.status >= 500);
-  if (!seen || errors.length === 0) return "";
-  return `REQUESTS FAILED on generation ${seen.generation}, by the sandbox's own router's count: ${errors.slice(0, 8).map(entry => `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"})`).join("; ")}${errors.length > 8 ? `; and ${errors.length - 8} more routes` : ""}. Something a person or a test opened is broken on the code that is live: look before you report.`;
+  const current = errors.filter(entry => !entry.beforeLastPass);
+  const old = errors.filter(entry => entry.beforeLastPass);
+  return {
+    now: seen && current.length ? `REQUESTS FAILED on generation ${seen.generation}, by the sandbox's own router's count: ${current.slice(0, 8).map(entry => seenRow(entry)).join("; ")}${current.length > 8 ? `; and ${current.length - 8} more routes` : ""}. Something a person or a test opened is broken on the code that is live: look before you report.` : "",
+    before: seen && old.length ? `History, not a failure now: before the last passing check the sandbox's router had counted, on generation ${seen.generation}: ${old.slice(0, 8).map(entry => seenRow(entry, true)).join("; ")}${old.length > 8 ? `; and ${old.length - 8} more routes` : ""}. The check that passed came after ${old.length === 1 && old[0]!.count === 1 ? "it" : "them"}.` : "",
+  };
 }
+
+/** The router's 5xx since the last passing check, in words; "" when there is none, or the daemon does not report. Pure. */
+export const describeSeen = (seen: Seen | undefined): string => seenSaid(seen).now;

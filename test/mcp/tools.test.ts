@@ -2614,3 +2614,33 @@ test("a status feeds the fork that follows it: the count is asked as the status 
   assert.match(source, /const askRoom = \(environment: string, project\?: string\): Promise<Room> =>\n  askOnce\(roomAsking, environment, \(\) =>/);
   assert.match(source, /\(seen && Date\.now\(\) - seen\.at < 60_000\)\) return;\n  void askRoom\(environment, project\);/);
 });
+
+test("a route the router last saw failing BEFORE the last passing check is history: after the verdict, never the lead of a passing check (found live: the pass after an outage led with the outage's 503)", async () => {
+  const { seenSaid, describeSeen } = await import("../../mcp/pages.ts");
+  const { describeRun } = await import("../../mcp/workspace.ts");
+  const old = { service: "api", method: "GET", path: "/health", status: 503, count: 1, lastAt: "2026-12-06T21:27:04.916Z", beforeLastPass: true };
+  const live = { service: "web", method: "GET", path: "/u/ada", status: 500, count: 3, lastAt: "2026-12-06T21:40:00.000Z" };
+  // Only history: nothing leads, and the history says when and that the pass came after.
+  const history = seenSaid({ generation: 1, errors: [old] });
+  assert.equal(history.now, "");
+  assert.equal(history.before, "History, not a failure now: before the last passing check the sandbox's router had counted, on generation 1: GET api /health answered 503 (1 time, last at 21:27:04 UTC). The check that passed came after it.");
+  assert.equal(describeSeen({ generation: 1, errors: [old] }), "");
+  // Both: the route failing since the pass leads as before; the old one is history.
+  const both = seenSaid({ generation: 1, errors: [live, old] });
+  assert.match(both.now, /^REQUESTS FAILED on generation 1, by the sandbox's own router's count: GET web \/u\/ada answered 500 \(3 times\)\. Something a person/);
+  assert.ok(!both.now.includes("/health"));
+  assert.match(both.before, /GET api \/health answered 503/);
+  // No mark from the daemon (an older one): as before, it leads.
+  assert.match(seenSaid({ generation: 1, errors: [{ ...old, beforeLastPass: undefined }] }).now, /REQUESTS FAILED[^\n]*\/health answered 503 \(1 time\)/);
+  assert.deepEqual(seenSaid(undefined), { now: "", before: "" });
+  assert.deepEqual(seenSaid({ generation: 1, errors: [{ path: "/x", status: 404, count: 2, beforeLastPass: true }] }), { now: "", before: "" });
+  // railway_run: the history line is last, after the check's verdict, and there is no REQUESTS FAILED for it.
+  const ran = describeRun({ where: { branch: "b", generation: 1, applied: 1 }, exitCode: 0, output: "ok", ranOn: 1, seen: { generation: 1, errors: [old] }, check: { passed: 12, failed: 0 } } as never);
+  assert.ok(!ran.includes("REQUESTS FAILED"));
+  assert.ok(ran.indexOf("Check: all 12 passed") > 0 && ran.indexOf("Check: all 12 passed") < ran.indexOf("History, not a failure now"));
+  // railway_check: the daemon's count read WITH the check replaces the one read before it; history goes after the verdict.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /if \(ran\.seen\) routerSaw = seenSaid\(ran\.seen\);/);
+  assert.match(source, /const body = \[pages\.failed \? pages\.text : "", routerSaw\.now, lead, answer\.content\[0\]\.text, pages\.failed \? "" : pages\.text, routerSaw\.before, note\]/);
+  assert.match(source, /text: said_, said, \.\.\.\(reply\.seen \? \{ seen: reply\.seen \} : \{\}\) \};/);
+});
