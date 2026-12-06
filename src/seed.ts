@@ -266,7 +266,7 @@ export function seedScript(input: { projectDir: string; sandboxId: string; branc
     // nothing more: none of its refs is this sandbox's (its branch, its snapshots, its seed mark), and one that
     // points at an object the copy does not hold makes git refuse every fetch. The bundle is whole (never thin), so
     // it needs nothing of what is here.
-    `  if [ -d .git ]; then rm -rf .git/refs .git/packed-refs .git/logs .git/shallow .git/index.lock && mkdir -p .git/refs/heads .git/refs/tags && git symbolic-ref HEAD ${quote(`refs/heads/${branch}`)}; else git init -q -b ${quote(branch)} .; fi || ${fail("the workspace's repository could not be prepared")}`,
+    `  if [ -d .git ]; then ${say(`seed-over $(( $(find .git/refs -type f 2>/dev/null | wc -l) + $(cat .git/packed-refs 2>/dev/null | grep -c '^[0-9a-f]') ))`)}; rm -rf .git/refs .git/packed-refs .git/logs .git/shallow .git/index.lock && mkdir -p .git/refs/heads .git/refs/tags && git symbolic-ref HEAD ${quote(`refs/heads/${branch}`)}; else git init -q -b ${quote(branch)} .; fi || ${fail("the workspace's repository could not be prepared")}`,
     `  git bundle verify -q ${bundle} >/dev/null 2>&1 || ${fail("git refused the seed bundle (bundle verify)")}`,
     `  seed_in() { git fetch -q --no-tags ${bundle} ${fetched} && git checkout -q -f -B ${quote(branch)} ${marker}.incoming; }`,
     // Objects that are present but not sound (a disk copied mid-write holds empty ones) fail the fetch or the

@@ -295,6 +295,7 @@ test("a template's disk, taken while the earlier sandbox wrote a snapshot (a ref
   assert.equal(ran.status, 0, ran.out);
   assert.match(ran.out, /SAY seed done /);
   assert.doesNotMatch(ran.out, /seed anew/, "the earlier repository's objects were sound: it is kept as a cache");
+  assert.match(ran.out, /SAY seed-over [4-9]\b/, "it says how many refs the repository it found had (the earlier sandbox's branch, host ref, snapshot and mark, at least)");
   assert.equal(g(projectDir, "rev-parse", "HEAD"), head);
   assert.equal(g(projectDir, "symbolic-ref", "--short", "HEAD"), "app-1f2e");
   assert.deepEqual(refsOf(projectDir), ["refs/heads/app-1f2e", "refs/remotes/host/main", seededRef(SANDBOX)].sort());
