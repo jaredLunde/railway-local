@@ -2844,3 +2844,253 @@ the `hold` tool and the idled-out message are not built. W17 and W22 are the tes
 these into facts, and the design says so.
 
 **2026-12-05 verdict on v10 (`docs/design/workspace.md` at commit `ad60a01`): passes; 0 open blocker, 0 open major, 9 open minor.**
+
+## Review of v11 (round 11)
+
+Reviewed: `docs/design/workspace.md` at commit `8737eb7` (v11; `cb0a13f` and `8737eb7`), the diff
+`ad60a01..8737eb7`, `docs/decisions.md` production-home-3, and the code by commit: this
+repository at HEAD `7c0d4d8` (`src/workspace-server.ts`, `src/workspace.ts`, `src/alive.ts`,
+`src/apply-client.ts`, `src/connection.ts`, `src/sandbox.ts`, `src/seed.ts`, `src/compose.ts`,
+`mcp/workspace.ts`, `test/`), and `~/Code/monorepo` at `96122e539c` (`sandboxWorkspace.ts`,
+`sandboxWorkspaceTransport.ts`, `sandboxWorkspaceConnector.ts`, their test file, the bench
+script, `controllers/sandboxes/lifecycle.ts`). The working trees of both repositories carry other
+agents' uncommitted changes; nothing here is cited from them except where it says so. Read, with
+two things run: `test/connection.test.ts` (9 of 9 pass), and `applyEdit` of `7c0d4d8` called
+twice with one operation in a scratch directory (major 1). No raildev, no sandbox, no `npm test`.
+
+**Verdict: does not pass. 0 blocker, 1 major, 11 minor.** r1 to r9 are all closed. The three
+built things exist and do what the text says. Section 16.0 is careful about its numbers and about
+what is not proven live. The major is one sentence of 16.0 that the code contradicts, in exactly
+the case the section sets out to close: an edit that was applied and whose reply was lost.
+
+### 1. The diff
+
+Changes of behaviour in it, all announced in the header: the production home and the rule
+(16.0, 7.1, 9.1 item 8, section 10's row); the session started on a call's own answer instead of
+before it (4.6, r7); `/ready { start: false }` (5.2); the tool tree by digest (16.2); the linger
+of a copy (4.6's table); what the daemon keeps of replies (7.1: 400 in all by request id, where
+the design said 1,024 per client). I found no change of behaviour that is not announced. One is
+announced as a minor and is a departure from the letter of a decision (s5).
+
+### 2. The round-10 minors
+
+- r1 **closed.** 4.2 says committed in `26f5844` and gives the two conditions; `relabel` at
+  `7c0d4d8` stops on a raise with no list, on a gap, and on a raise that rebuilds the service
+  (`src/workspace-server.ts` 760 to 775).
+- r2 **closed.** One statement now, the right one; the router's log joined to the build log is
+  named as the source; `stale` blind across a restart is said (`raised` is a field, line 788).
+  `observe` adds to `unheldWhilePending` only when the request was not held (line 814).
+- r3 **closed** as a stated build gap (`copy_headers X-Rlocal-Generation` only, `src/compose.ts`
+  397; the public site's header at 454).
+- r4 **closed.** `KEEP_MAX_MINUTES = 240`; nothing under `mcp/` names `/keep`.
+- r5 **closed.** The run is committed (`a4c7342`, `docs/speed/loop.md` 1000 to 1010) and the
+  three readings are given as three readings, not as a bound.
+- r6 **closed.** `lockSeen` in `workInHand`; `sealing` and `closing` named; the rest for one
+  linger from entry.
+- r7 **closed.** The text picks the second way and it is built (`sessionEnded`,
+  `restartSession`, `connectionTo` in `src/connection.ts`; the relay's line in
+  `src/apply-client.ts` 236). See s5 for what the decision file still says.
+- r8 **closed.** "Every hosted call that finds it ended."
+- r9 **closed.** The row is in 4.6's table.
+
+### 3. The questions pressed
+
+- **Does correctness ever rest on the held stream?** Between calls, no: I found nothing kept in
+  the Backboard process that a later call reads but the socket itself, and a miss opens one
+  (`heldStream`). Several replicas: each holds its own stream and its own connector in the
+  sandbox; nothing is shared; safe by reading, not run, as the text says. Within a call it rests
+  on the request id, and the id covers one tool call in one process. What lies outside the id is
+  where the text is wrong: major 1.
+- **A Backboard process dying mid-call; a whole-call retry; an edit applied and its reply
+  lost.** All three are a new call with a new id. With a hash the repeat is refused. Without one
+  it is applied again: major 1.
+- **A command that is not `once`.** Runs again, as the text says. Not said: the first may still
+  be running under a name the caller never received (s7).
+- **Does a hosted call keep a returning user's sandbox alive as 4.6 requires?** No, and the
+  text says no, in 16.0's last paragraph and in 16.2's row. Confirmed: Backboard's connector
+  posts to the daemon's socket itself and does not run rlocal's relay, so no `session: false` is
+  ever produced on that path, and `parseLine` keeps `id`, `status` and `reply` only. What the
+  text does not say is s3.
+- **Numbers.** Every new number carries how it is known. The hosted sums in section 8 are
+  labelled as sums of medians and not as measurements. Three things are off: s1, s2, s11.
+- **Built, and exists?** Yes for all three, by commit. One citation is to code that is in no
+  commit (s4).
+- **A stand-in described as the product?** Not in section 16. Two older places still read that
+  way (s10).
+- **`docs/decisions.md`.** production-home-3 is carried whole, with the two places the code
+  differs from it said (the key includes the user; the default transport is still `exec`).
+  production-home-2 items 2 to 4 are still held to. lifetime-and-labels item 3 is departed from
+  in its wording (s5).
+
+### 4. Claims marked `[code-11]`, `[unit-11]`, `[unit-H]`
+
+Thirty-two statements checked, counted by sentence. 30 confirmed, 2 wrong.
+
+| Claim | Result | Where |
+|---|---|---|
+| The server "keeps nothing between calls"; the hash is passed through | confirmed | `sandboxWorkspace.ts` header, `editOperations` (`withHash`) |
+| A stream is looked up by environment, sandbox and user; a miss opens one | confirmed | `heldStream` |
+| One reopening under the same id, then it gives up | confirmed | `heldTransport.request` (`attempt >= 1`) |
+| The connector passes the id as `x-request-id`, holds nothing, exits when stdin ends | confirmed | `sandboxWorkspaceConnector.ts` |
+| The daemon keeps each reply under its id and joins a second asking to the first | confirmed | `handle`, `answering`, `src/workspace-server.ts` 979 to 1005 |
+| 400 replies, oldest first; 404, 423, 503 not kept | confirmed | `KEPT_REPLIES`, `NOT_KEPT`, `prune` (the constant also has `ms: 3600000`, which nothing reads) |
+| Six tools on `http` behind `sandboxWorkspace`; the flag is the agent dashboard's | confirmed | `mcp/tools/index.ts` 574 to 586; `requireSandboxWorkspace` |
+| One query resolves the sandbox; nothing read from a checkout | confirmed | `resolveSandbox` |
+| One request per call but for `settleEdit`'s read; 110 s; 90 s | confirmed | `CALL_BUDGET_MS`, `MAX_RUN_WAIT_SEC` |
+| An ephemeral exec with stdin held; closes after 5 minutes idle | confirmed | `HeldStream`, `HELD_IDLE_MS` |
+| Each call resets the idle timer, not waited for | confirmed | `openWorkspace`; `extendSandboxLifetimeSoon` (`lifecycle.ts` 152) |
+| `DEFAULT_TRANSPORT` is `"exec"`; the argument's words | confirmed | `sandboxWorkspace.ts` |
+| The id is `randomUUID()` per request inside the call | confirmed | `openWorkspace`, `ask` |
+| The two timeout results, in those words | confirmed | `fileTimeout`; the `catch` in `registerSandboxRun` |
+| **"For an edit the hash decides ... nothing is written twice"** | **wrong** | major 1 |
+| The bench: three operations, quantiles, a row in the VM | confirmed | `bench-workspace-tools.ts` header, `quantile` (see s1) |
+| The six `[unit-H]` test titles quoted in 16.0 | confirmed, all six | `sandboxWorkspace.test.ts` 285, 759, 787, 808, 827, 845 |
+| The relay adds `session: false` beside the reply, in a sandbox, by the recorded pid | confirmed | `relay` (`counted`), `aliveRunning` |
+| The connection starts the session once, not again for 30 s, again after a failure, without holding the reply | confirmed, and its tests pass | `restartSession`; `test/connection.test.ts` 179, 237 |
+| `/ready { start: false }`: steps 1 to 8, no service, `open`, `skipped` | confirmed | `ready`, `src/workspace-server.ts` 627 to 633; test at `test/workspace.test.ts` 2114 |
+| Every copy's bring-up asks so | confirmed | `makeReady`, `src/sandbox.ts` 478 |
+| The tool tree by digest, three cases | confirmed | `stageSync`, `src/sandbox.ts` 606 to 646; `test/sandbox.test.ts` 144 |
+| A copy's seed record made its own; the idle timeout only when given | confirmed | `seedRecordScript`; `src/sandbox.ts` 961; `test/seed.test.ts` 328 |
+| `relabel`'s two conditions; `unheldWhilePending`; `raised` in memory; `copy_headers` | confirmed | section 2 above |
+| `lockSeen`; `KEEP_MAX_MINUTES`; no tool names `/keep` | confirmed | `workInHand`, `setKeep` |
+| Section 11's table of tests named for an invariant | confirmed for the unit tests | by number in the test titles at `d78c1e2` and `7c0d4d8`; "34 so named" is HEAD's count |
+| **"The story harness has a leg that reads the connection's count of starts (`test/harness/workspace.ts`) `[code-11]`"**, and W17 in section 11's third row | **wrong as cited** | in no commit: s4 |
+
+### Findings
+
+No blocker.
+
+**Major 1. 16.0, "What the id does not cover": the hash does not decide for an edit that
+carries none, and the hosted tools let an edit carry none.** The text: "A call whose Backboard
+process dies under it, or whose caller retries the whole call, is a new call with a new id ...
+For an edit the hash decides: an edit that was applied changed the file's hash, so the repeat,
+carrying the hash the caller read, is refused as stale and nothing is written twice." Reason 1
+says the same: "an edit is right or refused whichever process serves it".
+
+- (a) **The code.** `hash` is optional on `sandbox-edit` (`editSchema`, and the tool's own
+  `hash: z.string().optional()`, monorepo `96122e539c`), and `editOperations` sends none when
+  none was passed. The daemon checks staleness for a `replace` and a `rename` only when a hash
+  came with it: `if (operation.hash !== undefined) { const stale = seen(); ... }`
+  (`src/workspace.ts` 161 and 180 at `d78c1e2`, unchanged at `7c0d4d8`). That is 7.2's rule ("for
+  a file the caller never read, an exact-string replace must match exactly once") and it is
+  applied to every edit with no hash, read or not.
+- (b) **Run.** `applyEdit` of `7c0d4d8`, called twice with the one operation
+  `{ op: "replace", path: "f.ts", old: "import a", new: "import a\nimport b" }` on a file
+  holding `import a`: both calls answered `ok: true`, and the file is
+  `import a\nimport b\nimport b`. Any replacement whose new text contains its old text (a line
+  added beside an anchor, which is how agents add a line) and any `replaceAll` of that shape is
+  applied twice by a repeat. A repeat of the other shapes is refused (`no-match`, `missing`, or
+  `stale` for a write and a delete, which always check).
+- (c) **The prototype does not have this hole and the production home does.** In the stand-in the
+  server attaches the hash itself to every operation on a file it has read or edited (`Seen`,
+  `hashed` in `mcp/workspace.ts` 117 to 127 and 233 to 248). 16.2's row carries that over as "the
+  hashes of files read are sent by the caller, as the hosted tools do". In the hosted tools the
+  caller is the model, and passing the hash is its choice. So W8 ("a stale edit is refused, never
+  merged") and 6.4's "the tools never overwrite a native write unknowingly" hold in the
+  production home only for the edits whose caller chose to send a hash; 16.1's "W8 ... hold for
+  any caller" is true of the daemon and not of what reaches it.
+- (d) **The path that gives up says the opposite of what is known.** When the stream ends under
+  a request and the one reopening fails too, the caller is told "Sandbox ... could not be
+  reached ... Nothing was read or changed by this call unless a result above says so"
+  (`openWorkspace`, the `catch` around `transport.request`). The first asking was written to an
+  open stream; the daemon may have carried it out. 16.0 gives the words for a timeout ("whether
+  the request was carried out is not known") and none for this case. A model told "nothing was
+  changed" sends the edit again, which is (b), or runs the command again.
+
+Why major: the section's claim is that correctness never rests on the stream and that the cases
+outside the id are covered by the hash and by `once`. For an edit with no hash they are covered
+by nothing, the result is the user's file changed twice with two `ok` answers, and the sentence
+that says otherwise is marked as read in the code. It is also the first place where the
+production home is weaker than the stand-in on an invariant, which production-home-2 item 2
+forbids in the other direction and nobody has decided in this one.
+
+What closes it, and the first needs the coordinator: **either** an edit of a file that exists
+carries its hash or is refused, on the hosted tools at least (then 7.2's sentence about a file
+the caller never read goes, or is kept for the stand-in only, and the cost is one read before a
+first edit, which the tools already ask for in their descriptions); **or** the rule stays and
+16.0 says plainly that a repeated call can apply a hash-less replace twice, 6.4 and 16.1 lose
+"never" and "any caller" for the production home, and W8 gains the leg. In both cases: the words
+of the give-up path become "not known: read before you edit again", in 16.0 and in the tool; and
+15 item 9a gains the run (kill the Backboard process after the daemon has applied an edit and
+before the reply; repeat the call; the file is changed once).
+
+**Minors. s5 needs one line from the coordinator; the rest are text.**
+
+- s1. 16.0's table, "median / p95, N=20". The script's `quantile` takes
+  `sorted[min(n-1, floor(q*n))]`: at N=20 its "p95" is index 19, the slowest sample. So
+  "15,582 ms" is one call, and "removes the tail" (the decision's reason, repeated in 16.0) rests
+  on one sample per cell. By the same column the held edit's slowest was 3,421 ms on a median of
+  2,188: for an edit the tail is not removed. Say "slowest of 20" and qualify the reason.
+- s2. Three sums that do not hold together. (i) Section 8: "Three such shares are more than half
+  of the 3.2 s turn". The 3.2 s turn is two hosted calls (2,188 + 1,019), so two shares, 1,080
+  ms, a third of it. (ii) 16.0 gives a held read as 540 + 330 of 945 ms and an edit as "about 1.5
+  s inside the daemon"; 540 + 330 + 1,500 is 2,370, more than the held edit's 2,188. The 1.5 s is
+  the bench's row in the VM and the 2,188 its hosted row; say they are two rows that do not add,
+  or give the residual (about 1.3 s). (iii) 16.0's "3.2 s ... against 2R = 0.6 s" sets a whole
+  call against transport only; section 8 has the like for like (about 2.1 s) and 16.0 should
+  quote that.
+- s3. The hosted home's lifetime, as far as it is said, is said too kindly. "Keeps a sandbox for
+  one idle timeout after the last call": the timer is reset when the call starts
+  (`openWorkspace`), a call may last 110 s, and the shortest idle timeout is a minute, so after
+  an idle exit a sandbox can be reaped under a hosted call that is still waiting, and under the
+  command a `sandbox-run` left running by name. 16.5's row ("'a client that attaches' becomes
+  'the next hosted call'") reads as how it is, and it is how it would be. And nothing lists the
+  work: 9.1 item 8 names the tools without the session, W17 has no hosted leg, 15 item 9a has no
+  such run. Add all three; the row of 16.2 already has the mechanism.
+- s4. 4.6, "How it is known", and section 11's third row cite a W17 (h) leg in
+  `test/harness/workspace.ts` as `[code-11]`. That file has no mention of W17 or of
+  `sessionStarts` at `d78c1e2`, `8737eb7` or `7c0d4d8`; the leg is in the working tree only, in
+  another agent's uncommitted change. Mark it uncommitted, as `[code-10]` did, and cite the
+  commit when there is one.
+- s5. `docs/decisions.md`, lifetime-and-labels item 3, says every call "starts it first". v11
+  starts it on the call's answer, "the choice ... made here". Round 10 said either is safe and I
+  still think so (the difference is one exec's opening, and the old wording could not be built
+  without a second round trip). But the design does not amend a decision; the file needs a line.
+- s6. Reason 3 has a limit the text leaves out. The reply is kept after the request has been
+  carried out, and the record of a request still being answered is in the daemon's memory
+  (`answering`). A daemon that goes between the two (it is replaced when rlocal's source changes;
+  4.6 restarts one that does not answer) carries a resent id out again. Narrow, and the hash and
+  `once` cover the same cases they cover in major 1; one sentence.
+- s7. "Any other command asked for again runs again, as it does in any tool an agent calls
+  twice." Not the same as any tool: the name of a run is made in Backboard
+  (`run-<8 hex>` in `registerSandboxRun`) and reaches the caller only in the result. If the call
+  dies, the first run goes on under a name nobody was told, and the repeat runs beside it. Say
+  so, and say how it is found (the daemon reports runs in hand; no hosted tool reads that), or
+  let a caller name a command that is not `once`.
+- s8. Directive 7. 9.1 is headed "Backboard (generic; no knowledge of rlocal)" and its item 8 is
+  Backboard knowing the daemon's routes; section 14 lists what `docs/ARCHITECTURE.md` gains and
+  has nothing for the hosted tools, the rule or that crossing, and `docs/ARCHITECTURE.md` at
+  `7c0d4d8` says nothing of them. Section 14 gains the line and the heading its exception. With
+  it: the rule has "the test of the rule, as a sentence" and no invariant. 16.1 says "no
+  invariant of section 11 names them yet"; directive 6a wants one with a test (kill any process,
+  close any stream, between calls and under one; no answer changes and nothing is done twice).
+- s9. `/ready { start: false }` makes a duty that section 16 does not list. Every copy's
+  services are now started by the client's own `rlocal up` with the copy's addresses (5.2). 16.2
+  and 16.3 name the client's duties one by one and this is not among them, and the fork's row
+  says only "Backboard's fork controller in process". In a home with no client, who starts a
+  fork's services, and with whose addresses, is not said.
+- s10. Two older places still read as the product. 9.4 ("MCP server (`mcp/`) ... runs in either
+  home") has no "stand-in", where 9.2 has; and every story of section 8 and 6.2 names
+  `railway_*` tools where the production home's are `sandbox-*`, taking an environment and a
+  sandbox on every call, with no `fork` and no `home`. "Names the user sees" in 16.2 is the row
+  for it. Also in section 11: W9 is listed under "no unit test named for it", and its subject has
+  one here (`test/workspace.test.ts` 952, "once: a command already started is never started
+  again"); true to the letter, and it undersells what exists.
+- s11. The table of 16.0 has no record but a sentence in `docs/decisions.md`, and the text says
+  so. Directive 5a asks for a row on the scoreboard. The script writes every sample to a file
+  (`WORKSPACE_BENCH_JSON`); the next run of it belongs in `docs/speed/` with its commit, and the
+  design then cites that and not the decision.
+
+### What stands, so that nobody takes this for more or less than it is
+
+The decision itself I do not dispute: by reading, no call depends on which process or stream
+carried the one before it, and the text is exact about what was measured (N=20, three
+operations, raildev, medians), what is unit-tested against a stand-in socket, and what has
+never been run (search, a long command, the refusals, a real drop, the idle close, replicas).
+The default transport at `96122e539c` is still an exec per call, as the text says. The hosted
+tools start no session, as the text says; until they do, a sandbox worked on only through them
+lives by its idle timer. None of the six live runs of 15 item 9a has been made. The pass that is
+withheld is withheld for one thing: an edit can be applied twice in the production home, and
+16.0 says it cannot.
+
+**2026-12-05 verdict on v11 (`docs/design/workspace.md` at commit `8737eb7`): does not pass; 0 open blocker, 1 open major, 11 open minor.**
