@@ -2253,11 +2253,11 @@ test("railway_sweep, from door B's try-n-ways run (20b4ae9): a measure that cann
   const triedAt = body.indexOf("const tried = measure ? measureTried(await runInSandbox(site, remote.record(site) ?? saved, plan, measureService, measureCommand!, 120, { look: true })");
   const refusedAt = body.indexOf('if (tried?.state === "failed") return { ...text(tried.said');
   const forkAt = body.indexOf("await toolFork(");
-  const ensuredAt = body.indexOf("await ensure(oneFirst ? 1 : names.length);");
+  const ensuredAt = body.indexOf("await ensure(oneFirst ? 1 : names.length)");
   assert.ok(triedAt > 0 && refusedAt > triedAt && forkAt > refusedAt && ensuredAt > refusedAt, "tried, refused, and only then a fork");
   assert.equal(body.match(/await toolFork\(/g)?.length, 1);
   assert.match(body, /const first = await runPair\(take\(names\.slice\(0, 1\)\)\[0\]!\);\n    if \(ranNothing\(first\) && \/the measurement did not run\/\.test\(first\.result\.note \?\? ""\)\) \{/);
-  assert.match(body, /await ensure\(names\.length - 1\);/);
+  assert.match(body, /await ensure\(names\.length - 1\)/);
   assert.doesNotMatch(source, /one per candidate that had none/);
 });
 
@@ -2303,4 +2303,44 @@ test("verified-is-the-last-check: a failed last check withdraws the pass and shi
   const { checkRanSaid } = await import("../../mcp/workspace.ts");
   assert.match(checkRanSaid({ passed: 17, failed: 0 }, 2, false), /^Every probe was RUN NOW/);
   assert.equal(source.match(/NOT RUN AGAIN/g)?.length ?? 0, 1, "only the schema's description of fresh names it; the words come from checkRanSaid, by fromRecord alone");
+});
+
+test("railway_sweep, from door B's S9 rerun (e16e27e): the first sweep on a base with no forks makes what it lacks and waits for ALL of them; forks it made are named in its result whatever happens; it never sends the agent to railway_fork", async () => {
+  const { forksMadeSaid, forksShortSaid, forksToMake, sweepForks } = await import("../../mcp/fanout.ts");
+  // The run's first call: four candidates, a base with no fork. The sweep makes four.
+  assert.equal(forksToMake(4, sweepForks([], [], undefined).free.length, 0), 4);
+  // What the run's refused sweep left: four sandboxes it had started, named in no result. Now each is named with how it stands.
+  const made = [
+    { label: "sweep-1", id: "4a887470-0000-4000-8000-000000000001", step: "ready" },
+    { label: "sweep-2", id: "832e08c8-0000-4000-8000-000000000002", step: "failed", error: "rlocal up exited 1 in the fork" },
+    { label: "sweep-3", id: "c1c9f0a7-0000-4000-8000-000000000003", step: "starting" },
+    { label: "sweep-4", step: "failed", error: "the platform refused the copy" },
+  ];
+  assert.equal(
+    forksShortSaid({ wanted: 4, ready: ["sweep-1"], made }),
+    [
+      "NO CANDIDATE WAS RUN: the sweep needs 4 unused forks that are ready and has 1 (sweep-1), after making the ones it lacked and waiting for them.",
+      'Forks this call made: sweep-1 (sandbox 4a887470) ready and unused: the next sweep reuses it; sweep-2 (sandbox 832e08c8) FAILED (rlocal up exited 1 in the fork): it exists; railway_down fork="sweep-2" removes it; sweep-3 (sandbox c1c9f0a7) still coming up (starting): railway_status waits for it; the next sweep reuses it once it is ready; sweep-4 FAILED (the platform refused the copy): it was never made.',
+      "Call railway_sweep again with the same arguments: it reuses every unused fork that is ready and makes only what is still missing. Do not call railway_fork for it.",
+    ].join("\n"),
+  );
+  assert.equal(forksMadeSaid([]), "");
+  assert.equal(forksMadeSaid(made.slice(0, 1), ["sweep-1"]), "Forks this call made: sweep-1 (sandbox 4a887470) given a candidate.");
+  // In the tool.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("async function toolSweep"), source.indexOf("/** The reference a fork's measurement is compared with"));
+  // The wait is entered again until none is coming up: a fork that fails returns the wait early, and the others are still waited for.
+  assert.match(body, /while \(coming\(\) && Date\.now\(\) < deadline\) await remote\.settle\(site, undefined, deadline, \{ failFast: false \}\);\n      if \(usable\(\)\.length >= count\) return true;/);
+  // What failed is made again once, by the sweep itself.
+  assert.match(body, /for \(let attempt = 0; attempt < 2; attempt \+= 1\) \{\n      const need = forksToMake\(count, usable\(\)\.length, coming\(\)\);/);
+  // Too few after that: the sweep's own answer, with every fork it made; assign's "Make N more with railway_fork" is never reached with too few.
+  assert.match(body, /if \(!\(await ensure\(oneFirst \? 1 : names\.length\)\)\) return \{ \.\.\.text\(forksShortSaid\(/);
+  assert.ok(body.indexOf("if (!(await ensure(oneFirst ? 1 : names.length)))") < body.indexOf("assign(wanted"));
+  // The labels are noted before a failed fork call can throw, and forks made but given no candidate are said in a sweep that ran.
+  assert.ok(body.indexOf("madeLabels.push(") < body.indexOf('if (forked.isError) throw new Error(forked.content[0]?.text ?? "the forks could not be made");'));
+  assert.match(body, /const idleMade = madeNow\(\)\.filter\(fork => !pairs\.some\(pair => pair\.fork === fork\.label\)\);/);
+  // railway_fork waits for forks an earlier call is still making before it starts a job of its own, and says which.
+  const fork = source.slice(source.indexOf("async function toolFork"), source.indexOf("async function toolSweep"));
+  assert.ok(fork.indexOf("remote.forksInFlight(site).length && Date.now() < deadline; ) await remote.settle(") > 0 && fork.indexOf("remote.forksInFlight(site).length && Date.now() < deadline; ) await remote.settle(") < fork.indexOf("remote.startFork("));
+  assert.match(fork, /Before starting, this call waited for \$\{waitedFor\.length\} fork/);
 });

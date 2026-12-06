@@ -594,6 +594,36 @@ export function sweepForksSaid(given: { taken: string[]; made: string[]; moved?:
   return lines.join("\n");
 }
 
+/**
+ * Every fork a call made, by name, with the sandbox it is and how it stands: a fork this checkout made is always named
+ * in the result of the call that made it, whatever happened next, with what becomes of it (reused, or how to remove
+ * it). `taken`: the ones a candidate was given. "" when the call made none. Pure.
+ */
+export function forksMadeSaid(made: Array<{ label: string; id?: string; step: string; error?: string }>, taken: string[] = []): string {
+  if (made.length === 0) return "";
+  const row = (fork: { label: string; id?: string; step: string; error?: string }): string => {
+    const which = `${fork.label}${fork.id ? ` (sandbox ${fork.id.slice(0, 8)})` : ""}`;
+    if (taken.includes(fork.label)) return `${which} given a candidate`;
+    if (fork.step === "ready") return `${which} ready and unused: the next sweep reuses it`;
+    if (fork.step === "failed") return `${which} FAILED${fork.error ? ` (${fork.error.replace(/\s+/g, " ").slice(0, 160)})` : ""}: ${fork.id ? `it exists; railway_down fork="${fork.label}" removes it` : "it was never made"}`;
+    return `${which} still coming up (${fork.step}): railway_status waits for it; the next sweep reuses it once it is ready`;
+  };
+  return `Forks this call made: ${made.map(row).join("; ")}.`;
+}
+
+/**
+ * A sweep that could not get an unused fork for every candidate, after making what it lacked and waiting: what it
+ * has, every fork it made and how each stands, and that calling again makes only what is still missing. No candidate
+ * was run. Pure.
+ */
+export function forksShortSaid(given: { wanted: number; ready: string[]; made: Array<{ label: string; id?: string; step: string; error?: string }> }): string {
+  return [
+    `NO CANDIDATE WAS RUN: the sweep needs ${given.wanted} unused fork${given.wanted === 1 ? "" : "s"} that are ready and has ${given.ready.length}${given.ready.length ? ` (${given.ready.join(", ")})` : ""}, after making the ones it lacked and waiting for them.`,
+    forksMadeSaid(given.made) || "This call made no fork.",
+    "Call railway_sweep again with the same arguments: it reuses every unused fork that is ready and makes only what is still missing. Do not call railway_fork for it.",
+  ].join("\n");
+}
+
 /** How many forks a sweep must make itself: one per candidate that has neither a free fork nor one already coming up. Pure. */
 export function forksToMake(candidates: number, free: number, coming: number): number {
   return Math.max(0, candidates - free - coming);

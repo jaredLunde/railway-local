@@ -37,7 +37,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, measureTried, ranNothing, sweepForks, sweepForksSaid, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
+import { assign, forksMadeSaid, forksShortSaid, measureTried, ranNothing, sweepForks, sweepForksSaid, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -1820,6 +1820,10 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   // What the plan allows is asked, not assumed; what the host can hold is not ours to see, and is reported per fork if it runs out.
   const room = saved.environment && remote.isConnected() ? await Promise.race([sandboxRoom(saved.environment, saved.project).catch(() => undefined), sleep(8000).then(() => undefined)]) : undefined;
   if (room?.limit !== undefined && room.live.length + count > room.limit) throw new Error(`The plan lets ${room.limit} sandboxes run in this environment at once and ${room.live.length} are running (everyone's count), so at most ${Math.max(0, room.limit - room.live.length)} more can be made; ${count} were asked for. Ask for fewer, or delete forks that are done (railway_down fork=<label>, or keep=<label>).`);
+  // One fork job at a time for a checkout: forks an earlier call (a sweep's, or a fork call's) is still making are
+  // waited for first, so two jobs never copy the base and write this checkout's record side by side.
+  const waitedFor = remote.forksInFlight(site).map(entry => entry.label);
+  for (const deadline = Date.now() + MAX_WAIT_SECONDS * 1000; remote.forksInFlight(site).length && Date.now() < deadline; ) await remote.settle(site, undefined, deadline, { failFast: false });
   const already = remote.forksInFlight(site).length;
   remote.startFork(site, named.length ? { labels: named, ...(size ? { size } : {}) } : { count, ...(label ? { label } : {}), ...(size ? { size } : {}) });
   // The job writes each fork's progress as its first act; the view and the text start from it.
@@ -1831,6 +1835,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
     `Forking sandbox ${saved.id} ${count === 1 ? "once" : `${count} times at once`} in the background (${labels.length <= 6 ? labels.join(", ") : `${labels[0]} … ${labels.at(-1)}`})${each ? `, each ${each} (${SANDBOX_SIZES[each].cpu} vCPU / ${SANDBOX_SIZES[each].memoryGB} GB)${!given && size ? ", chosen because there are more than 4: pass size to choose" : ""}` : ""}: ${workspaceMode() ? `each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>` : `each fork gets a copy of the disk and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, then the slice is started in it`}.${already ? ` ${already} fork${already === 1 ? " was" : "s were"} already being made; these are added.` : ""}`,
     `The platform copies one sandbox at a time (about 2 s each), so the last of ${count} exists after about ${Math.round(1.9 * count + 4)} s; each boots and starts its slice as soon as it exists.`,
     `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
+    waitedFor.length ? `Before starting, this call waited for ${waitedFor.length} fork${waitedFor.length === 1 ? "" : "s"} an earlier call was still making (${waitedFor.join(", ")}): they exist too, and railway_status lists them.` : "",
     "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one." + (workspaceMode() ? " railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork." : ""),
     // Asked from inside the base (relayed): what a fork is to the host the agent runs under, and where to verify in one.
     calls.getStore()?.caller !== undefined
@@ -1891,17 +1896,33 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   // Too few unused forks: the missing ones are made by this call (one per candidate still without one), then waited for.
   let made = 0;
   const coming = () => remote.forksInFlight(site).length;
-  const ensure = async (count: number): Promise<void> => {
-    const need = forksToMake(count, usable().length, coming());
-    if (need > 0) {
-      made += need;
-      const forked = await toolFork({ cwd: input.cwd, instance: input.instance, count: need, label: "sweep" });
-      if (forked.isError) throw new Error(forked.content[0]?.text ?? "the forks could not be made");
+  // Every fork this call asks for, by name: named in this call's result whatever happens next (door B's S9 rerun:
+  // four forks a refused sweep had started were in no result).
+  const madeLabels: string[] = [];
+  const madeNow = () => madeLabels.map(label => remote.readForkProgress(site, label) ?? { label, step: "queued" });
+  /**
+   * The sweep makes what it lacks itself and waits until NONE of them is still coming up: a fork that fails does not
+   * end the wait for the others (the wait returns early to say so; it is entered again), and what failed is made
+   * again once. True when there is an unused, ready fork for each of `count` candidates.
+   */
+  const ensure = async (count: number): Promise<boolean> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const need = forksToMake(count, usable().length, coming());
+      if (need > 0) {
+        const known = new Set(remote.forkProgress(site).map(entry => entry.label));
+        const forked = await toolFork({ cwd: input.cwd, instance: input.instance, count: need, label: "sweep" });
+        madeLabels.push(...remote.forkProgress(site).map(entry => entry.label).filter(label => !known.has(label) && !madeLabels.includes(label)));
+        if (forked.isError) throw new Error(forked.content[0]?.text ?? "the forks could not be made");
+        made += need;
+      }
+      const deadline = Date.now() + MAX_WAIT_SECONDS * 1000;
+      while (coming() && Date.now() < deadline) await remote.settle(site, undefined, deadline, { failFast: false });
+      if (usable().length >= count) return true;
     }
-    if (coming()) await remote.settle(site, undefined, Date.now() + MAX_WAIT_SECONDS * 1000, { failFast: false });
+    return false;
   };
   const names = candidates.map(candidate => candidate.name);
-  await ensure(oneFirst ? 1 : names.length);
+  if (!(await ensure(oneFirst ? 1 : names.length))) return { ...text(forksShortSaid({ wanted: oneFirst ? 1 : names.length, ready: usable().map(fork => fork.label), made: madeNow() }), { sweep: { rows: [], forksMade: madeNow() } }), isError: true };
   const before = remote.readSweep(site);
   let fresh = remote.record(site) ?? saved;
   const taken = new Map<string, { id: string; label: string }>();
@@ -1976,7 +1997,10 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
       return [first];
     }
     if (names.length === 1) return [first];
-    await ensure(names.length - 1);
+    if (!(await ensure(names.length - 1))) {
+      stoppedAtOne = `Only the first candidate was run. ${forksShortSaid({ wanted: names.length - 1, ready: usable().map(fork => fork.label), made: madeNow() }).replace(/^NO CANDIDATE WAS RUN: /, "For the other candidates, ")}`;
+      return [first];
+    }
     return [first, ...(await Promise.all(take(names.slice(1)).map(runPair)))];
   })());
   await reference;
@@ -1997,7 +2021,9 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   const truth = canvas.data ? dataTruthLine(canvas.data).split(" A question about")[0]! : "";
   const notRun = measure && rows.every(row => row.result.label === "Not run") ? `The measurement did not run, so no candidate was run and every fork is still unused: the next sweep reuses them and makes none. Fix the measure command (try it with railway_run service="${measureService}"), then sweep again.` : "";
   const forksSaid = sweepForksSaid({ taken: pairs.map(pair => pair.fork), made: pairs.filter(pair => !existing.has(taken.get(pair.fork)!.id)).map(pair => pair.fork), moved: sorted().moved, ...(baseGeneration === undefined ? {} : { baseGeneration }) });
-  const body = [forksSaid, stoppedAtOne, ...describeSweep({ ...sweep, rows }), measure && base !== undefined && baseFrom !== "the base" ? `The measurement's reference is ${baseFrom}.` : "", stoppedAtOne ? "" : notRun, truth ? `The base: ${truth}` : "", "Keep one and delete the rest in one call: railway_down keep=<fork>.", shown].filter(Boolean).join("\n");
+  // A fork this call made and gave no candidate (one made again after another failed, one that failed): named, with what becomes of it.
+  const idleMade = madeNow().filter(fork => !pairs.some(pair => pair.fork === fork.label));
+  const body = [forksSaid, idleMade.length ? forksMadeSaid(idleMade) : "", stoppedAtOne, ...describeSweep({ ...sweep, rows }), measure && base !== undefined && baseFrom !== "the base" ? `The measurement's reference is ${baseFrom}.` : "", stoppedAtOne ? "" : notRun, truth ? `The base: ${truth}` : "", "Keep one and delete the rest in one call: railway_down keep=<fork>.", shown].filter(Boolean).join("\n");
   return text(body, { on_screen: shown, sweep: { rows: rows.map(row => ({ fork: row.fork, ...(row.generation === undefined ? {} : { generation: row.generation }), ...(row.edited ? { edited: row.edited } : {}), ...row.result })) }, ...(canvas as unknown as Record<string, unknown>) });
 }
 
