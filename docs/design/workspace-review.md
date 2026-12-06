@@ -4500,3 +4500,216 @@ Neither row is a major by itself: the design marks both as unit only and lists t
   and what is not established is said.
 
 **2026-12-06 verdict on v19 (`docs/design/workspace.md` at commit `ae2c7b5`): does not pass; 0 open blocker, 2 open major, 7 open minor.**
+
+## Review of v20 (round 19)
+
+Reviewed: `docs/design/workspace.md` at `93c6c0a` (v20), as the diff `ae2c7b5..93c6c0a`;
+`docs/decisions.md` from capture-one-take to data-line-says-when; the code at `8030997` by
+`git show` (`src/sandbox.ts`, `src/workspace-server.ts`, `src/cli.ts`, `src/docker.ts`,
+`mcp/server.ts`, `mcp/changes.ts`, `mcp/ship.ts`). Nothing run, no slot taken.
+`test/reports/seal-freeze-live.json` was not opened by me: what I say of the three runs is
+the design's account of it, which reads as careful. `src/isolation.ts` `guardAtStart` and
+`src/hosts.ts` were read by their callers only.
+
+**Verdict: does not pass. One major, and it is new ground, not round 18's.** Every finding
+of round 18 is closed in the code. The major is in the rule the coordinator asked about
+third: the daemon's record of "verified" outlives things it should not, and a ship can go
+by a pass that a later check of the same tree contradicted.
+
+### 1. The round-18 findings
+
+| | Round 18 | At v20, by the code at `8030997` |
+|---|---|---|
+| a1 | a teardown capture read as vouched on a stale manifest or after a write past the mark | **Closed.** The after-check removes the manifest and its mark from the source whatever its answer (`wholeAfterShell`, `src/sandbox.ts:1938-1942`). A capture's check requires a closed manifest whose first line is `save <this sandbox> capture`, then each vouched tree with a file newer than the mark is a crash image for that tree, and a tree the manifest does not name counts as one (`captureCheckShell`, `:1980-1997`). No source named by the platform: a crash image. The design says what is and is not detected in plain words. |
+| a2 | forks copied from the first fork had no check on their source | **Closed.** Together is the default (`forkOrder`, `:2089`); every fork waits on the base's one check (`:2846-2847`; the check, `:2992-2999`). In the chain the first fork's trees are checked after the last sibling is answered and a sibling waits on it (`:2852-2864`); a first fork that fails resolves the check as failed (`:2918-2922`). |
+| b1 | not every copy comes up `preparing` | **Closed**, with the defect the design names: the daemon writes its id at its first start on a disk that names none (`src/workspace-server.ts:572-589`), and the write's failure is swallowed (`:585-587`). |
+| b2 | the undecidable case read as fresh | **Closed** (`:394`: `unknown`; the claims stand). |
+| b3 | the freeze's tests read the starting plan | **Closed** (`current.plan`, `src/cli.ts:936-940`). |
+| b4 | parents unread | **Closed**: `5243c5d` and the others are placed, and the list of commits read is given. |
+| b5 | "two classes, no third" | **Closed**: three columns. |
+| b6 | a failed rename left neither | **Closed** (`nameChecked`, `src/sandbox.ts:2055-2082`): aside, rename, then delete; put back on failure. One dependence on the platform's words (d2). |
+| b7 | marks | **Closed**: "not slower in ten edits, once"; the platform's copy stays `[reported]` with what was and was not read. |
+
+### 2. The five questions
+
+**(1) fork-copies-together, as built in `396f892`: sound.** One source, sealed; made still,
+synced and given its manifest before any copy is asked for; one after-check when the last
+copy is answered (`copies = labels.length`, counted down once a fork, in a `finally`, so a
+fork that fails still counts); the unseal only after it; every fork handed over only on it;
+a failed check destroys all n. Under the freeze the check's "no workload container
+running" holds because paused is not running. I found no path by which a fork is handed
+over without the base's answer. The chain's second check is sound for what it claims (the
+first fork's vouched trees against the inherited mark) and the design says what it does
+not cover (the first fork's stores; a change that leaves no newer file); behind a switch
+that is the right place for it. The cost is honestly stated as two single samples on the
+stopping seal. One thing to write down: a request the platform never answered is counted
+as taken after its 5 s look (`:2620-2640` region), so the after-check can run while the
+platform is still making a copy nobody will be handed. That copy is never handed over, so
+the rule holds; it is a sandbox left behind, and the sweep should count them.
+
+**(2) seal-freeze-3: enough to decide, not yet enough to say it is shown; d1.**
+
+**(3) "Verified" has one authority: the authority is right, and its record has three holes;
+c1 (major).**
+
+**(4) ship-confirmation-one-rule: what is merged is the verified tree and nothing else, by
+the code.** The record's commit is what is pushed (`mcp/server.ts:2631-2633`); the merge is
+predicted against the target as fetched and refused unless the merged tree is the verified
+tree (`predictMerge`, `mayMerge`, `mcp/ship.ts:691-695`); the site's merge is pinned to
+the verified commit (`--match-head-commit`, `:722`); a target that moved after the
+prediction refuses (`:712`). `confirm` is now always true (`shipConfirmation`,
+`mcp/server.ts:2594-2598`), which is the decision, and it changes who is asked and nothing
+about what is merged. A relayed ship reads the same record by the same function. So the
+rule is correct for what is merged **given a record that is right**, and c1 is where it
+may not be. The design's 6.5 says in one place that the result "names" a host's
+approve-without-showing setting and in another that the sentence "is still to be built";
+keep the second.
+
+**(5) What must be seen live, beyond round 18's two.** By the rule I gave then (this side's
+own logic may stand on its unit test; a claim about a real sandbox or the platform may
+not):
+
+| Unit only in v20 | Needs a live leg | Why |
+|---|---|---|
+| guard-at-start, its retry, `/state.guard` | **yes** (round 18's, owed again) | rebuilt after the one run that saw the gate; `nft` in a sandbox |
+| a capture read as a crash image | **yes** (round 18's) | what a real capture's disk holds |
+| the freeze taken as the default, no switch | **yes** | every fork and save now takes a path no run has taken (d1) |
+| every check of a sandbox run by its daemon, from the laptop | **yes** | it is now the only path of `railway_check` from outside, against a real daemon and a real relay; door B's green ship was before it |
+| `nameChecked`, the success path | **yes, once** | it reads the platform's own words for "no such save" (d2); every named save goes through it |
+| a check answered from the record | after c1 | the rule changes |
+| a merge by a relayed ship | owed to W23, not to a pass | the change is `confirm` returning true; W23's leg was unrun at v16 too |
+| the data read as `unknown`; the first-start id; the unchecked save's failure paths; `nameChecked`'s failure paths; the chain's second check | no | pure, or behind a switch |
+
+None of these rows is a major by itself: v20 marks every one as unit only, in a list near
+its top that I checked against the body and found complete.
+
+### Major
+
+**c1. 6.5, "the daemon's record is the one authority": the record survives a failed check,
+answers for things it did not see, and travels to a copy without saying whose it is.**
+
+*Evidence, by code; not run.* The record is one file, `verified.json` in the daemon's
+state directory. It is written only when a check the daemon ran passes
+(`recordVerified`, `src/workspace-server.ts:2111-2119`; called at `:2297`). It is changed
+in one other place: an apply's settle and a seal drop the check's own answer and keep the
+generation, commit and tree (`forgetCheck`, `:2100-2109`; `:825`, `:1103`). Nothing removes
+it.
+
+1. **A check that fails does not withdraw an earlier pass of the same tree.** Check at
+   generation 5: pass, recorded. Nothing is edited. A service then dies, or a command
+   changes the data, and a check with `fresh=true` fails. The record still says verified at
+   generation 5, the head and tree are the same, the workspace is clean, so `notShippable`
+   finds nothing (`mcp/server.ts:2609-2610`) and ship pushes and, with `merge=true`,
+   merges. The authority's last word on that tree was "failed" and the ship goes by the
+   word before it. This is the "ship that can go by a stale record" the coordinator asked
+   for.
+2. **A repeated check is answered from the record after things a probe would see.**
+   `checkFromRecord` (`:2088-2094`) asks only: same generation, applied, same commit and
+   tree; and the caller (`:2291`) adds: no command in this request. Not asked: whether a
+   command ran in an earlier request (a migration, a `DELETE`, anything that writes only
+   to a store changes neither generation nor tree); whether a container of the workload
+   died, was restarted by the supervisor, or is down now. So after a crash the agent's
+   check answers "NOT RUN AGAIN ... verified at <time>" with a service down. The words are
+   honest about not having run, and an agent that reads them closely can ask with
+   `fresh=true`; but a check is how an agent asks whether the thing works now, and
+   decision check-at-generation counts "the agent was told the api crashed" only on a real
+   crash result, which this path cannot give.
+3. **The record does not name its sandbox, and every copy carries it.** A fork, a start
+   from a named save and a resume inherit `verified.json` with the disk. A seal drops the
+   check's answer first, so a copy's first check is a real run; the generation, commit and
+   tree stay, and a ship from a copy in which no check ever ran passes on the source's
+   record. For a fork that is the same tree on a copy of the data and arguably what a
+   person means. For a resume onto fresh data it is a tree verified on other rows, and
+   data-line-says-when's "a ship says what rows the verified check ran on" will name this
+   sandbox's rows, on which nothing ran. "Every check of a sandbox is run by that
+   sandbox's daemon" is then not true of the record a copy holds.
+
+*To close.* The rule needs three sentences, and the code about as many lines. **The record
+is the last check's, not the last pass's**: a check that fails at a commit and tree
+withdraws the record for them, and ship says "the last check of this tree failed at
+<time>". **The record answers a repeated check only while nothing a probe could see has
+happened since it**: no command ended, no workload container died, started or was
+restarted, the health the daemon already follows unchanged; otherwise the check runs. **The
+record names the sandbox whose daemon ran the check**: on a copy it is read as the
+source's, said as such ("verified in <source> at <time>; no check has run here"), and
+whether a ship may go on it is decided, per kind of copy, in 6.5.
+
+### Minors
+
+**d1. seal-freeze-3 against seal-freeze-2's own conditions.** Was it enough to flip? For
+the data, yes: three runs with rows, checksums, the Redis key and the bucket's object equal
+on the base before, the base after and each copy is the evidence the question needed, and
+the stop remains one variable away. As a statement that the conditions were met, not
+quite, and the design half says so:
+- condition 1 asked for `git fsck`; "it is not in the report's record of this run";
+- condition 2 asked for the machine's processes restarted with the workload frozen. The
+  platform would not restart them, which is a fact about the platform and well recorded.
+  What it leaves unshown is the case that can happen: Docker gone or a container dead
+  while the lock says frozen, where the unseal finds nothing to thaw and must start the
+  services (`thawWorkload`'s `missing`; unit only);
+- all three were driven by hand with `RLOCAL_SEAL=freeze` set. `sealKindOf` as the default
+  and the client's `sealAsked` and `sealTook` have not run;
+- one prepare's container step timed out at 10 s on a frozen workload and nobody knows
+  why.
+
+**What the first default-freeze sweep must show**, each in its report: (i) no `RLOCAL_SEAL`
+in the daemon's or the client's environment, and the seal's reply says frozen and not
+`fellBack`, per pass; (ii) the base's after-check ok with the workload paused, and no fork
+refused; (iii) in every fork: Postgres's log says it recovered and the redo was empty, a
+marker row written immediately before the seal is there, rows and checksums equal the
+base's at the seal, the Redis key and the bucket's object equal, `rlocal check` n of n;
+(iv) W7's leg as written, a loop writing rows and files until the seal, the fork's last
+row matching its last file; (v) `git fsck --full` and `git status` in the base after and
+in each fork; (vi) the base after the unseal: the same container processes (start times
+unchanged), 200 at its address, the time from unseal to the barrier, and how long it was
+sealed for n forks, with pace and steal; (vii) the `stop` pass on the same base, at like
+pace, for the comparison; (viii) at the end a teardown of a fork and of the base, the
+prepare's container step timed and its manifest written; (ix) once, live: a container
+killed while frozen, then the unseal, services started and data equal; (x) once, live: a
+service with a volume that is not a store, and the reply says it fell back. Until (i) to
+(vi) are in, W7's freeze leg is "seen by hand behind the old switch", as v20 says.
+
+**d2. `nameChecked` decides "nothing under the name" by the platform's words**
+(`/not found/i`, `src/sandbox.ts:2062`). If the platform says it another way, the first
+save of any new name throws "could not be moved aside" and no named save can be made. The
+design says the success path has not been seen live since `396f892`. One run closes it;
+until then the row in section 10 should say the rule rests on that string.
+
+**d3. 16.2, "Ship", hosted home, last cell.** It still opens "A way to ask that fails
+closed" and proposes "a ship tool for which 'cannot ask' is a refusal to merge". Under
+ship-confirmation-one-rule nothing asks, so that is no longer what is lacking. What the
+cell should say: *what is lacking is a way for the hosted server to know that a ship call
+was made from a person's agent host at all. `localRunAnswer` returning accepted when the
+client cannot show a question (`mcp/tools/localAgent.ts:85`) is consistent with the rule
+where a person's host approved the call, and it is the same answer for a caller with no
+person in it (a cloud agent, a scheduled run, a token used by a script), for whom nothing
+confirmed. Needed: the hosted ship tool refuses `merge=true` for a caller it cannot place
+in a person's host and returns the pull request's address, and its result for the others
+says "merged on your host's approval of this call". Whether Backboard can tell the two
+apart is `[unknown]`.* The rest of the cell (`manage-pr` for editors and for a sandbox,
+the merge prediction) stands. The middle cell already says this; the two should agree.
+`16.3`'s `railway_ship` row still ends "A person who can be asked, before a merge".
+
+**d4. Two defects v20 lists as "being fixed" are open in the design until they are.** The
+guard installed at the daemon's start lets through the hosts of the plan the daemon
+started with (`first.plan.attached`, `src/cli.ts:875` and `:987`), so a host attached by a
+later edit is cut off until an apply installs the guard again: the error is on the closed
+side, and it is b3 again in another place. And the first-start write of the sandbox's id
+swallows its failure (b1). Both are stated honestly. Say for each which invariant is
+weaker meanwhile (W6's "every copy").
+
+### What stands
+
+- capture-one-take, and the paragraph "why a save is sound, in one sentence, and where that
+  argument has nothing to stand on". That is the rule and its limit in the right order.
+- fork-copies-together decided on correctness, with speed owed to a sweep and not traded.
+  It also removed the open question v17 to v19 carried.
+- "There is no route by which anything tells the daemon what passed", with the route that
+  was built and removed named. c1 is about what the daemon keeps, not about who may write.
+- The three platform facts the freeze's runs found (a FAILED sandbox keeps no capture; a
+  dead guest stays RUNNING; a teardown capture does not carry the mounted volume), said as
+  the platform's and placed in 16.7.
+- The list near the top of what is unit only where a reader would expect it seen. It is
+  complete against the body, and nothing in it is rounded up.
+
+**2026-12-06 verdict on v20 (`docs/design/workspace.md` at commit `93c6c0a`): does not pass; 0 open blocker, 1 open major, 4 open minor.**
