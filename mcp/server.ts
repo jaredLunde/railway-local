@@ -1133,10 +1133,13 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
       ? WORDS().upTemplate(template)
       : WORDS().upNew;
   // Building from nothing while a saved state exists is a choice the agent should know it made.
-  const unused = !saved?.id && !template && !fork ? (await remote.templates(site, 1500)).map(entry => `"${entry.name}"`) : [];
-  const passedBy = unused.length ? ` Note: this start builds from nothing, on the environment's data as it is now; it does not use the saved template${unused.length === 1 ? "" : "s"} ${unused.join(", ")}. If the person is coming back to saved work, that is what template="<name>" is for.` : "";
+  const unused = !saved?.id && !template && !fork ? await remote.templates(site, 1500) : [];
+  const passedBy = passedBySaves(unused);
+  // Starting from a save this checkout did not make is starting on someone else's work: said, whoever asked.
+  const borrowed = template ? (await remote.templates(site, 1500)) : [];
+  const notOwn = borrowedSave(template, borrowed);
   if (resume) return sandboxResult(canvas, site, `Started in the background (job ${job.id}): carrying on in "${resume}". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it is now); if only its exported branches are left, a new sandbox is seeded from them and rebuilt. railway_status says which of the three it was.`, true, fork);
-  return sandboxResult(canvas, site, `Started in the background (job ${job.id})${how}${passedBy}`, true, fork);
+  return sandboxResult(canvas, site, `Started in the background (job ${job.id})${how}${passedBy}${notOwn}`, true, fork);
 }
 
 /** Starts (by job id) that a status call reported as failing while they were still retrying: the next status says how that ended. */
@@ -1618,8 +1621,7 @@ async function toolRun(input: SliceInput & { service?: string; command?: string;
 
 /** What there is to start from instead of from nothing, in the words of a result. Empty when there is none. */
 function savedTemplates(list: remote.TemplateView[]): string {
-  if (list.length === 0) return "";
-  return `Saved templates in this environment (sandboxes saved earlier with railway_save):\n${remote.templateLines(list).join("\n")}\nrailway_up target="sandbox" template="<name>" starts a new sandbox from one: already built, on its own fork of the data as it was saved, ready in about a minute instead of a full build. Use it when the person is coming back to that work or wants that state; start without it when they want the environment's data as it is today.`;
+  return remote.describeSaves(list);
 }
 
 /**
@@ -1659,6 +1661,24 @@ export function destroyOutcome(given: { what: string; output: string; stillListe
   return { state: "unknown", words: `${given.what} is NOT KNOWN TO BE DELETED: ${stopped}, and the platform's list could not be read to see. Its last line was: ${said.line ? `"${said.line}"` : "(it printed nothing)"}. railway_status lists what is still there.` };
 }
 
+/** A start from nothing while saves exist: which were passed by, this checkout's own named as the way back. Pure. */
+export function passedBySaves(list: remote.TemplateView[]): string {
+  const own = list.filter(entry => entry.whose === "this");
+  const others = list.filter(entry => entry.whose !== "this" && !entry.record?.automatic);
+  if (!own.length && !others.length) return "";
+  const names = (rows: remote.TemplateView[]) => rows.map(entry => `"${entry.name}"`).join(", ");
+  return ` Note: this start builds from nothing, on the environment's data as it is now; it does not use ${[own.length ? `this checkout's own save${own.length === 1 ? "" : "s"} ${names(own)}` : "", others.length ? `the save${others.length === 1 ? "" : "s"} of another checkout or machine ${names(others)}` : ""].filter(Boolean).join(", nor ")}. ${own.length ? `If the person is coming back to their saved work, that is template="${own[0]!.name}" (this checkout's newest own save).` : "This checkout has saved nothing itself: none of those is known to be the person's earlier work."}`;
+}
+
+/** A start from a save this checkout did not make: said in the start's result, with this checkout's own newest if it has one. Pure. */
+export function borrowedSave(template: string | undefined, list: remote.TemplateView[]): string {
+  if (!template) return "";
+  const asked = list.find(entry => entry.name === template);
+  if (!asked || asked.whose === "this") return "";
+  const own = list.filter(entry => entry.whose === "this");
+  return ` Note: "${template}" was NOT saved by this checkout (it is another checkout's or machine's${asked.fromName ? `, from sandbox ${asked.fromName}` : ""}): the sandbox will hold that save's code and data, not this checkout's earlier work. ${own.length ? `This checkout's own newest save is "${own[0]!.name}".` : "This checkout has no save of its own."} Tell the person which one was started.`;
+}
+
 /** Is any of these sandboxes still on the platform's list? One listing, bounded; undefined when it could not be read. */
 async function stillListed(site: remote.Site, ids: string[]): Promise<boolean | undefined> {
   const environment = remote.environmentOf(site);
@@ -1682,6 +1702,10 @@ async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResu
   const SAVE_LIMIT_MS = 280_000;
   const ran = await remote.runCli(site, ["sandbox", "save", name, "--target", remote.sandboxBackend(), ...(fork ? ["--box", fork] : [])], SAVE_LIMIT_MS);
   remote.forgetTemplates();
+  // Where this checkout itself was when it saved: with the client's record of the sandbox, it is how the save is told from another checkout's later.
+  const branchNow = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: site.root, encoding: "utf8", timeout: 5000 }).stdout?.trim();
+  const commitNow = spawnSync("git", ["rev-parse", "HEAD"], { cwd: site.root, encoding: "utf8", timeout: 5000 }).stdout?.trim();
+  if (ran.status === 0 && !ran.timedOut) remote.noteSave(site.stateDir, name, { savedAt: new Date().toISOString(), ...(branchNow && branchNow !== "HEAD" ? { branch: branchNow } : {}), ...(commitNow && /^[0-9a-f]{40}$/.test(commitNow) ? { commit: commitNow } : {}) });
   // After any save, whichever way it ended: is a save by that name listed NOW? One listing, bounded; undefined when it could not be read.
   const listedNow = await within(remote.templates(site, 8000).then(list => list.some(entry => entry.name === name) as boolean | undefined, () => undefined), 9000, undefined);
   const outcome = saveOutcome({ name, status: ran.status, timedOut: ran.timedOut, output: maskUrlPasswords(ran.output), listed: listedNow, limitSeconds: SAVE_LIMIT_MS / 1000 });
@@ -1693,6 +1717,7 @@ async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResu
     `It holds the disk as it is now (your synced code, the images built there) and ${data.length ? `its own copy-on-write fork of the data (${data.join(", ")}), with everything written to it so far` : "no data volumes (this sandbox has none)"}.`,
     "The sandbox keeps running and was not changed; what it writes from now on is not in the template.",
     `To come back to this state: railway_up target="sandbox" template="${name}" starts a new sandbox from it, with nothing to build and its own fork of that data. It can be started from any number of times, by anyone working on this environment, also after this sandbox is gone. It stays until deleted (railway_down template="${name}").`,
+    `It is on this checkout's record as its own (saved from THIS checkout's sandbox ${box.name ?? box.id.slice(0, 8)}): railway_status and railway_plan list it first, apart from the saves of other checkouts in this environment.`,
     outcome.words,
   ].join("\n");
   return text(body, { project: site.evaluated.project.name, target: "sandbox", sandbox: box.id, template: name, saved: true, state: outcome.state, ...(listedNow === undefined ? {} : { listed: listedNow }), ...(data.length ? { data } : {}), ...(fork ? { fork } : {}) });
@@ -1703,7 +1728,7 @@ async function deleteTemplate(input: SliceInput, options: Options): Promise<Tool
   const name = templateName(String(input.template));
   const site = remote.siteFor(options);
   const listed = await remote.templates(site, 25_000);
-  if (!listed.some(entry => entry.name === name)) return text(`${where(site)}: there is no saved template named "${name}".${listed.length ? ` Saved: ${listed.map(entry => entry.name).join(", ")}.` : ""} Nothing was deleted or stopped.`, { project: site.evaluated.project.name, template: name, deleted: false });
+  if (!listed.some(entry => entry.name === name)) return text(`${where(site)}: there is no saved template named "${name}".${listed.length ? ` Saved: ${listed.map(entry => `${entry.name} (${entry.whose === "this" ? "this checkout's" : "another checkout's or machine's"})`).join(", ")}.` : ""} Nothing was deleted or stopped.`, { project: site.evaluated.project.name, template: name, deleted: false });
   const environment = process.env.RLOCAL_RAILWAY_ENVIRONMENT;
   const ran = await remote.runCli(site, ["sandbox", "templates", "--delete", name, "--target", remote.sandboxBackend(), ...(environment ? ["--railway-environment", environment] : [])], 120_000);
   remote.forgetTemplates();

@@ -23,7 +23,7 @@ import type { Evaluated } from "../src/evaluate.ts";
 import { projectSlug } from "../src/graph.ts";
 import type { Loaded, Options } from "../src/load.ts";
 import type { LocalPlan, Slice } from "../src/plan.ts";
-import { heldToken, listTemplates, liveSandboxes, mintToken, panelUrl } from "../src/raildev.ts";
+import { heldToken, listCaptures, listTemplates, liveSandboxes, mintToken, panelUrl } from "../src/raildev.ts";
 import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, treeDifference, useTarget } from "../src/sandbox.ts";
 import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
 import { MOUNTED_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
@@ -902,6 +902,68 @@ export interface TemplateView {
   what: string;
   /** The record this checkout kept when it saved the template (the slice it was running). */
   record?: TemplateRecord;
+  /** Whose it is as far as known: "this" only by this checkout's own record of having saved it; everything else is another checkout's or machine's. */
+  whose?: "this" | "other";
+  /** The sandbox it was saved from: this checkout's record, else the platform's field when it has one. */
+  fromName?: string;
+  from?: string;
+  /** The branch and commit this checkout was on when it saved it (its own note, kept at save time). */
+  branch?: string;
+  commit?: string;
+  /** This checkout saved that name once, and the save listed now is not that one. */
+  replaced?: string;
+}
+
+/** What this checkout noted when it saved a name, beside the client's record (which has the sandbox): where the checkout itself was. */
+export interface SaveNote {
+  branch?: string;
+  commit?: string;
+  savedAt: string;
+}
+
+const notesPath = (stateDir: string): string => join(stateDir, "mcp-saves.json");
+
+export function saveNotes(stateDir: string): Record<string, SaveNote> {
+  try {
+    return JSON.parse(readFileSync(notesPath(stateDir), "utf8")) as Record<string, SaveNote>;
+  } catch {
+    return {};
+  }
+}
+
+export function noteSave(stateDir: string, name: string, note: SaveNote): void {
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(`${notesPath(stateDir)}.tmp`, `${JSON.stringify({ ...saveNotes(stateDir), [name]: note }, null, 2)}\n`);
+    renameSync(`${notesPath(stateDir)}.tmp`, notesPath(stateDir));
+  } catch {
+    // The note is a convenience: the client's own record still says which sandbox.
+  }
+}
+
+/** A save the platform lists is this checkout's only if it is the one this checkout took: more than this after its own record, it was saved again by someone else. */
+const SAME_SAVE_MS = 20 * 60_000;
+
+/**
+ * Whose a listed save is, as far as known. This checkout's own record (kept by the client at save time) is the only
+ * thing that makes one "this"; the platform's source sandbox, when it gives one, must agree with it. Pure.
+ */
+export function ownedView(listed: { name: string; createdAt: string; volumeMountPaths: string[]; sourceSandboxId?: string | null; sourceSandboxName?: string | null }, mine: TemplateRecord | undefined, note: SaveNote | undefined): TemplateView {
+  const elsewhere = listed.volumeMountPaths.length ? `with its own copy of the data at ${listed.volumeMountPaths.join(", ")}` : "no data volumes";
+  const source = { ...(listed.sourceSandboxName ? { fromName: listed.sourceSandboxName } : {}), ...(listed.sourceSandboxId ? { from: listed.sourceSandboxId } : {}) };
+  if (!mine || mine.automatic) return { name: listed.name, savedAt: listed.createdAt, what: mine?.automatic ? "an automatic template of built images, nobody's work" : `saved elsewhere, ${elsewhere}`, whose: "other", ...source, ...(mine ? { record: mine } : {}) };
+  const otherSource = Boolean(listed.sourceSandboxId) && listed.sourceSandboxId !== mine.from;
+  const later = Date.parse(listed.createdAt) - Date.parse(mine.savedAt) > SAME_SAVE_MS;
+  if (otherSource || later) {
+    return { name: listed.name, savedAt: listed.createdAt, what: `saved elsewhere, ${elsewhere}`, whose: "other", ...source, replaced: `this checkout saved that name at ${mine.savedAt.slice(0, 16).replace("T", " ")} UTC, and the save listed now is ${otherSource ? "from another sandbox" : "a later one"}: not this checkout's` };
+  }
+  return { name: listed.name, savedAt: listed.createdAt, what: describeTemplate(mine), record: mine, whose: "this", from: mine.from, ...(mine.fromName ? { fromName: mine.fromName } : {}), ...(note?.branch ? { branch: note.branch } : {}), ...(note?.commit ? { commit: note.commit } : {}) };
+}
+
+/** This checkout's own first, then the others; newest first within each. Pure. */
+export function ownFirst(list: TemplateView[]): TemplateView[] {
+  const newest = (a: TemplateView, b: TemplateView) => b.savedAt.localeCompare(a.savedAt);
+  return [...list.filter(entry => entry.whose === "this").sort(newest), ...list.filter(entry => entry.whose !== "this").sort(newest)];
 }
 
 let templateCache: { at: number; key: string; list: TemplateView[] } | undefined;
@@ -930,16 +992,22 @@ export async function templates(site: Site, waitMs = 25_000): Promise<TemplateVi
   if (sandboxBackend() !== "raildev") return [];
   const environment = environmentOf(site);
   const known = readTemplateRecords(site.stateDir, "raildev");
-  const local = (): TemplateView[] => Object.values(known).filter(entry => !environment || entry.environment === environment).map(entry => ({ name: entry.name, savedAt: entry.savedAt, what: describeTemplate(entry), record: entry }));
+  const notes = saveNotes(site.stateDir);
+  // What this checkout saved itself, when the platform cannot be asked: its own by its own record.
+  const local = (): TemplateView[] => ownFirst(Object.values(known).filter(entry => !environment || entry.environment === environment).map(entry => ownedView({ name: entry.name, createdAt: entry.savedAt, volumeMountPaths: [] }, entry, notes[entry.name])));
   if (!environment) return local();
   if (templateCache && templateCache.key === `${site.stateDir}|${environment}` && Date.now() - templateCache.at < 10_000) return templateCache.list;
   const asked = (async () => {
     await connect();
-    const listed = await listTemplates(environment);
-    const list = listed.map(entry => {
-      const mine = known[entry.name]?.environment === environment ? known[entry.name] : undefined;
-      return { name: entry.name, savedAt: entry.createdAt, what: mine ? describeTemplate(mine) : entry.volumeMountPaths.length ? `saved elsewhere, with its own copy of the data at ${entry.volumeMountPaths.join(", ")}` : "saved elsewhere, no data volumes", ...(mine ? { record: mine } : {}) };
-    });
+    // The list of saves, and beside it the platform's own word on which sandbox each came from (read when it has one; its absence costs nothing).
+    const [listed, sources] = await Promise.all([listTemplates(environment), listCaptures(environment).catch(() => [])]);
+    const list = ownFirst(
+      listed.map(entry => {
+        const mine = known[entry.name]?.environment === environment ? known[entry.name] : undefined;
+        const source = sources.find(row => row.key === entry.name);
+        return ownedView({ ...entry, sourceSandboxId: source?.sourceSandboxId, sourceSandboxName: source?.sourceSandboxName }, mine, notes[entry.name]);
+      }),
+    );
     templateCache = { at: Date.now(), key: `${site.stateDir}|${environment}`, list };
     return list;
   })().catch(() => undefined);
@@ -951,7 +1019,36 @@ export const forgetTemplates = (): void => void (templateCache = undefined);
 
 /** One line per template, for a result the model reads. */
 export function templateLines(list: TemplateView[]): string[] {
-  return list.map(entry => `  "${entry.name}" (saved ${entry.savedAt.slice(0, 16).replace("T", " ")} UTC: ${entry.what})`);
+  const at = (entry: TemplateView) => `${entry.savedAt.slice(0, 16).replace("T", " ")} UTC`;
+  return list.map(entry => {
+    if (entry.whose === "this") return `  "${entry.name}": saved from THIS checkout's sandbox ${entry.fromName ?? entry.from?.slice(0, 8) ?? "(name not recorded)"} at ${at(entry)}${entry.branch || entry.commit ? `, when this checkout was ${[entry.branch ? `on ${entry.branch}` : "", entry.commit ? `at ${entry.commit.slice(0, 8)}` : ""].filter(Boolean).join(" ")}` : ""} (${entry.what})`;
+    if (entry.whose === "other") return `  "${entry.name}": saved from another checkout or machine${entry.fromName || entry.from ? ` (sandbox ${entry.fromName ?? entry.from!.slice(0, 8)})` : ""} at ${at(entry)} (${entry.replaced ?? entry.what.replace(/^saved elsewhere, /, "")})`;
+    return `  "${entry.name}" (saved ${at(entry)}: ${entry.what})`;
+  });
+}
+
+/**
+ * What there is to start from instead of from nothing, each save with whose it is: this checkout's own first, and the
+ * way back to "my work" names this checkout's newest own save, never the environment's newest. Empty when there is none. Pure.
+ */
+export function describeSaves(list: TemplateView[]): string {
+  if (list.length === 0) return "";
+  const ordered = ownFirst(list);
+  const own = ordered.filter(entry => entry.whose === "this");
+  const automatic = ordered.filter(entry => entry.record?.automatic);
+  const others = ordered.filter(entry => entry.whose !== "this" && !entry.record?.automatic);
+  if (!own.length && !others.length) return "";
+  const how = "already built, on its own fork of the data as it was saved, ready in about a minute instead of a full build";
+  return [
+    ...(own.length
+      ? [`Saved by THIS checkout (railway_save; newest first):`, ...templateLines(own)]
+      : ["THIS checkout has saved nothing itself: no save listed below is known to be this checkout's work."]),
+    ...(others.length ? [`${own.length ? "Other saves" : "Saves"} in this environment, NOT this checkout's (another checkout's or machine's code and data):`, ...templateLines(others)] : []),
+    ...(automatic.length ? [`Automatic templates of built images (nobody's work, not a way back to anything; a start uses them by itself): ${automatic.map(entry => `"${entry.name}"`).join(", ")}.`] : []),
+    own.length
+      ? `To come back to this checkout's work: railway_up target="sandbox" template="${own[0]!.name}" (its newest own save) starts a new sandbox from it: ${how}. Start without a template when the person wants the environment's data as it is today.${others.length ? " Start from one of the others only when the person names it: it holds someone else's work." : ""}`
+      : `If the person asks to pick up their earlier work, none of these is it as far as this checkout knows: say so, and start from one only when the person names it (railway_up target="sandbox" template="<name>": ${how}). Otherwise start without a template.`,
+  ].join("\n");
 }
 
 // ---- the views' data ------------------------------------------------------------------

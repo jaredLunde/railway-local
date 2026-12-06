@@ -1779,3 +1779,69 @@ test("live run 4: the environment's listing is one asking shared by a status's l
   const failing = server.sharedAsking("bad|", async () => { throw new Error("no platform"); }, 10_000, held);
   await assert.rejects(failing, /no platform/);
 });
+
+// ---- whose a save is (door B resume story, run 3: day 2 started from another checkout's save) -----------------------
+
+test("saves say whose they are: this checkout's own by its own record, first; another checkout's said as that, with the platform's source sandbox when it gives one; the way back names this checkout's newest own save, never the environment's newest", async () => {
+  const remote = await import("../../mcp/remote.ts");
+  const server = await import("../../mcp/server.ts");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const mine = { name: "resume-day1", savedAt: "2026-12-06T09:00:00.000Z", from: "sbx-1111aaaa", fromName: "outside-story", environment: "env", slug: "launchpad", upArgs: ["api"] };
+  const note = { savedAt: "2026-12-06T09:01:00.000Z", branch: "feature/pins", commit: "a".repeat(40) };
+  const own = remote.ownedView({ name: "resume-day1", createdAt: "2026-12-06T09:02:10.000Z", volumeMountPaths: [] }, mine, note);
+  assert.equal(own.whose, "this");
+  // The inside door's story saved a near-identical name minutes later in the same environment: no record of it here.
+  const theirs = remote.ownedView({ name: "resume-day1b", createdAt: "2026-12-06T09:10:00.000Z", volumeMountPaths: ["/data/db"] }, undefined, undefined);
+  assert.equal(theirs.whose, "other");
+  const withSource = remote.ownedView({ name: "inside-save", createdAt: "2026-12-06T09:20:00.000Z", volumeMountPaths: [], sourceSandboxName: "inside-story", sourceSandboxId: "sbx-2222bbbb" }, undefined, undefined);
+  // Newest first would put theirs on top: this checkout's own comes first whatever its age.
+  const list = remote.ownFirst([withSource, theirs, own]);
+  assert.deepEqual(list.map(entry => entry.name), ["resume-day1", "inside-save", "resume-day1b"]);
+  assert.deepEqual(remote.templateLines(list), [
+    `  "resume-day1": saved from THIS checkout's sandbox outside-story at 2026-12-06 09:02 UTC, when this checkout was on feature/pins at aaaaaaaa (slice api, no data volumes)`.replace("(slice api, no data volumes)", `(${own.what})`),
+    `  "inside-save": saved from another checkout or machine (sandbox inside-story) at 2026-12-06 09:20 UTC (no data volumes)`,
+    `  "resume-day1b": saved from another checkout or machine at 2026-12-06 09:10 UTC (with its own copy of the data at /data/db)`,
+  ]);
+  const said = remote.describeSaves([withSource, theirs, own]);
+  assert.match(said, /^Saved by THIS checkout \(railway_save; newest first\):\n  "resume-day1": saved from THIS checkout's sandbox outside-story/);
+  assert.match(said, /\nOther saves in this environment, NOT this checkout's \(another checkout's or machine's code and data\):\n  "inside-save"/);
+  assert.match(said, /\nTo come back to this checkout's work: railway_up target="sandbox" template="resume-day1" \(its newest own save\)/);
+  assert.match(said, /Start from one of the others only when the person names it: it holds someone else's work\.$/);
+  assert.doesNotMatch(said, /template="inside-save"|template="<name>"/, "the hint never names the environment's newest");
+  // None of its own: said plainly BEFORE the others are listed, and no save is offered as the person's work.
+  const none = remote.describeSaves([withSource, theirs]);
+  assert.match(none, /^THIS checkout has saved nothing itself: no save listed below is known to be this checkout's work\.\nSaves in this environment, NOT this checkout's /);
+  assert.match(none, /If the person asks to pick up their earlier work, none of these is it as far as this checkout knows: say so, and start from one only when the person names it/);
+  assert.equal(remote.describeSaves([]), "");
+  // The same name saved again by someone else: the platform's source differs, or the listed save is much later than this checkout's record.
+  const overSource = remote.ownedView({ name: "resume-day1", createdAt: "2026-12-06T09:02:10.000Z", volumeMountPaths: [], sourceSandboxId: "sbx-9999", sourceSandboxName: "someone" }, mine, note);
+  assert.equal(overSource.whose, "other");
+  assert.match(remote.templateLines([overSource])[0]!, /saved from another checkout or machine \(sandbox someone\) at .* \(this checkout saved that name at 2026-12-06 09:00 UTC, and the save listed now is from another sandbox: not this checkout's\)$/);
+  assert.equal(remote.ownedView({ name: "resume-day1", createdAt: "2026-12-06T11:00:00.000Z", volumeMountPaths: [] }, mine, note).whose, "other");
+  assert.equal(remote.ownedView({ name: "resume-day1", createdAt: "2026-12-06T09:02:10.000Z", volumeMountPaths: [], sourceSandboxId: "sbx-1111aaaa" }, mine, note).whose, "this", "the platform's source agrees with the record");
+  // An automatic template is nobody's work: never this checkout's own, never the way back.
+  const auto = remote.ownedView({ name: "auto.launchpad.abc", createdAt: "2026-12-06T09:30:00.000Z", volumeMountPaths: [] }, { ...mine, name: "auto.launchpad.abc", automatic: true }, undefined);
+  assert.equal(auto.whose, "other");
+  assert.equal(remote.describeSaves([auto]), "");
+  assert.match(remote.describeSaves([auto, own]), /Automatic templates of built images \(nobody's work.*: "auto\.launchpad\.abc"\.\nTo come back to this checkout's work: railway_up target="sandbox" template="resume-day1"/);
+  // railway_up: a start from nothing names this checkout's own as the way back; a start from another's save says whose it is.
+  assert.match(server.passedBySaves([withSource, own]), /it does not use this checkout's own save "resume-day1", nor the save of another checkout or machine "inside-save"\. If the person is coming back to their saved work, that is template="resume-day1" \(this checkout's newest own save\)\.$/);
+  assert.match(server.passedBySaves([withSource]), /This checkout has saved nothing itself: none of those is known to be the person's earlier work\.$/);
+  assert.equal(server.passedBySaves([auto]), "");
+  assert.match(server.borrowedSave("inside-save", [withSource, own]), /"inside-save" was NOT saved by this checkout \(it is another checkout's or machine's, from sandbox inside-story\): the sandbox will hold that save's code and data, not this checkout's earlier work\. This checkout's own newest save is "resume-day1"\. Tell the person which one was started\.$/);
+  assert.match(server.borrowedSave("inside-save", [withSource]), /This checkout has no save of its own\./);
+  assert.equal(server.borrowedSave("resume-day1", [withSource, own]), "");
+  assert.equal(server.borrowedSave(undefined, [withSource]), "");
+  // The note kept at save time: where this checkout was; read back, and a second save keeps the first.
+  const stateDir = mkdtempSync(join(tmpdir(), "rlocal-saves-"));
+  try {
+    assert.deepEqual(remote.saveNotes(stateDir), {});
+    remote.noteSave(stateDir, "resume-day1", note);
+    remote.noteSave(stateDir, "later", { savedAt: "2026-12-06T12:00:00.000Z" });
+    assert.deepEqual(remote.saveNotes(stateDir), { "resume-day1": note, later: { savedAt: "2026-12-06T12:00:00.000Z" } });
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
