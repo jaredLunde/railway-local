@@ -547,20 +547,21 @@ thread is the evidence; nothing was changed in the skill (4 bytes of room).
 
 ### 8.8 The nine stories: what each still needs from the tools, per door
 
-"Tools" means this layer. A line is here only if something is missing or unproven; what is proven is in 8.9.
+"Tools" means this layer. Rewritten 2026-12-06 after runs 7 to 9 (8.11). A line is here only if something is
+missing or unproven; what is proven live is in 8.11.
 
 | Story | Door B (home on the person's machine) | Door A (home in the base sandbox) |
 |---|---|---|
-| S1 iterate | Works with the six tools (section 7). Missing: the closing line "your work is on `rlocal-<id8>/<branch>`" is not said by any tool (export runs only inside ship). | The server starts and is registered inside by `railway_open`; home tools are the local daemon's. Missing: the skill the server serves inside still teaches door B's method (edit with the workspace tools); only the home line of `railway_status` and the hand-over note say "edit here with your own file tools". The skill has 4 bytes of room, so the inside wording needs its own file. Unproven: a real agent session seeing the tools; the hand-over shown in a real thread. |
-| S2 migration three ways | `railway_fork`, `railway_sweep`, `keep` run on the old fork machinery: no branch per fork, no generation per sweep row, no per-fork edit in the sweep call (`railway_edit fork=` does it, one call per fork). `save data=true` is not an argument yet. | The same calls relayed. After keep the agent's home is still the base, and the result says so. |
-| S3 build | Works: one edit across services, failing build returned by run and check, named long runs. Missing: `railway_logs` does not pass the barrier or name a generation. | As S1. |
-| S4 ship | Check records, ship refuses or pushes and merges (8.4). Unproven end to end against a sandbox and a hosting site; `pr` and `merge` through `gh` not run for real. "Production is behind" is not in status. | Relayed; cannot confirm a merge (no door process to ask), so it stops at the pull request's address. |
-| S5 debug | Works with run, logs, edit, check. As S3 for logs. | As S1; its own shell on the data is the host's. |
-| S6 review | Status and the strip show branch, commit, counts (8.5). The diff is not drawn in the app; the panel's Changes tab is not this layer's. | The host's own diff view; nothing needed from the tools. |
-| S7 resume | Still running: `railway_status` lists it and `sandbox=` reaches it from any machine (8.1). Idled out: the tools say gone, which capture is held and until when, data gone, and `railway_up resume=<name>` hands the name to the client's resume. Unproven: any of resume's three cases run through the tools; the status after a resume saying which case applied. | Missing: `railway_open` after a resume has not been run; the environment entry in the host is the person's. |
-| S8 local, no Railway file | Works on the daemon's socket (section 7). The same six tools are the "second film". | Not applicable: one machine. |
-| S9 twelve ways | As S2. Calls to different forks are independent requests on separate connections; not timed. | As S2; twelve relayed calls share one stream up. |
-| Hand-over (G10) | B then A: `railway_open` prepares and leaves the note. A then B: any thread reaches the sandbox by name and reads the other's edits; a stale edit is refused. | Unproven: the host actually attached while a door-B thread edits. |
+| S1 iterate | Works with the six tools (section 7). After an edit the result names the files of the local copy that are now old, and status lists them (8.11). Missing: the closing line "your work is on `rlocal-<id8>/<branch>`" is said only by keep and ship, not by a plain session's end. | The server is registered inside by `railway_open` and Claude Code there reports it connected (live). The skill served inside teaches the inside method (`mcp/skill-inside.ts`, live). Unproven: a real agent session inside using the tools; the hand-over note shown in a real thread; the host's server registered with the daemon by `railway_open` (it registers one it finds running; none ran in run 9, and open does not start it). |
+| S2 migration three ways | Fork, sweep, keep run and keep says which deleted forks are in the repository as branches (live). Missing: no generation per sweep row; no per-fork edit inside the sweep call (`railway_edit fork=`, one call per fork); `save data=true` is not an argument. | The same calls relayed (live: fork, read, search, edit, run, keep). A relayed `railway_ship` loses its reply because the export closes every connection (client owner: `sandboxExport`'s `disconnectAll`); `reattachRelays` restores the relay after it, the reply is still lost. After keep the kept fork has no attached client until status or open reaches it. |
+| S3 build | Works. Missing: `railway_logs` does not pass the barrier or name a generation. | As S1. |
+| S4 ship | Check records, ship refuses or pushes and merges (8.4). Unproven end to end against a hosting site; `pr` and `merge` through `gh` not run for real. "Production is behind" is not in status. | Relayed; cannot confirm a merge (no door process to ask), so it stops at the pull request's address; and the lost reply above. |
+| S5 debug | Works with run, logs, edit, check; `railway_logs sandbox=` and `railway_env sandbox=` read any sandbox (8.11). As S3 for logs. | As S1; its own shell on the data is the host's. |
+| S6 review | Status and the strip show branch, commit, counts (8.5). The diff is not drawn in the app; the panel's Changes tab is the feed's. | The host's own diff view; nothing needed from the tools. |
+| S7 resume | Still running: status lists it and `sandbox=` reaches it from a checkout with no record (live). Idled out: the tools say gone, which capture is held, and `railway_up resume=<name>` hands the name to the client's resume. Unproven: any of resume's three cases run through the tools; the status after a resume saying which case applied. | Missing: `railway_open` after a resume has not been run. |
+| S8 local, no Railway file | Works on the daemon's socket (section 7). | Not applicable: one machine. |
+| S9 twelve ways | As S2. Calls to different forks are independent requests on separate connections; twelve at once not timed. | As S2; twelve relayed calls share one stream up; not timed beyond two forks. |
+| Hand-over (G10) | B then A: `railway_open` prepares, registers and leaves the note (live, 63 s first, 6 s again). A then B: any thread reaches the sandbox by name and reads the other's edits; a stale edit is refused (live). | Unproven: the host application actually attached while a door-B thread edits. |
 
 ### 8.9 From the probe's Haiku thread (2026-12-06): whitespace in `old`, and the page a person opens
 
@@ -618,3 +619,69 @@ Sections 8.2, 8.4, 8.5 and 8.7 above were written before these landed; where the
   that case; `railway_ship` takes the newer of the two (M2). One owner needs the daemon's check to return the probes.
 - Still asked of the daemon owner: `refused.near` and the whitespace-only match inside `/edit` (M4); `seen` (the
   router's 5xx by route on the live generation) on `/wait` and `/run` replies.
+
+### 8.11 Live on raildev (2026-12-06, third MCP agent): what ran, and every number
+
+All from `test/mcp/inside-live.ts` (one raildev slot, one small sandbox and two small forks, everything destroyed and
+checked gone), report `test/reports/tools-from-inside.json`. A time is the wall time of one tool call as the harness
+saw it, from the call to its result, one sample unless a list is given; nothing here is a bench. "Client ms" is the
+same call's time in the door-B server's trace (`RAILWAY_MCP_TRACE`), so inside minus client is what the relay adds.
+
+| Run | Commit | Result | What it was for |
+|---|---|---|---|
+| 5 | `cf9efeb` | crashed in the harness after the door-B legs | first live pass of: listing from a checkout with no record, check by name, pages, the shifted edit, open's prepare |
+| 6 | `cf9efeb` | died: Backboard restarted under it (another owner's saves) | nothing counted; the leftover sandbox was destroyed by hand and checked gone |
+| 7 | `e6b45f9` | PASS 38 of 38 | first live proof of the tools from inside on `POST /up` and `Connection.serve`, with no timer |
+| 8 | `e5cbf89` | 55 of 57 | `sandbox=` on the other tools, the inside skill, the relay's numbers; two failures, both mine (below) |
+| 9 | `2b0ff8b` | PASS 63 of 63 (813 s) | the two fixes, open by name, keep-one's export sentence, the local copy's lines, the edited region, open's line about the host's server. Started with `RLOCAL_AUTO_TEMPLATE=off`: a first attempt from the automatic template failed in the client's seed step (client owner's, reported) and was stopped |
+
+**Proven live** (run 8 unless said):
+
+- **Any sandbox from a checkout with no record.** `railway_status` lists the environment's sandboxes with name,
+  branch, generation and state: 11.0 s (49 s in run 7, before the project-directory lookup was bounded at 8 s).
+  `railway_status sandbox=<name>` 4.2 s; `railway_read` by name 0.97 s; `railway_search` 0.61 s; `railway_edit` by id
+  prefix 16.3 s (the daemon's `/edit` while it starts a build: daemon owner's); `railway_run` by name 131.5 s and
+  `railway_check` by name 86.8 s (both wait for a build); a name nobody has is refused with what is running, 1.0 s.
+- **The project directory by the sandbox's own record** (`attachByName`): 5.8 to 6.2 s the first time for a sandbox,
+  1.7 s after (measured apart from the harness with a scratch script, three samples; the first includes minting the
+  connection). It is why the listing is bounded.
+- **`sandbox=` on the other tools.** `railway_show` 1.4 s; `railway_fork`, `_save`, `_down` on a sandbox the checkout
+  did not start refused in 56 ms with the way in, nothing made; `railway_logs sandbox=<own name>` 4.1 s.
+  `railway_logs` and `railway_env` on a sandbox the checkout did not start FAILED in run 8 ("No project selected":
+  the platform CLI was given no project); fixed in `e3ae573` (`execBox`), and in run 9 both pass from the checkout with no record: logs 2.9 s, env 5.8 s (21 variables, secrets masked inside the sandbox).
+- **The hand-over.** A door-B edit made from what it read before a write inside the sandbox is refused, never merged
+  (18.7 s while a build runs: daemon owner's); door B reads the other's change on its next read (0.61 s).
+- **The shifted edit** (8.9): applied to the file's own text and said so, 25.2 s for refusal, read and edit while
+  building. **Pages:** `railway_check pages=` requested the root and a named page at the preview address; the 404 was
+  listed, not failed; 25.4 s.
+- **`railway_open`:** 63.2 s the first time (the dependency install is most of it), 6.4 s again with everything in
+  place. The sandbox's Claude Code is 2.1.314; `claude mcp add-json` takes `-s/--scope` as used; `claude mcp get`
+  there reports the server connected. Run 9: 17.3 s first, 5.3 s again, and by name from the checkout with no record 16.5 s (the workspace found from the sandbox's own record). With no host's server running the result says NOT DONE for registering it with the daemon (`POST /host`) and to call again once the environment is added; the registering itself, with a host's server running, is **unit** for its words only and not run live (the server is started by door A's stand-in, not by open).
+- **From inside the base sandbox** (the same server started there): the skill it serves is the inside rewrite
+  (15,460 bytes); a home read is the local daemon's, 37, 120 and 66 ms, a home search 147 ms; `railway_fork` of two
+  13.8 s to accept, 292 s until status shows both ready; then, through the relay:
+
+  | Call from inside, on fork in-1 | Inside ms | Client ms | Relay adds |
+  |---|---|---|---|
+  | first `railway_read` (opens the stream to the fork) | 4874 | 3517 | 1357 |
+  | `railway_read` again, three times | 1834, 1972, 3474 | 784, 791, 858 | 1050, 1181, 2616 |
+  | `railway_search` | 938 | 534 | 404 |
+  | `railway_edit` | 3834 | 3379 | 455 |
+  | `railway_run` (waits for the build) | 59870 | not separated | |
+  | `railway_down keep=in-1` | 12217 | not separated | |
+
+  So a relayed call costs 0.4 to 1.4 s over the same call made on the person's machine, once 2.6 s; one stream up,
+  one message each way. The spread is not explained: four samples.
+- **Detach.** After the door-B server detaches, the base daemon's `/state` shows 0 clients; `railway_read fork=`
+  answers "No client is attached on your machine" in 103 ms and `railway_fork` in 7 ms; home tools still answer
+  (52 ms); status answers for home and says forks are not shown (2.6 s).
+- **Keep one.** The deleted fork's work was exported first: `refs/remotes/rlocal-b8c0bf7d/launchpad-a4a1-in-2` was
+  in the checkout after run 8 (read with git). Run 9 asserts it: the result says the deleted fork's work is in the repository as its branch, and `refs/remotes/rlocal-229a57a3/launchpad-1e0a-in-2` is there; 11.3 s.
+- **The local copy and the edited region** (run 9). An edit made from the checkout that holds the file ends "On this machine apps/api/src/index.ts is now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it. From here on read it with railway_read or railway_search, not from disk."; `railway_status` from that checkout lists the file (3.3 s). The same edit's result shows the region as the file now stands (`--- apps/api/src/index.ts, lines 5-12 ---` with numbered lines), from the daemon's `after` in the `/edit` reply: no second request. Nothing is refused and nothing on the machine is written (**unit**: the file on disk is byte-identical after).
+- **Run 9's times for the same calls** (one sample each; run 8's are above): listing 7.9 s; edit by id prefix 2.4 s and the shifted edit 1.9 s (16.3 s and 25.2 s in run 8, before the daemon's `26f5844`); pages check 12.5 s; home reads from inside 24, 10, 16 ms, search 86 ms; relayed first read 8955 (client 7781), again 1888, 1779, 1739 (client 784, 764, 721: the relay adds 1.0 to 1.1 s), search 734 (407), edit 4145 (3804), run 100.3 s, keep 11.3 s.
+
+**Not proven live:** a real agent session inside a sandbox using the tools; the host application attached while a
+door-B thread edits; `railway_ship` end to end (and relayed, its reply is lost: `sandboxExport` closes every
+connection, client owner); resume through the tools; a sandbox of another project reached by name (the lookup is
+proven, on a sandbox of the same project); twelve forks.
+
