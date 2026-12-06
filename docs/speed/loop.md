@@ -1970,3 +1970,34 @@ container directory aside and restarting the engine in the copy: not proposed, a
 unclean is not one to carry on with. The same exposure under a freeze (a fork, a save): yes in kind, the
 engine runs and records the paused containers' probes during the copy; in none of the forks of these slots
 did a copy's step 1 fail, and step 1 there removes exactly those directories.
+
+**After run 33-B2: can the filesystem be frozen over the copy (read at first hand in the platform's code, not
+run).** The capture of a sandbox's root is two steps (`packages/stacker/gateways/microvm/flush.go`,
+`FlushPackstoreVolume`): the guest's init issues FIFREEZE and then FITHAW on the root at once
+(`packages/runtime/vm-init/controller/freeze.go`, `FlushBlockstoreFS`: the thaw is deferred to the end of that
+same call), and only then the host flushes the dirty blocks and mints the generation the copy is made of. So
+the guest writes again before the copy's content is fixed, and a freeze of our own held over the capture makes
+the platform's FIFREEZE fail (a second freeze of a frozen filesystem is refused: the same file returns the
+ioctl's error, and the capture with it). It cannot be done from inside the guest. For a forked VOLUME the
+platform already holds its freeze across the snapshot (`controller/volume_rbs_quiesce.go`; 5 of 5 clean
+against 5 of 5 with a journal to replay, `docs/ubersandbox-scope.md`); for the root it does not ("not done:
+… the rootfs checkpoint", the same document). The fix that replaces guessing is the platform's: hold the
+root's freeze until the generation is minted. A freeze of the root from inside would also stop rlocal's own
+daemon at its next write (its lock file, a kept reply), and it is the daemon that must answer `/unseal`.
+
+What the "fsck" of the freeze conditions checked: `git fsck --full` of the workspace's repository, in the
+base after the unseal and in each fork (`test/harness/workspace.ts`). No check of a filesystem was ever run.
+
+The true sentence for a fork or a save, until the platform holds its freeze: the stores and the named trees
+are vouched; Docker's own state is not, its containers are removed and made again; and a copy whose
+filesystem the kernel calls damaged is refused in those words.
+
+Built behind a switch, to be measured live before it is the default: the prepare's fifth step stops Docker's
+engine after the manifest and syncs once more (`teardown-stop-engine` beside the record, or
+`RLOCAL_TEARDOWN_STOP_ENGINE=1`; by the service manager, else a TERM to its pid; 8 s at most; said as the
+step `engine`). Not built: starting the copy's engine without the copied container directories. The engine in
+a copy is started by the image at boot, before anything of ours runs, and reads those directories then; to
+keep it from them, `/var/lib/docker/containers` would have to be moved aside (one rename, which touches no
+file inside) by something that runs before the engine in a boot that knows it is a copy. That is the seed's
+and the image's to carry, leaves the old containers' layers behind on the disk, and protects one directory of
+a filesystem that may be damaged anywhere.

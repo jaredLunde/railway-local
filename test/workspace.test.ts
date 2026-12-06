@@ -2263,6 +2263,46 @@ async function served() {
   return { ...made, stream, close: () => (made.core.close(), server.closeAllConnections(), server.close()) };
 }
 
+test("the prepare stops the engine last, only behind its switch: after the manifest, said as a step, bounded; without the switch nothing changes", async () => {
+  const { teardownPrepare, stopEngine, stopEngineFile, readTeardown } = await import("../src/teardown.ts");
+  const { root } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const limits = { snapshot: 5000, containers: 2000, sync: 5000 };
+  const removeContainers = () => ({ ok: true, removed: [] });
+  // No switch: four steps at most, no engine step, and the stop is never called.
+  let called = 0;
+  const off = teardownPrepare(root, limits, { removeContainers, sandboxId: "sbx-e", stopEngine: () => ((called += 1), { ok: true, detail: "" }) });
+  assert.deepEqual([off.steps.map(each => each.step).includes("engine"), called], [false, 0]);
+  // The switch is a file beside the record: the step is last, and what it did is in the record on the disk.
+  mkdirSync(dirname(stopEngineFile(root)), { recursive: true });
+  writeFileSync(stopEngineFile(root), "");
+  const on = teardownPrepare(root, limits, { removeContainers, sandboxId: "sbx-e", stopEngine: left => ((called += 1), { ok: true, detail: `the engine (pid 7) stopped at a TERM in 12 ms; ${left} ms were its` }) });
+  assert.deepEqual([on.steps.at(-1)!.step, on.steps.at(-1)!.ok, called], ["engine", true, 1]);
+  assert.match(on.steps.at(-1)!.detail, /stopped at a TERM in 12 ms; 8000 ms were its/);
+  assert.equal(readTeardown(root)?.steps.at(-1)?.step, "engine");
+  // A stop that does not end well, or throws, is said and the prepare still returns; no time left: not begun.
+  const stuck = teardownPrepare(root, limits, { removeContainers, sandboxId: "sbx-e", stopEngine: () => ({ ok: false, detail: "the engine (pid 7) was still running after 8 s" }) });
+  assert.deepEqual([stuck.steps.at(-1)!.step, stuck.steps.at(-1)!.ok], ["engine", false]);
+  const threw = teardownPrepare(root, limits, { removeContainers, sandboxId: "sbx-e", stopEngine: () => { throw new Error("no such process"); } });
+  assert.deepEqual([threw.steps.at(-1)!.ok, threw.steps.at(-1)!.detail], [false, "no such process"]);
+  const late = teardownPrepare(root, { ...limits, budget: 1500 }, { removeContainers, sandboxId: "sbx-e", stopEngine: () => ((called += 100), { ok: true, detail: "" }) });
+  assert.match(late.steps.at(-1)!.detail, /^not begun: /);
+  assert.ok(called < 100, "not called with no time left");
+  // The stop itself: nothing running is ok; the service manager's stop is believed only when the process is gone; else a TERM, then a bounded wait.
+  assert.deepEqual(stopEngine(1000, { pid: () => undefined }), { ok: true, detail: "the engine was not running" });
+  let up = true;
+  const byService = stopEngine(1000, { pid: () => 7, alive: () => up, run: (command, args) => ((up = false), assert.deepEqual([command, args], ["systemctl", ["stop", "docker.socket", "docker.service"]]), { status: 0 }), kill: () => assert.fail("no TERM when the service stopped it") });
+  assert.match(byService.detail, /^the engine \(pid 7\) stopped by its service in \d+ ms$/);
+  up = true;
+  const killed: number[] = [];
+  const byTerm = stopEngine(1000, { pid: () => 7, alive: () => up, run: () => ({ status: 1 }), kill: pid => void killed.push(pid), pause: () => void (up = false) });
+  assert.deepEqual([byTerm.ok, killed, /stopped at a TERM/.test(byTerm.detail)], [true, [7], true]);
+  const never = stopEngine(250, { pid: () => 7, alive: () => true, run: () => ({ status: 1 }), kill: () => undefined, pause: () => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60) });
+  assert.deepEqual([never.ok, /was still running after/.test(never.detail)], [false, true]);
+});
+
 test("a copy whose engine directory is damaged fails ready step 1 in the kernel's words and says so by a field; any other failed removal reads as before", async () => {
   const said = 'Error response from daemon: cannot remove container "558a6a729ced": unable to remove filesystem: unlinkat /var/lib/docker/containers/558a/.tmp-config.v2.json3550370826: structure needs cleaning';
   const damaged = await sealable({ removeContainers: async () => ({ ok: false, detail: said }) });

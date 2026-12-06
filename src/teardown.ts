@@ -55,7 +55,7 @@ export const captureToken = (sandboxId: string): string => sandboxId.replace(/[^
 export const captureManifestFile = (root: string, sandboxId: string): string => `${savedManifestFile(root)}.capture.${captureToken(sandboxId)}`;
 
 export interface TeardownStep {
-  step: "snapshot" | "containers" | "sync" | "whole";
+  step: "snapshot" | "containers" | "sync" | "whole" | "engine";
   ok: boolean;
   ms: number;
   detail: string;
@@ -87,8 +87,44 @@ export function readTeardown(root: string): TeardownRecord | undefined {
   }
 }
 
+/** The most the engine's stop may take of the prepare's time. */
+const ENGINE_MOST_MS = 8000;
+
+/** The switch for step 5: `<workspace's parent>/.rlocal/teardown-stop-engine` (the platform's environment for the file holds no variable of ours). */
+export const stopEngineFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "teardown-stop-engine");
+const stopEngineAsked = (root: string): boolean => process.env.RLOCAL_TEARDOWN_STOP_ENGINE === "1" || existsSync(stopEngineFile(root));
+
+/**
+ * Stops Docker's engine and waits until its process is gone: by the service manager where there is one, else by a
+ * TERM to the pid in its pid file. Its containers (rlocal's router is the one left) stop with it. Never throws.
+ */
+export function stopEngine(
+  timeoutMs: number,
+  deps: { run?: (command: string, args: string[], timeout: number) => { status: number | null }; pid?: () => number | undefined; alive?: (pid: number) => boolean; kill?: (pid: number) => void; pause?: (ms: number) => void } = {},
+): { ok: boolean; detail: string } {
+  const began = Date.now();
+  const run = deps.run ?? ((command, args, timeout) => spawnSync(command, args, { stdio: "ignore", timeout, killSignal: "SIGKILL" }));
+  const pidOf = deps.pid ?? (() => {
+    try {
+      return Number(readFileSync("/var/run/docker.pid", "utf8").trim()) || undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const alive = deps.alive ?? (pid => existsSync(`/proc/${pid}`));
+  const pause = deps.pause ?? (ms => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+  const pid = pidOf();
+  if (pid === undefined || !alive(pid)) return { ok: true, detail: "the engine was not running" };
+  // The socket first, so that nothing starts it again while it stops.
+  const managed = run("systemctl", ["stop", "docker.socket", "docker.service"], Math.max(1, timeoutMs - 500)).status === 0;
+  if (!managed && alive(pid)) (deps.kill ?? (target => process.kill(target, "SIGTERM")))(pid);
+  while (alive(pid) && Date.now() - began < timeoutMs) pause(100);
+  const ms = Date.now() - began;
+  return alive(pid) ? { ok: false, detail: `the engine (pid ${pid}) was still running after ${Math.round(ms / 100) / 10} s: its files may be in flight when the disk is taken` } : { ok: true, detail: `the engine (pid ${pid}) stopped ${managed ? "by its service" : "at a TERM"} in ${ms} ms` };
+}
+
 /** Runs the steps on the workspace at `root`. Never throws; returns what it recorded. */
-export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers; sandboxId?: string } = {}): TeardownRecord {
+export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers; sandboxId?: string; stopEngine?: typeof stopEngine } = {}): TeardownRecord {
   const startedMs = Date.now();
   // Whose prepare this is. The platform runs the file with NO RAILWAY_SANDBOX_ID in its environment (found live: a
   // real teardown looked for `template-whole.capture.unknown`, recorded a sound manifest as not written, and its
@@ -195,6 +231,31 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
       // A manifest that is there after a step that did not end well is not one to trust.
       if (!ok) for (const file of [own, `${own}.at`, savedManifestFile(root), `${savedManifestFile(root)}.at`]) rmSync(file, { force: true });
       write(true);
+    }
+  }
+  // Step 5, behind a switch until it is measured (the file `teardown-stop-engine` beside the record, or
+  // RLOCAL_TEARDOWN_STOP_ENGINE=1): the engine itself is stopped, last, after the manifest (which asks it for its
+  // images), and the disk is synced once more. Nothing of Docker's can then be in flight when the disk is taken
+  // (run 33-B2: a capture called prepared held one of the engine's own files half written). A stop that does not
+  // end well is said; the manifest stands as it would have without this step.
+  if (stopEngineAsked(root)) {
+    const left = Math.min(ENGINE_MOST_MS, (limits.budget ?? TEARDOWN_BUDGET_MS) - (Date.now() - startedMs) - 1000);
+    if (left < 1000) {
+      record.steps.push({ step: "engine", ok: false, ms: 0, detail: `not begun: ${Math.max(0, Math.round(left / 100) / 10)} s were left of the prepare's time; the engine runs on as before` });
+      write(true);
+    } else {
+      const engineBegan = Date.now();
+      record.steps.push({ step: "engine", ok: false, ms: 0, detail: "begun and not finished" });
+      write(true);
+      let stopped: { ok: boolean; detail: string };
+      try {
+        stopped = (deps.stopEngine ?? stopEngine)(left);
+      } catch (error) {
+        stopped = { ok: false, detail: error instanceof Error ? error.message : String(error) };
+      }
+      record.steps[record.steps.length - 1] = { step: "engine", ok: stopped.ok, ms: Date.now() - engineBegan, detail: stopped.detail.slice(0, 300) };
+      write(true);
+      spawnSync("sync", [], { stdio: "ignore", timeout: limits.sync, killSignal: "SIGKILL" });
     }
   }
   return record;
