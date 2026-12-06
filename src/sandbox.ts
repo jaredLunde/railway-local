@@ -2064,6 +2064,30 @@ export function describeTemplate(record: Pick<TemplateRecord, "upArgs" | "volume
 }
 
 /**
+ * Takes a copy of a workspace's disk under the daemon's seal (design 4.4): the work in progress is committed, no git
+ * process runs, the workload is stopped, the disk is synced; then `take`; then the seal is lifted, whatever `take`
+ * did. A seal that is refused takes nothing and says why. A save uses it because the repository on the saved disk
+ * IS the work that a later resume returns to: a copy caught mid-snapshot can hold a ref without its object.
+ */
+export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[] }> {
+  const began = performance.now();
+  const sealed = await channel.request<{ ok?: boolean; reason?: string }>("/seal", {}, { timeoutMs: 11 * 60_000 });
+  if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
+  const sealMs = Math.round(performance.now() - began);
+  let lifted: { status: number; reply: { ok?: boolean; changedWhileSealed?: string[] } } | undefined;
+  const lift = async (): Promise<void> => void (lifted = await channel.request<{ ok?: boolean; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined));
+  let taken: T;
+  try {
+    taken = await take();
+  } catch (error) {
+    await lift();
+    throw error;
+  }
+  await lift();
+  return { taken, sealMs, sealedMs: Math.round(performance.now() - began), unsealed: lifted?.status === 200 && lifted.reply.ok === true, changedWhileSealed: lifted?.reply.changedWhileSealed ?? [] };
+}
+
+/**
  * Saves the running sandbox (or one fork of it) as a named template: its disk
  * as it is (the synced tree, the images built there, rlocal's state) and a
  * copy-on-write fork of every volume it mounts. Any number of sandboxes can be
@@ -2107,18 +2131,24 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   const held = readSync(loaded)[box.id];
   const insideCopy: TemplateInside = { ...record, ...(held ? { sync: held } : {}) };
   // In the same exec the containers are held (src/isolation.ts): a sandbox started from the template boots with nothing running, so nothing runs there before the guard.
-  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${HOLD_SHELL}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
+  // A named save on the workspace path is taken under the daemon's seal instead (below): the repository on it is the work.
+  // An automatic template stays on the hold: nothing of its repository is kept by the seed that goes onto it (src/seed.ts).
+  const sealedSave = workspacePath() && !automatic;
+  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
   mark("save:record-written", { box: box.id });
   if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
   const started = performance.now();
   let facts: TemplateFacts | undefined;
   const letGo = async (): Promise<void> => {
+    if (sealedSave) return;
     const done = await execIn(cwd, box, RELEASE_SHELL, { timeoutMs: 120_000 });
     mark("copy:released", { box: box.id, ok: done.status === 0 });
     if (done.status !== 0) out(`${sym.warn} ${c.dim(`the containers' restart policies could not be put back in sandbox ${box.id} (exit ${done.status}); the next rlocal sandbox up there does it`)}`);
   };
   // One checkpoint of a sandbox at a time: a fork or another save in flight makes the platform say so.
-  for (let attempt = 1; !facts; attempt += 1) {
+  /** Asks the platform for the checkpoint. True when an automatic save was refused and there is nothing more to do. */
+  const takeCopy = async (): Promise<boolean> => {
+    for (let attempt = 1; !facts; attempt += 1) {
     try {
       mark("save:request", { box: box.id, attempt, automatic });
       facts = await saveTemplate(saved.environment, box.id, name, automatic && mounts ? { includeVolumes: false } : {});
@@ -2129,7 +2159,7 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
         mark("save:refused", { box: box.id, why: "no data-less save" });
         out(`${sym.warn} no automatic template was saved: this sandbox mounts ${Object.keys(mounts ?? {}).join(", ")}, and the platform cannot yet save a sandbox without its data. ${c.dim("The next first bring-up starts from nothing, on fresh forks of the environment's volumes, as this one did.")}`);
         await letGo();
-        return 0;
+        return true;
       }
       if (attempt >= 4 || !/in progress|try again|busy/i.test(String(error))) {
         await letGo();
@@ -2139,6 +2169,17 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
       await new Promise(resolve => setTimeout(resolve, automatic ? 2000 : 10_000));
     }
   }
+    return false;
+  };
+  if (sealedSave) {
+    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy);
+    mark("save:sealed", { box: box.id, sealMs: sealed.sealMs, sealedMs: sealed.sealedMs, unsealed: sealed.unsealed });
+    out(`${sym.ok} ${c.dim(`saved under the workspace's seal: its work in progress is a commit on the saved disk, nothing was running or writing (sealed ${duration(sealed.sealedMs)}, of which the seal itself ${duration(sealed.sealMs)})`)}`);
+    if (!sealed.unsealed) out(`${sym.warn} ${c.dim("the seal could not be lifted; the next rlocal sandbox up there starts the services again")}`);
+    if (sealed.changedWhileSealed.length) out(`${sym.warn} ${c.dim(`files changed in the sandbox while it was sealed (written straight to its disk) and may not be in the save: ${sealed.changedWhileSealed.join(", ")}`)}`);
+    // This call's own use of the held connection is over; a command line that ends here must not be kept open by it.
+    disconnect(targetOf(box, loaded.plan.slug));
+  } else if (await takeCopy()) return 0;
   record.savedInMs = Math.round(performance.now() - started);
   await letGo();
   // What the template's disk was last synced, kept here too: a start from it by this checkout needs no exec to learn it.

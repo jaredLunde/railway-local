@@ -507,3 +507,30 @@ test("sandbox run: what follows -- belongs to the command, even words that are o
   assert.doesNotMatch(after, /Unknown sandbox target/);
   assert.match(after, /No \.railway\/railway\.ts found/);
 });
+
+test("a named save is a copy taken under the seal: sealed first, unsealed after whatever the copy did, and nothing is copied when the seal is refused", async () => {
+  const { underSeal } = await import("../src/sandbox.ts");
+  const channel = (answers: Record<string, { status: number; reply: Record<string, unknown> }>) => {
+    const order: string[] = [];
+    return { order, request: async <R>(route: string) => (order.push(route), answers[route] as { status: number; reply: R }) };
+  };
+  // The order, and what is reported.
+  const fine = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: true, changedWhileSealed: ["notes.txt"] } } });
+  const done = await underSeal(fine, async () => (fine.order.push("copy"), "the checkpoint"));
+  assert.deepEqual(fine.order, ["/seal", "copy", "/unseal"]);
+  assert.equal(done.taken, "the checkpoint");
+  assert.equal(done.unsealed, true);
+  assert.deepEqual(done.changedWhileSealed, ["notes.txt"]);
+  assert.ok(done.sealedMs >= done.sealMs);
+  // A refused seal (a container that will not stop, a snapshot that cannot be taken): no copy, and the reason is said.
+  const refused = channel({ "/seal": { status: 200, reply: { ok: false, reason: "the work in progress could not be committed (index.lock)" } } });
+  await assert.rejects(underSeal(refused, async () => void refused.order.push("copy")), /could not be sealed \(the work in progress could not be committed \(index\.lock\)\); nothing was saved/);
+  assert.deepEqual(refused.order, ["/seal"]);
+  // The copy fails (the platform refuses the checkpoint): the workspace is not left sealed.
+  const failing = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: true } } });
+  await assert.rejects(underSeal(failing, async () => Promise.reject(new Error("checkpoint refused"))), /checkpoint refused/);
+  assert.deepEqual(failing.order, ["/seal", "/unseal"]);
+  // The seal cannot be lifted: the copy was still taken, and the caller is told.
+  const stuck = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: false } } });
+  assert.equal((await underSeal(stuck, async () => 1)).unsealed, false);
+});
