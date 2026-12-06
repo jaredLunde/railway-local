@@ -197,6 +197,27 @@ export function previewsOfDomains(domains: Listed["domains"]): Array<{ name: str
   return (domains ?? []).filter(domain => domain && typeof domain.domain === "string" && domain.domain).map(domain => ({ name: String(domain.prefix ?? ""), url: `https://${domain.domain}` }));
 }
 
+/**
+ * The pages that belong to a check: a public address belongs only if its service is in the sandbox's slice. `feed` is
+ * the sandbox's own state document (its `slice.off` and the services it marks off name what was left out by design);
+ * undefined when it could not be read, and then nothing is known (`known: false`) and nothing is dropped. An address
+ * whose prefix names no service at all (the panel's own) stays. Pure.
+ */
+export function pagesInSlice(previews: Array<{ name: string; url: string }>, feed: { slice?: { off?: string[] }; services?: Array<{ name?: string; key?: string; state?: string }> } | undefined): { previews: Array<{ name: string; url: string }>; out: string[]; known: boolean } {
+  if (!feed) return { previews, out: [], known: false };
+  const plain = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const off = new Set<string>();
+  for (const name of feed.slice?.off ?? []) off.add(plain(String(name)));
+  for (const service of feed.services ?? []) if (service?.state === "off") for (const name of [service.name, service.key]) if (name) off.add(plain(String(name)));
+  const out = previews.filter(preview => off.has(plain(preview.name)));
+  return { previews: previews.filter(preview => !off.has(plain(preview.name))), out: out.map(preview => preview.name), known: true };
+}
+
+/** The one line that lists what a check left out because the sandbox does not run it. "" when nothing was. Pure. */
+export function notInSandboxLine(out: string[]): string {
+  return out.length ? `Not in this sandbox (left out of its slice by design, so ${out.length === 1 ? "its address was" : "their addresses were"} not requested and ${out.length === 1 ? "is" : "are"} no failure): ${out.join(", ")}.` : "";
+}
+
 /** railway_fork given `sandbox=` that the by-name step did not resolve to this directory's own base: said, never a fork of the home in silence. Pure. */
 export function forkNamedRefusal(asked: string, inside: boolean): string {
   return [

@@ -49,7 +49,7 @@ import { NO_CLIENT, atHome, clientAttached, holdRelay, selfOf, sendUp, travels }
 import type { AskDaemon, Serving } from "./inside.ts";
 import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
-import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
+import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, notInSandboxLine, pagesInSlice, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
 import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
@@ -2203,8 +2203,13 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       // The pages a person would open, as on every other path of the check. This directory has no record of the sandbox,
       // but the platform's listing names its public addresses (one per public service, by the service's key).
       const failed = Boolean(ran.isError || summary?.failed);
-      const previews = handed || failed ? [] : previewsOfDomains((await reach(input).catch(() => undefined))?.facts.domains);
-      const pages = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages))) : { text: "", failed: false };
+      const listed = handed || failed ? [] : previewsOfDomains((await reach(input).catch(() => undefined))?.facts.domains);
+      // A page belongs to the check only if its service is in the sandbox's slice: the sandbox's own state document says which were left out.
+      const feed = listed.length ? await remote.feedOf({ domains: Object.fromEntries(listed.map(each => [each.name, each.url.replace(/^https:\/\//, "")])) } as Parameters<typeof remote.feedOf>[0]) : undefined;
+      const inSlice = pagesInSlice(listed, feed);
+      const previews = inSlice.previews;
+      const requested = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages)), inSlice.known ? {} : { unjudged: "which services this sandbox runs could not be read from its state document, so a page that does not answer may belong to a service left out of its slice by design. Read railway_status for what runs there before calling it broken." }) : { text: "", failed: false };
+      const pages = { ...requested, text: [requested.text, notInSandboxLine(inSlice.out)].filter(Boolean).join("\n") };
       return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, askedFresh: input.fresh !== undefined, hadAddresses: previews.length > 0 });
     }
   }

@@ -50,8 +50,14 @@ export async function requestPages(pages: Page[], options: { timeoutMs?: number;
 }
 
 /** The pages in words. A 5xx (or no answer) on any page leads, loudly: the wiring passing does not make that page work. A 404 on a named path is said, not failed: the path may belong to another service. Pure. */
-export function describePages(results: PageResult[]): { text: string; failed: boolean } {
+export function describePages(results: PageResult[], options: { unjudged?: string } = {}): { text: string; failed: boolean } {
   if (results.length === 0) return { text: "", failed: false };
+  // Which services the sandbox runs is not known: a page that does not answer may be a service left out by design, so it is said and not counted.
+  if (options.unjudged) {
+    const silent = results.filter(result => result.error !== undefined || (result.status ?? 0) >= 500);
+    const line = (result: PageResult): string => `  ${result.error !== undefined ? "NO ANSWER" : result.status} ${result.service} ${result.url}${result.error ? ` (${result.error})` : ""}`;
+    return { text: [silent.length ? `${silent.length === 1 ? "A page" : `${silent.length} pages`} did not answer (${silent.map(result => `${result.service} ${result.error !== undefined ? "no answer" : result.status}`).join(", ")}), and that is NOT counted as a failure here: ${options.unjudged}` : "", "Pages requested as a browser would:", ...results.map(line)].filter(Boolean).join("\n"), failed: false };
+  }
   const broken = results.filter(result => result.error !== undefined || (result.status ?? 0) >= 500);
   const row = (result: PageResult): string => `  ${result.error !== undefined ? "NO ANSWER" : result.status} ${result.service} ${result.url}${result.error ? ` (${result.error})` : ""}`;
   const lines = [

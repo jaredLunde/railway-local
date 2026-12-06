@@ -1580,3 +1580,39 @@ test("railway_open judges the tools for the agent inside by STARTING the server 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("door A S6: a page belongs to a check by name only if its service is in the sandbox's slice; one left out by design is listed in one line as not in this sandbox and never as a failure", async () => {
+  const { pagesInSlice, notInSandboxLine, previewsOfDomains } = await import("../../mcp/sandboxes.ts");
+  const { describePages, pagesFor } = await import("../../mcp/pages.ts");
+  const listed = previewsOfDomains([
+    { prefix: "web", port: 8080, domain: "web-abc.example.dev" },
+    { prefix: "api", port: 8081, domain: "api-abc.example.dev" },
+    { prefix: "unfurl", port: 8082, domain: "unfurl-abc.example.dev" },
+    { prefix: "canvas", port: 4400, domain: "canvas-abc.example.dev" },
+  ]);
+  // The slice is api and web: unfurl is off, by the slice's own list and by its service's state.
+  for (const feed of [{ slice: { off: ["unfurl", "worker"] }, services: [] }, { services: [{ name: "Unfurl", key: "unfurl", state: "off" }, { name: "web", key: "web", state: "running" }] }]) {
+    const inSlice = pagesInSlice(listed, feed);
+    assert.deepEqual(inSlice.previews.map(each => each.name), ["web", "api", "canvas"]);
+    assert.deepEqual([inSlice.out, inSlice.known], [["unfurl"], true]);
+    assert.ok(!pagesFor(inSlice.previews, ["/u/ada", "unfurl:/x"]).some(page => /unfurl/.test(page.url)), "no page of a service that is off is requested, named or not");
+    assert.equal(notInSandboxLine(inSlice.out), "Not in this sandbox (left out of its slice by design, so its address was not requested and is no failure): unfurl.");
+  }
+  assert.equal(notInSandboxLine([]), "");
+  // What the agent is told: the wiring's verdict, the pages of what runs, the one line; no error and no FAILS.
+  const server = await import("../../mcp/server.ts");
+  const answered = describePages([{ service: "web", url: "https://web-abc.example.dev/", status: 200, ms: 5 }, { service: "api", url: "https://api-abc.example.dev/", status: 200, ms: 5 }]);
+  const result = server.namedCheckResult({ lead: "In sandbox launchpad-7e2d.", body: "Wiring: all 17 checks passed.", pages: { ...answered, text: [answered.text, notInSandboxLine(["unfurl"])].join("\n") }, structured: {}, failed: false, askedPages: false, askedFresh: false, hadAddresses: true });
+  assert.equal(result.isError, undefined);
+  const said = result.content[0]!.text;
+  assert.doesNotMatch(said, /A PAGE A PERSON WOULD OPEN FAILS|502|unfurl-abc/);
+  assert.match(said, /Wiring: all 17 checks passed\.[\s\S]*Not in this sandbox \(left out of its slice by design[^\n]*\): unfurl\.$/);
+  // The slice could not be read: nothing is dropped, and a page that does not answer is said but not counted, with why.
+  const unknown = pagesInSlice(listed, undefined);
+  assert.deepEqual([unknown.previews.length, unknown.out, unknown.known], [4, [], false]);
+  const unjudged = describePages([{ service: "web", url: "https://web-abc.example.dev/", status: 200, ms: 5 }, { service: "unfurl", url: "https://unfurl-abc.example.dev/", status: 502, ms: 5 }], { unjudged: "which services this sandbox runs could not be read." });
+  assert.equal(unjudged.failed, false);
+  assert.match(unjudged.text, /^A page did not answer \(unfurl 502\), and that is NOT counted as a failure here: which services this sandbox runs could not be read\./);
+  // A service that IS in the slice and answers 5xx still fails the check, as before.
+  assert.equal(describePages([{ service: "web", url: "https://web-abc.example.dev/", status: 502, ms: 5 }]).failed, true);
+});
