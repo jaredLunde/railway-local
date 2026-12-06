@@ -69,14 +69,13 @@ export async function ensureRailpack(): Promise<string> {
 // Desktop and OrbStack do; a stock Linux daemon does not). Without it, build
 // in a `docker-container` builder, which always has it.
 let builderArgs: string[] | undefined;
-export function railpackBuilder(): string[] {
+/** Asked of Docker once per process, without holding the event loop (a daemon answers edits while it builds). */
+export async function railpackBuilder(): Promise<string[]> {
   if (builderArgs) return builderArgs;
-  const driver = spawnSync("docker", ["info", "--format", "{{.DriverStatus}}"], { encoding: "utf8" }).stdout ?? "";
+  const driver = (await docker(["info", "--format", "{{.DriverStatus}}"])).stdout;
   if (driver.includes("io.containerd.snapshotter")) return (builderArgs = []);
   const name = "rlocal";
-  if (spawnSync("docker", ["buildx", "inspect", name], { stdio: "ignore" }).status !== 0) {
-    spawnSync("docker", ["buildx", "create", "--name", name, "--driver", "docker-container"], { stdio: "ignore" });
-  }
+  if ((await docker(["buildx", "inspect", name])).status !== 0) await docker(["buildx", "create", "--name", name, "--driver", "docker-container"]);
   return (builderArgs = ["--builder", name]);
 }
 
@@ -177,9 +176,10 @@ export async function buildService(service: LocalService, state: StateDir, railp
   const inputs = buildInputs(service);
   const secretsHash = createHash("sha256").update(JSON.stringify(inputs.variables.map(name => [name, env[name] ?? ""]))).digest("hex");
   const frontend = frontendRef(knownFrontend(state), Boolean(options.pinFrontend));
+  const builder = await railpackBuilder();
   const argsWith = (syntax: string) => {
     const list = [
-      "buildx", "build", ...railpackBuilder(), "--load", "--provenance=false", "--progress", "plain",
+      "buildx", "build", ...builder, "--load", "--provenance=false", "--progress", "plain",
       "--build-arg", `BUILDKIT_SYNTAX=${syntax}`,
       "--build-arg", `secrets-hash=${secretsHash}`,
       "--build-arg", `cache-key=${service.build!.tag}`,

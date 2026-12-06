@@ -1806,7 +1806,7 @@ export function refresherIsDone(idleLooks: number, routerRuns: boolean): boolean
 // settled (a failed up, with only the router left) from a machine that went
 // away.
 async function refresh(stateDir: string, slug: string): Promise<void> {
-  const { ContainerEvents, containerLogs, containers } = await import("./docker.ts");
+  const { ContainerEvents, containerLogs, containersAsync } = await import("./docker.ts");
   const events = new ContainerEvents(slug);
   // `up`'s stages and the builder's logs land in files: a change to either is something to show.
   let wake: (() => void) | undefined;
@@ -1877,7 +1877,7 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     // Docker is asked only when it said something happened, or the fallback interval has passed: a build that prints
     // a hundred lines a second moves the document's build step, not the containers.
     if (happened.length || !rows || Date.now() - askedDocker >= INTERVAL_MS) {
-      rows = containers(slug);
+      rows = await containersAsync(slug);
       askedDocker = Date.now();
     }
     const now = effectivePhase(saved, rows);
