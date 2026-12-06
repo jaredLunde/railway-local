@@ -354,11 +354,18 @@ export const sealLeft = (lock: string | undefined, forking: string[]): "open" | 
  *   run again.
  * - `up`: `rlocal up` in the sandbox, which builds: minutes, with its own bounds inside and its output streaming. It
  *   is not ended from here, and NOT run again by itself (a second `rlocal up` beside a first is not this side's to
- *   start); a silence is said, once a minute.
+ *   start); a silence is said, once a minute, and with it the caller ASKS the sandbox, by a short exec of its own,
+ *   for the facts that explain a stall (`ask`, answered through `answered()`). A stream that prints is never ended.
+ *   Only when the stream has been silent AND no such ask has been answered for `deafMs` (5 minutes: five separate
+ *   10 s asks a minute apart, where the longest loss of the exec gateway seen was seconds and a machine that is
+ *   only slow answers one of five) is the wait ended: the machine itself has stopped answering.
  *
  * `check()` is asked once a second: `hung` ends the exec; `tell` is a line for the person.
  */
-export function stepWatch(inputBytes: number, now: () => number = () => performance.now(), bounds: { reachMs?: number; stageMs?: number; tellMs?: number; silenceMs?: number } = {}) {
+export function stepWatch(inputBytes: number, now: () => number = () => performance.now(), bounds: { reachMs?: number; stageMs?: number; tellMs?: number; silenceMs?: number; deafMs?: number } = {}) {
+  const deafMs = bounds.deafMs ?? 5 * 60_000;
+  /** Since when no ask has been answered (undefined: the last one was, or the stream printed since). */
+  let deafSince: number | undefined;
   const reachMs = bounds.reachMs ?? 45_000 + Math.ceil(inputBytes / 50_000) * 1000;
   const stageMs = bounds.stageMs ?? 180_000;
   const tellMs = bounds.tellMs ?? 10_000;
@@ -374,8 +381,10 @@ export function stepWatch(inputBytes: number, now: () => number = () => performa
     },
     reached: (): void => void ((step = "stage"), (began = now()), (heard = now()), (told = -Infinity)),
     staged: (): void => void ((step = "up"), (began = now()), (heard = now()), (told = -Infinity)),
-    output: (): void => void (heard = now()),
-    check(): { hung?: { step: "reach" | "stage"; seconds: number; what: string }; tell?: string } {
+    output: (): void => void ((heard = now()), (deafSince = undefined)),
+    /** What became of the ask that went with a silence line. */
+    answered: (ok: boolean): void => void (deafSince = ok ? undefined : (deafSince ?? now())),
+    check(): { hung?: { step: "reach" | "stage" | "up"; seconds: number; what: string }; tell?: string; ask?: true } {
       const waited = now() - began;
       if (step === "reach") {
         if (waited > reachMs) return { hung: { step, seconds: seconds(waited), what: "the sandbox did not answer the exec that carries rlocal and the workspace" } };
@@ -383,10 +392,45 @@ export function stepWatch(inputBytes: number, now: () => number = () => performa
       } else if (step === "stage") {
         if (now() - heard > stageMs) return { hung: { step, seconds: seconds(now() - heard), what: "the sandbox answered and then said nothing more while putting rlocal and the workspace in place" } };
         if (waited > 2 * tellMs && told === -Infinity) return (told = now()), { tell: `waiting for the sandbox to put rlocal and the workspace in place (${seconds(waited)} s so far; ended and tried again only after ${seconds(stageMs)} s with no new line from it)` };
-      } else if (now() - heard > silenceMs && now() - told > silenceMs) return (told = now()), { tell: `nothing from rlocal up in the sandbox for ${seconds(now() - heard)} s (it is still running there; its own steps are bounded inside)` };
+      } else if (deafSince !== undefined && now() - deafSince > deafMs && now() - heard > deafMs) {
+        return { hung: { step, seconds: seconds(now() - heard), what: "the sandbox stopped answering while rlocal up ran in it: nothing from the stream, and no answer to a separate short exec" } };
+      } else if (now() - heard > silenceMs && now() - told > silenceMs) return (told = now()), { tell: `nothing from rlocal up in the sandbox for ${seconds(now() - heard)} s`, ask: true };
       return {};
     },
   };
+}
+
+/**
+ * Shell: the few facts that explain a stall, for a machine that may barely be answering. Reads only; each line is
+ * cheap, and Docker is asked last, under a bound of its own.
+ */
+export const STALL_SHELL = [
+  `awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/{printf "%s %d MB\\n", $1, $2/1024}' /proc/meminfo`,
+  `echo "load $(cut -d' ' -f1-3 /proc/loadavg)"`,
+  `dmesg 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process' | tail -n 2 | sed 's/^/oom: /'`,
+  `timeout 5 docker ps -a --format 'container {{.Names}} {{.State}}' 2>/dev/null | head -n 30`,
+].join("\n");
+
+/** What a stall's facts say, in one line, and whether they say the machine is out of memory. Pure. */
+export function stallFacts(output: string): { line: string; outOfMemory: boolean } {
+  const number = (name: string): number | undefined => {
+    const found = new RegExp(`^${name}: (\\d+) MB$`, "m").exec(output);
+    return found ? Number(found[1]) : undefined;
+  };
+  const [total, available, swapTotal, swapFree] = [number("MemTotal"), number("MemAvailable"), number("SwapTotal"), number("SwapFree")];
+  const load = /^load (.+)$/m.exec(output)?.[1];
+  const kills = [...output.matchAll(/^oom: (.+)$/gm)].map(match => match[1]!.replace(/^\[[^\]]*\]\s*/, "").trim());
+  const states = new Map<string, string[]>();
+  for (const match of output.matchAll(/^container (\S+) (\S+)$/gm)) states.set(match[2]!, [...(states.get(match[2]!) ?? []), match[1]!]);
+  const outOfMemory = kills.length > 0 || (total !== undefined && available !== undefined && available < Math.max(64, total * 0.05));
+  const parts = [
+    total !== undefined && available !== undefined ? `memory ${available} MB available of ${total} MB` : "memory unread",
+    swapTotal !== undefined ? (swapTotal ? `swap ${swapFree ?? "?"} MB free of ${swapTotal} MB` : "no swap") : undefined,
+    load ? `load ${load}` : undefined,
+    kills.length ? `the kernel's last out-of-memory kills: ${kills.map(kill => kill.slice(0, 140)).join(" | ")}` : "no out-of-memory kill in the kernel's log",
+    states.size ? `containers: ${[...states].map(([state, names]) => `${names.length} ${state}${state === "running" ? "" : ` (${names.slice(0, 4).join(", ")})`}`).join(", ")}` : "Docker did not answer in 5 s",
+  ];
+  return { line: parts.filter(Boolean).join("; "), outOfMemory };
 }
 
 /**
@@ -1247,10 +1291,34 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     });
     mark("remote:exec-start", { box: box.id, attempt, bytes: input?.length ?? 0 });
     const ending = new AbortController();
-    let hung: { step: "reach" | "stage"; seconds: number; what: string } | undefined;
+    let hung: { step: "reach" | "stage" | "up"; seconds: number; what: string } | undefined;
+    /** A silence of `rlocal up`: what the sandbox last said of itself when asked beside the stream, and whether an ask is out. */
+    let lastFacts: { line: string; outOfMemory: boolean; at: number } | undefined;
+    let asking = false;
+    let saidDeaf = false;
     const ticking = setInterval(() => {
       const seen = watch.check();
-      if (seen.tell) say(c.dim(`  ${seen.tell}`));
+      if (seen.tell && !seen.ask) say(c.dim(`  ${seen.tell}`));
+      if (seen.ask && !asking) {
+        asking = true;
+        const silence = seen.tell!;
+        void execIn(cwd, box, STALL_SHELL, { timeoutMs: 10_000 }).then(answer => {
+          asking = false;
+          const ok = answer.status === 0 && /^MemTotal: /m.test(answer.output);
+          watch.answered(ok);
+          mark("remote:stall-asked", { box: box.id, ok });
+          if (ok) {
+            const facts = stallFacts(answer.output);
+            lastFacts = { ...facts, at: performance.now() };
+            saidDeaf = false;
+            say(`${facts.outOfMemory ? `  ${sym.warn} ` : "  "}${c.dim(`${silence}; the sandbox answers beside it: ${facts.line}${facts.outOfMemory ? ". It is out of memory: a larger size (--size) or fewer services (--only) is what helps" : ""}`)}`);
+          } else {
+            say(c.dim(`  ${silence}`));
+            if (!saidDeaf) say(`  ${sym.warn} ${c.dim("the sandbox itself is not answering: a separate short exec got no answer in 10 s either. Waiting on; the wait ends after 5 minutes of this")}`);
+            saidDeaf = true;
+          }
+        });
+      }
       if (seen.hung && !hung) {
         hung = seen.hung;
         mark("remote:exec-hung", { box: box.id, attempt, step: hung.step, seconds: hung.seconds });
@@ -1274,11 +1342,22 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     if (hung) {
       // Ended from here at its bound. Both steps are safe to run again (see stepWatch); after the last try the
       // sandbox is left as it is, for the caller to destroy or keep.
-      if (attempt < 3) {
+      if (attempt < 3 && hung.step !== "up") {
         say(c.dim(`  ${hung.what} in ${hung.seconds} s (try ${attempt} of 3); that exec is ended and sent again`));
         continue;
       }
       await settleSeed(false);
+      if (hung.step === "up") {
+        // Not run again: `rlocal up` may still be running there. The likely cause, from what the sandbox last said of itself.
+        const cause = lastFacts?.outOfMemory
+          ? `It was out of memory when it last answered (${lastFacts.line})`
+          : lastFacts
+            ? `When it last answered, ${Math.round((performance.now() - lastFacts.at) / 1000)} s ago: ${lastFacts.line}. A machine that stops answering during a build has most often run out of memory`
+            : "It never answered beside the stream. A machine that stops answering during a build has most often run out of memory";
+        const size = result.size ? ` It has ${result.size.cpu} vCPU and ${result.size.memoryMb} MB.` : "";
+        say(`${sym.fail} ${c.dim(`${hung.what}, for ${hung.seconds} s: sandbox ${box.id}${box.name ? ` (${box.name})` : ""}. ${cause}.${size} Nothing more was done to it: the platform says whether it is RUNNING; rlocal sandbox destroy deletes it; a larger --size, or fewer services with --only, is what to try next.`)}`);
+        return { ...result, status: 124, refused: `failed ${hung.what} in ${hung.seconds} s` };
+      }
       say(`${sym.fail} ${c.dim(`${hung.what}: ${hung.seconds} s on the third try, sandbox ${box.id}${box.name ? ` (${box.name})` : ""}. The platform says whether it is RUNNING; nothing more was done to it. rlocal sandbox destroy deletes it; rlocal sandbox up tries this step again.`)}`);
       return { ...result, status: 124, refused: `failed ${hung.what} in ${hung.seconds} s` };
     }

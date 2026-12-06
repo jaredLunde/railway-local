@@ -727,11 +727,52 @@ test("the bring-up's exec has a bound for each step: a first exec that never ans
   const quiet = third.check();
   assert.equal(quiet.hung, undefined);
   assert.match(quiet.tell!, /nothing from rlocal up in the sandbox for 1200 s/);
+  assert.equal(quiet.ask, true, "a silence is said together with an ask beside the stream");
   assert.deepEqual(third.check(), {});
   third.output();
   clock += 30_000;
   assert.deepEqual(third.check(), {});
   assert.equal(third.step, "up");
+});
+
+test("a silent rlocal up is ended only when the sandbox has answered nothing beside the stream for five minutes; a line or an answer starts that over", async () => {
+  const { stepWatch } = await import("../src/sandbox.ts");
+  let clock = 0;
+  const watch = stepWatch(0, () => clock);
+  watch.reached();
+  watch.staged();
+  const minute = (answer: boolean | undefined) => {
+    clock += 61_000;
+    const seen = watch.check();
+    if (seen.ask && answer !== undefined) watch.answered(answer);
+    return seen;
+  };
+  // Silent for an hour, but the sandbox answers each ask: never ended (a long build that prints nothing).
+  for (let n = 0; n < 60; n += 1) assert.equal(minute(true).hung, undefined);
+  // No answer: not ended at once...
+  for (let n = 0; n < 4; n += 1) assert.equal(minute(false).hung, undefined, `minute ${n}`);
+  // ...one answer in between starts the five minutes over...
+  assert.equal(minute(true).hung, undefined);
+  for (let n = 0; n < 4; n += 1) assert.equal(minute(false).hung, undefined);
+  // ...and so does a line of the stream.
+  watch.output();
+  for (let n = 0; n < 5; n += 1) assert.equal(minute(false).hung, undefined);
+  // Five minutes past the first unanswered ask, with nothing printed: ended, as `up`.
+  const ended = minute(false);
+  assert.equal(ended.hung?.step, "up");
+  assert.match(ended.hung!.what, /stopped answering while rlocal up ran/);
+});
+
+test("a stall's facts are said in one line, and name out of memory when the kernel killed for it or almost nothing is available", async () => {
+  const { stallFacts } = await import("../src/sandbox.ts");
+  const fine = stallFacts("MemTotal: 2200 MB\nMemAvailable: 900 MB\nSwapTotal: 0 MB\nSwapFree: 0 MB\nload 1.20 0.80 0.50\ncontainer launchpad-api-1 running\ncontainer launchpad-db-1 running\ncontainer launchpad-migrate-1 exited\n");
+  assert.equal(fine.outOfMemory, false);
+  assert.equal(fine.line, "memory 900 MB available of 2200 MB; no swap; load 1.20 0.80 0.50; no out-of-memory kill in the kernel's log; containers: 2 running, 1 exited (launchpad-migrate-1)");
+  const killed = stallFacts("MemTotal: 2200 MB\nMemAvailable: 700 MB\nload 9.1 8.0 4.0\noom: [ 1234.5] Out of memory: Killed process 4321 (node) total-vm:3000000kB\n");
+  assert.equal(killed.outOfMemory, true);
+  assert.match(killed.line, /out-of-memory kills: Out of memory: Killed process 4321 \(node\)/);
+  assert.match(killed.line, /Docker did not answer in 5 s/);
+  assert.equal(stallFacts("MemTotal: 2200 MB\nMemAvailable: 40 MB\n").outOfMemory, true);
 });
 
 test("a sandbox brought up again whose workspace was left sealed is unsealed, not handed to rlocal up; a seal held by a fork in flight is left alone", async () => {
