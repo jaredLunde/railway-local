@@ -1830,6 +1830,48 @@ test("the seal's holders are counted (decision one-manifest-per-take; run 30-D):
   }
 });
 
+test("a hold renewed by its own holder is accepted under a seal (decision holds-and-seals-apart): save holds, fork seals, save renews, fork unseals, and no build starts until the save releases; a new hold under a seal stays refused", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  let builds = 0;
+  const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, sandbox: { id: "the-base" }, build: async () => ((builds += 1), { ok: true }), sealKind: () => "freeze" as const, freezeServices: async () => ({ ok: true, frozen: ["api-1"], durable: [] }), thawServices: async () => ({ ok: true, missing: [] as string[] }) }).start();
+  const post = async (route: string, body: Record<string, unknown> = {}) => (await daemon.handle(route, body)).reply as Record<string, unknown>;
+  try {
+    await daemon.barrier();
+    const before = builds;
+    assert.equal((await post("/hold", { waitSec: 0, forSec: 60, by: "automatic save" })).held, true);
+    // An edit made under the hold queues a generation: it is what must not be built before the save releases.
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 77;\n");
+    await daemon.beginExternal();
+    assert.equal((await post("/seal", { token: "fork-1", by: "fork" })).ok, true);
+    // Somebody else's hold is refused under the seal (one asked with no name is taken as the holder's own).
+    const other = await post("/hold", { waitSec: 0, forSec: 60, by: "another save" });
+    assert.deepEqual([other.held, other.waitingFor], [false, ["the workspace is sealed, not open"]]);
+    // The holder's own renewal: accepted, the same hold.
+    const renewed = await post("/hold", { waitSec: 0, forSec: 60, by: "automatic save" });
+    assert.deepEqual([renewed.held, renewed.renewed, daemon.lock], [true, true, "sealed"]);
+    assert.equal(((daemon.state() as { hold?: { by: string } }).hold ?? {}).by, "automatic save");
+    // The fork unseals: open, and the hold still keeps the queued generation from being built.
+    assert.equal((await post("/unseal", { token: "fork-1" })).ok, true);
+    await sleep(150);
+    assert.deepEqual([daemon.lock, builds - before, Boolean((daemon.state() as { hold?: unknown }).hold)], ["open", 0, true]);
+    // The save releases: now it is built.
+    assert.equal((await post("/release", { by: "automatic save" })).released, true);
+    for (let tries = 0; builds === before && tries < 400; tries += 1) await sleep(10);
+    assert.equal(builds - before, 1);
+    // With no hold in force, a hold asked under a seal is refused as before.
+    await daemon.barrier();
+    await post("/seal", { token: "fork-2" });
+    assert.equal((await post("/hold", { waitSec: 0, by: "automatic save" })).held, false);
+    await post("/unseal", { token: "fork-2", wait: true });
+  } finally {
+    daemon.close();
+  }
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);

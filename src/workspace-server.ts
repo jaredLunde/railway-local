@@ -738,12 +738,17 @@ export class WorkspaceCore {
    * answered at once throughout; their generation starts when the hold lifts. A `/run` is not refused: one that needs
    * nothing built runs as usual, one that needs a generation not yet built waits behind the hold as it waits behind
    * a build, and its answer says so. Refused on a daemon that is not open (sealed, sealing, preparing, failed,
-   * closing): a save never holds a copy that is not ready.
+   * closing): a save never holds a copy that is not ready. The one exception is a renewal by the hold's own holder
+   * while a seal is in force.
    */
   async takeHold(options: { waitMs?: number; forMs?: number; by?: string } = {}): Promise<Record<string, unknown>> {
     const waitMs = Math.max(0, Math.min(options.waitMs ?? 20_000, 120_000));
     const forMs = Math.max(1000, Math.min(options.forMs ?? 30_000, HOLD_MAX_MS));
-    const refusal = () => (this.lock === "open" ? undefined : `the workspace is ${this.lock}, not open`);
+    // Under a seal (decision holds-and-seals-apart) the hold's own holder may renew it: a save in flight when a fork
+    // seals keeps its hold, so no build starts between the fork's unseal and the save's release. A NEW hold, or
+    // one asked by somebody else, is refused under a seal as before.
+    const renewing = () => this.held !== undefined && (this.lock === "sealing" || this.lock === "sealed") && (options.by ?? this.held.by) === this.held.by;
+    const refusal = () => (this.lock === "open" || renewing() ? undefined : `the workspace is ${this.lock}, not open`);
     if (refusal()) return { held: false, waitingFor: [refusal()!] };
     const queued = () => this.options.autoBuild !== false && !this.building && this.wanted > Math.max(this.applied, this.failure?.generation ?? 0);
     const inHand = () => [this.building ? `generation ${this.buildingGeneration} is being built and applied` : "", queued() ? `generation ${this.wanted} is about to be built` : "", this.inFlight - this.runsInFlight > 0 ? "an edit is being written" : ""].filter(Boolean);

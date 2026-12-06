@@ -1686,3 +1686,7 @@ token holds for 15 minutes unless it says otherwise (at most 60) or asks again; 
 and said (`/state.sealLapsed`), is told `lapsed: true` if it comes back, and if it was the last the daemon opens the
 base. An asker that names no token is one shared holder with no time, as before. `/state.sealHolders` lists them;
 lock.json keeps them for a successor.
+
+A hold's renewal by its own holder (the same `by`, or none given) is accepted while a seal is in force (decision
+`holds-and-seals-apart`; unit): a save in flight when a fork seals keeps its hold, so nothing is built between the
+fork's unseal and the save's release. A new hold, or another asker's, is refused under a seal as before.
