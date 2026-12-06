@@ -750,6 +750,12 @@ function otherCheckout(source: string): string {
  */
 async function template(staged: Stage, target: SandboxTarget, where: string[], baseName: string, upArgs: string[]): Promise<void> {
   const project = staged.copy.project;
+  // Writers beside rlocal while the automatic template is being saved in the background: one large file written for
+  // about 15 s, and 1500 small ones. The save must wait for them; the copy must hold every byte.
+  const proof = "/opt/rlocal/node_modules/.whole-proof-auto";
+  await execOnce(target, `mkdir -p ${proof} && (nohup sh -c 'dd if=/dev/urandom of=${proof}/big bs=64k count=120 oflag=dsync 2>/dev/null; for i in 1 2 3 4 5 6; do sleep 1; head -c 65536 /dev/urandom >> ${proof}/big; done' >/dev/null 2>&1 &) ; (nohup sh -c 'for i in $(seq 1 1500); do head -c 4096 /dev/urandom > ${proof}/f$i; sleep 0.01; done' >/dev/null 2>&1 &)`, { cwd: target.projectDir });
+  const listing = `echo "tree=$(cd ${proof} 2>/dev/null && find . -type f -exec sha256sum {} + | sort -k2 | sha256sum | cut -d' ' -f1)"; echo "files=$(find ${proof} -type f | wc -l | tr -d ' ') empty $(find ${proof} -type f -size 0 | wc -l | tr -d ' ') big $(stat -c %s ${proof}/big 2>/dev/null)"`;
+  const factsOf = (output: string) => Object.fromEntries([...output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
   // Snapshots in the base while its automatic template is being saved (it is saved on the hold, not under a seal).
   for (let round = 0; round < 6; round += 1) {
     await connectionTo(target).request("/edit", { operations: [{ op: "write", path: "apps/api/template-leg.harness.txt", content: `round ${round}\n`, ...(round ? { hash: hashOf(`round ${round - 1}\n`) } : {}) }] });
@@ -787,6 +793,24 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     `exit ${up.status} in ${up.seconds} s (the base's bring-up from nothing: ${run.timings.upS} s); ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}; seed over a repository of ${over?.refs ?? "?"} refs; replaced by a new repository: ${marks.some(entry => entry.phase === "seed:anew")}; ${run.oneLine(up.output.split("\n").filter(line => /fatal|bad object|could not|failed/i.test(line)).join(" | ")).slice(0, 200)}`,
   ) || !saved?.id) return;
   const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  // save-vouched, live: the tree that was being written when the automatic save was asked for is whole in the copy.
+  const [wroteBase, wroteCopy] = [factsOf((await execOnce(target, listing, { cwd: target.projectDir })).output), factsOf((await execOnce(there, listing, { cwd: there.projectDir })).output)];
+  const autoLog = existsSync(join(project, ".railway", "local", "auto-template.log")) ? run.oneLine(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8")) : "";
+  run.check(
+    "template: the tree a writer was filling while the automatic save was asked for (one large file, 1500 small ones) is whole in the copy: every file, every byte",
+    Boolean(wroteCopy.tree) && wroteCopy.tree === wroteBase.tree && wroteCopy.files === wroteBase.files && /^1501 empty 0 big \d{7,}$/.test(wroteCopy.files ?? ""),
+    `copy: ${wroteCopy.files}, sha256 of the full listing with every file's hash ${wroteCopy.tree}; base: ${wroteBase.files}, ${wroteBase.tree}; the save's log: ${autoLog.slice(-260)}`,
+  );
+  // copy-always-preparing, live: the copy came up preparing and this side's /ready opened it.
+  const readyMark = marks.find(entry => entry.phase === "copy:ready");
+  const lockBefore = marks.find(entry => entry.phase === "up:lock-before");
+  const state = await connectionTo(there).request<{ lock?: string }>("/state", {}).catch(() => undefined);
+  const list = await connectionTo(there).request("/list", { path: "." }).catch(() => undefined);
+  run.check(
+    "template: the copy comes up preparing and is made ready by this side's /ready (restore, fresh data); its daemon is open and /list answers",
+    Boolean(readyMark) && state?.reply.lock === "open" && list?.status === 200,
+    `copy:ready ${readyMark ? `${readyMark.kind} in ${readyMark.ms} ms` : "no mark"}; the up inside found the lock ${lockBefore?.lock ?? "no mark"} and chose ${lockBefore?.action ?? "?"}; lock now ${state?.reply.lock}, /list ${list?.status}; the pre-deploy ran again on the fresh data: ${/pre-deploy/.test(up.output) ? up.output.split("\n").find(line => /pre-deploy/.test(line))?.trim() : "no pre-deploy line"}; start ${up.seconds} s (run 22, before this rule: 112.6 s at steal 22.1% / 21.5%)`,
+  );
   const seen = await execOnce(there, [`echo "branch=$(git symbolic-ref --short HEAD)"`, `echo "parent=$(git rev-parse HEAD^)"`, `echo "refs=$(git for-each-ref --format='%(refname)' | tr '\n' ' ')"`, `echo "old=$(git for-each-ref --format='%(refname)' | grep -c -- '${baseName}$')"`, `git fsck --connectivity-only >/dev/null 2>&1; echo "fsck=$?"`, `echo "leg=$([ -e apps/api/template-leg.harness.txt ] && echo present || echo absent)"`].join("\n"), { cwd: there.projectDir });
   const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
   const head = git(other, "rev-parse", "HEAD").trim();
@@ -888,6 +912,7 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   const read = async (at: SandboxTarget) => Object.fromEntries([...(await execOnce(at, facts, { cwd: at.projectDir })).output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
   await execOnce(target, `f=$(git ls-files '*.md' | head -1); echo "named save ${Date.now().toString(36)}" >> "$f"; echo "new at the named save ${Date.now().toString(36)}" > apps/api/named-save.harness.txt`, { cwd: target.projectDir });
   await execOnce(target, `docker exec launchpad-db-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "create table named_save_marker as select chr(109) || ${Date.now()}::text as note"'`, { cwd: target.projectDir });
+  const rowsBefore = (await read(target)).rows;
   // A writer is filling a tree beside rlocal (as an install does) when the save is asked for: 3000 files of 4 KB.
   await execOnce(target, `mkdir -p /opt/rlocal/node_modules/.whole-proof && (nohup sh -c 'for i in $(seq 1 3000); do head -c 4096 /dev/urandom > /opt/rlocal/node_modules/.whole-proof/f$i; sleep 0.004; done' >/dev/null 2>&1 &)`, { cwd: target.projectDir });
   const saveName = `harness-named-${Date.now().toString(36)}`;
@@ -896,7 +921,8 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   rmSync(saveTiming, { force: true });
   const done = await cli(project, ["sandbox", "save", saveName, ...where], "10-named-save", 20 * 60_000, { RLOCAL_TIMING_FILE: saveTiming });
   savedTemplates.push(saveName);
-  const before = await read(target);
+  // The tree after the save (the writer was still filling it when the save was asked for); the rows as they were before it (the seal stops the database).
+  const before = { ...(await read(target)), rows: rowsBefore };
   const wholeMark = marksOf(saveTiming).find(entry => entry.phase === "save:whole");
   const afterMark = marksOf(saveTiming).find(entry => entry.phase === "save:after");
   run.note("named: the save waited for the writer and made the disk whole", `waited ${wholeMark?.waitedS} s for the trees to be still; the two syncs and the manifest ${wholeMark?.ms} ms; the trees unmoved when the platform acknowledged: ${afterMark?.ok}; the written tree in the base after the save: ${before.treefiles}, sha256 of its listing ${before.tree}`);
