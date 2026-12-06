@@ -1519,6 +1519,16 @@ async function sandboxEnv(input: SliceInput & { service?: string }, options: Opt
   return text(`${input.service} in the sandbox: ${variables.length} variables (secret values masked inside the sandbox, before they were sent here)\n${lines.join("\n")}`, { service: input.service, variables });
 }
 
+/**
+ * railway_down fork=<x> where x is the base sandbox itself ("base", its id, or whatever else resolves to it): the
+ * refusal, in words that say nothing was deleted and what does delete what. "" when x is a fork. Pure.
+ */
+export function baseIsNotAFork(fork: string, isBase: boolean, forks: string[]): string {
+  if (!isBase) return "";
+  const with_ = forks.length ? ` (that deletes its ${forks.length === 1 ? "fork" : `${forks.length} forks`} too: ${forks.join(", ")})` : "";
+  return `Nothing was deleted or stopped. fork="${fork}" names the base sandbox, and the base is not a fork: railway_down fork=<label> deletes one fork${forks.length ? ` (${forks.join(", ")})` : ""} and leaves the base. To delete the base sandbox itself, call railway_down destroy=true with no fork${with_}. To stop the containers and keep the sandbox, call railway_down with no fork and no destroy.`;
+}
+
 async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: boolean; keep?: string }, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
@@ -1559,10 +1569,13 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
       { project: site.evaluated.project.name, target: "sandbox", kept: keep, deleted: others.map(other => other.label), ...(result ? { ran: result.candidate, verdict: result.verdict } : {}) },
     );
   }
+  // fork= deletes ONE fork. The base is not a fork: the client, given the base as the box to destroy, destroys the base
+  // and every fork with it (found live: fork="base" did that under words that said the base was untouched). Refused before anything is touched.
+  const notAFork = fork ? baseIsNotAFork(fork, remote.boxOf(site, fork)?.id === saved.id, (saved.forks ?? []).map(candidate => candidate.label)) : "";
+  if (notAFork) return { ...text(`${where(site)}: ${notAFork}`, { project: site.evaluated.project.name, target: "sandbox", fork, destroyed: false, state: "refused" }), isError: true };
   const cancelled = remote.cancelUp(site, fork);
   remote.forgetContainers();
   if (fork) {
-    remote.boxOf(site, fork);
     const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend(), "--box", fork], 100_000);
     if (ran.status !== 0) throw new Error(`Could not delete fork ${fork}: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
     if (ran.timedOut) {

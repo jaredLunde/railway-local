@@ -2536,3 +2536,24 @@ test("the app's Keep: the fork its own press kept counts as kept at once, and th
   const order = ["S.keptLabel = label;", "render();", "for (let waited = 0; S.refreshing && waited < 30000;", "if (!(await refresh(true))) render();"].map(piece => keep.indexOf(piece));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]!)), JSON.stringify(order));
 });
+
+test("railway_down fork=<the base> is refused before anything is touched: the base is not a fork (found live: the client destroyed the base and every fork under words that said the base was untouched)", async () => {
+  const { baseIsNotAFork } = await import("../../mcp/server.ts");
+  // A fork: no refusal.
+  assert.equal(baseIsNotAFork("way-a", false, ["way-a", "way-b"]), "");
+  // The base, by the word or by its id: refused, with what does delete what.
+  const none = baseIsNotAFork("base", true, []);
+  assert.match(none, /^Nothing was deleted or stopped\. fork="base" names the base sandbox, and the base is not a fork/);
+  assert.match(none, /To delete the base sandbox itself, call railway_down destroy=true with no fork\. To stop the containers and keep the sandbox, call railway_down with no fork and no destroy\.$/);
+  const two = baseIsNotAFork("65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1", true, ["f-pass", "t-1"]);
+  assert.match(two, /deletes one fork \(f-pass, t-1\) and leaves the base/);
+  assert.match(two, /destroy=true with no fork \(that deletes its 2 forks too: f-pass, t-1\)/);
+  assert.match(baseIsNotAFork("base", true, ["f-pass"]), /\(that deletes its fork too: f-pass\)/);
+  // The order in the tool: resolved and refused before a start is cancelled, a cache dropped or the client run; destroy=true does not get past it.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const down = source.slice(source.indexOf("async function sandboxDown"), source.indexOf("async function sandboxDown") + 9000);
+  const at = (piece: string): number => down.indexOf(piece);
+  assert.ok(at("const notAFork = fork ? baseIsNotAFork(fork, remote.boxOf(site, fork)?.id === saved.id,") > 0);
+  assert.ok(at("if (notAFork) return {") < at("const cancelled = remote.cancelUp(site, fork);") && at("const cancelled = remote.cancelUp(site, fork);") < at('"--box", fork]') && at('"--box", fork]') < at("if (input.destroy === true) {"));
+  assert.match(down, /if \(notAFork\) return \{ \.\.\.text\([^\n]*destroyed: false, state: "refused" \}\), isError: true \};/);
+});
