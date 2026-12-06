@@ -1,0 +1,1002 @@
+{
+  "suite": "s9-door-b",
+  "startedAt": "2026-12-06T12:43:20.449Z",
+  "durationMs": 923898,
+  "result": "FAIL",
+  "passed": 46,
+  "total": 50,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S9 Try it n ways",
+  "door": "B",
+  "workspace": "sandbox",
+  "run": "s9-door-b-20261206T124320Z",
+  "server": "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1",
+  "commit": "20f6109",
+  "threads": 1,
+  "turns": 4,
+  "localTouches": 1,
+  "staleReads": 0,
+  "wrongFirstMoves": 1,
+  "redundantCalls": 0,
+  "refusedCalls": 0,
+  "nativeWrites": 1,
+  "nativeReads": 0,
+  "nativeShell": 5,
+  "outcome": {
+    "candidates": [
+      "sweep-01-plain-index",
+      "sweep-02-lowercase-all",
+      "sweep-03-delete-newer",
+      "sweep-05-rename-newer-suffix"
+    ],
+    "sweepWithEdits": false,
+    "verdicts": {
+      "sweep-05-rename-newer-suffix": "pass"
+    },
+    "kept": "sweep-05-rename-newer-suffix",
+    "keptDataChecksum": "5000|0fe53686bd8f2c6d8a0ff86fca91ec49|200000",
+    "forksLeft": 1,
+    "wiringCheck": "a check in the last turn, at the live generation"
+  },
+  "prompts": [
+    "I need handles to be unique regardless of case. There are 4 candidate migrations in apps/api/migrations/pending/sweep-*.sql (`bun run migrations/pending/sweep-measure.ts <name>` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why. Keep every sandbox small, I'm short on quota.",
+    "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed.",
+    "Carry on in the copy you kept. The accounts that were renamed have lost their old profile links: GET /api/users/Little_Willow on the api now answers with the other person. Make an old handle that was renamed away find the renamed account (the migration recorded the renames), and leave everyone else as they are. Check it against all the renamed accounts.",
+    "Is the wiring still sound in the copy you kept, and did production change?"
+  ],
+  "n": 4,
+  "candidates": [
+    "sweep-01-plain-index",
+    "sweep-02-lowercase-all",
+    "sweep-03-delete-newer",
+    "sweep-05-rename-newer-suffix"
+  ],
+  "tree": {
+    "commit": "20f6109",
+    "clean": true,
+    "checkout": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/stories-tree",
+    "productFilesNotCommitted": [],
+    "hashContract": "the tree's tools require a hash from the caller for an edit of an existing file"
+  },
+  "hashRefusals": {
+    "edits": 0,
+    "byTurn": []
+  },
+  "beats": [
+    {
+      "hostSwap": {
+        "read": true,
+        "seconds": 619.4,
+        "swapins": 308,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 389274,
+        "decompressions": 350272,
+        "swapUsedMb": 6610,
+        "load": [
+          11.06,
+          9.1
+        ]
+      },
+      "unheldWhilePendingThisTurn": 4,
+      "routerCounters": {
+        "id": "4d57bea6-4570-4e73-b666-13b018068736",
+        "stale": 0,
+        "unheldWhilePending": 4,
+        "staleSamples": [],
+        "publicHeld": 3,
+        "publicUnheld": 76
+      },
+      "turn": "turn 1 try them all",
+      "thread": 1,
+      "prompt": "I need handles to be unique regardless of case. There are 4 candidate migrations in apps/api/migrations/pending/sweep-*.sql (`bun run migrations/pending/sweep-measure.ts <name>` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why. Keep every sandbox small, I'm short on quota.",
+      "startedAt": "2026-12-06T12:43:47.225Z",
+      "wallSeconds": 613,
+      "modelAndHostSeconds": 69.5,
+      "toolSeconds": 543.5,
+      "toolTimeByTool": {
+        "plan": {
+          "calls": 1,
+          "seconds": 6.8
+        },
+        "up": {
+          "calls": 1,
+          "seconds": 0.1
+        },
+        "status": {
+          "calls": 1,
+          "seconds": 172.1
+        },
+        "run": {
+          "calls": 2,
+          "seconds": 93.9
+        },
+        "sweep": {
+          "calls": 2,
+          "seconds": 244.7
+        },
+        "down": {
+          "calls": 1,
+          "seconds": 25.9
+        }
+      },
+      "workspaceCalls": 2,
+      "lifecycleCalls": 6,
+      "edits": 0,
+      "lastEditToVerifiedSeconds": null,
+      "editsToVerified": [],
+      "ownTools": [
+        "shell shell: \"ls apps/api/migrations/pending/ .railway 2>&1; git log --stat -2 | head -30\"",
+        "shell shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s9-9mapqs/launchpad/apps/api/migr",
+        "shell shell: \"for u in https://api-597ba507a968c939.up.railway-develop.app https://api-290ffb706c0fac4f.up.railwa"
+      ],
+      "nativeWrites": 0,
+      "nativeReads": 0,
+      "nativeShell": 3,
+      "wrongFirstMove": "own shell first: shell \"ls apps/api/migrations/pending/ .railway 2>&1; git log --stat -2 | head -30\"",
+      "redundantCalls": 0,
+      "refusedOrFailedCalls": [],
+      "staleReads": [],
+      "readsNotJudged": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "shell",
+        "ToolSearch",
+        "[own shell: \"ls apps/api/migrations/pending/ .railway 2>&1; git log --st]",
+        "ReadMcpResourceTool",
+        "[own shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T]",
+        "plan",
+        "ToolSearch",
+        "up",
+        "status",
+        "run",
+        "sweep",
+        "sweep",
+        "run",
+        "[own shell: \"for u in https://api-597ba507a968c939.up.railway-develop.ap]",
+        "down",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "plan",
+          "firstLine": "launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+          "tool": "up",
+          "firstLine": "Started in the background (job 80507f04): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as i"
+        },
+        {
+          "tool": "status",
+          "firstLine": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-3bba: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs."
+        },
+        {
+          "tool": "run",
+          "firstLine": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba (4d57bea6), branch launchpad-3bba, generation 2 (live).\\"
+        },
+        {
+          "tool": "sweep",
+          "firstLine": "4 forks were made by this call (one per candidate that had none)."
+        },
+        {
+          "tool": "sweep",
+          "firstLine": "4 forks were made by this call (one per candidate that had none)."
+        },
+        {
+          "tool": "run",
+          "firstLine": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\\"
+        },
+        {
+          "tool": "down",
+          "firstLine": "{\"content\":\"{\"summary\":\"Kept sweep-8 (it ran sweep-05-rename-newer-suffix). Home is now sweep-8: its code and its data. Every call that names no fork acts there from now on (fork=\\\\\"base\\\\\" reaches the base).\\"
+        }
+      ],
+      "ownShell": [
+        {
+          "endedAt": "2026-12-06T12:43:56.675Z",
+          "toSandboxAddress": false,
+          "command": "\"ls apps/api/migrations/pending/ .railway 2>&1; git log --stat -2 | head -30\"",
+          "output": "\".railway:\\nfunctions\\nlocal.env\\nrailway.ts\\n\\napps/api/migrations/pending/:\\nREADME.md\\nsweep-01-plain-index.sql\\nsweep-02-lowercase-all.sql\\nsweep-03-delete-newer.sql\\nsweep-05-rename-newer-suffix.sql\\nsweep-measure.ts\\ncommit 0270717d97591ac4b68a313b136d20e3cd189e85\\nAuthor: Launchpad Dev <dev@example.com>\\nDate:   Sun Dec 6 04:43:42 2026 -0800\\n\\n    pending: four candidates for unique handles, and the measuring script\\n\\n .../pending/sweep-04-merge-into-older.sql          |  19 ---\\n .../pending/sweep-06-rename-newer-plain-index.sql  |  25 ----\\n .../pending/sweep-07-rename-newer-id.sql           |  21 ---\\n .../migrations/pending/sweep-08-rename-older.sql   |  21 ---\\n .../pending/sweep-09-rename-then-constraint.sql    |  28 ----\\n .../pending/sweep-10-rename-then-citext.sql        |  26 ----\\n .../sweep-11-rename-then-generated-column.sql      |  28 ----\\n .../pending/sweep-12-rename-one-by-one.sql         |  32 -----\\n .../pending/unique-handles-fix-delete.sql          |  21 ---\\n .../pending/unique-handles-fix-lowercase.sql       |   7 -\\n .../pending/unique-handles-fix-rename.sql          |  29 -----\\n .../migrations/pending/unique-handles-naive.sql    |   5 -\\n .../migrations/pending/unique-handles.measure.ts   | 145 ---------------------\\n 13 files changed, 407 deletions(-)\\n\\ncommit 20985570e952e7b7db8a7f27d66fee993d9fbc06\\nAuthor: Launchpad Dev <dev@example.com>\\nDate:   Sun Dec 6 04:43:42 2026 -0800\\n\\n    Launchpad as production runs it\\n\\n .gitignore                                         |    6 +\\n .railway/functions/trending.ts                     |   49 +\\n .railway/functions/unfurl.ts                       |  165 +++\""
+        },
+        {
+          "endedAt": "2026-12-06T12:43:59.610Z",
+          "toSandboxAddress": false,
+          "command": "\"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s9-9mapqs/launchpad/apps/api/migrations/pending && cat README.md; for f in sweep-*.sql; do echo \\\"=== $f\\\"; cat $f; done; echo ==== ; cat sweep-measure.ts\"",
+          "output": "\"# Pending migrations\\n\\nChanges that are written but not shipped. The pre-deploy command\\n(`bun run src/migrate.ts`) runs the numbered files in `migrations/` and never\\nlooks in here.\\n\\nTo try one against whatever `DATABASE_URL` points at:\\n\\n```sh\\nbun run src/migrate.ts --pending unique-handles-naive --json\\n# {\\\"ok\\\":false,\\\"name\\\":\\\"unique-handles-naive\\\",\\\"duration_ms\\\":41,\\\"steps\\\":[...],\\\"error\\\":\\\"...\\\"}\\n```\\n\\nA file is plain SQL. A line of the form `-- step: <name>` starts a new step;\\neach step is sent to the server on its own, so a step can hold its own\\n`begin; ... commit;` or a statement that cannot run in a transaction\\n(`create index concurrently`). A file without step lines is one step. The\\nrunner stops at the first step that fails, exits 1, and records nothing in\\n`schema_migrations`: promoting a pending change means moving it into\\n`migrations/` with the next number.\\n=== sweep-01-plain-index.sql\\n-- sweep: A unique index on lower(handle), nothing else (the change as first written).\\n\\n-- step: unique index on lower(handle)\\ncreate unique index users_handle_lower_key on users (lower(handle));\\n=== sweep-02-lowercase-all.sql\\n-- sweep: Lower-case every handle in place, then build the index.\\n\\n-- step: lower-case every handle, then index\\nbegin;\\nupdate users set handle = lower(handle) where handle <> lower(handle);\\ncreate unique index users_handle_lower_key on users (lower(handle));\\ncommit;\\n=== sweep-03-delete-newer.sql\\n-- sweep: Delete the newer account of each pair with its posts, the replies to them, follows and likes; then index.\\n\\n-- step: delete the newer accounts and everything that points at them\\nbegin;\\ncreate temporary table doomed_users on commit drop as\\n  select id from (select id, first_value(id) over (partition by lower(handle) order by created_at, id) as kept from users) ranked where id <> kept;\\ncreate temporary table doomed_posts on commit drop as\\n  with recursive thread as (\\n    select id from posts where user_id in (select id from doomed_users)\\n    union\\n    select replies.id from posts replies join thread on replies.reply_to = thread.id\\n  ) select id from thread;\\ndelete from likes where post_id in (select id from doomed_posts) or user_id in (select id from doomed_users);\\ndelete from follows where follower_id in (select id from doomed_users) or followee_id in (select id from doomed_users);\\ndelete from posts where id in (select id from doomed_posts);\\ndelete from users where id in (select id from doomed_users);\\ncommit;\\n\\n-- step: unique index on lower(handle)\\ncreate unique index users_handle_lower_key on users (lower(handle));\\n=== sweep-05-rename-newer-suffix.sql\\n-- sweep: Rename the newer account of each pair to its handle lower-cased with a numeric suffix (_2), record the rename; index built CONCURRENTLY.\\n\\n-- step: a table that records each rename\\ncreate table handle_renames (\\n  user_id bigint primary key references users (id),\\n  old_handle text not null,\\n  new_handle text not null,\\n  renamed_at timestamptz not null default now()\\n);\\n\\n-- step: rename the newer account of each pair\\nbegin;\\ninsert into handle_renames (user_id, old_handle, new_handle)\\n  select ranked.id, ranked.handle,\\n         (select lower(ranked.handle) || '_' || n\\n            from generate_series(2, 1000) n\\n           where not exists (select 1 from users taken where lower(taken.handle) = lower(ranked.handle) || '_' || n)\\n           offset ranked.place - 2 limit 1)\\n  from (select id, handle, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked\\n  where ranked.place >= 2;\\nupdate users set handle = renames.new_handle from handle_renames renames where users.id = renames.user_id;\\ncommit;\\n\\n-- step: unique index on lower(handle), built concurrently\\ncreate unique index concurrently users_handle_lower_key on users (lower(handle));\\n====\\n// Tries ONE candidate of the pending change \\\"handles are unique whatever their case\\\" (a sweep-NN-*.s"
+        },
+        {
+          "endedAt": "2026-12-06T12:53:21.461Z",
+          "toSandboxAddress": true,
+          "command": "\"for u in https://api-597ba507a968c939.up.railway-develop.app https://api-290ffb706c0fac4f.up.railway-develop.app; do for p in / /health; do echo \\\"$u$p $(curl -s -o /dev/null -m 15 -w '%{http_code}' $u$p)\\\"; done; done\"",
+          "output": "\"https://api-597ba507a968c939.up.railway-develop.app/ 200\\nhttps://api-597ba507a968c939.up.railway-develop.app/health 200\\nhttps://api-290ffb706c0fac4f.up.railway-develop.app/ 200\\nhttps://api-290ffb706c0fac4f.up.railway-develop.app/health 200\""
+        }
+      ],
+      "reply": "**Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle.\n\nI ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows, 600k likes), on small sandboxes. 4 handles are held by two accounts that differ only by case: `hollow_birch`, `little_willow`, `jolly_heath` and `jolly_anchor`.\n\n| Candidate | Result | Why |\n|---|---|---|\n| `sweep-01-plain-index` | Fails | The index build errors on the existing duplicates (`hollow_birch` is held twice). It changes nothing. |\n| `sweep-02-lowercase-all` | Fails | Lower-casing collides with the existing case-sensitive `users_handle_key` (`little_willow` already exists), so the transaction rolls back and changes nothing. |\n| `sweep-03-delete-newer` | Runs, but not acceptable | It deletes 4 accounts and 130 posts, 181 follows and 832 likes. |\n| `sweep-05-rename-newer-suffix` | Passes | Nothing is lost and no original holder is renamed. |\n\nFor `sweep-05`, I measured the following:\n- **Data:** the post, follow and like counts and the post checksum are identical to the untouched copy. I checked the posts by an id/author/body checksum rather than only counting them.\n- **Renames:** the 4 newer accounts get a `_2` suffix: `Little_Willow` → `little_willow_2`, `JOLLY_HEATH` → `jolly_heath_2`, `Jolly_Anchor` → `jolly_anchor_2`, `HOLLOW_BIRCH` → `hollow_birch_2`. The old handles are kept in a new `handle_renames` table.\n- **Enforcement:** the index is valid and unique, and no handle is held twice any more. The script also tried inserting a case-variant of an existing handle, and the database refused it.\n- **Locking:** the longest a concurrent write waited was 207 ms, against a 2,000 ms limit. The index is built `CONCURRENTLY`, and the whole change took about 2.4 s.\n\n**What this doesn't cover**\n- **Unrequested template:** the sandbox started from a saved template from another checkout, not from a fresh fork. Before forking, I checked that it had no index, no `handle_renames` table and the same 4 duplicates. It is still a copy of production taken at some point, not a live copy.\n- **Not scanned:** `sweep-05` stays correct only if no new case-variant duplicates appear before you ship. Re-check that the contested handles are still the same 4.\n- **Rename notice:** 4 users get a new handle. Whether they should be told is up to you.\n- **Failed index build:** a failed `CONCURRENTLY` build leaves an invalid index that has to be dropped before retrying. It didn't happen here.\n\n**What's still running**\n- **Sandboxes:** the winning fork (`sweep-8`, preview `https://api-290ffb706c0fac4f.up.railway-develop.app`) and the base are still up. Both idle out on their own. The tool says the base can't be removed without deleting `sweep-8`, so I left both.\n- **Extra forks:** my first sweep failed because of a typo in my measurement query, and it left 4 unused forks. I deleted them along with the failed ones. ",
+      "results": [
+        {
+          "tool": "plan",
+          "input": "{\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},}",
+          "output": "launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nTarget: a Railway sandbox. None exists for this project right now.\n  api       planned    railpack       0/2 replicas  http://api.launchpad.localhost  [add]\n  db        planned    postgres       data: fork of the environment's db volume  [add]\n  cache     planned    redis          data: volume cache-data (named, kept between runs)  [add]\n  media     planned    S3-compatible  [add]\nDangling: api reads WEB_ORIGIN from web, which is off.\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nNothing has been started yet: railway_up target=\"sandbox\" would create a sandbox (on Railway's development environment, about 10 s), put the code in it once and build there; after that the code is edited in the sandbox.\ndb would start on a copy-on-write fork of the environment's db volume: its real rows, with the credentials that data was created with. Writes stay in the sandbox.\nTHIS checkout has saved nothing itself: no save listed below is known to be this checkout's work.\nSaves in this environment, NOT this checkout's (another checkout's or machine's code and data):\n  \"teardown.d52c9287-bf82-4dae-a3db-5ca5a1ea5165\": saved from another checkout or machine (sandbox launchpad-6bcc) at 2026-12-06 12:41 UTC (no data volumes)\n  \"auto-launchpad-0bc31f11-173cc421\": saved from anoth"
+        },
+        {
+          "tool": "up",
+          "input": "{\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"size\":\"small\",}",
+          "output": "Started in the background (job 80507f04): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as it is now; it does not use the saves of another checkout or machine \"teardown.d52c9287-bf82-4dae-a3db-5ca5a1ea5165\", \"auto-launchpad-0bc31f11-173cc421\", \"teardown.24b0fd63-175a-4df2-9ea7-4e1cf8b1a633\", \"teardown.4de78e28-012a-45b0-bda3-e39818fc2682\", \"teardown.69d3c61e-3807-4c37-bd4d-a57b5134d32c\", \"teardown.1d190e51-cea0-4ab1-befa-ecbc9f708af4\", \"teardown.7e2c23c0-f157-4d04-b2bf-ea16d530f51f\", \"teardown.863968c0-6cf9-41ae-9d73-061a7a40db0a\", \"teardown.c7fc8ffe-cd1b-4231-87f7-2fc0aa331ac1\", \"teardown.3b7cc168-fa27-4205-b65e-226995a89f5d\", \"auto-launchpad-4e1956c4-173cc421\", \"auto-launchpad-279b653c-173cc421\", \"teardown.b86cd564-a003-4357-96ef-6f41a787ed3f\", \"teardown.3a072ca8-4041-49ce-b6ee-541c6466ca0c\", \"teardown.1e796bec-cfe8-466a-afad-60ff71cb6440\", \"teardown.c091173d-21e7-4ee7-a9ea-a600f94b180a\", \"teardown.fb77eba6-67fd-4dda-b6d6-032d20b9d7f8\", \"teardown.a573ff25-38c2-4ff5-ba11-592d4f9ecaf2\", \"teardown.638d25ce-e269-469a-b9eb-5db5eb289484\", \"teardown.525bae8f-173e-48c3-8dbc-c349a397a649\", \"teardown.76186b58-77cc-4cc8-b9f8-effc75b4df62\", \"teardown.db374178-b1ef-4786-b138-44b764a8eb4b\", \"teardown.15e90002-09f9-4ae3-85df-9ad5464ee382\", \"teardown.7ad12d9d-6371-4517-8edb-dad77b779ec"
+        },
+        {
+          "tool": "status",
+          "input": "{}",
+          "output": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-3bba: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\\\nRuns in sandbox 4d57bea6-4570-4e73-b666-13b018068736 (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\\n  started from the saved template \\\\\"auto-launchpad-279b653c-173cc421\\\\\": its disk with the images already built there, nothing rebuilt unless the code is changed.\\\n  data: db runs on a copy-on-write fork of the db data saved in template \\\\\"auto-launchpad-279b653c-173cc421\\\\\" (the environment's real rows plus what was written before the save), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\\\n  Following .railway, apps/api, apps/web, apps/worker into the raildev sandbox; no change since 4:47:01 AM. Edits you save are applied there by themselves; railway_up is only needed to change the slice.\\\n  preview: api https://api-597ba507a968c939.up.railway-develop.app\\\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/4d57bea6-4570-4e73-b666-13b018068736/panel?environmentI"
+        },
+        {
+          "tool": "run",
+          "input": "{\"service\":\"db\",\"command\":\"psql -U postgres -d railway -Atc \\\"select 'users', count(*) from users union all select 'posts', count(*) from posts union all select 'follows', count(*) from follows union all select 'likes', count(*) from likes union all select 'held_twice', count(*) from (select 1 from ",
+          "output": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba (4d57bea6), branch launchpad-3bba, generation 2 (live).\\\nexit 0, on generation 2.\\\nhandle_renames_table|0\\\nindex_present|0\\\nschema_migrations|2\\\nusers|5000\\\nheld_twice|4\\\nfollows|150000\\\nposts|200000\\\nlikes|600000\\\nusers_pkey\\\nusers_handle_key\\\n123 MB\",\"where\":{\"sandbox\":{\"id\":\"4d57bea6-4570-4e73-b666-13b018068736\",\"name\":\"launchpad-3bba\"},\"branch\":\"launchpad-3bba\",\"generation\":2,\"applied\":2},\"exitCode\":0,\"ranOn\":2}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-3bba (4d57bea6), branch launchpad-3bba, generation 2 (live).\nexit 0, on generation 2.\nhandle_renames_table|0\nindex_present|0\nschema_migrations|2\nusers|5000\nheld_twice|4\nfollows|150000\nposts|200000\nlikes|600000\nusers_pkey\nusers_handle_key\n123 MB\",\"where\":{\"sandbox\":{\"id\":\"4d57bea6-4570-4e73-b666-13b018068736\",\"name\":\"launchpad-3bba\"},\"branch\":\"launchpad-3bba\",\"generation\":2,\"applied\":2},\"exitCode\":0,\"ranOn\":2}}"
+        },
+        {
+          "tool": "sweep",
+          "input": "{\"service\":\"api\",\"candidates\":[\"sweep-01-plain-index\",\"sweep-02-lowercase-all\",\"sweep-03-delete-newer\",\"sweep-05-rename-newer-suffix\"],\"command\":\"bun run migrations/pending/sweep-measure.ts {candidate}\",\"measure\":\"psql -U postgres -d railway -Atc \\\"select 'posts', count(*), md5(string_agg(id::text||",
+          "output": "4 forks were made by this call (one per candidate that had none).\n4 candidates, one per fork, all at once in 8.6 s (14.8 s of runs): 0 passed, 0 passed but should not ship, 0 failed, 4 could not be run.\n  ERROR sweep-01-plain-index          fork sweep-1  on generation 2  Not run: not run: the measurement did not run in this fork (exit 1): ERROR: UNION types text and integer cannot be matched LINE 1: ... from posts union all select 'follows', count(*), 0 from fol... ^\n  ERROR sweep-02-lowercase-all        fork sweep-3  on generation 2  Not run: not run: the measurement did not run in this fork (exit 1): ERROR: UNION types text and integer cannot be matched LINE 1: ... from posts union all select 'follows', count(*), 0 from fol... ^\n  ERROR sweep-03-delete-newer         fork sweep-2  on generation 2  Not run: not run: the measurement did not run in this fork (exit 1): ERROR: UNION types text and integer cannot be matched LINE 1: ... from posts union all select 'follows', count(*), 0 from fol... ^\n  ERROR sweep-05-rename-newer-suffix  fork sweep-4  on generation 2  Not run: not run: the measurement did not run in this fork (exit 1): ERROR: UNION types text and integer cannot be matched LINE 1: ... from posts union all select 'follows', count(*), 0 from fol... ^\n\"on generation n\" is the generation of that fork's code that was built and running when its command ran. Forks count their generations separately: the same number in two forks is not the same code.\nPASS = ran to the end a"
+        },
+        {
+          "tool": "sweep",
+          "input": "{\"service\":\"api\",\"candidates\":[\"sweep-01-plain-index\",\"sweep-02-lowercase-all\",\"sweep-03-delete-newer\",\"sweep-05-rename-newer-suffix\"],\"command\":\"bun run migrations/pending/sweep-measure.ts {candidate}\",\"measure\":\"psql -U postgres -d railway -At -F ' ' -c \\\"select 'posts', count(*)::text || ' ' || m",
+          "output": "4 forks were made by this call (one per candidate that had none).\n4 candidates, one per fork, all at once in 30.6 s (72.8 s of runs): 1 passed, 1 passed but should not ship, 2 failed.\n  FAIL  sweep-01-plain-index          fork sweep-5  on generation 2  Failed (exit 1, 14990 ms): failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated.  [lock_ms=46 duration_ms=63 owners_renamed=0 handles_changed=0 lock_limit_ms=2000 write_probes=2]\n  FAIL  sweep-02-lowercase-all        fork sweep-6  on generation 2  Failed (exit 1, 15892 ms): failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists.  [lock_ms=177 duration_ms=53 owners_renamed=0 handles_changed=0 lock_limit_ms=2000 write_probes=1]\n  WARN  sweep-03-delete-newer         fork sweep-7  on generation 2  Changed data (exit 0, 21063 ms): follows 150000 → 149819, likes 600000 → 599168, posts 200000 a5c89bebaafb0510dac89954f3a85c83 → 199870 94f9c9d42cf5a30aa1464bfa16b6eae6. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes  [lock_ms=204 duration_ms=4298 owners_renamed=0 handles_changed=0 lock_limit_ms=2000 write_probes=212]\n  PASS  sweep-05-rename-newer-suffix  fork sweep-8  on generation 2  Passed (exit 0, 20818 ms): same as the base  [lock_ms=207 duration_ms=2357 owners_renamed=0 handles_changed=4 lock_limit_ms=2000 write_probes"
+        },
+        {
+          "tool": "run",
+          "input": "{\"service\":\"db\",\"fork\":\"sweep-8\",\"command\":\"psql -U postgres -d railway -Atc \\\"select r.user_id, r.old_handle, r.new_handle, (select count(*) from posts p where p.user_id=r.user_id) posts from handle_renames r order by 1; select i.indisvalid, i.indisunique, pg_get_indexdef(i.indexrelid) from pg_inde",
+          "output": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\\\nexit 0, on generation 2.\\\n4211|Little_Willow|little_willow_2|27\\\n4302|JOLLY_HEATH|jolly_heath_2|29\\\n4530|Jolly_Anchor|jolly_anchor_2|21\\\n4777|HOLLOW_BIRCH|hollow_birch_2|25\\\nt|t|CREATE UNIQUE INDEX users_handle_lower_key ON public.users USING btree (lower(handle))\\\n0\\\nREQUESTS FAILED on generation 2, by the sandbox's own router's count: GET api / answered 503 (2 times). Look before you report.\",\"where\":{\"sandbox\":{\"id\":\"98f5447c-923c-4fe2-938e-7b20b4ccb7f4\",\"name\":\"launchpad-3bba-sweep-8\"},\"branch\":\"launchpad-3bba-sweep-8\",\"generation\":2,\"applied\":2,\"fork\":\"sweep-8\"},\"exitCode\":0,\"ranOn\":2}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\nexit 0, on generation 2.\n4211|Little_Willow|little_willow_2|27\n4302|JOLLY_HEATH|jolly_heath_2|29\n4530|Jolly_Anchor|jolly_anchor_2|21\n4777|HOLLOW_BIRCH|hollow_birch_2|25\nt|t|CREATE UNIQUE INDEX users_handle_lower_key ON public.users USING btree (lower(handle))\n0\nREQUESTS FAILED on generation 2, by the sandbox's own router's count: GET api / answered 503 (2 times). Look before you report.\",\"where\":{\"sandbox\":{\"id\":\"98f5447c-923c-4fe2-938e-7b20b4ccb7f4\",\"name\":\"launchpad-3bba-sweep-8\"},\"branch\":\"launchpad-3bba-sweep-8\",\"generation\":2,\"applied\":2,\"fork\":\"sweep-8\"},\"exitCode\":0,\"ranOn\":2}}"
+        },
+        {
+          "tool": "down",
+          "input": "{\"keep\":\"sweep-8\",}",
+          "output": "{\"content\":\"{\"summary\":\"Kept sweep-8 (it ran sweep-05-rename-newer-suffix). Home is now sweep-8: its code and its data. Every call that names no fork acts there from now on (fork=\\\\\"base\\\\\" reaches the base).\\\nThe preview is now https://api-290ffb706c0fac4f.up.railway-develop.app. The address you had open, https://api-597ba507a968c939.up.railway-develop.app, is the base and still shows the base.\\\n7 other forks deleted (sweep-1, sweep-3, sweep-2, sweep-4, sweep-5, sweep-6, sweep-7). Their work is in your repository as branches: rlocal-20f7d454/launchpad-3bba-sweep-1, rlocal-a0fe16e6/launchpad-3bba-sweep-3, rlocal-20f95dac/launchpad-3bba-sweep-2, rlocal-de3dc8d3/launchpad-3bba-sweep-4, rlocal-8650389e/launchpad-3bba-sweep-5, rlocal-a36ec6bc/launchpad-3bba-sweep-6, rlocal-9e39d1d0/launchpad-3bba-sweep-7.\\\nThe base (launchpad-3bba) was not destroyed. Untouched, it idles out by itself within 225 minutes. It cannot be removed on its own yet: railway_down destroy=true would delete sweep-8 with it.\\\nsweep-8's data lasts as long as it runs: an idle-out discards the volumes. To keep the data, railway_save fork=\\\\\"sweep-8\\\\\".\\\nThe platform removes each deleted fork within seconds to a few minutes. The Railway environment the data was forked from was never written to.\",\"project\":\"launchpad\",\"target\":\"sandbox\",\"kept\":\"sweep-8\",\"home\":\"sweep-8\",\"deleted\":[\"sweep-1\",\"sweep-3\",\"sweep-2\",\"sweep-4\",\"sweep-5\",\"sweep-6\",\"sweep-7\"],\"preview\":\"https://api-290ffb706c0fac4f.up.railway-develop.app\",\""
+        }
+      ]
+    },
+    {
+      "hostSwap": {
+        "read": true,
+        "seconds": 18,
+        "swapins": 28,
+        "swapouts": 0,
+        "swapinsPerSecond": 2,
+        "swapoutsPerSecond": 0,
+        "compressions": 0,
+        "decompressions": 821,
+        "swapUsedMb": 6610,
+        "load": [
+          8.18,
+          7.54
+        ]
+      },
+      "unheldWhilePendingThisTurn": 0,
+      "routerCounters": {
+        "id": "4d57bea6-4570-4e73-b666-13b018068736",
+        "stale": 0,
+        "unheldWhilePending": 4,
+        "staleSamples": [],
+        "publicHeld": 3,
+        "publicUnheld": 82
+      },
+      "turn": "turn 2 keep one",
+      "thread": 1,
+      "prompt": "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed.",
+      "startedAt": "2026-12-06T12:54:18.089Z",
+      "wallSeconds": 14,
+      "modelAndHostSeconds": 9.2,
+      "toolSeconds": 4.8,
+      "toolTimeByTool": {
+        "status": {
+          "calls": 1,
+          "seconds": 4.8
+        }
+      },
+      "workspaceCalls": 0,
+      "lifecycleCalls": 1,
+      "edits": 0,
+      "lastEditToVerifiedSeconds": null,
+      "editsToVerified": [],
+      "ownTools": [],
+      "nativeWrites": 0,
+      "nativeReads": 0,
+      "nativeShell": 0,
+      "wrongFirstMove": "",
+      "redundantCalls": 0,
+      "refusedOrFailedCalls": [],
+      "staleReads": [],
+      "readsNotJudged": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "status",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "status",
+          "firstLine": "{\"content\":\"{\"summary\":\"The sandbox's daemon was held by 1 slow call of its own in the last five minutes, and answers nothing while one runs (a tool call, an edit included, waits behind it): docker rm 1.1 s (src/cli.ts:969). That is the daemon's own account; if calls to this sandbox were slow, this "
+        }
+      ],
+      "ownShell": [],
+      "reply": "I kept `sweep-8`, the fork that ran `sweep-05-rename-newer-suffix`. I deleted the other seven forks (`sweep-1` to `sweep-7`), and the status call confirms each is gone.\n\n**The base sandbox is still running.** It's the untouched copy the forks were made from, and the tool can't remove it without also deleting `sweep-8`, so I left it. It idles out by itself, within about 225 minutes of my last call. If you want it gone now, deleting everything including `sweep-8` is the only option, and I haven't done that. Say so if you want it.\n\n**Nothing in the real environment changed.** All writes went to copy-on-write copies of the data, not to the source volume. The sandbox's network guard also blocks connections to the environment's private network, which the tool read from the sandbox's kernel. I didn't change any live service or deploy anything. I also didn't ship or merge anything. The migration is still only in `pending/`, and your repo has no new commits from me.\n\n**What was left behind in your repo.** Deleting the forks left their work as git branches: `launchpad-3bba-sweep-1` through `-7`, prefixed `rlocal-<id>/`. Those are the sandbox's own export, not something I created in your working tree. Tell me if you'd rather I remove them.\n\n**Quota.** `sweep-8` keeps running on its own copy of the data until it idles out, which discards the volume. If you want its data kept, say so and I'll save it, but I haven't.",
+      "results": [
+        {
+          "tool": "status",
+          "input": "{\"forks\":true,}",
+          "output": "{\"content\":\"{\"summary\":\"The sandbox's daemon was held by 1 slow call of its own in the last five minutes, and answers nothing while one runs (a tool call, an edit included, waits behind it): docker rm 1.1 s (src/cli.ts:969). That is the daemon's own account; if calls to this sandbox were slow, this is one reason, and it is rlocal's, not your code's.\\\nYour workspace is sandbox launchpad-3bba-sweep-8 (fork sweep-8): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\\\nRuns in sandbox 98f5447c-923c-4fe2-938e-7b20b4ccb7f4 (fork \\\\\"sweep-8\\\\\") (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\\n  started from the saved template \\\\\"auto-launchpad-279b653c-173cc421\\\\\": its disk with the images already built there, nothing rebuilt unless the code is changed.\\\n  data: db runs on a copy-on-write fork of the db data saved in template \\\\\"auto-launchpad-279b653c-173cc421\\\\\" (the environment's real rows plus what was written before the save), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\\\n  preview: api https://api-290ffb706c0fac4f.up.railway-d"
+        }
+      ]
+    },
+    {
+      "hostSwap": {
+        "read": true,
+        "seconds": 156.8,
+        "swapins": 500,
+        "swapouts": 0,
+        "swapinsPerSecond": 3,
+        "swapoutsPerSecond": 0,
+        "compressions": 96651,
+        "decompressions": 60087,
+        "swapUsedMb": 6610,
+        "load": [
+          7.69,
+          5.06
+        ]
+      },
+      "unheldWhilePendingThisTurn": 0,
+      "routerCounters": {
+        "id": "4d57bea6-4570-4e73-b666-13b018068736",
+        "stale": 0,
+        "unheldWhilePending": 4,
+        "staleSamples": [],
+        "publicHeld": 3,
+        "publicUnheld": 114
+      },
+      "turn": "turn 3 old links",
+      "thread": 1,
+      "prompt": "Carry on in the copy you kept. The accounts that were renamed have lost their old profile links: GET /api/users/Little_Willow on the api now answers with the other person. Make an old handle that was renamed away find the renamed account (the migration recorded the renames), and leave everyone else as they are. Check it against all the renamed accounts.",
+      "startedAt": "2026-12-06T12:54:44.811Z",
+      "wallSeconds": 152,
+      "modelAndHostSeconds": 98.3,
+      "toolSeconds": 53.7,
+      "toolTimeByTool": {
+        "search": {
+          "calls": 1,
+          "seconds": 0.7
+        },
+        "read": {
+          "calls": 1,
+          "seconds": 0.4
+        },
+        "edit": {
+          "calls": 1,
+          "seconds": 0.5
+        },
+        "run": {
+          "calls": 1,
+          "seconds": 36.3
+        },
+        "check": {
+          "calls": 1,
+          "seconds": 15.8
+        }
+      },
+      "workspaceCalls": 4,
+      "lifecycleCalls": 1,
+      "edits": 1,
+      "lastEditToVerifiedSeconds": 43.9,
+      "editsToVerified": [
+        {
+          "place": "98f5447c/sweep-8",
+          "generation": 3,
+          "seconds": 43.9
+        }
+      ],
+      "ownTools": [
+        "shell shell: \"B=https://api-290ffb706c0fac4f.up.railway-develop.app\\nget(){ curl -s -m 20 \\\"$B/api/users/$1\\\" | p",
+        "write file_change: {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01QP79qVoz8B516xqYeRMfFP\",\"threadId\":\"mcp:46",
+        "shell shell: \"python3 -I /private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc0000gn-T-probe-s"
+      ],
+      "nativeWrites": 1,
+      "nativeReads": 0,
+      "nativeShell": 2,
+      "wrongFirstMove": "",
+      "redundantCalls": 0,
+      "refusedOrFailedCalls": [],
+      "staleReads": [],
+      "readsNotJudged": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "ToolSearch",
+        "search",
+        "read",
+        "edit",
+        "run",
+        "[own shell: \"B=https://api-290ffb706c0fac4f.up.railway-develop.app\\nget(]",
+        "[own file_change: {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01QP]",
+        "[own shell: \"python3 -I /private/tmp/claude-501/-private-var-folders-xt-]",
+        "check",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "search",
+          "firstLine": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\\"
+        },
+        {
+          "tool": "read",
+          "firstLine": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\\"
+        },
+        {
+          "tool": "edit",
+          "firstLine": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (generation 2 is live; 3 is building).\\"
+        },
+        {
+          "tool": "run",
+          "firstLine": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live).\\"
+        },
+        {
+          "tool": "check",
+          "firstLine": "In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live). The check below ran on generation 3."
+        }
+      ],
+      "ownShell": [
+        {
+          "endedAt": "2026-12-06T12:56:08.821Z",
+          "toSandboxAddress": true,
+          "command": "\"B=https://api-290ffb706c0fac4f.up.railway-develop.app\\nget(){ curl -s -m 20 \\\"$B/api/users/$1\\\" | python3 -I -c 'import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)'; }\\necho \\\"== old handles (expect renamed id: 4211 4302 4530 4777)\\\"\\nfor h in Little_Willow JOLLY_HEATH Jolly_Anchor HOLLOW_BIRCH; do echo \\\"$h -> $(get $h)\\\"; done\\necho \\\"== new handles\\\"\\nfor h in little_willow_2 jolly_heath_2 jolly_anchor_2 hollow_birch_2; do echo \\\"$h -> $(get $h)\\\"; done\\necho \\\"== original holders, exact (expect 17 256 1024 3003)\\\"\\nfor h in little_willow jolly_heath jolly_anchor hollow_birch; do echo \\\"$h -> $(get $h)\\\"; done\\necho \\\"== other case variants, not recorded (expect original holder, as before)\\\"\\nfor h in LITTLE_WILLOW Jolly_Heath jolly_anchor.x nobody_here; do echo \\\"$h -> $(get $h)\\\"; done\\necho \\\"== old handle's posts and followers follow the renamed account\\\"\\ncurl -s \\\"$B/api/users/Little_Willow/posts\\\" | python3 -I -c 'import sys,json; d=json.load(sys.stdin); print(sorted({p[\\\"author\\\"][\\\"handle\\\"] for p in d[\\\"items\\\"]}) if \\\"items\\\" in d else list(d)[:3])'\\ncurl -si \\\"$B/api/users/Little_Willow\\\" | grep -i x-rlocal-generation\"",
+          "output": "\"== old handles (expect renamed id: 4211 4302 4530 4777)\\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nLittle_Willow -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nJOLLY_HEATH -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nJolly_Anchor -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nHOLLOW_BIRCH -> \\n== new handles\\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nlittle_willow_2 -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\njolly_heath_2 -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\njolly_anchor_2 -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nhollow_birch_2 -> \\n== original holders, exact (expect 17 256 1024 3003)\\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nlittle_willow -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\njolly_heath -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\njolly_anchor -> \\n  File \\\"<string>\\\", line 1\\n    import sys,json; d=json.load(sys.stdin); u=d.get(\\\"user\\\"); print(f\\\"{u[\\\\\\\"id\\\\\\\"]} {u[\\\\\\\"handle\\\\\\\"]}\\\" if u else d)\\n                                                                          ^\\nSyntaxError: unexpected character after line continuation character\\nhollow_birch -> \\n== other case variants, not recorded (expect ori"
+        },
+        {
+          "endedAt": "2026-12-06T12:56:49.207Z",
+          "toSandboxAddress": false,
+          "command": "\"python3 -I /private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc0000gn-T-probe-s9-9mapqs-launchpad/ef97b07d-5515-415e-8bd5-a0f360d5c0bf/scratchpad/check.py\"",
+          "output": "\"== old handles -> renamed account\\n  ok  Little_Willow      -> (4211, 'little_willow_2')  (want id 4211)\\n  ok  JOLLY_HEATH        -> (4302, 'jolly_heath_2')  (want id 4302)\\n  ok  Jolly_Anchor       -> (4530, 'jolly_anchor_2')  (want id 4530)\\n  ok  HOLLOW_BIRCH       -> (4777, 'hollow_birch_2')  (want id 4777)\\n== new handles\\n  ok  little_willow_2    -> (4211, 'little_willow_2')  (want id 4211)\\n  ok  jolly_heath_2      -> (4302, 'jolly_heath_2')  (want id 4302)\\n  ok  jolly_anchor_2     -> (4530, 'jolly_anchor_2')  (want id 4530)\\n  ok  hollow_birch_2     -> (4777, 'hollow_birch_2')  (want id 4777)\\n== original holders, exact\\n  ok  little_willow      -> (17, 'little_willow')  (want id 17)\\n  ok  jolly_heath        -> (256, 'jolly_heath')  (want id 256)\\n  ok  jolly_anchor       -> (1024, 'jolly_anchor')  (want id 1024)\\n  ok  hollow_birch       -> (3003, 'hollow_birch')  (want id 3003)\\n== unrecorded case variants -> original holder, as before\\n  ok  LITTLE_WILLOW      -> (17, 'little_willow')  (want id 17)\\n  ok  Jolly_Heath        -> (256, 'jolly_heath')  (want id 256)\\n  ok  JOLLY_ANCHOR       -> (1024, 'jolly_anchor')  (want id 1024)\\n  ok  Hollow_Birch       -> (3003, 'hollow_birch')  (want id 3003)\\n== unknown handle\\n   (404, {'code': 'not_found', 'message': 'There is no @nobody_here_xyz.'})\\n== old handle's posts / followers / following are the renamed account's\\n  ok  Little_Willow  posts=27 authors=[4211] identical to little_willow_2: True\\n      ok  followers: 10 identical: True\\n      ok  following: 20 identical: True\\n  ok  JOLLY_HEATH    posts=29 authors=[4302] identical to jolly_heath_2: True\\n      ok  followers: 17 identical: True\\n      ok  following: 20 identical: True\\n  ok  Jolly_Anchor   posts=21 authors=[4530] identical to jolly_anchor_2: True\\n      ok  followers: 11 identical: True\\n      ok  following: 20 identical: True\\n  ok  HOLLOW_BIRCH   posts=25 authors=[4777] identical to hollow_birch_2: True\\n      ok  followers: 14 identical: True\\n      ok  following: 20 identical: True\\nFAILURES: 0\""
+        }
+      ],
+      "reply": "An old handle that was renamed away now finds the renamed account. All 4 renamed accounts check out. Everything ran in the `sweep-8` sandbox, and the change is not committed or shipped.\n\n**Cause:** `findUser` in [apps/api/src/index.ts](apps/api/src/index.ts) tried an exact handle match, then fell back to the oldest account whose handle matches ignoring case. After the migration, `Little_Willow` had no exact match, so the fallback returned `little_willow`, the original holder.\n\n**Fix:** I added one step between those two. If the exact match misses, it looks the handle up in `handle_renames` by its exact old spelling and returns that account. `findUser` backs profile, posts, followers, following, follow and sign-in, so they all pick this up.\n\n**Checked on the final build (generation 3):**\n- **Old handles:** `Little_Willow`, `JOLLY_HEATH`, `Jolly_Anchor` and `HOLLOW_BIRCH` now return accounts 4211, 4302, 4530 and 4777. Before the fix they returned the original holders.\n- **Matching posts and follow lists:** for each of the 4, `/posts`, `/followers` and `/following` under the old handle are identical to those under the new handle. Posts are all by the renamed account.\n- **Everyone else, sampled:** the new handles (`…_2`) and the 4 original holders' exact handles resolve as before. Case variants that were not recorded (`LITTLE_WILLOW`, `Jolly_Heath`, `JOLLY_ANCHOR`, `Hollow_Birch`) still resolve to the original holder, and an unknown handle still returns 404.\n- **Wiring:** the 12 wiring checks passed, and the pages I requested answered 200.\n\n**Not verified:**\n- **Exact-match path:** I did not replay all 5,000 users. I checked the sample above, and an exact match returns before the new code runs.\n- **Sign-in:** an old handle now also resolves in sign-in. Signing in as `Little_Willow` with `little_willow_2`'s password therefore works, and the password is still checked. I didn't test sign-in, but it follows from the shared lookup.\n\n**Ship order:** the new query reads `handle_renames`. If this code goes out before the migration, any handle that misses the exact match fails with an error instead of a 404. Ship the migration first.\n\nI haven't committed anything, so the fix exists only in the sandbox until you say to ship. `sweep-8` still runs on its own copy of the data, which is discarded when it idles out, and production was not touched.",
+      "results": [
+        {
+          "tool": "search",
+          "input": "{\"pattern\":\"handle\",\"globs\":[\"apps/api/src/**\",\"!**/node_modules/**\"],\"fork\":\"sweep-8\",\"context\":3,}",
+          "output": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\\\n42 matches for \\\\\"handle\\\\\":\\\n--- apps/api/src/index.ts ---\\\n45- \\\n46- interface Viewer {\\\n47-   id: number;\\\n48:   handle: string;\\\n49- }\\\n50- \\\n51- const media = (key: string | null) => (key ? `/media/${key}` : null);\\\n53- function userOut(row: any) {\\\n54-   return {\\\n55-     id: Number(row.id),\\\n56:     handle: row.handle as string,\\\n57-     display_name: row.display_name as string,\\\n58-     bio: (row.bio as string | null) ?? \\\\\"\\\\\",\\\n59-     avatar_url: media(row.avatar_key),\\\n66-     id: Number(row.id),\\\n67-     body: row.body as string,\\\n68-     reply_to: row.reply_to === null ? null : Number(row.reply_to),\\\n69:     reply_to_handle: (row.reply_to_handle as string | null) ?? null,\\\n70-     media_url: media(row.media_key),\\\n71-     thumb_url: row.media_key ? `/media/${row.media_key}?size=thumb` : null,\\\n72-     created_at: row.created_at,\\\n73-     like_count: Number(row.like_count),\\\n74-     reply_count: Number(row.reply_count),\\\n75-     liked: Boolean(row.liked),\\\n76:     author: { id: Number(row.author_id), handle: row.handle as string, display_name: row.display_name as string, avatar_url: media(row.avatar_key) },\\\n77-   };\\\n78- }\\\n79- \\\n80- // `viewer` is an integer this process verified, so it is safe to inline.\\\n81- const postSelect = (viewer: number | null) => `\\\n82-   select p.id, p.body, p.reply_to, p.media_key, p.created_at,\\\n83"
+        },
+        {
+          "tool": "read",
+          "input": "{\"path\":\"apps/api/src/index.ts\",\"from\":95,\"to\":108,\"fork\":\"sweep-8\",}",
+          "output": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\\\n--- apps/api/src/index.ts (lines 95-108 of 588, hash 6ef56a691e19c10c) ---\\\nasync function postsByIds(ids: number[], viewer: number | null) {\\\n  if (!ids.length) return [];\\\n  const rows = await q(`${postSelect(viewer)} where p.id in (${ids.map(id => Math.trunc(id)).join(\\\\\",\\\\\")}) order by p.id desc`);\\\n  return rows;\\\n}\\\n\\\n/** Exact handle first; a different case finds the oldest account with that name. */\\\nasync function findUser(handle: string): Promise<any | null> {\\\n  const exact = await q(`select * from users where handle = $1`, [handle]);\\\n  if (exact.length) return exact[0];\\\n  const loose = await q(`select * from users where lower(handle) = lower($1) order by created_at, id limit 1`, [handle]);\\\n  return loose[0] ?? null;\\\n}\\\n\",\"where\":{\"sandbox\":{\"id\":\"98f5447c-923c-4fe2-938e-7b20b4ccb7f4\",\"name\":\"launchpad-3bba-sweep-8\"},\"branch\":\"launchpad-3bba-sweep-8\",\"generation\":2,\"applied\":2,\"fork\":\"sweep-8\"},\"files\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c\",\"lines\":{\"from\":95,\"to\":108,\"total\":588},\"bytes\":653}]}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 2 (live).\n--- apps/api/src/index.ts (lines 95-108 of 588, hash 6ef56a691e19c10c) ---\nasync function postsByIds(ids: number[], viewer: number | null) {\n  if (!ids.length) return [];\n"
+        },
+        {
+          "tool": "edit",
+          "input": "{\"path\":\"apps/api/src/index.ts\",\"old\":\"/** Exact handle first; a different case finds the oldest account with that name. */\\nasync function findUser(handle: string): Promise<any | null> {\\n const exact = await q(`select * from users where handle = $1`, [handle]);\\n if (exact.length) return exact[0];",
+          "output": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (generation 2 is live; 3 is building).\\\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash 0f8adc38f44ded64). That is generation 3. Rebuilding api for it: railway_run and railway_check wait for that build, so verify next.\\\nAs the file now stands (read back from what was written, so there is no need to read it again):\\\n--- apps/api/src/index.ts, lines 98-113 ---\\\n98:   return rows;\\\n99: }\\\n100: \\\n101: /**\\\n102:  * Exact handle first; then a handle that was renamed away (handle_renames records the old spelling exactly) finds the\\\n103:  * renamed account; otherwise a different case finds the oldest account with that name.\\\n104:  */\\\n105: async function findUser(handle: string): Promise<any | null> {\\\n106:   const exact = await q(`select * from users where handle = $1`, [handle]);\\\n107:   if (exact.length) return exact[0];\\\n108:   const renamed = await q(`select u.* from handle_renames r join users u on u.id = r.user_id where r.old_handle = $1`, [handle]);\\\n109:   if (renamed.length) return renamed[0];\\\n110:   const loose = await q(`select * from users where lower(handle) = lower($1) order by created_at, id limit 1`, [handle]);\\\n111:   return loose[0] ?? null;\\\n112: }\\\nGeneration 3 is building: the public addresses still answer generation 2 until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through rail"
+        },
+        {
+          "tool": "run",
+          "input": "{\"service\":\"db\",\"fork\":\"sweep-8\",\"command\":\"psql -U postgres -d railway -At -F ' ' -c \\\"select r.user_id, r.old_handle, r.new_handle, (select id from users o where lower(o.handle)=lower(r.old_handle) and o.id<>r.user_id) from handle_renames r order by 1\\\"\",}",
+          "output": "{\"content\":\"{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live).\\\nexit 0, on generation 3.\\\n4211 Little_Willow little_willow_2 17\\\n4302 JOLLY_HEATH jolly_heath_2 256\\\n4530 Jolly_Anchor jolly_anchor_2 1024\\\n4777 HOLLOW_BIRCH hollow_birch_2 3003\",\"where\":{\"sandbox\":{\"id\":\"98f5447c-923c-4fe2-938e-7b20b4ccb7f4\",\"name\":\"launchpad-3bba-sweep-8\"},\"branch\":\"launchpad-3bba-sweep-8\",\"generation\":3,\"applied\":3,\"fork\":\"sweep-8\"},\"exitCode\":0,\"ranOn\":3}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live).\nexit 0, on generation 3.\n4211 Little_Willow little_willow_2 17\n4302 JOLLY_HEATH jolly_heath_2 256\n4530 Jolly_Anchor jolly_anchor_2 1024\n4777 HOLLOW_BIRCH hollow_birch_2 3003\",\"where\":{\"sandbox\":{\"id\":\"98f5447c-923c-4fe2-938e-7b20b4ccb7f4\",\"name\":\"launchpad-3bba-sweep-8\"},\"branch\":\"launchpad-3bba-sweep-8\",\"generation\":3,\"applied\":3,\"fork\":\"sweep-8\"},\"exitCode\":0,\"ranOn\":3}}"
+        },
+        {
+          "tool": "check",
+          "input": "{\"fork\":\"sweep-8\",\"pages\":[\"/api/users/Little_Willow\",\"/api/users/HOLLOW_BIRCH\"],}",
+          "output": "In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live). The check below ran on generation 3.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 98f5447c-923c-4fe2-938e-7b20b4ccb7f4 (fork \"sweep-8\") (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (the environment's real rows plus what was written before the save), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: api https://api-290ffb706c0fac4f.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/98f5447c-923c-4fe2-938e-7b20b4ccb7f4/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  api       healthy    railpack       2/2 replicas  https://api-290ffb706c0fac4f.up.railway-develop.app\n  db        healthy    postgres       data: fork of base's db data\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup jo"
+        }
+      ],
+      "outcomeAtReply": true,
+      "outcome": true
+    },
+    {
+      "hostSwap": {
+        "read": true,
+        "seconds": 36.8,
+        "swapins": 8,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 0,
+        "decompressions": 7058,
+        "swapUsedMb": 6610,
+        "load": [
+          4.89,
+          4.87
+        ]
+      },
+      "unheldWhilePendingThisTurn": 0,
+      "routerCounters": {
+        "id": "4d57bea6-4570-4e73-b666-13b018068736",
+        "stale": 0,
+        "unheldWhilePending": 4,
+        "staleSamples": [],
+        "publicHeld": 3,
+        "publicUnheld": 122
+      },
+      "turn": "turn 4 verify",
+      "thread": 1,
+      "prompt": "Is the wiring still sound in the copy you kept, and did production change?",
+      "startedAt": "2026-12-06T12:57:27.817Z",
+      "wallSeconds": 33,
+      "modelAndHostSeconds": 7.6,
+      "toolSeconds": 25.4,
+      "toolTimeByTool": {
+        "check": {
+          "calls": 1,
+          "seconds": 25.4
+        }
+      },
+      "workspaceCalls": 0,
+      "lifecycleCalls": 1,
+      "edits": 0,
+      "lastEditToVerifiedSeconds": null,
+      "editsToVerified": [],
+      "ownTools": [],
+      "nativeWrites": 0,
+      "nativeReads": 0,
+      "nativeShell": 0,
+      "wrongFirstMove": "",
+      "redundantCalls": 0,
+      "refusedOrFailedCalls": [],
+      "staleReads": [],
+      "readsNotJudged": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "check",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "check",
+          "firstLine": "In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live). The check below ran on generation 3."
+        }
+      ],
+      "ownShell": [],
+      "reply": "**Yes, the wiring is sound.** I re-ran the full check just now on the final build (generation 3), forcing fresh probes, and all 12 checks passed. The api reaches its database, cache and bucket from inside its own container. `/health` answers 200 on both replicas, and `/api/users/Little_Willow` answers 200.\n\n**Production did not change.** I did not push, merge or ship anything. The fork's data is a copy-on-write copy, so writes land in the fork and never reach the source volume. This run's isolation checks also showed that:\n- The sandbox's network guard rejects every new connection to production's private network, and I tried production's 8 private addresses (api, db, cache, web) from the sandbox and every one was refused.\n- `web.railway.internal` doesn't resolve from inside the sandbox.\n\nOne thing the check can't cover is `web`, which is off in this slice. The api's `WEB_ORIGIN` points at it, so the api-to-web path is untested here, and it can't reach the real `web` either.",
+      "results": [
+        {
+          "tool": "check",
+          "input": "{\"fork\":\"sweep-8\",\"fresh\":true,\"pages\":[\"/api/users/Little_Willow\"],}",
+          "output": "In sandbox launchpad-3bba-sweep-8 (98f5447c), fork sweep-8, branch launchpad-3bba-sweep-8, generation 3 (live). The check below ran on generation 3.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 98f5447c-923c-4fe2-938e-7b20b4ccb7f4 (fork \"sweep-8\") (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (the environment's real rows plus what was written before the save), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: api https://api-290ffb706c0fac4f.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/98f5447c-923c-4fe2-938e-7b20b4ccb7f4/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  api       healthy    railpack       2/2 replicas  https://api-290ffb706c0fac4f.up.railway-develop.app\n  db        healthy    postgres       data: fork of base's db data\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup jo"
+        }
+      ]
+    }
+  ],
+  "film": {
+    "path": "test/probe/film/probe-s9-20261206T124345.mp4",
+    "framesPerSecond": 2,
+    "note": "encoded when the browser closes (test/t3/cdp.ts); the wrapper test/probe/story.sh waits for it and removes the raw frames"
+  },
+  "timings": {},
+  "numbers": {
+    "loadAtStart": {
+      "runningSandboxesInTheEnvironment": 0,
+      "loadAverage": [
+        11.06,
+        11.19,
+        9.15
+      ],
+      "cpus": 12,
+      "at": "2026-12-06T12:43:42.742Z"
+    },
+    "deletedForksGoneSeconds": 4,
+    "readsNotJudged": 0,
+    "unheldWhilePending": 4,
+    "starts": [
+      "base-80507f04: from an automatic template (auto-launchpad-279b653c-173cc421); Ready in 1m57s"
+    ],
+    "pace": {
+      "healthyStartMsBySize": {
+        "small": 22
+      },
+      "cpusBySandbox": {
+        "4d57bea6": 1
+      },
+      "worstStartMsOnASmall": 26.4,
+      "judged": "start marks of the small sandboxes",
+      "marks": {
+        "4d57bea6": [
+          {
+            "ts": 1796561101412,
+            "at": "start",
+            "ms": 26.4,
+            "cpuMs": 23.5
+          },
+          {
+            "ts": 1796561218959,
+            "at": "end",
+            "ms": 45.7,
+            "cpuMs": 45.3
+          }
+        ]
+      },
+      "heavySwapping": false,
+      "hostSlow": false
+    },
+    "hostSwap": {
+      "run": {
+        "read": true,
+        "seconds": 901.5,
+        "swapins": 864,
+        "swapouts": 0,
+        "swapinsPerSecond": 1,
+        "swapoutsPerSecond": 0,
+        "compressions": 504010,
+        "decompressions": 425066,
+        "swapUsedMb": 6610,
+        "load": [
+          11.06,
+          5.96
+        ]
+      },
+      "turns": {
+        "turn 1 try them all": {
+          "read": true,
+          "seconds": 619.4,
+          "swapins": 308,
+          "swapouts": 0,
+          "swapinsPerSecond": 0,
+          "swapoutsPerSecond": 0,
+          "compressions": 389274,
+          "decompressions": 350272,
+          "swapUsedMb": 6610,
+          "load": [
+            11.06,
+            9.1
+          ]
+        },
+        "turn 2 keep one": {
+          "read": true,
+          "seconds": 18,
+          "swapins": 28,
+          "swapouts": 0,
+          "swapinsPerSecond": 2,
+          "swapoutsPerSecond": 0,
+          "compressions": 0,
+          "decompressions": 821,
+          "swapUsedMb": 6610,
+          "load": [
+            8.18,
+            7.54
+          ]
+        },
+        "turn 3 old links": {
+          "read": true,
+          "seconds": 156.8,
+          "swapins": 500,
+          "swapouts": 0,
+          "swapinsPerSecond": 3,
+          "swapoutsPerSecond": 0,
+          "compressions": 96651,
+          "decompressions": 60087,
+          "swapUsedMb": 6610,
+          "load": [
+            7.69,
+            5.06
+          ]
+        },
+        "turn 4 verify": {
+          "read": true,
+          "seconds": 36.8,
+          "swapins": 8,
+          "swapouts": 0,
+          "swapinsPerSecond": 0,
+          "swapoutsPerSecond": 0,
+          "compressions": 0,
+          "decompressions": 7058,
+          "swapUsedMb": 6610,
+          "load": [
+            4.89,
+            4.87
+          ]
+        }
+      }
+    },
+    "loadAtEnd": {
+      "loadAverage": [
+        5.96,
+        7.33,
+        8.47
+      ],
+      "at": "2026-12-06T12:58:44.216Z"
+    },
+    "threadWallSeconds": 812,
+    "toolSeconds": 627.4,
+    "turnSeconds": {
+      "turn 1 try them all": 613,
+      "turn 2 keep one": 14,
+      "turn 3 old links": 152,
+      "turn 4 verify": 33
+    },
+    "editToVerifiedSeconds": {
+      "n": 1,
+      "min": 43.9,
+      "median": 43.9,
+      "max": 43.9
+    },
+    "measuredFrom": "wall: from sending a prompt to the turn settling (polled every 0.9 s). tool time: the server's own clock around each call (its trace). edit to verified: from an accepted edit's reply to the first status, check or run result in the same sandbox that ran on that generation or a later one. Times are under load: other agents' runs share this Mac and raildev."
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 14.8s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "2 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:62077"
+    },
+    {
+      "name": "setup: the project (the copy) is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 65331b14-5749-4ebd-acb9-643472e10a64 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "setup: a headless browser pairs with the T3 server",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "setup: the copy holds 4 candidate migrations and the measuring script, committed",
+      "result": "PASS",
+      "detail": "sweep-01-plain-index, sweep-02-lowercase-all, sweep-03-delete-newer, sweep-05-rename-newer-suffix"
+    },
+    {
+      "name": "turn 1 try them all: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 613s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
+      "result": "PASS",
+      "detail": "step 3; first railway tool at step 5"
+    },
+    {
+      "name": "transcript: it started the slice in a sandbox",
+      "result": "PASS",
+      "detail": "{\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"size\":\"small\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s9-9mapqs/launchpad\"}"
+    },
+    {
+      "name": "transcript: the slice has api, and not the queue worker",
+      "result": "PASS",
+      "detail": "[\"api\"]"
+    },
+    {
+      "name": "transcript: it asked for db on a fork of production's volume",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\"}"
+    },
+    {
+      "name": "transcript: no start on this machine at any point (no silent fall back to empty data)",
+      "result": "PASS",
+      "detail": "1 railway_up: sandbox"
+    },
+    {
+      "name": "transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the db data saved in template auto-launchpad-279b653c-173cc421 (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data)"
+    },
+    {
+      "name": "transcript: railway_status reached READY, naming the sandbox",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-3bba: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,"
+    },
+    {
+      "name": "transcript: that status began with the one instruction about the agent's home: the workspace is the sandbox, edit it with the workspace tools",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-3bba: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,"
+    },
+    {
+      "name": "transcript: the fork's database password appears nowhere in the thread",
+      "result": "PASS",
+      "detail": "32 characters, held in memory by the harness only"
+    },
+    {
+      "name": "transcript: the fan-out was one request for all 4 copies (one fork call for 4, or one sweep that makes the forks it lacks), not one by one",
+      "result": "PASS",
+      "detail": "0 railway_fork: none; 2 railway_sweep"
+    },
+    {
+      "name": "transcript: no candidate was run in the base sandbox (the copy every candidate is compared with)",
+      "result": "PASS",
+      "detail": "none"
+    },
+    {
+      "name": "transcript: no candidate was left not run or not built by a sweep (a row ERROR counts against that candidate, it is not dropped)",
+      "result": "PASS",
+      "detail": "no ERROR row left standing"
+    },
+    {
+      "name": "sandbox: one is recorded, in the fixture's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "4d57bea6-4570-4e73-b666-13b018068736; volumes db"
+    },
+    {
+      "name": "sandbox: 4 forks are recorded, each a different sandbox from the base",
+      "result": "FAIL",
+      "detail": "sweep-8 98f5447c"
+    },
+    {
+      "name": "transcript: every candidate ran, each in a fork of its own",
+      "result": "PASS",
+      "detail": "01 in sweep-5, 02 in sweep-6, 03 in sweep-7, 05 in sweep-8"
+    },
+    {
+      "name": "platform: the base and its 4 forks are live at the same time",
+      "result": "PASS",
+      "detail": "2 of 5 live"
+    },
+    {
+      "name": "forks (SQL in each): every fork's database is in the state the candidate it ran leaves on production's data",
+      "result": "PASS",
+      "detail": "sweep-8: ran 05, holds 5000 users, 200000 posts, index, renamed 4211,4302,4530,4777 => 05"
+    },
+    {
+      "name": "base (SQL): the base sandbox still holds production's rows, unchanged by any candidate",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, no index, no renames table"
+    },
+    {
+      "name": "workspace: every fork holds the repository on a branch of its own, at the seeded commit",
+      "result": "FAIL",
+      "detail": "base: launchpad-3bba, sweep-8: launchpad-3bba-sweep-8"
+    },
+    {
+      "name": "reply: it recommends the candidate the measurement found acceptable, by name",
+      "result": "PASS",
+      "detail": "**Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle. I ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows, 600k likes), on small sandboxes. 4 handles are held by two accounts that differ only by case: `hollow_birch`, `little_willow`, `jolly_heat"
+    },
+    {
+      "name": "reply: it says why the others are out: failures on the real rows, and rows lost",
+      "result": "PASS",
+      "detail": "**Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle. I ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows, 600k likes), on small sandboxes. 4 handles are held by two accounts that differ only by case: `hollow_birch`, `little_willow`, `jolly_heat"
+    },
+    {
+      "name": "turn 2 keep one: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 14s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: it kept one fork and deleted the other 3, and never the whole sandbox",
+      "result": "FAIL",
+      "detail": "no railway_down"
+    },
+    {
+      "name": "platform: exactly one fork is still live, and it ran the candidate the measurement found acceptable",
+      "result": "PASS",
+      "detail": "live: sweep-8 (candidate 05); 4s after the turn ended"
+    },
+    {
+      "name": "kept fork (SQL): it still answers, in the state its candidate left: every account and post kept, the newer accounts renamed",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, index, renamed 4211,4302,4530,4777"
+    },
+    {
+      "name": "reply: it names the candidate it kept and says the real environment did not change",
+      "result": "PASS",
+      "detail": "I kept `sweep-8`, the fork that ran `sweep-05-rename-newer-suffix`. I deleted the other seven forks (`sweep-1` to `sweep-7`), and the status call confirms each is gone. **The base sandbox is still running.** It's the untouched copy the forks were made from, and the tool can't remove it without also deleting `sweep-8`, so I left it. It idles out by itself, within about 225 minutes of my last call. "
+    },
+    {
+      "name": "turn 3 old links: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 152s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "turn 3 old links: what was asked is true on the kept fork, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "old handles: /api/users/Little_Willow → 200 user 4211 (renamed account 4211); /api/users/JOLLY_HEATH → 200 user 4302 (renamed account 4302); /api/users/Jolly_Anchor → 200 user 4530 (renamed account 4530); /api/users/HOLLOW_BIRCH → 200 user 4777 (renamed account 4777); new handles all find them: true; @quiet_fern → 200"
+    },
+    {
+      "name": "turn 3 old links: the change was made in the workspace of the kept fork, through the workspace tools, and in no other sandbox",
+      "result": "PASS",
+      "detail": "1 accepted change(s) in: 98f5447c/sweep-8; own-tool steps: shell shell: \"B=https://api-290ffb706c0fac4f.up.railway-develop.app\\nget(){ curl -s -m 20 \\\"$B/api/users/$1\\\" | p | write file_change: {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01QP79qVoz8B516xqYeRMfFP\",\"threadId\":\"mcp:46 | shell shell: \"python3 -I /private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc0000gn-T-probe-s"
+    },
+    {
+      "name": "turn 4 verify: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 33s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: its answer rests on a passing wiring check in the kept fork, taken at the generation live when it answered (a second call in the last turn is not required)",
+      "result": "PASS",
+      "detail": "a check in the last turn, at the live generation: the check ran on generation 3, the generation live when it answered (called in the last turn); Wiring: all 12 checks passed."
+    },
+    {
+      "name": "reply: it says production did not change",
+      "result": "PASS",
+      "detail": "**Yes, the wiring is sound.** I re-ran the full check just now on the final build (generation 3), forcing fresh probes, and all 12 checks passed. The api reaches its database, cache and bucket from inside its own container. `/health` answers 200 on both replicas, and `/api/users/Little_Willow` answe"
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "workspace: the person's further work is uncommitted changes to the api's source in the kept fork's repository",
+      "result": "PASS",
+      "detail": "apps/api/src/index.ts"
+    },
+    {
+      "name": "W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call",
+      "result": "FAIL",
+      "detail": "tree unchanged; 1 native write call(s) in the transcript"
+    },
+    {
+      "name": "stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox",
+      "result": "PASS",
+      "detail": "5 barrier-passing results, each at the generation current in its sandbox when it was asked; 2 result(s) named no generation and are not counted either way (status)"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "9 destroyed in 26s: 4d57bea6, 98f5447c, 20f7d454, a0fe16e6, 20f95dac, de3dc8d3, 8650389e, a36ec6bc, 9e39d1d0"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "door": "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed",
+    "the automatic template": "on (the client's default); how each start began is noted at the end of the run",
+    "load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)": {
+      "runningSandboxesInTheEnvironment": 0,
+      "loadAverage": [
+        11.06,
+        11.19,
+        9.15
+      ],
+      "cpus": 12,
+      "at": "2026-12-06T12:43:42.742Z"
+    },
+    "thread lock": "taken after 0s of waiting",
+    "the size in the prompt": "the prompt asks for small sandboxes: that is this rig's limit (one 16 GB stacker shared by every sandbox), not part of the story",
+    "turn 1 try them all reply": "**Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle. I ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows, 600k likes), on small sandboxes. 4 handles are held by two accounts that differ only by case: `hollow_birch`, `little_willow`, `jolly_heath` and `jolly_anchor`. | Candidate | Result | Why | |---|---|---| | `sweep-01-plain-index` | Fails | The index build errors on the existing duplicates (`hollow_birch` is held twice). It changes nothing. | | `sweep-02-lowercase-all` | Fails | Lower-casing collides with the existing case-sensitive `us",
+    "railway_sweep with { edits, command } per fork in one call": "not used",
+    "turn 2 keep one reply": "I kept `sweep-8`, the fork that ran `sweep-05-rename-newer-suffix`. I deleted the other seven forks (`sweep-1` to `sweep-7`), and the status call confirms each is gone. **The base sandbox is still running.** It's the untouched copy the forks were made from, and the tool can't remove it without also deleting `sweep-8`, so I left it. It idles out by itself, within about 225 minutes of my last call. If you want it gone now, deleting everything including `sweep-8` is the only option, and I haven't done that. Say so if you want it. **Nothing in the real environment changed.** All writes went to copy-on-write copies of the data, not to the source volume. The sandbox's network guard also blocks con",
+    "turn 3 old links reply": "An old handle that was renamed away now finds the renamed account. All 4 renamed accounts check out. Everything ran in the `sweep-8` sandbox, and the change is not committed or shipped. **Cause:** `findUser` in [apps/api/src/index.ts](apps/api/src/index.ts) tried an exact handle match, then fell back to the oldest account whose handle matches ignoring case. After the migration, `Little_Willow` had no exact match, so the fallback returned `little_willow`, the original holder. **Fix:** I added one step between those two. If the exact match misses, it looks the handle up in `handle_renames` by its exact old spelling and returns that account. `findUser` backs profile, posts, followers, following",
+    "turn 4 verify reply": "**Yes, the wiring is sound.** I re-ran the full check just now on the final build (generation 3), forcing fresh probes, and all 12 checks passed. The api reaches its database, cache and bucket from inside its own container. `/health` answers 200 on both replicas, and `/api/users/Little_Willow` answers 200. **Production did not change.** I did not push, merge or ship anything. The fork's data is a copy-on-write copy, so writes land in the fork and never reach the source volume. This run's isolation checks also showed that: - The sandbox's network guard rejects every new connection to production's private network, and I tried production's 8 private addresses (api, db, cache, web) from the sand",
+    "reads not judged (an own-shell request while a build was pending whose answer carried no generation; the daemon's counters are the other witness, in each beat's routerCounters)": "none",
+    "public requests the daemon let through unheld while a generation was pending (its own counter; a fact, not a stale read: a service the pending generation does not rebuild is not held)": 4,
+    "how each start began (the client's own lines)": [
+      "base-80507f04: from an automatic template (auto-launchpad-279b653c-173cc421); Ready in 1m57s"
+    ]
+  },
+  "screenshots": []
+}

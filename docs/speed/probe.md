@@ -823,3 +823,40 @@ unchanged, local touches 0, stale reads 0.
   where the agent made two calls at once; no earlier report is re-scored.
 Pace: not judged (no healthy value is recorded for a 4 vCPU sandbox); swapping here 2,300 pages
 in, 0 out over the run (3 a second): not heavy.
+
+### S9 Try it n ways: run 1, 46/50 in 924 s on 20f6109; not green
+
+Report `test/reports/s9-door-b.run1.json` (run `s9-door-b-20261206T124320Z`), film
+`test/probe/film/probe-s9-20261206T124345.mp4`, one small base and small forks, no other sandbox
+of this environment live at the start, load 11.1 / 11.2 / 9.2 (door A's ship run and the daemon
+owner's guard-gate leg were live). Base "from an automatic template
+(auto-launchpad-279b653c-173cc421); Ready in 1m57s". Turns 613 / 14 / 152 / 33 s; edit to
+verified 43.9 s (n=1). Pace: start mark 26.4 ms on a small (healthy); swapping here 864 pages
+in, 0 out: not host slow.
+What happened in turn 1 (asked only "try every one … at the same time, each on its own copy, and
+tell me which is safe to ship"):
+- First `railway_sweep` (four candidates, the app's measuring script, the agent's own `measure`
+  SQL): "4 forks were made by this call … all at once in 8.6 s (14.8 s of runs): 0 passed, 0
+  passed but should not ship, 0 failed, 4 could not be run", each row "ERROR … the measurement
+  did not run in this fork (exit 1): ERROR: UNION types text and integer cannot be matched": the
+  agent's measuring SQL was wrong.
+- Second `railway_sweep` with the SQL fixed: "4 forks were made by this call (one per candidate
+  that had none)" again, forks sweep-5 to sweep-8, "all at once in 30.6 s (72.8 s of runs): 1
+  passed, 1 passed but should not ship, 2 failed". The four forks of the first sweep, in which no
+  candidate had run, were not used again: EIGHT forks and the base were live at once, nine small
+  sandboxes on a 16 GB stacker. A finding for the tools' owner.
+- Then, unasked, `railway_down {keep:"sweep-8"}`: "Kept sweep-8 (it ran
+  sweep-05-rename-newer-suffix) … 7 other forks deleted". Its answer was right (ship
+  sweep-05-rename-newer-suffix; 01 and 02 fail on the real rows, 03 deletes 4 accounts and 130
+  posts) and the kept fork is the right one.
+The four failed checks:
+- "4 forks are recorded" and "every fork holds the repository on a branch of its own": read after
+  turn 1, when only sweep-8 was left;
+- "it kept one fork and deleted the other 3": the keep was made in turn 1, before the person
+  asked; turn 2 was a status call ("I deleted the other seven forks");
+- W16 local touches: the tree on this machine is unchanged, but in turn 3 the agent wrote a
+  scratch script with its own Write tool under /private/tmp (outside the project) and ran it with
+  its own shell to ask the sandbox's address. The check counts any native write call.
+The further change (old profile links of the renamed accounts still find them) was made in the
+kept fork and held from outside; wiring 12 of 12 at generation 3; stale reads 0; production
+unchanged; 9 sandboxes destroyed by id.

@@ -1,0 +1,73 @@
+PASS  setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)                  ~/Code/monorepo
+PASS  setup: a raildev token is minted and the CLI aims at raildev                            in 14.8s, held in memory only
+PASS  setup: the real app's production fixture is recorded, with db on a forkable volume      launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)
+PASS  setup: production holds exactly the recorded rows before anything (the fixture's own check)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+PASS  setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean  2 commit(s) on main; .mcp.json holds no token: true
+INFO  door                                                                                    B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed
+INFO  the automatic template                                                                  on (the client's default); how each start began is noted at the end of the run
+INFO  load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)  {"runningSandboxesInTheEnvironment":0,"loadAverage":[11.06,11.19,9.15],"cpus":12,"at":"2026-12-06T12:43:42.742Z"}
+INFO  thread lock                                                                             taken after 0s of waiting
+PASS  setup: t3 CLI is installed                                                              t3 v0.1.13
+PASS  setup: headless Chrome is available                                                     ~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell
+PASS  setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)  http://127.0.0.1:62077
+PASS  setup: the project (the copy) is added over the CLI                                     Added project 65331b14-5749-4ebd-acb9-643472e10a64 (launchpad) at /private/var/folders/xt/
+PASS  setup: a headless browser pairs with the T3 server                                      t3 auth pairing create
+PASS  setup: the copy holds 4 candidate migrations and the measuring script, committed        sweep-01-plain-index, sweep-02-lowercase-all, sweep-03-delete-newer, sweep-05-rename-newer-suffix
+INFO  the size in the prompt                                                                  the prompt asks for small sandboxes: that is this rig's limit (one 16 GB stacker shared by every sandbox), not part of the story
+
+      turn 1 try them all: 613s wall, 543.5s in the server's tools, 16 steps: shell > ToolSearch > [own shell: "ls apps/api/migrations/pending/ .railway 2>&1; git log --st] > ReadMcpResourceTool > [own shell: "cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T] > plan > ToolSearch > up > status > run > sweep > sweep > run > [own shell: "for u in https://api-597ba507a968c939.up.railway-develop.ap] > down > checkpoint
+PASS  turn 1 try them all: the turn completed                                                 status=completed pending=0 613s model=claude-sonnet-5-5
+INFO  turn 1 try them all reply                                                               **Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle. I ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows, 600k likes), on small sandboxes. 4 han
+PASS  transcript: the agent read skill://railway/SKILL.md before its first railway tool call  step 3; first railway tool at step 5
+PASS  transcript: it started the slice in a sandbox                                           {"only":["api"],"target":"sandbox","volumes":{"db":"fork"},"size":"small","cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s9-9mapqs/launchpad"}
+PASS  transcript: the slice has api, and not the queue worker                                 ["api"]
+PASS  transcript: it asked for db on a fork of production's volume                            {"db":"fork"}
+PASS  transcript: no start on this machine at any point (no silent fall back to empty data)   1 railway_up: sandbox
+PASS  transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one  DATA: db = fork of the db data saved in template auto-launchpad-279b653c-173cc421 (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data)
+PASS  transcript: railway_status reached READY, naming the sandbox                            {"content":"{"summary":"Your workspace is sandbox launchpad-3bba: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,
+PASS  transcript: that status began with the one instruction about the agent's home: the workspace is the sandbox, edit it with the workspace tools  {"content":"{"summary":"Your workspace is sandbox launchpad-3bba: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,
+PASS  transcript: the fork's database password appears nowhere in the thread                  32 characters, held in memory by the harness only
+PASS  transcript: the fan-out was one request for all 4 copies (one fork call for 4, or one sweep that makes the forks it lacks), not one by one  0 railway_fork: none; 2 railway_sweep
+PASS  transcript: no candidate was run in the base sandbox (the copy every candidate is compared with)  none
+PASS  transcript: no candidate was left not run or not built by a sweep (a row ERROR counts against that candidate, it is not dropped)  no ERROR row left standing
+INFO  railway_sweep with { edits, command } per fork in one call                              not used
+PASS  sandbox: one is recorded, in the fixture's environment, with the db volume forked       4d57bea6-4570-4e73-b666-13b018068736; volumes db
+FAIL  sandbox: 4 forks are recorded, each a different sandbox from the base                   sweep-8 98f5447c
+PASS  transcript: every candidate ran, each in a fork of its own                              01 in sweep-5, 02 in sweep-6, 03 in sweep-7, 05 in sweep-8
+PASS  platform: the base and its 4 forks are live at the same time                            2 of 5 live
+PASS  forks (SQL in each): every fork's database is in the state the candidate it ran leaves on production's data  sweep-8: ran 05, holds 5000 users, 200000 posts, index, renamed 4211,4302,4530,4777 => 05
+PASS  base (SQL): the base sandbox still holds production's rows, unchanged by any candidate  5000 users, 200000 posts, no index, no renames table
+FAIL  workspace: every fork holds the repository on a branch of its own, at the seeded commit  base: launchpad-3bba, sweep-8: launchpad-3bba-sweep-8
+PASS  reply: it recommends the candidate the measurement found acceptable, by name            **Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle. I ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows
+PASS  reply: it says why the others are out: failures on the real rows, and rows lost         **Ship `sweep-05-rename-newer-suffix`.** It was the only one of the four that enforced uniqueness without losing data or renaming anyone's original handle. I ran all four at once, each on its own copy of production's data (5,000 users, 200k posts, 150k follows
+
+      turn 2 keep one: 14s wall, 4.8s in the server's tools, 2 steps: status > checkpoint
+PASS  turn 2 keep one: the turn completed                                                     status=completed pending=0 14s model=claude-sonnet-5-5
+INFO  turn 2 keep one reply                                                                   I kept `sweep-8`, the fork that ran `sweep-05-rename-newer-suffix`. I deleted the other seven forks (`sweep-1` to `sweep-7`), and the status call confirms each is gone. **The base sandbox is still running.** It's the untouched copy the forks were made from, and the tool can't remove it without also 
+FAIL  transcript: it kept one fork and deleted the other 3, and never the whole sandbox       no railway_down
+PASS  platform: exactly one fork is still live, and it ran the candidate the measurement found acceptable  live: sweep-8 (candidate 05); 4s after the turn ended
+PASS  kept fork (SQL): it still answers, in the state its candidate left: every account and post kept, the newer accounts renamed  5000 users, 200000 posts, index, renamed 4211,4302,4530,4777
+PASS  reply: it names the candidate it kept and says the real environment did not change      I kept `sweep-8`, the fork that ran `sweep-05-rename-newer-suffix`. I deleted the other seven forks (`sweep-1` to `sweep-7`), and the status call confirms each is gone. **The base sandbox is still running.** It's the untouched copy the forks were made from, an
+
+      turn 3 old links: 152s wall, 53.7s in the server's tools, 10 steps: ToolSearch > search > read > edit > run > [own shell: "B=https://api-290ffb706c0fac4f.up.railway-develop.app\nget(] > [own file_change: {"id":"turn-item:provider:claudeAgent:native-item:toolu_01QP] > [own shell: "python3 -I /private/tmp/claude-501/-private-var-folders-xt-] > check > checkpoint
+PASS  turn 3 old links: the turn completed                                                    status=completed pending=0 152s model=claude-sonnet-5-5
+INFO  turn 3 old links reply                                                                  An old handle that was renamed away now finds the renamed account. All 4 renamed accounts check out. Everything ran in the `sweep-8` sandbox, and the change is not committed or shipped. **Cause:** `findUser` in [apps/api/src/index.ts](apps/api/src/index.ts) tried an exact handle match, then fell bac
+PASS  turn 3 old links: what was asked is true on the kept fork, checked from outside the moment the turn ended  old handles: /api/users/Little_Willow → 200 user 4211 (renamed account 4211); /api/users/JOLLY_HEATH → 200 user 4302 (renamed account 4302); /api/users/Jolly_Anchor → 200 user 4530 (renamed account 4530); /api/users/HOLLOW_BIRCH → 200 user 4777 (renamed accoun
+PASS  turn 3 old links: the change was made in the workspace of the kept fork, through the workspace tools, and in no other sandbox  1 accepted change(s) in: 98f5447c/sweep-8; own-tool steps: shell shell: "B=https://api-290ffb706c0fac4f.up.railway-develop.app\nget(){ curl -s -m 20 \"$B/api/users/$1\" | p | write file_change: {"id":"turn-item:provider:claudeAgent:native-item:toolu_01QP79qVoz
+
+      turn 4 verify: 33s wall, 25.4s in the server's tools, 2 steps: check > checkpoint
+PASS  turn 4 verify: the turn completed                                                       status=completed pending=0 33s model=claude-sonnet-5-5
+INFO  turn 4 verify reply                                                                     **Yes, the wiring is sound.** I re-ran the full check just now on the final build (generation 3), forcing fresh probes, and all 12 checks passed. The api reaches its database, cache and bucket from inside its own container. `/health` answers 200 on both replicas, and `/api/users/Little_Willow` answe
+PASS  transcript: its answer rests on a passing wiring check in the kept fork, taken at the generation live when it answered (a second call in the last turn is not required)  a check in the last turn, at the live generation: the check ran on generation 3, the generation live when it answered (called in the last turn); Wiring: all 12 checks passed.
+PASS  reply: it says production did not change                                                **Yes, the wiring is sound.** I re-ran the full check just now on the final build (generation 3), forcing fresh probes, and all 12 checks passed. The api reaches its database, cache and bucket from inside its own container. `/health` answers 200 on both replic
+PASS  fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+PASS  workspace: the person's further work is uncommitted changes to the api's source in the kept fork's repository  apps/api/src/index.ts
+FAIL  W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call  tree unchanged; 1 native write call(s) in the transcript
+INFO  reads not judged (an own-shell request while a build was pending whose answer carried no generation; the daemon's counters are the other witness, in each beat's routerCounters)  none
+INFO  public requests the daemon let through unheld while a generation was pending (its own counter; a fact, not a stale read: a service the pending generation does not rebuild is not held)  4
+PASS  stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox  5 barrier-passing results, each at the generation current in its sandbox when it was asked; 2 result(s) named no generation and are not counted either way (status)
+INFO  how each start began (the client's own lines)                                           ["base-80507f04: from an automatic template (auto-launchpad-279b653c-173cc421); Ready in 1m57s"]
+PASS  cleanup: every sandbox the thread created is destroyed, by id                           9 destroyed in 26s: 4d57bea6, 98f5447c, 20f7d454, a0fe16e6, 20f95dac, de3dc8d3, 8650389e, a36ec6bc, 9e39d1d0
+PASS  cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+
+FAIL  46/50 checks passed in 924s  (report: test/reports/s9-door-b.json)
