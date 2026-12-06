@@ -1202,8 +1202,10 @@ test("the file tools reach the sandbox: read several files and ranges, search wi
     assert.equal(daemon.generation, 2);
     const written = await call("railway_write", { files: [{ path: "apps/api/migrations/003.sql", content: "alter table posts add pinned boolean;\n" }] });
     assert.match(written.text, /apps\/api\/migrations\/003\.sql\. That is generation 3/);
-    // One request per call. The one exception is a replacement refused for text that is not there: the file is read once, to show what it really has.
-    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/edit", "/edit", "/read", "/edit"]);
+    // One request per call. Two exceptions: an edit of a file this thread has not read reads it first, inside the call (the daemon takes no edit of an
+    // existing file without its hash; here apps/web/page.tsx, once); and a replacement refused for text that is not there reads the file once, to show what it really has.
+    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/read", "/edit", "/edit", "/read", "/edit"]);
+    assert.deepEqual(daemon.requests[3]!.body.files, [{ path: "apps/web/page.tsx", from: 1, to: 1 }]);
     assert.match(refused.text, /The other 1 operation was not applied either: send the whole call again with operation 2 corrected\./);
   } finally {
     done();

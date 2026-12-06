@@ -660,15 +660,41 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
   }
   if (name === "railway_edit" || name === "railway_write") {
     const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, edits: input.edits }, seen, key);
-    const settled = await settleEdit(operations, channel, async sent => {
+    const hashed = await attachHashes(operations, channel, seen, key);
+    const settled = await settleEdit(hashed.operations, channel, async sent => {
       const answer = (await channel.request("/edit", { operations: sent })) as EditReply;
       return { edit: answer, whole: answer };
     });
     const reply = settled.whole;
     noteEdit(seen, key, reply);
-    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? [...settled.notes, hashed.note] : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
   }
   throw new Error(`Not a workspace file tool: ${name}`);
+}
+
+/**
+ * The daemon refuses an edit of an existing file that carries no hash (decision edit-hash-required). A replace, a
+ * rename or a delete of a file this thread has not read is still a clear instruction (a replace is compare-and-
+ * replace on the exact text; the others name the file), so the file is read here first, in the same call, and the
+ * edit carries the hash of the file as it stood at that moment. That read is said in the result. A WRITE over a file
+ * the thread has not read is not helped this way: it would overwrite content nobody looked at, and stays refused.
+ */
+export async function attachHashes(operations: Operation[], channel: Channel, seen: Seen, key: string): Promise<{ operations: Operation[]; note: string }> {
+  const unread = [...new Set(operations.filter(operation => operation.op !== "write" && !operation.hash).map(operation => operation.path))];
+  if (unread.length === 0) return { operations, note: "" };
+  let files: FileRead[] = [];
+  try {
+    files = ((await channel.request("/read", { files: unread.slice(0, 40).map(path => ({ path, from: 1, to: 1 })) })) as { files: FileRead[] }).files ?? [];
+  } catch {
+    return { operations, note: "" };
+  }
+  const hashes = new Map(files.filter(file => file.hash).map(file => [file.path, file.hash!]));
+  for (const [path, hash] of hashes) seen.note(key, path, hash);
+  const got = unread.filter(path => hashes.has(path));
+  return {
+    operations: operations.map(operation => (operation.op !== "write" && !operation.hash && hashes.has(operation.path) ? { ...operation, hash: hashes.get(operation.path)! } : operation)),
+    note: got.length ? `${got.length === 1 ? `${got[0]} had` : `${got.length} files (${got.slice(0, 6).join(", ")}${got.length > 6 ? ", …" : ""}) had`} not been read by this thread: ${got.length === 1 ? "it was" : "each was"} read inside this call, just before the edit, and the edit applied to ${got.length === 1 ? "it" : "them"} as ${got.length === 1 ? "it" : "they"} stood then.` : "",
+  };
 }
 
 /**
@@ -719,13 +745,14 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
     { timeoutMs: (seconds + 30) * 1000 },
   ) as Promise<RunReply>;
   // A refused edit runs nothing, so sending it again corrected (whitespace only, one place) runs the command once.
-  const settled = operations ? await settleEdit(operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
+  const hashed = operations ? await attachHashes(operations, channel, seen, key) : undefined;
+  const settled = hashed ? await settleEdit(hashed.operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
   const reply = settled?.whole ?? (await ask(undefined));
   if (reply.edit) noteEdit(seen, key, reply.edit);
   const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
   const refusedEdit = reply.edit && !reply.edit.ok;
   return {
-    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? [])].join("\n"),
+    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? []), ...(reply.edit?.ok && hashed?.note ? [hashed.note] : [])].join("\n"),
     structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed } } : {}), ...(notRun ? { ran: false } : {}) },
     ...(notRun ? { isError: true } : {}),
   };
