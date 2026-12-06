@@ -815,8 +815,10 @@ Where code lives, which copy is the truth, and what a fork and a template mean f
 **Status.** Directive 7b states the intended pattern: the sandbox is the workspace; the agent
 reads, edits and runs code there through tools; a fork of a sandbox is a fork of code and data
 together; work leaves a sandbox through git. **The code does not do this.** An earlier design
-(`docs/design/code-model.md`) is withdrawn and its rules are not in force. A replacement design
-is not written yet. What follows is today's code, stated as fact, not as a rule to keep.
+(`docs/design/code-model.md`) is withdrawn and its rules are not in force. The design that
+replaces it is `docs/design/workspace.md`; its path is built beside this one and runs only
+behind a switch (3.4, `workspacePath` in `src/sandbox.ts`). What follows is the path that runs
+without the switch, stated as fact, not as a rule to keep.
 
 | Question | Today |
 |---|---|
@@ -840,10 +842,10 @@ mechanism enforces it; "live" means the proof needs raildev and does not run und
 
 | # | Invariant | Enforced at | Proved by |
 |---|---|---|---|
-| I1 | **Production is never written through the API.** rlocal sends mutations only to raildev, only for sandboxes, checkpoints and its own throwaway project; an environment is read with queries. | `src/raildev.ts:50` (host allow-list, on every request), `src/environment.ts:249` | `test/architecture.test.ts` (static: six pinned mutations, one file, no mutation in the environment reader). No test covers target `railway`, where the CLI is trusted. |
+| I1 | **Production is never written through the API.** rlocal sends mutations only to raildev, only for sandboxes, checkpoints and its own throwaway project; an environment is read with queries. | `src/raildev.ts:50` (host allow-list, on every request), `src/environment.ts:249` | `test/architecture.test.ts` (static: seven pinned mutations, one file, no mutation in the environment reader). For target `railway` the same file pins that the `railway` CLI is run from `src/sandbox.ts` only, for sandbox create, list, exec and destroy only, and that the GraphQL client refuses a host that is not raildev before it sends anything. What the CLI does with those four commands is trusted, not tested. |
 | I2 | **Production is never written over the network.** A sandbox cannot open a connection to the environment's services. | Guest kernel: `src/isolation.ts:143`; resolvers: `src/compose.ts:119`. Not enforced by the platform. | Unit: `test/plan.test.ts` (rules, resolvers, check rows). Live: `test/harness/isolation.ts`, report `test/reports/isolation.json`. |
 | I3 | **A sandbox's data is a fork, never production's volume.** | Backboard: a fork is refused under its source's name and removes use only the name the row wrote (`packages/backboard/src/controllers/sandboxes/volumes.ts`). rlocal: a fork's mounts always come from the record (`src/sandbox.ts:2759`). | `packages/backboard/tests/controllers/sandboxes/volumeHardening.test.ts`, `packages/backboard/tests/controllers/sandboxes/volumes.test.ts`; `test/mcp.test.ts` (fork start never drops its mounts; the DATA line is what is mounted). |
-| I4 | **The guard is in place before any workload container starts.** | `src/cli.ts:1472`, before the router, pulls, builds and every wave; `up` throws if the guard cannot be installed. | `test/architecture.test.ts` (order in `apply`), `test/plan.test.ts`. **Gap:** after a fork or template boots, containers restored from the disk can run before `rlocal up` reinstalls the guard; in that window only the resolver half holds (`src/isolation.ts:22`). No test covers the window. |
+| I4 | **The guard is in place before any workload container starts.** | `src/cli.ts:1472`, before the router, pulls, builds and every wave; `up` throws if the guard cannot be installed. | `test/architecture.test.ts` (order in `apply`), `test/plan.test.ts`. After a fork or template boots, the kernel holds no guard until `rlocal up` installs it there, and in that window only the resolver half holds (`src/isolation.ts:22`). Nothing of the slice is meant to run in it: the source's restart policies are held while its disk is copied (`HOLD_SHELL`; on the workspace path the daemon's seal), so the copy's engine restores no container, and the copy's first exec stops any workload it finds running with no guard (`COPY_BOOT_SHELL`, `src/isolation.ts`). `test/sandbox.test.ts` proves both against a stand-in for Docker and the kernel ("the guard after a fork or a template boots"); no live run is cited here. A disk copied with no hold does run its containers until that first exec. |
 | I5 | **A fork or checkpoint record is closed only when the fork is provably gone.** | `packages/backboard/src/controllers/sandboxes/volumes.ts` (`removeFork`: anything uncertain throws and leaves the row open; the machine must be gone first). | `packages/backboard/tests/controllers/sandboxes/volumeHardening.test.ts`. rlocal's own record is **not** under this rule: it is removed when the destroy is acknowledged (`src/sandbox.ts:4226`); only the ledger path waits (`src/raildev.ts:268`). |
 | I6 | **Reported state is verified, or says when it was read.** | Feed: `updatedAt`, `checks.at`. MCP: a start that did not finish is never "ready"; the DATA and PRODUCTION lines claim only what was read in the sandbox (`mcp/fanout.ts`). Panel: stale after 20 s. | `test/mcp.test.ts`, `test/state-feed.test.ts`. Beyond those cases: convention. The MCP server's container cache (`mcp/remote.ts:452`) serves rows up to 3 s old without saying so. |
 | I7 | **One owner per fact.** | Section 4. Feed and sandbox record each have one writing module; `SandboxVolume` has a one-owner CHECK constraint. | `test/architecture.test.ts` (single writer of the feed, single writer of the sandbox record). Known duplicates: section 8. |
@@ -859,7 +861,7 @@ today than the ones above.
 |---|---|---|---|
 | E1 | **No tool answers on stale code without saying so.** | `src/watch.ts:280` (`editInFlight`), put ahead of the result by check, logs and run in `mcp/server.ts`. **Partial:** only where a follower is alive, which is the base sandbox on raildev. For a fork, for target `railway`, and for `railway_status`, nothing compares the code that runs with the code in the checkout. | `test/sync.test.ts` (the wording, per follower state). No test that every tool carries it. |
 | E2 | **A sandbox never holds code that exists nowhere else.** | Not enforced. True only because no tool edits inside a sandbox. The panel's Terminal, `rlocal sandbox sh` and `railway_run` can change files there, and the next whole-tree sync deletes them without a word (`src/sandbox.ts:930`). Under directive 7b this invariant has to be restated (code would live in the sandbox and be made durable by git); that is not designed. | None. |
-| E3 | **Every wait is told:** a start, a fork, a save or an apply in flight is reported as in flight, with its stage, never as done. | `mcp/model.ts:191`, `mcp/server.ts` (`forksInFlight` refusals), the feed's `phase`. | `test/mcp.test.ts` ("never called ready", "a fork still being brought up… reads as a start in flight"). Otherwise convention. |
+| E3 | **Every wait is told:** a start, a fork, a save or an apply in flight is reported as in flight, with its stage, never as done. | `mcp/model.ts:191`, `mcp/server.ts` (`forksInFlight` refusals), the feed's `phase`. | `test/mcp.test.ts` ("never called ready", "a fork still being brought up… reads as a start in flight", and "every wait is told": a start, a fork, a save this tool stopped waiting for and an apply, each asked of the function that words it). That every tool's result carries those words: convention. |
 | E4 | **What a result claims about data and production is what was read in the sandbox for that call.** | `mcp/fanout.ts:41` in the same exec as the command. | `test/mcp.test.ts` (PRODUCTION and DATA lines). |
 
 Workspace invariants that reach across layers. Numbers are the design's
@@ -908,7 +910,10 @@ Listed, not fixed. Risk is the risk of moving it.
 sandbox; the agent reads, edits and runs it there through tools; a fork of a sandbox forks code
 and data together; work leaves through git. **Built:** the agent edits a local checkout; a
 follower mirrors it into the base sandbox; forks differ only by the command run in them. The
-replacement design does not exist yet, so nothing below has a decided destination. Risk of
+replacement design is `docs/design/workspace.md` (its section 9 says what changes in each
+layer, and its build order deletes the old path only once every story is green through both
+doors). Its path is built beside the old one;
+the rows below are the old path, which is still in the code. Risk of
 moving: **high**; it touches every layer we own and every harness.
 
 Where the local-checkout assumption is built in:
@@ -1005,7 +1010,7 @@ Status, not narrative. Each is the owner's to decide.
 | Host freeze | Every sandbox and checkpoint fork freezes the source volume's filesystem for the clone; the thaw depends on stackerd staying alive (`docs/platform-review-2.md`, F4). Open. |
 | Drain, failover, volume migration | No story for sandbox or checkpoint forks when a stacker drains or fails (`docs/platform-review-2.md`, F5). Open. |
 | RBS forks product-wide and unmetered | Enabling forks for RBS and not counting sandbox forks toward a cap is a capacity and billing exposure (`docs/platform-review-2.md`, F7). Decision needed. |
-| Guard lives inside the guest | Isolation is enforced by rlocal in the VM, not by the platform; root in the VM can remove it, and it is absent between a fork's boot and its `rlocal up` (I4). Decision: accept, or make `ISOLATED` sandboxes able to publish domains. |
+| Guard lives inside the guest | Isolation is enforced by rlocal in the VM, not by the platform; root in the VM can remove it, and it is absent between a fork's boot and its `rlocal up` (I4; a copy taken under the hold or the seal runs no workload in that window). Decision: accept, or make `ISOLATED` sandboxes able to publish domains. |
 | Real merge → deploy on raildev | Not possible today: no GitHub integration; S4 is proven with a labelled stand-in (`test/harness/ship.ts`). Open. |
 | Environment secrets at rest in sandboxes and templates | By design today (R7). Decision needed on retention and who may start from a template. |
 | Target `railway` (production API) | Sandbox create, exec and destroy go through the CLI; forks, templates and sizes are refused (`src/sandbox.ts:1080`). Not covered by any harness. |
@@ -1015,7 +1020,7 @@ Status, not narrative. Each is the owner's to decide.
 | Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3). Built, with no live run recorded here: `railway_open` starts the session; a turn as work for two hours; no-session on every reply; the daemon's notice to a client whose stream is open (`dea8f64`). Door A's stages for these are in the harness (`659963d`), their results not yet in a file this document reads. |
 | A host's server on a copy | Decided (copy-settle-2): one settle step at the daemon's start, first in ready and from the login profile; claimed per host, with three cases not claimed (3.3). Built at the daemon's start and first in ready (`a0b30df`) and as the first line of the login files (`5527531`); a failed settle fails the copy (`dea8f64`); every copy gets a new host identity, a resume included (copy-identity). Run live nowhere. Whether T3's launcher passes the login profile before its server starts: unknown, being established by a run. A hazard until the design's W24 legs pass. |
 | Work in progress on disk when this was written | Uncommitted in both repositories and described above as found: the one-exec bring-up, the apply server, templates saved without data, automatic templates, container events in place of polling, the MCP server reading the feed; in Backboard, changes to exec (`packages/backboard/src/controllers/sandboxes/exec.ts`, `packages/backboard/src/gateways/tcpProxy/ws.ts`) and `includeVolumes` on `sandboxCheckpointCreate`. Re-check this document when they land. |
-| Workspace model | Directive 7b is set; the design is `docs/design/workspace.md`, which has not passed review. Its path is built beside the old one (3.3, 3.4, 3.6). Until the old path is deleted, section 7 describes the code and W1 lists what would move. Open: how the host's file tools reach a tree in a sandbox, where git credentials live, what the follower becomes. |
+| Workspace model | Directive 7b is set; the design is `docs/design/workspace.md`, whose review is recorded in `docs/design/workspace-review.md`. Its path is built beside the old one (3.3, 3.4, 3.6) and runs only with `RLOCAL_WORKSPACE=1` (and `RAILWAY_MCP_WORKSPACE=1` for the MCP server). Until the old path is deleted (step 12 of the design's build order, which takes the sandbox follower with it), section 7 describes the code and W1 lists what would move. |
 
 ## 12. Glossary
 
@@ -1057,7 +1062,8 @@ Status, not narrative. Each is the owner's to decide.
 2. **The check.** `test/architecture.test.ts` fails when: `src/` imports from `mcp/`, `test/`
    or `docs/`; `mcp/` imports from `test/`; `mcp/` imports a value from `src/` that is not in
    the pinned list (section 3.6); a GraphQL mutation appears outside `src/raildev.ts` or beyond
-   the pinned six; anything but `src/isolation.ts` runs `nft`; `ensureGuard` no longer precedes
+   the pinned seven; the `railway` CLI is run for anything but sandbox create, list, exec or
+   destroy; anything but `src/isolation.ts` runs `nft`; `ensureGuard` no longer precedes
    every start in `apply`; a second module names the feed's files or the sandbox record; a
    known exception of section 10 grows; a path cited here does not exist; a tool the server
    offers is not named here; the thirteen sections are not all present in order.
