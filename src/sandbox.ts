@@ -2303,14 +2303,28 @@ export async function attachByName(environmentId: string, wanted: string): Promi
   return { target: { sandboxId: box.id, environmentId, projectDir: record.projectDir }, name: box.name ?? wanted, ...(record.branch ? { branch: record.branch } : {}), ...(record.target ? { seededFrom: record.target } : {}) };
 }
 
-/** Exports a sandbox's work into this checkout's repository, once, and says what moved. */
-export async function sandboxExport(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<Exported> {
-  const saved = readSaved(loaded);
+/**
+ * Exports a sandbox's work into this checkout's repository, once, and says what moved. A library call: it leaves
+ * the process's held connections as they are (a tool server calls it while its own requests are in flight on them,
+ * and one that was relayed from inside the sandbox still has its reply to send). A command that ends after it
+ * calls `sandboxExportCommand`.
+ */
+export async function sandboxExport(loaded: Pick<Loaded, "state" | "plan" | "evaluated">, flags: Partial<SandboxFlags> = {}, far: typeof farOf = farOf): Promise<Exported> {
+  const saved = readRecord(loaded.state.dir);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project. Create one with: rlocal sandbox up");
   const box = pickBox(saved, flags.box);
-  const exported = await exportOnce(farOf(box, loaded.plan.slug), loaded.evaluated.root).finally(disconnectAll);
+  const exported = await exportOnce(far(box, loaded.plan.slug), loaded.evaluated.root);
   for (const line of exportLines(box, exported)) out(line);
   return exported;
+}
+
+/** `sandboxExport` for a command line: the process is done after it, so its held connections are closed. Exit 0 when complete. */
+export async function sandboxExportCommand(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<number> {
+  try {
+    return (await sandboxExport(loaded, flags)).complete ? 0 : 1;
+  } finally {
+    disconnectAll();
+  }
 }
 
 function exportLines(box: Pick<Box, "id" | "name">, exported: Exported): string[] {

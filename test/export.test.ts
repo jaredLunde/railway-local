@@ -336,3 +336,27 @@ test("an attached client exports after each generation, the latest winning, unti
   await stopping;
   rmSync(w.work, { recursive: true, force: true });
 });
+
+test("sandboxExport as a library call leaves the process's held connections open (a caller's requests are still on them)", async () => {
+  const { sandboxExport } = await import("../src/sandbox.ts");
+  const { connectionTo, disconnectAll } = await import("../src/connection.ts");
+  const w = world();
+  const stateDir = scratch("state");
+  const saved = { id: SANDBOX, name: "app-1f2e", project: "p", environment: "e" };
+  for (const name of ["sandbox.json", "sandbox.raildev.json"]) writeFileSync(join(stateDir, name), JSON.stringify(saved));
+  // The connection a tool server holds to this sandbox (or to any other) while it exports. Nothing is opened: a
+  // connection opens its stream at its first request.
+  const target = { sandboxId: SANDBOX, environmentId: "e", projectDir: "/work/app" };
+  const held = connectionTo(target);
+  try {
+    edit(w, "a.txt", "work\n");
+    commit(w, "work in the sandbox");
+    const exported = await sandboxExport({ state: { dir: stateDir }, plan: { slug: "app" }, evaluated: { root: w.repo } } as never, {}, () => w.far);
+    assert.equal(exported.complete, true, exported.why);
+    assert.equal(connectionTo(target), held, "the held connection is still the one registered: the export did not close it");
+  } finally {
+    disconnectAll();
+  }
+  assert.notEqual(connectionTo(target), held, "the test's premise: disconnectAll is what would have replaced it");
+  disconnectAll();
+});
