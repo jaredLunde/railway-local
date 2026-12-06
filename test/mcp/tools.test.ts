@@ -2417,7 +2417,10 @@ test("a container listing asks Docker only for the five fields that are read: ne
   assert.equal(PS_COMMAND, `docker ps -a --format '${PS_ROW}' 2>/dev/null`);
   assert.ok(LOOK_COMMAND.startsWith(`${PS_COMMAND}; echo __ps_done; `));
   // No listing in mcp/ asks for the whole row or for Size.
-  for (const file of ["fanout.ts", "remote.ts", "server.ts", "workspace.ts", "open.ts"]) {
+  const { readdirSync } = await import("node:fs");
+  const files = readdirSync(new URL("../../mcp/", import.meta.url)).filter(name => name.endsWith(".ts"));
+  assert.ok(files.includes("fanout.ts") && files.includes("remote.ts") && files.includes("server.ts"));
+  for (const file of files) {
     const source = readFileSync(new URL(`../../mcp/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source.replace(/^\s*(\/\/|\*|\/\*).*$/gm, ""), /\{\{json \.\}\}|docker ps[^\n]*--size|\{\{\.Size\}\}/, file);
   }
