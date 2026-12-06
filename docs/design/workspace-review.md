@@ -1574,3 +1574,330 @@ last round stand; v5 adds the eighteenth.
 A run whose outcome selects a rule that changes the experience (run 3's fallback; LFS refused in
 run 9; door A's pairing needing the dialog) is reported to the owner when it happens, as v5
 already says for each.
+
+## Review of v6 (round 6)
+
+Written 2026-12-05 by the reviewer, against `docs/design/workspace.md` at commit `6c12c83` (no
+later commit touches the file and the working tree's copy is identical), the diff
+`52d4aeb..6c12c83`, `docs/decisions.md`, this repository's `mcp/` and `src/` in the working tree
+(several of those files have uncommitted changes), and `~/Code/monorepo` at `343d3765cc`, branch
+`jared/road-to-glory`, read with `git show 343d3765cc:<path>` so that line numbers are the
+commit's. **Read** means I opened the file at the lines named. **Ran** is said where something was
+run; the only things run were `test/workspace-home.test.ts` and `git ls-remote` on the CLI's
+public repository. Nothing was run on raildev. Nothing in the monorepo was changed.
+
+**v6 does not pass.** The standing line is the last line of this file. In short: the claim "no
+mechanism changed" is true, and section 16.1 is an accurate reading of the monorepo. Section 16.3
+is wrong for two of its rows and incomplete for two more, section 16.2 proposes production homes
+that contradict 6.5, 4.6 and 5.2 without saying so, and the design and the decision record of
+2026-12-06 disagree with each other and with what is now in Backboard's working tree. The
+prototype's design (sections 1 to 15) is not reopened by any of this: the verdict on v5 stands for
+those sections as mechanism.
+
+### 1. Did any mechanism change outside section 16
+
+No. Read the whole diff (286 lines). Outside section 16 it adds: the v6 status paragraph; the three
+marks; and "stand-in for" sentences in Words, 3.1, 3.2, 6.1 item 3, 6.3 (two places), 6.5 and 9.2.
+No line of v5 is deleted except where it is re-flowed around an insertion. No rule, state, ref
+name, limit, order or test changed. Two of the inserted sentences state more than a name and are
+taken up below: 6.5's "what ship means, below, is the same in both" (finding 6) and 6.1's "no code
+in `src/` or `mcp/` holds one" (confirmed: read the header of `mcp/open.ts` lines 10 to 12; a
+search of `src/` and `mcp/` for an `ssh -N -L` or `"-L"` found none).
+
+### 2. Section 16 against the code: every `[code-6]` and `[doc-6]` claim
+
+Monorepo paths are under `packages/backboard/src/handlers/http/routes/` unless a package is named.
+
+| # | Claim (section) | Where read | Result |
+|---|---|---|---|
+| 1 | The MCP server's code is `mcp/` with `index.ts`, `server.ts`, `tools/` (16.1) | directory listing at the commit | confirmed |
+| 2 | Served at the root of `mcp.*` and at `/mcp` | `index.ts` 61 to 62 (comment), 68 to 95 (the two routes); `mcp/tokenAudience.ts` 58 to 60 | confirmed |
+| 3 | Production load balancer routes `mcp.railway.app` and `mcp.railway.com` to it | `packages/backboard-proxy/deploy/terraform/production/load_balancer.tf` 368 to 371 | confirmed |
+| 4 | No credential gets a 401 pointing at protected-resource metadata that names Backboard | `mcp/index.ts` 107 to 121, 785 to 802 | confirmed |
+| 5 | Authorization code with S256, refresh, device grant | `mcp/authorizationMetadata.ts` 38 to 45, 62 | confirmed |
+| 6 | Project tokens refused | `mcp/index.ts` 792 to 798 | confirmed |
+| 7 | `tools/list` answered without a credential | `mcp/index.ts` 382, 760 to 783 | confirmed |
+| 8 | Three surfaces on one registry | `mcp/tools/index.ts` 179, 200, 249 | confirmed |
+| 9 | `agent` is a cloud agent's machine presenting its own token | `mcp/index.ts` 750 to 758, 1003; `mcp/agentTokenAuth.ts` 1 to 5 | confirmed |
+| 10 | `claude mcp add railway --transport http https://mcp.railway.com` | `packages/frontend/src/components/agents/agentData.tsx` 270 | confirmed |
+| 11 | Six local-agent tools on `http` behind a flag; "the client's own model does a cloud agent's work" | `mcp/tools/index.ts` 551 to 561; `mcp/tools/localAgent.ts` 40 to 46 | confirmed; the comment is at 40 to 46, not 39 to 45 |
+| 12 | Each such call is one exec into the machine | `controllers/cloudAgent/localAgent.ts` 410 to 437 | confirmed |
+| 13 | A new server per request that "carries no caller state" | `mcp/index.ts` 432 to 438 | confirmed, quoted in part: the same sentence goes on to say the handler does own an event bus and keep-alive timers that outlive a request |
+| 14 | A tool that reaches a machine opens `/ws/exec`, runs one command in an ephemeral session, closes | `gateways/tcpProxy/exec.ts` 66 to 78 | confirmed |
+| 15 | Load balancer ends a response at 120 s; `agent-bash` waits at most 90 s | `mcp/limits.ts` (the `MCP_EDGE_TIMEOUT_MS` comment); `load_balancer.tf` 71; `mcp/tools/localAgent.ts` 66 to 69 | confirmed; see minor m2 |
+| 16 | `create-sandbox`, `list-sandboxes` on `ssh` and `agent` only | `mcp/tools/index.ts` 592 to 593 | confirmed |
+| 17 | `create-sandbox` clones nothing | `mcp/tools/createSandbox.ts` (no clone anywhere in the file) | confirmed |
+| 18 | `fork-create` gives a sandbox with every GitHub repository the fork's services use cloned | `mcp/tools/forkSandbox.ts` 194 to 204 | confirmed |
+| 19 | `fork-push` commits and pushes `HEAD:refs/heads/<the fork's branch>` | `mcp/tools/forkPush.ts` 31 to 43 | confirmed |
+| 20 | `fork-create`, `fork-exec`, `fork-push` on `http` | `mcp/tools/index.ts` 565 to 578 | confirmed |
+| 21 | A cloud agent's `git push` goes through a credential helper that asks Backboard per operation | `gitCredential.ts` 22 to 49 | confirmed |
+| 22 | `manage-pr` on `agent` only | `mcp/tools/index.ts` 599 | confirmed |
+| 23 | A cloud agent's machine runs a stdio proxy that dials `mcp.railway.com`, "the same server an editor connects to" | `packages/express-agent/src/mcp/mod.rs` 55 to 62 | confirmed |
+| 24 | The same, in the reconciler | `packages/express-agent/src/agents/reconcile/desired.rs` 208 to 215 | confirmed |
+| 25 | The connector tunnel runs in a customer's network and opens one outbound WebSocket | `packages/connector-tunnel/README.md` 1 to 5 | confirmed |
+| 26 | Backboard holds the tunnels' connections and serves them to its other processes over NATS | `clients/mcpTunnels.ts` 64 | confirmed; line 64, not 65 |
+| 27 | It carries requests to an MCP endpoint the customer configured; nothing reaches a sandbox | `clients/mcpTunnelFetch.ts` 14 to 23; the README | confirmed; lines 14 to 17, not 13 to 16 |
+| 28 | `agentMcpBridge.ts` serves no platform tools | `agentMcpBridge.ts` 57 to 62 | confirmed |
+| 29 | The hosted server registers tasks for two kinds (16.2) | `mcp/server.ts` 175 to 176 | confirmed |
+| 30 | `localRunAnswer` puts a question to a client that can show one (16.2, Ship) | `mcp/tools/localAgent.ts` 81 to 100 | confirmed, with what the row leaves out: line 85 returns "accepted" with no question when the client cannot show one (finding 6) |
+| 31 | A sandbox can be created with a public domain for a port | `mcp/tools/forkSandbox.ts` 224 | confirmed |
+| 32 | `fork-push` takes only an environment fork's sandbox and pushes only to the fork's own branch | `mcp/tools/forkPush.ts` 77, 100 to 112, 139 to 147 | confirmed |
+| 33 | The prototype is a checkout, `node mcp/server.ts` by path, `bin/rlocal`, a `raildev token` (16 intro) | `package.json` 22; `bin/rlocal`; `src/raildev.ts` 10 to 19 | confirmed |
+| 34 | No code holds a port forward (6.1, 16.2) | `mcp/open.ts` 10 to 12; search of `src/`, `mcp/` | confirmed |
+| 35 | The daemon is rlocal's source uploaded to `/opt/rlocal` and started as a durable session | `src/sandbox.ts` 59, 488, 945, 1056 | confirmed |
+| 36 | `mcp/workspace.ts` imports only `node:crypto`; a test fails if that stops | `mcp/workspace.ts` 17 (the only import, committed and working tree); `test/workspace-home.test.ts`. Ran: 3 of 3 pass | confirmed |
+| 37 | The hashes remembered between calls are `Seen` | `mcp/workspace.ts` 114 to 124 | confirmed |
+| 38 | `railway_run` allows 600 s | `mcp/workspace.ts` 582 | confirmed |
+| 39 | Create and the rest start `rlocal` as a job, send GraphQL to raildev, spawn `railway sandbox exec`, keep records under `.railway/local` | `mcp/server.ts` 456 to 463; `src/sandbox.ts` 311, 331; `src/state.ts` 46; the GraphQL endpoint is in `src/raildev.ts` 28 and 584, not `src/sandbox.ts` | confirmed; path imprecise |
+| 40 | Seed: a bundle of history plus one labelled commit of uncommitted changes, through the Files API | `src/seed.ts` 11 to 13, 119, 157 | confirmed |
+| 41 | Export: the daemon writes a thin bundle, the client reads it through the Files API and fetches | `src/export.ts` 11 to 12, 188 to 221 | confirmed |
+| 42 | Ship spawns the user's `git` and `gh`; `git merge-tree` predicts | `mcp/ship.ts` 72, 91, 138, 181 | confirmed |
+| 43 | The relay: `mcp/inside.ts`, `/up`, `Connection.serve` | `mcp/inside.ts` 10, 94 to 98, 123, 160; `src/connection.ts` 223 | confirmed |
+| 44 | The local-change note is `checkoutBaseline`: `git status` and hashes "after every tool call" | `mcp/server.ts` 1884 to 1906, 2077 | confirmed, except "every": the note is attached to `railway_run` and `railway_check` on a sandbox only (2087, 1934) |
+| 45 | The local target drives local Docker through Compose; `dockerAvailable` is checked | `mcp/server.ts` 29, 509; `src/docker.ts`, `src/compose.ts` | confirmed |
+| 46 | The held connection is an exec stream through the public SDK | `src/connection.ts` 282 to 293 | confirmed |
+| 47 | `rlocal-alive` is started by `startDurable` | `src/connection.ts` 333 | confirmed |
+| 48 | A destroy with `discard` follows a verified export | `src/export.ts` 306; `src/sandbox.ts` 2350, 2360 | confirmed |
+| 49 to 64 | The sixteen rows of 16.3 | see section 3 below | 12 confirmed, 2 wrong, 2 wrong in part |
+
+Totals for `[code-6]`: 64 checked. **60 confirmed** (three with a line number one off, one with a
+path imprecise, three with something material left out, noted in the table), **2 wrong and 2 wrong
+in part** (all four in 16.3), **0 could not be found**.
+
+`[doc-6]`, five uses:
+
+- `railway setup agent`, `railway mcp`, `--remote`: `packages/frontend/src/lib/agents-briefing.ts`
+  46, 94, 125 to 127. Exists; fairly represented. Line 125 also says the local MCP "is preferred"
+  when configured, which the design does not repeat and which bears on 16.4's open choice.
+- `railway mcp` "now bridges to this surface by default", as `railway mcp proxy` with the CLI's own
+  login token, replacing an in-process server with 25 more tools: `mcp/unknownTools.ts` 10 to 14,
+  `mcp/tokenAudience.ts` 42 to 44, `mcp/index.ts` 864 to 865. Exists; fairly represented.
+- "The pull request is then opened by Railway's GitHub app, not by the user's account": supported
+  by `mcp/tools/managePr.ts` 83 to 88 and 283 to 284 (its refusals name Railway's GitHub app), but
+  stated more firmly than the source: `gitCredential.ts` 39 to 41 says the push credential is the
+  app's installation token "where the owner can push ... else the owner's own OAuth token". Which
+  identity authors the pull request in each case was not read by the author or by me.
+- The last row of 16.2 (`railway setup agent`): as the first item.
+- `~/Code/cli` is v4.5.6 with no `mcp` command: read (`Cargo.toml` line 3; `src/commands/` has no
+  `mcp`). True of that checkout. See finding 5.
+
+`[measured-S]` in the port-forward row ("T3 Code's SSH launcher forwards the port itself"): the
+spike says so (`docs/design/t3-remote-spike.md` 49 to 51, the tunnel "kept as a child process").
+
+### 3. The classification table (16.3) against `mcp/` and `src/`
+
+16.3 defines "Nothing" as "the code reaches only Backboard and the sandbox, so a hosted server
+could run it as it is". By that definition:
+
+- **Row 2 (`railway_status`, `railway_check`, `railway_logs`, `railway_env`, `railway_show`:
+  "Nothing for the answer") is wrong.** Every one of these on a sandbox begins with
+  `remote.siteFor(options)` (`mcp/server.ts` 1055, 1233; `mcp/remote.ts` 58 to 62), which runs
+  `evaluate(findConfigFile(options.cwd, …))`: it finds and evaluates the plan file in the user's
+  directory. The canvas that status and show return is then computed on the user's machine from
+  that plan (`mcp/remote.ts` 10 to 13 says so in words; 1046 calls `planInSandbox`, which also
+  reads `readOverrides(root)`, `src/sandbox.ts` 667 to 680). The sandbox and its environment are
+  found from the record in `.railway/local` (`remote.record`, `remote.boxOf`). The named route is
+  no different: `reach` calls `siteFor` and fails with "this directory has no record of one" when
+  the checkout has none (`mcp/server.ts` 1744 to 1746). `railway_check` also writes the verified
+  record into the checkout (1960 to 1964, 1938) and fetches the preview pages from the user's
+  machine (1942).
+- **Row 5 (`railway_fork`, `railway_sweep`, `railway_save`: "Nothing but rlocal's own records") is
+  wrong** for the same reason: `siteFor` at `mcp/server.ts` 1451, 1493, 1534; fork then starts
+  `bin/rlocal` from the checkout as a job (`mcp/remote.ts` 239 to 251, 289 to 291) and save runs
+  it from there (`mcp/server.ts` 1461; `mcp/remote.ts` 1100 to 1102).
+- **Row 1 (the six tools: "Nothing") is right about `fileTool` and `runTool` and wrong in part
+  about the tools.** The file is clean and the test proves it. The call is not: the channel is
+  resolved by `channelFor` (`mcp/server.ts` 1660 to 1692) through `siteFor` and the checkout's
+  record, "home" after a keep is read from the checkout's `target-<instance>.json`
+  (`mcp/remote.ts` 77, `homeFork`), and `railway_run` on a sandbox returns with the local-change
+  note attached (2087). 16.2's "Lacks today" for this row lists four things and not this one.
+- **Row 8 (`railway_open`: "Nothing for what is built (one exec in the sandbox)") is wrong in
+  part.** It also reads the verified record from the checkout (2043), calls `siteFor`, and
+  attaches the relay, which is a process that must keep running (2057).
+- 16.2 and 16.3 disagree with each other on `railway_down` and `keep=`: 16.2's row "Create, fork,
+  status, sweep, keep (and save, down, resume)" says "the user's directory only for the plan and
+  its own records"; 16.3 says they need the user's repository for the export that is verified
+  before a destroy. 16.3 is the one the code supports (`src/sandbox.ts` 2350).
+- Nothing is classified as needing something local when it needs nothing. The other twelve rows
+  match the code.
+- Not in either table: the user-facing `rlocal` commands the design gives the user (3.2:
+  `rlocal forget <sandbox>`), and the skill and canvas resources the MCP server reads from the
+  checkout's disk (`mcp/skills.ts` 25, `mcp/app/document.ts`).
+
+### 4. 16.2 and 16.4 as design
+
+What holds: the daemon as the piece that carries over, with its lock, generations, seal, teardown
+prepare and capture, is coherent in every proposed home, because none of those depend on who
+calls. Capture on teardown follows the daemon (the prepare is installed by it) and 9.1 item 3
+asks nothing of a client. The relay's production home (the sandbox's MCP server dials the hosted
+server, as a cloud agent's machine does) is read, not guessed. The port forward's home (the host's
+own) is supported by the spike.
+
+What does not hold, or is left for the build to discover, is in the findings.
+
+### Findings
+
+**Blocker.** None.
+
+**Major.**
+
+- **1. 16.3 misclassifies eleven tools and the path of the six.** Evidence in section 3 above.
+  The table's own test ("a hosted server could run it as it is") fails for status, check, logs,
+  env, show, fork, sweep and save, and for how the six tools find their sandbox. The decision of
+  2026-12-06 rests on "the tools' contract carry to production unchanged (a test now fails if the
+  six tools import anything local)": the test covers one file, not the call. To change: correct
+  rows 1, 2, 5 and 8; reconcile 16.2 with 16.3 on down and keep; add to 16.2's "Lacks today":
+  (a) resolving which sandbox a call means with no checkout and no local record, (b) where "home"
+  lives after a keep (6.6 says "every later tool call without a name acts there"; today that is a
+  file in the checkout, 3.3 deletes that file at step 12 and names no other owner, and a handler
+  that keeps nothing between requests cannot be it), (c) the plan for every view computed in the
+  sandbox, not only for create, (d) the verified record kept by the daemon alone.
+
+- **2. Export's production home contradicts 6.5 and 3.2, and the row does not say so.** 16.2:
+  "Work leaves by `git push` from the sandbox to the user's remote, by the daemon, on each
+  snapshot". 6.5 item 2: "A seed-snapshot or work-in-progress commit is pushed only if the user
+  names it", and the whole of S4 rests on ship being the one act that puts something on the
+  remote ("pushed `<sha>` to `<branch>`: this is the verified commit"). In the prototype an export
+  reaches only the user's own disk; in the proposed home every generation of unverified work,
+  uncommitted changes included, is published to the shared remote. That is a change of what the
+  user and their team see, presented as a change of wording ("then means the remote"). Left
+  undecided and needed: (a) what the exported commit branches are called on a remote
+  (`refs/remotes/rlocal-<id8>/…` is a local convention; 3.2's "shown by `git branch -r`, never
+  force-updated, a plain `git push origin` did not send them" has no meaning there); (b) that a
+  push to a branch on a hosting site fires whatever the repository runs on push, CI and deploys
+  included (`forkPush.ts` 77: a push to a fork's branch "redeploys the fork's services from it");
+  (c) that with a clone at create the sandbox's repository has `origin`, so 6.5's last paragraph
+  ("`git push` there has nowhere to go") is false in that home and a door-A agent can push
+  unverified commits itself; (d) that Railway's GitHub app may never push a change under
+  `.github/workflows` (`managePr.ts` 281 to 284, read in the tool's own text), so "your repository
+  has its work up to generation n" fails for any tree that touches a workflow; (e) 5.4 and S9:
+  "keep-one of twelve takes no captures" depends on the losers' exports being verified complete,
+  which in this home depends on the `[unknown]` about snapshot refs; if they cannot be pushed,
+  keep-one takes eleven captures. 16.4 lists the refs question and none of its consequences. To
+  change: state the production export as a proposal that alters 6.5 and S4, with these five
+  decided or listed in 16.4.
+
+- **3. The attached client's remaining duties have no production home, and the lifetime rule
+  depends on one of them.** 16.2 gives homes for export, relay and forward. The design gives the
+  attached client four more duties and 16.2 is silent on each: (a) 4.6: "When a client first
+  attaches it starts one durable named exec session, `rlocal-alive`" and "Only a client outside
+  can create a platform session, so the daemon cannot start `rlocal-alive` by itself". With hosted
+  tools that run one ephemeral exec per call (`exec.ts` 72 to 74: "never registered in the VM's
+  durable-session listings") and no process attached anywhere, nothing starts it, and a sandbox
+  with an agent working through hosted tools is reaped at its idle timeout between calls. 16.3
+  lists the duty ("Nothing" local, true) and 16.2 never places it. (b) 5.2 step 8: a fork "waits
+  in `preparing` for a client" to deliver the environment's variables; who delivers them when no
+  client exists is not said. (c) 4.6: the client's heartbeat for a request sent and not arrived.
+  (d) 5.4: the verification before `discard`. And the states the design defines by the client's
+  presence (6.3's "with no client attached" table, 4.6's "no session and no client" row, the
+  one-exporter lock of 3.2) are not restated for a home in which there is never one. To change:
+  one row per duty, or a sentence that the hosted handler does each at a named call.
+
+- **4. The design, the decision of 2026-12-06 and Backboard's working tree say three different
+  things.** (a) 16.4: the home of door B's tools "is the owner's to decide and needs a measurement
+  first". `docs/decisions.md` 2026-12-06: decided by the coordinator, the six tools go into
+  Backboard's registry behind a flag. (b) 16.4: the cost of a call from Backboard "cannot be
+  measured on raildev in a way that says anything about production". The decision: that cost "is
+  measured before choosing between them", and only raildev may be used (directive 11). One of the
+  two sentences is wrong, or the choice has no evidence available to it; the design must say
+  which. (c) 16.2's own row puts the six tools' home in the hosted server as a settled column
+  entry while 16.4 calls it undecided. (d) v6 says "nothing that is built changed" and "sections
+  13 and 15 stand"; 9.1 is headed "Backboard (generic; no knowledge of rlocal)"; 7.1 and the
+  failure table say "Backboard holds no session". Read in the monorepo's working tree,
+  uncommitted: `mcp/tools/sandboxWorkspace.ts` (1,183 lines), `sandboxWorkspaceTransport.ts` (426
+  lines) and six registrations in `mcp/tools/index.ts` behind a gate `sandboxWorkspace`; the
+  transport's header describes a `held` mode, "one `/ws/exec` socket per sandbox and user, kept
+  open in this process". That is Backboard holding a stream and knowing the daemon's routes: work
+  that no section of the design describes, orders, gates with a run, or covers with an invariant,
+  and that contradicts three of its sentences. (e) Decision item 1, "stand-ins get no hardening
+  beyond what the nine stories need", against section 11, whose invariants W9, W17, W21 and others
+  are owned by the client and each "has the test that proves it", and against directive 6a ("no
+  stand-ins, flags or fallbacks left to rot"): the design does not say which tests are given up,
+  and 6a is the owner's rule, not the coordinator's to relax. To change: the design carries the
+  decision (9.1, 7.1, section 10's Backboard row, section 13, section 11) or the decision is
+  withdrawn; 16.4 and the decision agree on who decided and on what measurement can inform it.
+
+- **5. Five production homes are assigned to a program whose source was not read, and it could
+  have been.** Seed from a checkout with uncommitted or unpushed work, export with no remote, the
+  local target (S8, one of the nine jobs), the local-change note, and the port forward where the
+  host holds none, all land on "the Railway CLI" or its `railway mcp` process, and each row ends
+  in the same `[unknown]`: whether that process can serve tools of its own beside the ones it
+  bridges. The author read a checkout at v4.5.6. Ran: `git ls-remote --tags` on that checkout's
+  own remote lists v5.77.2. The current source is public; the question is answerable by reading
+  it, and directive 6b says read before designing around it. Also unsaid: the CLI is not among
+  the things this project may change (directive 5 names Backboard, the MCP server and rlocal), so
+  for those five rows, S8 among them, the production home is outside this project's reach whatever
+  the answer. And the mixed case has no flow at all: an agent on hosted tools is asked to start a
+  sandbox from a checkout with uncommitted work; which tool it calls, and how a hosted create
+  receives a bundle from a CLI on the user's machine, is not described. To change: read the CLI
+  at a current tag and replace the `[unknown]`; say which rows this project cannot build; describe
+  the mixed create.
+
+- **6. Ship's production home, built as cited, merges without asking.** 6.5: "Where the client
+  cannot ask ... it does not merge." 16.2 names the hosted mechanism: `localRunAnswer`. Read:
+  `if (!call.canElicit) return { accepted: true, ask: {} }` (`mcp/tools/localAgent.ts` 85), and
+  the hosted server's own rule for such callers is "confirm-gated calls run unasked, and its tool
+  list says so" (monorepo `mcp/server.ts` 166 to 168). The row says "where the client can show
+  one" and gives no rule for where it cannot; "Whether T3 Code shows a server's question is
+  `[unknown]`" has no rule attached either, against this document's own convention for an
+  unverified fact. Through door A in that home there is also no process on the user's machine, so
+  6.5's "the merge is confirmed on the user's machine ... the door's process asks" has no subject.
+  And 6.5's new sentence, "what ship means, below, is the same in both", is not true of items 3
+  and 4 as written (whose account opens the pull request; where the confirmation happens). To
+  change: the rule, in the row: no question shown, no merge; and say what differs.
+
+**Minor.**
+
+- **m1. The one-round-trip budget: the row understates what changes.** 16.2 (2) names the missing
+  owner of the held stream and the unmeasured exec. Also lost with an exec per call and unsaid:
+  7.4's pipelined beat (k independent calls "about R in all", 21.7 ms per extra request); 7.1's
+  measured property that "no part of Backboard is on the per-message path" (39 of 39 round trips
+  through a Backboard reload), with section 10's row "Backboard restarts: it holds no session";
+  and R itself gains a hop (caller to load balancer to Backboard to gateway to VM). "Per caller"
+  for the kept hashes and for the daemon's 1,024 kept replies "per client" has no definition when
+  the caller is a handler with no session. There is a precedent in Backboard for connections held
+  per process and served across pods (`clients/mcpTunnels.ts` 64), which the `[unknown]` in 16.1
+  does not mention as a lead.
+- **m2. Limits.** `agent-bash`'s wait is 90 s, not 120, because the step's own bookkeeping needs
+  room (`localAgent.ts` 66 to 69); `mcp/limits.ts` also defines `MCP_CALL_HOLD_MS = 240_000`,
+  which the design does not mention and which the builder has to reconcile with the 120 s edge.
+  Besides `railway_run` and the sweep, `railway_check` waits at the barrier for up to 15 minutes
+  (`mcp/server.ts` 1920) and `railway_status` takes `wait_seconds`; neither is in the row.
+- **m3. "Nothing named rlocal would be installed on anyone's machine."** By the design the user
+  still sees `refs/rlocal/…` and `rlocal-<id8>/…` in their repository and is told to run
+  `rlocal forget <sandbox>` (3.2). Either those are renamed in the production column or the
+  sentence is narrowed.
+- **m4. The port-forward row's home selects 6.1 item 4's fallback.** If T3's own launcher holds
+  the forward, the environment was added through T3's dialog, which 6.1 calls "the hand work" and
+  whose user name with colons is `[unverified]`. The pairing-link route needs a forward someone
+  else holds. The row should say which route production is.
+- **m5. Citations to correct:** `localAgent.ts` 40 to 46; `mcpTunnels.ts` 64; `mcpTunnelFetch.ts`
+  14 to 17; GraphQL is sent from `src/raildev.ts`; the note is attached to run and check, not to
+  every call (7.3 says run, check and status; status does not carry it in workspace mode by my
+  reading of `namedStatus`, which I did not read to the end).
+- **m6. Dates.** The decision is dated 2026-12-06; this machine's clock says 2026-12-05, and v6's
+  header cites only the decision of 2026-12-05. The header should cite both once the design
+  carries the second.
+- **r1 of the v5 review** (the merge pins the pull request's head, not the base) is still open
+  and unchanged.
+
+### 5. `docs/decisions.md` against the design
+
+- **2026-12-05 client-on-users-machine:** no contradiction. It asks for "stand-in for" at 3.2,
+  6.1, 6.3 and 9.2 and for how the client is installed; v6 has all four (and Words, 3.1, 6.5), and
+  section 16's opening says it is not installed in any repeatable way. Its three door-A stand-ins
+  match 6.1 item 3 word for word.
+- **2026-12-06 production-home:** contradicts 16.4 on who decides and on whether the measurement
+  can inform the choice, and puts work in Backboard that 7.1, 9.1, section 10 and section 13 do
+  not contain (finding 4). Its item 3 ("the daemon stays the real piece and keeps full
+  hardening") agrees with 16.2. Its reason cites the guard test, which is real and passes, and
+  proves less than the reason says (finding 1).
+
+### What must change for v7 to pass
+
+Findings 1 to 6. None needs a mechanism of sections 1 to 15 changed; all are in section 16, in the
+sentences v6 added to 6.5, and in bringing the design and the decision record into agreement.
+Until then the review of record for the prototype's mechanism is the one on v5, and the ledger
+row that reads this file does not close on v6.
+
+**2026-12-05 verdict on v6 (`docs/design/workspace.md` at commit `6c12c83`): does not pass; 0 open blocker, 6 open major, 7 open minor.**
