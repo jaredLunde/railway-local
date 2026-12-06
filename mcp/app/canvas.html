@@ -621,7 +621,7 @@
       (sandbox.id ? addressLine(sandbox.id, false) : l("A new Railway sandbox. Your working tree is synced in."));
     return row({
       id: "sandbox", mark: failed ? MARK.attn : active && !S.stale ? MARK.busy : sandbox.id && sandbox.state !== "gone" ? (sandbox.label && sandbox.label !== "base" ? MARK.fork : MARK.ok) : MARK.todo, state: sandbox.state,
-      name, fact: failed ? `${esc(failed.label)} failed` : active ? esc(active.label) : sandbox.id ? `<span class="mono">${esc(sandbox.id.slice(0, 8))}</span>` : mode === "plan" ? "new" : "", tone: failed ? "attn" : "", loud: Boolean(failed || active), act: panel, more,
+      name, fact: failed ? `${esc(failed.label)} failed` : active ? esc(active.label) : sandbox.id ? `<span class="mono">${esc(sandbox.id.slice(0, 8))}</span>` : mode === "plan" ? "New" : "", tone: failed ? "attn" : "", loud: Boolean(failed || active), act: panel, more,
       attrs: `data-sandbox="${esc(sandbox.id)}" data-sandbox-state="${esc(sandbox.state)}" data-sandbox-size="${esc(sandbox.size || "")}" data-sandbox-region="${esc(sandbox.region || "")}"${sandbox.id ? ` data-sandbox-id="${esc(sandbox.id)}"` : ""}`,
     });
   }
