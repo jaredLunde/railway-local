@@ -29,7 +29,8 @@ const check = (name: string, ok: boolean, given = ""): boolean => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ::  ${detail.replace(/\s+/g, " ").slice(0, 300)}`);
   return ok;
 };
-const note = (name: string, value: unknown): void => {
+const note = (name: string, given: unknown): void => {
+  const value: unknown = typeof given === "string" ? redact(given) : JSON.parse(redact(JSON.stringify(given ?? null)));
   notes[name] = value;
   console.log(`INFO  ${name}  ::  ${(typeof value === "string" ? value : JSON.stringify(value)).replace(/\s+/g, " ").slice(0, 400)}`);
 };

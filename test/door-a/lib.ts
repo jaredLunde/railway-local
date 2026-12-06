@@ -22,7 +22,7 @@ if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 
 export const REPO = join(import.meta.dirname, "..", "..");
@@ -151,7 +151,8 @@ export function redact(text: string): string {
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[a-z]{2,}/g, "<account>")
     // The Mac's own name, as the app shows this device ("<someone>'s MacBook Pro").
     .replace(/[^\s"|,;:]+[’']s (MacBook|Mac|iMac)( (Pro|Air|mini|Studio))?/g, "<this Mac>")
-    .split(homedir()).join("~");
+    .split(homedir()).join("~")
+    .split(userInfo().username).join("<user>");
 }
 export const evidenceDir = (state: DoorState): string => join(RUNS, state.label);
 
