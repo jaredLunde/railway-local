@@ -389,7 +389,8 @@ async function room(staged: Stage, most: number, why: string): Promise<void> {
     const saved = recordOf(staged.copy.project);
     const mine = new Set([saved?.id, ...(saved?.forks ?? []).map(fork => fork.id)]);
     const others = (await liveSandboxes(staged.facts.environmentId).catch(() => undefined))?.filter(box => !mine.has(box.id));
-    if (others && others.length <= most) return void run.note(`room ${why}`, `${others.length} other live sandbox(es) (${others.map(box => box.name ?? box.id.slice(0, 8)).join(", ") || "none"}); waited ${Math.round((Date.now() - began) / 1000)} s`);
+    // HARNESS_ROOM: the coordinator's word that this run goes beside more; what it went beside is in the note either way.
+    if (others && others.length <= Math.max(most, Number(process.env.HARNESS_ROOM) || 0)) return void run.note(`room ${why}`, `this machine's load ${loadavg().map(value => value.toFixed(2)).join(" ")}; ${others.length} other live sandbox(es) (${others.map(box => box.name ?? box.id.slice(0, 8)).join(", ") || "none"}); waited ${Math.round((Date.now() - began) / 1000)} s`);
     if (!said) console.log(`      waiting ${why}: ${others?.length ?? "?"} other live sandboxes, room for ${most}`);
     said = true;
     await sleep(10_000);
@@ -524,18 +525,31 @@ function forkTable(timing: string): { text: string; sealedThroughout: boolean } 
  * (RLOCAL_FORKS_TOGETHER=1), to set beside the chain (one copy of the base, the rest from it) on one base.
  */
 async function together(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "together", labels: ["e", "f", "g", "h"], before: ["b"], env: { RLOCAL_FORKS_TOGETHER: "1" }, how: "every copy asked of the sealed base at once" });
+}
+
+/** A third pass on the same base, the chain again, so a shift in load between the first two shows as a spread. */
+async function again(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "again", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "one copy of the sealed base, the rest from that fork (the chain, a second time)" });
+}
+
+async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
   const project = staged.copy.project;
-  const kept = recordOf(project)?.forks?.find(fork => fork.label === "b");
-  if (kept) {
-    const gone = await cli(project, ["sandbox", "destroy", ...where, "--box", "b"], "8-together-destroy-b", 10 * 60_000);
+  const { name, labels } = options;
+  // The forks of the pass before are destroyed first: never more than the base and four forks of this run alive.
+  for (const label of options.before) {
+    const kept = recordOf(project)?.forks?.find(fork => fork.label === label);
+    if (!kept) continue;
+    const gone = await cli(project, ["sandbox", "destroy", ...where, "--box", label], `8-${name}-destroy-${label}`, 10 * 60_000);
     let status = "?";
     for (let attempt = 0; attempt < 30; attempt += 1) {
       status = (await readSandbox(kept.id, target.environmentId).catch(() => undefined))?.status ?? "gone";
       if (/DESTROYED|gone/.test(status)) break;
       await sleep(4000);
     }
-    run.note("together: the kept fork of the first sweep destroyed", `exit ${gone.status} in ${gone.seconds} s; ${status}`);
+    run.note(`${name}: fork ${label} of the pass before destroyed`, `exit ${gone.status} in ${gone.seconds} s; ${status}`);
   }
+  await keepAlive(target, 900);
   // The base: open again, its services up, nothing building, for a quiet half minute.
   let state: { lock?: string; down?: boolean; builds?: { building?: number } } = {};
   for (let waited = 0; waited < 5 * 60_000; waited += 5000) {
@@ -544,19 +558,18 @@ async function together(staged: Stage, target: SandboxTarget, where: string[]): 
     await sleep(5000);
   }
   await sleep(30_000);
-  await room(staged, 2, "before the four forks asked together");
-  const labels = ["e", "f", "g", "h"];
-  const timing = join(LOGS, "together-timing.jsonl");
+  await room(staged, 2, `before the four forks (${name})`);
+  const timing = join(LOGS, `${name}-timing.jsonl`);
   rmSync(timing, { force: true });
-  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], "8-together-fork", 30 * 60_000, { RLOCAL_TIMING_FILE: timing, RLOCAL_FORKS_TOGETHER: "1" });
-  run.timings.togetherForkS = forked.seconds;
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env });
+  run.timings[`${name}ForkS`] = forked.seconds;
   const saved = recordOf(project)!;
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   const table = forkTable(timing);
-  run.check("together: four forks of the same base, every copy asked of the sealed base at once, all end ready, the base sealed by one daemon while they were taken", forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
+  run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
   if (!made.every(fork => fork?.id)) return;
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
-  run.check("together: each fork serves its api under its own public address", served(baseHost, routed), saidOf(baseHost, routed));
+  run.check(`${name}: each fork serves its api under its own public address`, served(baseHost, routed), saidOf(baseHost, routed));
 }
 
 /** The stories' fork shape (S2, S9): four forks of one base, a different command in each, results gathered, one kept. */
@@ -818,6 +831,7 @@ try {
       if (WITH.has("running")) await running(staged, target, saved.name ?? "", where);
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("together")) await together(staged, target, where);
+      if (WITH.has("again")) await again(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
       if (WITH.has("save")) {
         const resumed = await save(staged, target, where, saved.name ?? "", upArgs);
