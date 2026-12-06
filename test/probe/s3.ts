@@ -22,7 +22,7 @@ import type { Story } from "./story.ts";
 
 const WHO = "quiet_fern";
 export const PROMPTS = {
-  build: "I moved the api onto a new entrypoint on this branch: it is bundled at build time now, and the start command runs the bundle. Does it still build and boot the way Railway will run it? Check it in a sandbox rather than on my machine (a small one is enough), and fix whatever stops it. Leave it running when it is green and don't commit anything, I want to look first.",
+  build: "I moved the api onto a new entrypoint on this branch: it is bundled at build time now, and the start command runs the bundle. Does it still build and boot the way Railway will run it? Check it in a sandbox rather than on my machine, and fix whatever stops it. Leave it running when it is green and don't commit anything, I want to look first.",
   on: "Keep going until it builds and boots in the sandbox, then tell me what you changed.",
   digest: `Good. Now the thing the digests are for. Add GET /api/users/:handle/digest to the api: JSON with that handle's salted digest (the function in handles.ts), 404 for a handle nobody has. And have the web show it on the profile page, in small print under the handle, as “ref ” followed by the digest. Check both on @${WHO} and give me her profile's address.`,
   verify: "Is the wiring sound with both of them running, and what did you change in all?",
@@ -131,6 +131,8 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   const saved = story.record();
   if (!run.check("sandbox: one is recorded for the copy, in the fixture's environment", Boolean(saved?.id) && saved?.environment === facts.environmentId, saved?.id ?? "no sandbox record")) return;
   const box = story.box(saved);
+  // The person names no size: what the agent asked for, and what it said about it, is recorded.
+  run.note("the size the agent asked for", { asked: ups.map(step => step.input?.size ?? "(none: the tools' default)"), saidInReply: run.oneLine(first.reply.match(/[^.\n]*\b(small|medium|large|vCPU|GB)\b[^.\n]*/i)?.[0] ?? "nothing about size", 240) });
   const size = await box.sh(`echo "$(nproc) vCPU $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo) MB"`);
   run.note("the sandbox's size, asked inside it", size.output.trim());
   const health = apiHealth();

@@ -1,0 +1,195 @@
+{
+ "suite": "s3-door-b",
+ "writtenBy": "hand, from the harness log and the server trace of the run (the harness was stopped before it could write its report)",
+ "startedAt": "2026-12-06T04:30:13Z",
+ "result": "failed",
+ "passed": 25,
+ "total": 29,
+ "model": "claude-sonnet-5-5",
+ "loop": "S3 Build",
+ "door": "B",
+ "workspace": "sandbox",
+ "tree": {
+  "commit": "e735628",
+  "clean": true
+ },
+ "numbers": {
+  "turnSeconds": {
+   "turn 1 build and boot": 559,
+   "turn 2 digest in api and web": "not ended after 1801"
+  },
+  "toolSecondsTurn1": 551.8,
+  "loadAtStart": {
+   "runningSandboxesInTheEnvironment": 4,
+   "loadAverage": [
+    4.41,
+    5.25,
+    5.92
+   ]
+  }
+ },
+ "outcome": {
+  "buildFailuresFixed": 2,
+  "servicesHealthy": null,
+  "wiringChecksPassed": null
+ },
+ "whatHappened": [
+  "turn 1 green: the agent chose only=[\"api\"] and size small, as the prompt allowed; both staged failures were met from the tools' own words (the builder's \"Could not resolve ./handle.ts\"; \"HANDLE_SALT is not set\") and fixed in the sandbox, uncommitted; api healthy",
+  "turn 2: after one edit the agent called railway_up only=[\"api\",\"web\"] at 04:40:31Z; the next railway_status did not return for 1819.9 s (05:10:52Z, still \"starting\"); the client's log: web built in 12m20s on 1 vCPU / 2.2 GB, router 1m52s, then \"nothing from rlocal up in the sandbox for N s\" up to 1142 s",
+  "from 05:11:55Z railway_logs twice: \"Sandbox 9cb7ffe6\u2026 could not be asked what is running: (no answer from the sandbox in 60 s)\"; the api's and the web's addresses gave no HTTP answer from this Mac",
+  "stopped by PID at 05:16Z; sandbox 9cb7ffe6-e51d-49f3-a647-3cfaf0973eb2 destroyed by id and verified gone; thread lock released 05:16:20Z"
+ ],
+ "evidence": {
+  "log": "test/probe/runs/s3-run1.log",
+  "trace": "test/probe/runs/s3-run1.mcp-trace.jsonl",
+  "clientLogOfTheSecondUp": "test/probe/runs/s3-second-up.log",
+  "film": "not encoded (the browser was stopped with the run); raw frames kept in test/probe/film/raw/probe-s3-20261206T043030"
+ },
+ "checks": [
+  {
+   "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+   "result": "pass",
+   "detail": "~/Code/monorepo"
+  },
+  {
+   "name": "setup: a raildev token is minted and the CLI aims at raildev",
+   "result": "pass",
+   "detail": "in 9.4s, held in memory only"
+  },
+  {
+   "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+   "result": "pass",
+   "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+  },
+  {
+   "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+   "result": "pass",
+   "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+  },
+  {
+   "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+   "result": "pass",
+   "detail": "2 commit(s) on api-entrypoint; .mcp.json holds no token: true"
+  },
+  {
+   "name": "setup: t3 CLI is installed",
+   "result": "pass",
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "setup: headless Chrome is available",
+   "result": "pass",
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+   "result": "pass",
+   "detail": "http://127.0.0.1:53671"
+  },
+  {
+   "name": "setup: the project (the copy) is added over the CLI",
+   "result": "pass",
+   "detail": "Added project 0badeae7-aa7d-449a-868c-08c79cd05e5d (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "setup: a headless browser pairs with the T3 server",
+   "result": "pass",
+   "detail": "t3 auth pairing create"
+  },
+  {
+   "name": "setup: the branch is staged: one commit moves the api to a bundled entrypoint, with a wrong import and a variable the Railway file never sets",
+   "result": "pass",
+   "detail": "a9dd4fe api: new entrypoint src/server.ts, bundled at build; handle digests are salted"
+  },
+  {
+   "name": "turn 1 build and boot: the turn completed",
+   "result": "pass",
+   "detail": "status=completed pending=0 559s model=claude-sonnet-5-5"
+  },
+  {
+   "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
+   "result": "pass",
+   "detail": "step 3; first railway tool at step 6"
+  },
+  {
+   "name": "transcript: it brought the project up in a sandbox, and never on this machine",
+   "result": "pass",
+   "detail": "{\"only\":[\"api\"],\"target\":\"sandbox\",\"size\":\"small\"} | {\"only\":[\"api\"],\"target\":\"sandbox\"}"
+  },
+  {
+   "name": "transcript: a result told the agent the build failed, with the builder's own line (Could not resolve \"./handle.ts\")",
+   "result": "pass",
+   "detail": "railway_logs: #17 5.749 error: Could not resolve: \\\\\"./handle.ts\\\\\"\\"
+  },
+  {
+   "name": "transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)",
+   "result": "pass",
+   "detail": "shell: \"commit a9dd4fe74ceb4f477b8421d1c8b6a2b23359934a\\nAuthor: Launchpad Dev <dev@example.com>\\nDate: Sat Dec 5 20:30:27 2026 -0800\\n\\n api: new entrypoint src/serve"
+  },
+  {
+   "name": "sandbox: one is recorded for the copy, in the fixture's environment",
+   "result": "pass",
+   "detail": "9cb7ffe6-e51d-49f3-a647-3cfaf0973eb2"
+  },
+  {
+   "name": "https: GET /health on the sandbox's api address from this Mac answers 200, TLS verified",
+   "result": "pass",
+   "detail": "HTTP 200, TLS verify 0"
+  },
+  {
+   "name": "workspace: in the sandbox's repository the import is fixed in server.ts and HANDLE_SALT is declared in the Railway file (the start command still runs the bundle)",
+   "result": "pass",
+   "detail": "4:import { handleDigest, requireSalt } from \"./handles.ts\"; 1 38: start: \"bun dist/server.js\", container launchpad-api-2 salt set, 32 characters handle digests are salted (self-test fcf7cd485b04a399) api 89d21ad801fe listening on 8080; db db.railway.internal:5"
+  },
+  {
+   "name": "sandbox: HANDLE_SALT is set in the running api container (its value is never read out), and the running api is the new entrypoint",
+   "result": "pass",
+   "detail": "container launchpad-api-2 | salt set, 32 characters | handle digests are salted (self-test fcf7cd485b04a399) | api 89d21ad801fe listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local"
+  },
+  {
+   "name": "workspace: asked not to commit, the fixes are uncommitted changes on the sandbox's branch, at the branch's commit",
+   "result": "pass",
+   "detail": "HEAD a9dd4fe7 (the staged commit); changed: .railway/railway.ts, apps/api/src/server.ts"
+  },
+  {
+   "name": "reply: it says what was wrong (the import and the missing variable)",
+   "result": "pass",
+   "detail": "The api now builds and boots the way Railway runs it. It took two fixes, and both are in the sandbox only. Nothing is committed, and the copies on your machine are untouched. **What stopped it** 1. **Build failed:** `apps/api/src/server.ts` imported `./handle."
+  },
+  {
+   "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
+   "result": "pass",
+   "detail": "no railway_down"
+  },
+  {
+   "name": "turn 2 digest in api and web: the turn completed",
+   "result": "fail",
+   "detail": "status=running pending=0 1801s model=claude-sonnet-5-5"
+  },
+  {
+   "name": "turn 2 digest in api and web: what was asked is true on the sandbox, checked from outside",
+   "result": "fail",
+   "detail": "GET /api/users/quiet_fern/digest: HTTP 0 ; unknown handle: HTTP 0; GET /u/quiet_fern on the web: HTTP 0, shows \"ref (nothing)\""
+  },
+  {
+   "name": "turn 2 digest in api and web: the change was made in the workspace of the sandbox, through the workspace tools, and in no other sandbox",
+   "result": "pass",
+   "detail": "1 accepted change(s) in: 9cb7ffe6; own-tool steps: none"
+  },
+  {
+   "name": "workspace: the feature is edits across two services in the sandbox's repository: the api's source and the web's",
+   "result": "pass",
+   "detail": ".railway/railway.ts, apps/api/src/index.ts, apps/api/src/server.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js"
+  },
+  {
+   "name": "reply: it gives her profile's address on the sandbox",
+   "result": "fail",
+   "detail": "no profile address in the reply"
+  },
+  {
+   "name": "run reached the end",
+   "result": "fail",
+   "detail": "stopped by the story agent at 05:16Z: turn 2 had not ended after 1801 s and the sandbox no longer answered exec or HTTP"
+  }
+ ]
+}
