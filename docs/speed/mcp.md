@@ -776,6 +776,18 @@ Still not seen live: `orphanedTurns`, `homeFit`, the lock words, a quiet start (
 unreachable-sandbox words, the probe's reinstall and stale registration, the fork-by-name refusal in its own words
 (from a checkout that did not start the sandbox the older refusal answers first), the door's port record.
 
+**Run 4, the full run again (at `b939f97`, automatic template off): 88 of 88 in 2,018 s; five sandboxes, all destroyed
+by id and gone from the platform's list.** One sample each; load 4.4 to 14.4, sandbox CPU pressure 24 to 93 %, steal up
+to 24 %. Start to READY 310.4 s. The listing with no local record came back at 23.3 s with the platform's list only
+("what each sandbox is doing … was not read, because asking them took more than 8 s"), the harness asked again as an
+agent would, and the second answer had every row: 48.0 s for the two. That the first answer took 23 s when the
+listing's own bound is 8 s was not looked into: the rest of that status took the time. Check by name 66.7 s.
+`railway_open` first: 32.3 s in all, "19 tools, 1.8 s for the asking (its dependency was installed)"; again 10.2 s.
+From inside: home reads 45, 16, 15 ms; a fork read through the relay about 2.25 s against about 0.79 s on the client.
+Resume when gone: case 3 again, status 301.2 s. NOT shown by this run, because the report keeps only the first 300
+characters of a passing result: the building line on up and status and status's new wait, the "Not in this sandbox"
+line of a check by name, the home floor's words. Their code ran; their words were not captured.
+
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
 local target of a project with no Railway file, an edit's result loads the plan once more to say what runs.
