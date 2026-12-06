@@ -1,0 +1,83 @@
+{
+  "gate": "5c",
+  "at": "2026-12-06T02:27:40.728Z",
+  "durationMs": 110838,
+  "result": "PASS",
+  "passed": 4,
+  "total": 4,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "6704855",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M test/door-a/gate.ts",
+        " M test/harness/workspace.ts",
+        " M test/probe/story.sh",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/runs/",
+        "?? test/probe/queue.sh",
+        "?? test/probe/room.ts",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "started again without its environment-id file, T3's server on the fork gives itself a new identity",
+      "result": "PASS",
+      "detail": "was 0c499085-21f3-43f1-8e54-8195bf76b4ba (the base's), now 0ff3778b-838f-4d5e-9916-5642bdf3b5f8; server started pid 51789 6767 ms"
+    },
+    {
+      "name": "the app asks about the fork's server",
+      "result": "PASS",
+      "detail": "Add the backend at http://127.0.0.1:50222?"
+    },
+    {
+      "name": "after one click the app has saved a SECOND environment: its saved-environments file changed and it lists both sandboxes' hostnames",
+      "result": "PASS",
+      "detail": "file: 2152 bytes, changed 2026-12-06T01:57:10.456Z -> 4096 bytes, changed 2026-12-06T02:26:56.401Z; base fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0 listed true; fork fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0 listed true"
+    },
+    {
+      "name": "the fork's server has a client paired through the fork's own door",
+      "result": "PASS",
+      "detail": "[{\"label\":\"rlocal door: try-1\",\"lastConnectedAt\":\"2026-12-06T02:26:57.922Z\"},{\"label\":\"rlocal door: launchpad-69e6\",\"lastConnectedAt\":\"2026-12-06T01:57:11.875Z\"},{\"label\":\"rlocal door: launchpad-69e6\",\"lastConnectedAt\":\"2026-12-06T01:54:18.632Z\"}]"
+    }
+  ],
+  "notes": {
+    "after 5b (same environment-id as the base): the app's saved environments file": "2152 bytes, changed 2026-12-06T01:57:10.456Z",
+    "reset on the fork": "__old 0c499085-21f3-43f1-8e54-8195bf76b4ba\n__stopped yes",
+    "hostnames (base, fork)": [
+      "fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0",
+      "fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0"
+    ],
+    "Settings > Connections after": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nLinked environments is off\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n3 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "the sidebar with both": "Code | LD | launchpad | 3m | Settle | What is running in this sandbox right now, on which branch and at which generat… | fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0 | LD | launchpad | Done | Settle | What is running in this sandbox right now, on which branch and at which generat… | fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0 | LD | launchpad | 19m | Settle | Make the API's /health also report a field named door_a with the value \"dooramx… | fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0 | LD | launchpad | 19m | Settle | Make the API's /health also report a field named door_a with the value \"dooramx… | fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0 | ",
+    "with5b": "5b: the same link flow with the fork still carrying the base's environment-id was asked and confirmed, and the app saved nothing new (file unchanged) and no client paired on the fork"
+  }
+}

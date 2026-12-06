@@ -1,0 +1,104 @@
+{
+  "gate": "2",
+  "at": "2026-12-06T02:07:38.549Z",
+  "durationMs": 112473,
+  "result": "PASS",
+  "passed": 7,
+  "total": 7,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "d78c1e2",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M docs/speed/mcp.md",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {
+    "turnSeconds": {
+      "value": 90,
+      "measured": "from sending the prompt (one exec of `t3 thread start` in the sandbox) to the thread reading settled, polled every 2.5 s plus one exec each; under load"
+    },
+    "steps": "shell > [own shell: git ls-files | head -50 && ls -a .railway 2>/dev/n] > ToolSearch > ReadMcpResourceTool > [own read Read] > [own read Read] > [own write file_change] > railway_status > railway_check > [own shell: for i in 1 2 3 4; do curl -s -w ' [HTTP %{http_cod] > railway_run > railway_run > checkpoint"
+  },
+  "checks": [
+    {
+      "name": "a thread started on T3's server in the sandbox and its turn completed (Sonnet 5.5)",
+      "result": "PASS",
+      "detail": "status completed, model claude-sonnet-5-5, 90s; 13 steps: shell > [own shell: git ls-files | head -50 && ls -a .railway 2>/dev/n] > ToolSearch > ReadMcpResourceTool > [own read Read] > [own read Read] > [own write file_change] > railway_status > railway_check > [own shell: for i in 1 2 3 4; do curl -s -w ' [HTTP %{http_cod] > railway_run > railway_run > checkpoint"
+    },
+    {
+      "name": "the agent edited the file with its OWN file tools, in the sandbox, and not through the workspace tools",
+      "result": "PASS",
+      "detail": "1 own write step(s): file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01RsVGCpvdCYfeWuiEUNHGBL\",\"threadId\":\"mcp:5508c43a-f125-4bad-b4a; 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "the change is in the workspace's repository in the sandbox (/work/<project>), uncommitted",
+      "result": "PASS",
+      "detail": "apps/api/src/index.ts\n M apps/api/src/index.ts"
+    },
+    {
+      "name": "no file on this machine was touched: the checkout the sandbox was seeded from does not have the change",
+      "result": "PASS",
+      "detail": "the nonce is in no file of the local copy"
+    },
+    {
+      "name": "the workspace daemon saw the native write: the generation rose, and the new generation was built and applied",
+      "result": "PASS",
+      "detail": "generation 1 -> 2, applied 2"
+    },
+    {
+      "name": "the public address serves it: /health from this machine has the field, answered by the new generation",
+      "result": "PASS",
+      "detail": "HTTP 200, X-Rlocal-Generation 2, body {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"ad6695e47405\",\"door_a\":\"dooramxb79jwi\"}"
+    },
+    {
+      "name": "the agent's reply gives the address",
+      "result": "PASS",
+      "detail": "https://api-f0c6e075f0622c26.up.railway-develop.app/health"
+    }
+  ],
+  "notes": {
+    "before": {
+      "daemon": {
+        "generation": 1,
+        "applied": 1
+      },
+      "health": {
+        "status": 200,
+        "generation": "1"
+      },
+      "token": "21 min old"
+    },
+    "threadId": "mcp:5508c43a-f125-4bad-b4af-e13b6c0d80a5",
+    "reply": "`/health` now returns `door_a` with the value `\"dooramxb79jwi\"`.\n\n**Address:** https://api-f0c6e075f0622c26.up.railway-develop.app/health\n\n**Change:** one line in `health()` in `apps/api/src/index.ts`. It now returns `{ ok, ...checks, replica, door_a: \"dooramxb79jwi\" }`. The change is uncommitted on branch `launchpad-69e6`.\n\n**What I checked:**\n- **Wiring:** the check passed 17 of 17 after the edit (generation 2).\n- **Route:** I requested `/health` four times from inside the api container. Each time it returned HTTP 200 with `{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"a663833910f4\",\"door_a\":\"dooramxb79jwi\"}`.\n\n**What I didn't check:**\n- **Public address:** I couldn't request it from this sandbox, because the public edge isn't reachable from inside the network. The check did get HTTP 200 from it, but that check doesn't show the body, so you'll need to open it to see `door_a` there.\n- **"
+  }
+}

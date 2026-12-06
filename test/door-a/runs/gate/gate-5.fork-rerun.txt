@@ -1,0 +1,42 @@
+The turn that ran again in the fork, unasked. Read from the FORK's own T3 state on 2026-12-06 at about 02:28Z.
+Fork: c283df73-23de-401a-8bf2-239a4e029ce0 (launchpad-69e6-try-1), forked from 73bf59b1 (launchpad-69e6) by gate 3's
+turn at 02:10:52Z while that turn (thread mcp:b4529c85-62c9-4a29-b72d-a6c2940d5b56, requested 02:10:21.697Z) was in flight.
+T3's server was first started on the fork by the stand-in door at about 02:21:40Z (door-try-1.log: host stage 02:21:22-02:22:15Z),
+with a login in its environment.
+
+This file is command output saved from the session that ran the queries; the fork was destroyed at 02:34Z at the
+coordinator's request (memory), so the rows cannot be read again. The proof that the stand-in now prevents it is a
+fresh fork taken mid-turn (idle.json / fork-open.json when run).
+
+1. Query on the fork (node:sqlite, read-only, /root/.t3/userdata/statev2.sqlite):
+   select status, requested_at, completed_at from orchestration_v2_projection_runs
+Output, word for word:
+[{"status":"completed","requested_at":"2026-12-06T02:06:07.964Z","completed_at":"2026-12-06T02:07:23.565Z"},
+ {"status":"cancelled","requested_at":"2026-12-06T02:10:21.697Z","completed_at":"2026-12-06T02:21:42.112Z"},
+ {"status":"completed","requested_at":"2026-12-06T02:21:47.421Z","completed_at":"2026-12-06T02:23:58.955Z"}]
+   Row 1: gate 2's turn, carried complete. Row 2: gate 3's turn, carried "running" (the keeper started on the fork
+   logged "holding: 1 run(s) in flight (running)" at 02:22:14Z), marked cancelled by T3's recovery at 02:21:42.112Z.
+   Row 3: a run nobody asked for, 02:21:47.421Z to 02:23:58.955Z.
+
+2. Query on the fork:
+   select ordinal, type, updated_at, substr(payload_json,1,420) from orchestration_v2_projection_turn_items
+   where updated_at > '2026-12-06T02:21:00' order by ordinal
+Output (payloads cut at 420 characters by the query, then at the terminal):
+1000012 system_notice 2026-12-06T02:21:42.112Z {"id":"turn-item:run:run%3Athread%3Amcp%253Ab4529c85-62c9-4a29-b72d-a6c2940d5b56%3Aordinal%3A1:signal:server-recovery","threadId":"mcp:b4529c85-62c9-4a29-b72d-a6c2940d5b56","runId":"run:thread:mcp%3Ab4529c85-62c9-4a29-b72d-a6c2940d5b56:ordinal:1", …
+2000001 notification 2026-12-06T02:21:47.421Z {"id":"turn-item:message:message%3Arestart-continuation%3Arun%3Athread%3Amcp%253Ab4529c85-62c9-4a29-b72d-a6c2940d5b56%3Aordinal%3A1","threadId":"mcp:b4529c85-62c9-4a29-b72d-a6c2940d5b56","runId":"run:thread:mcp%3Ab4529c85-62c9-4a29-b72d-a6c2940d5b56:ordinal:2", …
+2000002 reasoning 2026-12-06T02:22:12.193Z {"id":"turn-item:provider:claudeAgent:native-item:msg_011Chjg7KpmPmvU5gMfjLUZv%3Athinking%3A0", … "runId":"run:thread:mcp%3Ab4529c85-62c9-4a29-b72d-a6c2940d5b56:ordinal:2", …
+2000003 assistant_message 2026-12-06T02:22:12.206Z {"id":"turn-item:provider:claudeAgent:native-item:msg_011Chjg7KpmPmvU5gMfjLUZv%3Atext%3A0", … ordinal:2 …
+2000004 dynamic_tool 2026-12-06T02:22:18.008Z {"toolSource":{"key":"mcp:railway-dev","name":"railway-dev","kind":"integration"},"id":"turn-item:provider:claudeAgent:native-item:toolu_017QukfA5FxhaxmN96NbQJ2C", … ordinal:2 …
+2000005 reasoning 2026-12-06T02:22:20.524Z {"id":"turn-item:provider:claudeAgent:native-item:msg_011Chjg7wTPUYTFteuEfqZCk%3Athinking%3A0", … ordinal:2 …
+2000006 command_execution 2026-12-06T02:22… (output cut here)
+   So: a `server-recovery` system notice on run ordinal 1, a `restart-continuation` message opening run ordinal 2,
+   then model output (two message ids), one railway-dev tool call and a shell command, all in the fork.
+
+3. Not relayed: the fork's door answered 0 tool calls from inside (door-try-1.log, every "holding:" line), and the
+   platform's list of live sandboxes at 02:28Z had no sandbox but the base and this fork among this run's.
+
+4. Read in T3 0.1.13's server bundle (apps/server/dist/runtimeLayer-*.mjs, ProviderRuntimeRecoveryService): at startup
+   every run still active in the stored state is cancelled with a "Server restarted" notice (signal `server-recovery`),
+   and, when the server setting `continueThreadsAfterServerUpdate` is true (its default; settings.json in the state
+   directory, also a per-project override), an effect `provider-runtime.continue` starts a continuation run.
+Kind: 1-3 measured (live, raildev); 4 read in code.

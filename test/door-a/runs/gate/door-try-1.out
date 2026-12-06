@@ -1,0 +1,24 @@
+[02:21:04Z +13.7s] preparing the sandbox
+[02:21:19Z +29.4s] prepared: Sandbox launchpad-69e6-try-1 (c283df73) is prepared to be opened as a remote environment (14.8 s). Nothing was copied or converted: it is the same sandbox, code (29.4 s)
+[02:21:20Z +29.7s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.3 s)
+[02:21:22Z +32.1s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.4 s)
+[02:21:22Z +32.1s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[02:22:15Z +84.8s] host: install warm; server started pid 37217 17412 ms; as root uid=0 home=/root; 2259 total 919 available cpus 1; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is {"pid":37217,"providers":["claude","/t3 __process-launcher","t3-resource-monitor","/opt/rlocal/mcp/server.ts","read -r _ <&4"]}; keeper started pid 38153; 0 refused SSH connection(s) (52.7 s)
+[02:22:27Z +97.6s] project:     at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23) (12.8 s)
+[02:22:27Z +97.6s] forwarding
+[02:22:30Z +100.2s] forward: 127.0.0.1:50222 answers HTTP 200 from the server in the sandbox (port 3773 there) (2.5 s)
+[02:22:30Z +100.2s] pairing
+[02:22:44Z +114.3s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T02:52:44.200Z); the app link is in a file of mode 600 outside the repository (14.1 s)
+[02:22:44Z +114.3s] open: try-1 (114.3 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:50222?", one click on Confirm.
+[02:23:44Z +174.3s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:24:44Z +234.3s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:25:44Z +294.3s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:26:44Z +354.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:27:44Z +414.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:28:44Z +474.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:29:44Z +534.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:30:44Z +594.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:31:44Z +654.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:32:44Z +714.2s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:33:44Z +774.3s] holding: forward pid 75032 (restarted 0×), 0 tool call(s) from inside answered
+[02:34:26Z +815.7s] closing: SIGTERM. The forward and the relay go; the sandbox, its server and any turn in flight are not touched.

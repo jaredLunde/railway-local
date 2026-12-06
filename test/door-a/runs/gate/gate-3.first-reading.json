@@ -1,0 +1,90 @@
+{
+  "gate": "3",
+  "at": "2026-12-06T02:15:42.459Z",
+  "durationMs": 340059,
+  "result": "FAIL",
+  "passed": 5,
+  "total": 6,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "d17c370",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M docs/design/workspace.md",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/runs/",
+        "?? test/probe/story.ts",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {
+    "turnSeconds": {
+      "value": 326,
+      "measured": "as gate 2; under load"
+    },
+    "steps": "shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell: git branch --show-current && git log --oneline -3 ] > railway_fork > railway_status > ToolSearch > [own shell: for u in https://web-22a3fc9803f8dae9.up.railway-d] > railway_run > railway_check > [own shell: curl -sS -o /dev/null -m 20 -w '%{http_code}\\n' ht] > checkpoint"
+  },
+  "checks": [
+    {
+      "name": "the turn completed",
+      "result": "PASS",
+      "detail": "status completed, 326s; shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell: git branch --show-current && git log --oneline -3 ] > railway_fork > railway_status > ToolSearch > [own shell: for u in https://web-22a3fc9803f8dae9.up.railway-d] > railway_run > railway_check > [own shell: curl -sS -o /dev/null -m 20 -w '%{http_code}\\n' ht] > checkpoint"
+    },
+    {
+      "name": "the agent inside sees the railway tools: it called them, with no tool named in the prompt",
+      "result": "PASS",
+      "detail": "railway_status, railway_fork, railway_status, railway_run, railway_check"
+    },
+    {
+      "name": "the inside skill is served and the agent read it",
+      "result": "PASS",
+      "detail": "{\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"---\\nname: railway\\ndescription: Develop against a Railway project by running the part the job needs with the railway_"
+    },
+    {
+      "name": "railway_status, from inside, begins with the home line: this sandbox, edited with the agent's own file tools",
+      "result": "FAIL",
+      "detail": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is this sandbox (launchpad-69e6): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\\\\nlaunchpad: READY. slice of 5 of 8 res"
+    },
+    {
+      "name": "it made the fork with railway_fork, a call home cannot do natively: relayed to the attached client on this machine",
+      "result": "PASS",
+      "detail": "Forking sandbox 73bf59b1-7dd8-4e5d-a5df-e44a3540390a once in the background (try-1), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed inclu"
+    },
+    {
+      "name": "the platform lists a new fork of this sandbox",
+      "result": "PASS",
+      "detail": "c283df73-23de-401a-8bf2-239a4e029ce0 (launchpad-69e6-try-1, RUNNING)"
+    }
+  ],
+  "notes": {
+    "reply": "The base sandbox is on generation 2, and `try-1` is READY. I could not reach `try-1`'s addresses from this machine, and one of the 17 wiring checks failed.\n\n**Base sandbox**\n- It is the sandbox `launchpad-69e6`, running the `launchpad` project on 2 vCPU / 4 GB in us-west1.\n- It is on branch `launchpad-69e6` at commit `37366ea` (\"Launchpad as production runs it\"), generation 2, live.\n- The working tree has one uncommitted change, in `apps/api/src/index.ts`. It is the same change shown in `git status` here.\n- Five of eight resources are running: `web`, `api` (2/2 replicas), `db` (Postgres), `cache` (Redis) and `media` (S3-compatible). `worker`, `unfurl` and `trending` are off.\n- `db` and `cache` run on copy-on-write forks of the environment's real volumes, taken at 01:47 UTC. Writes stay in the sandbox, and production is untouched.\n- Its router counted a few failed requests on generation 2: `GET web /` answered 502 twice, and `GET api /health` answered 503 once. I haven't investigated them. All services report healthy.\n\n**Fork `try-1`**\n- It is a small fork (1 vCPU / 2.2 GB) on branch `launchpad-69e6-try-1`, generation 2. Because it copies the working tree, it carries the same uncomm",
+    "the door process's own count of tool calls answered for the agent inside": "[02:15:08Z +1419.2s] holding: forward pid 29826 (restarted 0×), 5 tool call(s) from inside answered"
+  }
+}

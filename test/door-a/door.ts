@@ -18,7 +18,7 @@
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning test/door-a/door.ts --label gate [--sandbox <id> --name <name>] [--note "…"]
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { KEEP_OFF_THE_CLI, aimAtRaildev, appLink, createPairing, ensureSshKey, evidenceDir, execInSandbox, freePort, holdForward, hostBin, httpStatus, loadState, option, pairUrl, quote, saveState, sleep, sshScript, startHost, writeSecret } from "./lib.ts";
+import { KEEP_OFF_THE_CLI, aimAtRaildev, appLink, createPairing, ensureSshKey, evidenceDir, execInSandbox, flag, freePort, holdForward, hostBin, httpStatus, loadState, option, pairUrl, quote, saveState, sleep, sshScript, startHost, writeSecret } from "./lib.ts";
 import type { ChildProcess } from "node:child_process";
 
 process.env.T3_RECORD = "0";
@@ -85,6 +85,12 @@ try {
 
   // 2. The host's server.
   await ensureSshKey(state);
+  // A fork's disk carries its source's T3 identity (gate 5: with the same environment-id the app takes the fork for
+  // the environment it already has). --new-identity removes it before the server starts, when none is running.
+  if (flag("--new-identity")) {
+    const reset = await sshScript(state, `if ps -eo args | grep -q '[t]3 serve --host'; then echo "__identity kept: a server is running"; else OLD=$(cat /root/.t3/userdata/environment-id 2>/dev/null); rm -f /root/.t3/userdata/environment-id; echo "__identity removed ${"$"}{OLD:-none}"; fi\n`, { sandboxId, timeoutMs: 60_000 });
+    done("identity", /^__identity (.*)$/m.exec(reset.stdout)?.[1] ?? reset.stdout.slice(-200));
+  }
   say("starting the host's server (installing it first when this disk does not have it: 185 MB)");
   const host = await startHost(state, { sandboxId });
   writeFileSync(join(evidenceDir(state), `door-${key}.host.txt`), host.raw);

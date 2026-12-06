@@ -1,0 +1,11 @@
+PASS  a turn is started in the same thread as gate 2  ::  Sent. 
+PASS  the turn is in flight  ::  status running
+PASS  the door process on this machine has exited (signalled by PID) and its forward no longer answers  ::  pid 39395
+INFO  what the app shows with the door gone  ::  Code LD launchpad 6m Settle What is running in this sandbox right now, on which branch and at which generat… fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0 LD launchpad Done Settle What is running in this sandbox right now, on which branch and at which generat… fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0 LD launchpad 22m Settle Make the API's /health also report a field named door_a with the value 
+INFO  Settings > Connections with the door gone  ::  Add environment This app Environments This device This device This device This device Jared’s MacBook Pro Linked environments is off fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0 Reconnecting… fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0 Linked environments is off In use Standby Offline Link 3 machines Load balancing Off Pull request sharing Off
+PASS  with no door, the turn carried on in the sandbox and completed  ::  status completed; settled 122s after the door exited
+PASS  the edit the turn made after the door was gone is in the workspace  ::  apps/web/views.js
+PASS  the daemon saw it with no client attached: the generation rose and was applied  ::  generation 2 -> 3, applied 3
+PASS  the public address serves it  ::  HTTP 200, generation 3
+
+PASS  gate 6a: 7/7  (test/door-a/runs/gate/gate-6a.json)

@@ -1,0 +1,17 @@
+{
+  "gate": "2",
+  "addedAt": "2026-12-06T02:37Z",
+  "why": "gate-2.json was written before the harness recorded this number; the turn was not run again. Both times were read after the turn, from the sandbox, on the sandbox's own clock.",
+  "editToAppliedSeconds": 36.7,
+  "edit": { "at": "2026-12-06T02:06:25.413Z", "readFrom": "T3's own state in the sandbox: /root/.t3/userdata/statev2.sqlite, table orchestration_v2_projection_turn_items, thread mcp:5508c43a-f125-4bad-b4af-e13b6c0d80a5, ordinal 1000011, type file_change (the agent's own Edit of /work/launchpad/apps/api/src/index.ts); the time is the item's updated_at" },
+  "applied": { "at": "2026-12-06T02:07:02.091Z", "readFrom": "modification time of the workspace daemon's /work/launchpad/.railway/local/workspace/applied.json (`ls -la --time-style=full-iso`), read at 02:13:45Z when the daemon was at generation 2, applied 2; no later generation had been made" },
+  "writePath": "No tool of ours is in the write path: 0 railway_edit / railway_write calls in the thread (gate-2.json, check 2); the daemon saw the file change itself: generation 1 -> 2.",
+  "otherStepsOfThatTurn": [
+    "02:06:33.050 railway_status (waited at the barrier; answered generation 2)",
+    "02:07:09.127 railway_check",
+    "02:07:11.872 the agent's own `curl https://api-f0c6e075f0622c26.up.railway-develop.app/health` x4: exit code 7 (the public address does not connect from inside the sandbox)",
+    "02:07:15-18 railway_run in the api container: /health answered with the field"
+  ],
+  "tree": "sandbox synced at 01:47Z from commit 26f5844 plus uncommitted src/workspace.ts and others (git status in state.json)",
+  "kind": "measured"
+}

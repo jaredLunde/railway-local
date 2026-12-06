@@ -1,0 +1,104 @@
+{
+  "gate": "3",
+  "at": "2026-12-06T02:19:25.712Z",
+  "durationMs": 57462,
+  "result": "PASS",
+  "passed": 6,
+  "total": 6,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "8737eb7",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M mcp/fanout.ts",
+        " M mcp/server.ts",
+        " M mcp/workspace.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/gate.ts",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/runs/",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {
+    "forkReadySeconds": {
+      "value": 210,
+      "measured": "T3's own timestamps: from the railway_fork step to the railway_status(fork) step that answered READY (the status waits at its barrier)"
+    },
+    "turnSeconds": {
+      "value": 326,
+      "measured": "as gate 2; under load"
+    },
+    "steps": "shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell: git branch --show-current && git log --oneline -3 ] > railway_fork > railway_status > ToolSearch > [own shell: for u in https://web-22a3fc9803f8dae9.up.railway-d] > railway_run > railway_check > [own shell: curl -sS -o /dev/null -m 20 -w '%{http_code}\\n' ht] > checkpoint"
+  },
+  "checks": [
+    {
+      "name": "the turn completed",
+      "result": "PASS",
+      "detail": "status completed, 326s; shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell: git branch --show-current && git log --oneline -3 ] > railway_fork > railway_status > ToolSearch > [own shell: for u in https://web-22a3fc9803f8dae9.up.railway-d] > railway_run > railway_check > [own shell: curl -sS -o /dev/null -m 20 -w '%{http_code}\\n' ht] > checkpoint"
+    },
+    {
+      "name": "the agent inside sees the railway tools: it called them, with no tool named in the prompt",
+      "result": "PASS",
+      "detail": "railway_status, railway_fork, railway_status, railway_run, railway_check"
+    },
+    {
+      "name": "the inside skill is served and the agent read it",
+      "result": "PASS",
+      "detail": "{\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"---\\nname: railway\\ndescription: Develop against a Railway project by running the part the job needs with the railway_"
+    },
+    {
+      "name": "railway_status, from inside, begins with the home line: this sandbox, edited with the agent's own file tools",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is this sandbox (launchpad-69e6): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\\\\nlaunchpad: READY. slice of 5 of 8 res"
+    },
+    {
+      "name": "it made the fork with railway_fork, a call home cannot do natively: relayed to the attached client on this machine",
+      "result": "PASS",
+      "detail": "Forking sandbox 73bf59b1-7dd8-4e5d-a5df-e44a3540390a once in the background (try-1), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed inclu"
+    },
+    {
+      "name": "the platform lists a new fork of this sandbox",
+      "result": "PASS",
+      "detail": "c283df73-23de-401a-8bf2-239a4e029ce0 (launchpad-69e6-try-1, RUNNING)"
+    }
+  ],
+  "notes": {
+    "judgedAgain": "the turn was not run again: the first reading failed one check because the harness expected the tool's text bare and T3 records it inside a JSON envelope",
+    "reply": "The base sandbox is on generation 2, and `try-1` is READY. I could not reach `try-1`'s addresses from this machine, and one of the 17 wiring checks failed.\n\n**Base sandbox**\n- It is the sandbox `launchpad-69e6`, running the `launchpad` project on 2 vCPU / 4 GB in us-west1.\n- It is on branch `launchpad-69e6` at commit `37366ea` (\"Launchpad as production runs it\"), generation 2, live.\n- The working tree has one uncommitted change, in `apps/api/src/index.ts`. It is the same change shown in `git status` here.\n- Five of eight resources are running: `web`, `api` (2/2 replicas), `db` (Postgres), `cache` (Redis) and `media` (S3-compatible). `worker`, `unfurl` and `trending` are off.\n- `db` and `cache` run on copy-on-write forks of the environment's real volumes, taken at 01:47 UTC. Writes stay in the sandbox, and production is untouched.\n- Its router counted a few failed requests on generation 2: `GET web /` answered 502 twice, and `GET api /health` answered 503 once. I haven't investigated them. All services report healthy.\n\n**Fork `try-1`**\n- It is a small fork (1 vCPU / 2.2 GB) on branch `launchpad-69e6-try-1`, generation 2. Because it copies the working tree, it carries the same uncommitted change.\n- It has its own copy-on-write fork of the base's `db` and `cache` data, so it holds real rows and diverges from the base from now on.\n- It reported READY after 2m46s with the same five services running.\n- Web: https://web-22a3fc9803f8dae9.up.railway-develop.app\n- API: https://api-22a3fc9803f8dae9.up.railway-develop.app\n- Dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c283df73-23de-401a-8bf2-239a4e029ce0/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n- To work in it, use the `railway_` tools with `fork=try-1`. Edits made in your own editor here won't reach it.\n\n**What I verified on `try-1`**\n- The wiring check passed 16 of 17.\n- Pages requested by the platform answered 200: web `/`, api `/` and api `/health`. The `api → db`, `api → cache` and `api → media` references all connected.\n- The one failure is `web GET /health` through the sandbox router, which got `ECONNREFUSED 127.0.0.1:8101`. In the same run `web` reported healthy and web `/` returned 200, so it looks transient, but I haven't re-run it to confirm.\n- The check also reported two 502s on api `/` from earlier in the fork's life, before the 200s above.\n- My own `curl` from this machine to both fork addresses failed to connect, so I haven't confirmed them from outside the platform. Your machine may reach them where this one can't.\n- `web` references `unfurl`, which is off in this slice, so anything that depends on unfurl won't work in either sandbox.\n\nThe fork stays up and removes itself after about 90 idle minutes. To stop it early, run `railway_down` with `fork=try-1`. That deletes the fork, so I haven't done it.",
+    "the door process's own count of tool calls answered for the agent inside": "[02:19:08Z +1659.2s] holding: forward pid 29826 (restarted 0×), 5 tool call(s) from inside answered",
+    "what railway_status says of the fork, from inside (its first line)": "Your workspace is sandbox launchpad-69e6-try-1 (fork try-1): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\",
+    "the agent's own shell asking public addresses, from inside": [
+      "for u in https://web-22a3fc9803f8dae9.up.railway-develop.app https://api-22a3fc9803f8dae9.up.railway-develop.app; do echo \"$u/health -> $(curl -s -o /dev/null - => https://web-22a3fc9803f8dae9.up.railway-develop.app/health -> 000 https://api-22a3fc9803f8dae9.up.railway-develop.app/health -> 000",
+      "curl -sS -o /dev/null -m 20 -w '%{http_code}\\n' https://web-22a3fc9803f8dae9.up.railway-develop.app/health 2>&1 | tail -2 => curl: (7) Failed to connect to web-22a3fc9803f8dae9.up.railway-develop.app port 443 after 32 ms: Could not connect to server 000"
+    ]
+  }
+}

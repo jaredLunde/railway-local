@@ -1,0 +1,75 @@
+{
+  "gate": "4",
+  "at": "2026-12-06T02:19:49.344Z",
+  "durationMs": 19118,
+  "result": "PASS",
+  "passed": 3,
+  "total": 3,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "7c0d4d8",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M mcp/fanout.ts",
+        " M mcp/server.ts",
+        " M mcp/workspace.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/gate.ts",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/runs/",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "T3's server runs in the sandbox as root (uid 0), serving, in the project's directory",
+      "result": "PASS",
+      "detail": "uid 0, HTTP 200, cwd /work/launchpad, version 0.1.13, RSS 203928 kB; /root/.t3/runtime/versions/0.1.13/t3 serve --host 127.0.0.1 --port 3773 --base-dir /root/.t3 /work/launchpad"
+    },
+    {
+      "name": "it was started with T3CODE_SERVER_BROWSER_SANDBOX=0 and IS_SANDBOX=1 in its environment (names only are read)",
+      "result": "PASS",
+      "detail": "IS_SANDBOX=1 T3CODE_NO_BROWSER=1 CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000 T3CODE_SERVER_BROWSER_SANDBOX=0"
+    },
+    {
+      "name": "a real agent turn ran under that root server (gate 2)",
+      "result": "PASS",
+      "detail": "status completed, model claude-sonnet-5-5, 90s; 13 steps: shell > [own shell: git ls-files | head -50 && ls -a .railway 2>/dev/n] > ToolSearch > ReadMcpResourceTool > [own read Read] > [own read Read]"
+    }
+  ],
+  "notes": {
+    "what root needs for an agent turn (from gate `login`)": {
+      "withoutIsSandboxRefused": true,
+      "detail": "Permission deny rule (/root/.claude/settings.json): Write(~/.railway/**) is not matched by file permission checks — only Edit(path) rules are. Use Edit(~/.railway/**) instead (Edit rules cover all file-editing tools).\n--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons\n__exit 0"
+    }
+  }
+}

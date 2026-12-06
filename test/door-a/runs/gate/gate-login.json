@@ -1,0 +1,79 @@
+{
+  "gate": "login",
+  "at": "2026-12-06T01:53:45.124Z",
+  "durationMs": 28600,
+  "result": "PASS",
+  "passed": 3,
+  "total": 3,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "84ee7ed",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M docs/speed/loop.md",
+        " M docs/speed/mcp.md",
+        " M src/sandbox.ts",
+        " M src/seed.ts",
+        " M src/workspace.ts",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        " M test/seed.test.ts",
+        " M test/workspace.test.ts",
+        "?? test/door-a/",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json"
+      ]
+    }
+  },
+  "numbers": {
+    "promptMs": {
+      "plain": 7601,
+      "bypassWithIsSandbox": 6673,
+      "measured": "wall time of one SSH session running `claude -p` once"
+    }
+  },
+  "checks": [
+    {
+      "name": "a login is available to the harness",
+      "result": "PASS",
+      "detail": "~/.ubersandbox-claude-token: 9 min old"
+    },
+    {
+      "name": "Claude Code in the sandbox answers a one-line prompt with the login given only as CLAUDE_CODE_OAUTH_TOKEN in its environment",
+      "result": "PASS",
+      "detail": "Permission deny rule (/root/.claude/settings.json): Write(~/.railway/**) is not matched by file permission checks — only Edit(path) rules are. Use Edit(~/.railway/**) instead (Edit rules cover all file-editing tools).\ndoor-a-ok\n__exit 0"
+    },
+    {
+      "name": "as root with permissions bypassed (T3's default mode), Claude Code runs when IS_SANDBOX=1 is in its environment",
+      "result": "PASS",
+      "detail": "Permission deny rule (/root/.claude/settings.json): Write(~/.railway/**) is not matched by file permission checks — only Edit(path) rules are. Use Edit(~/.railway/**) instead (Edit rules cover all file-editing tools).\ndoor-a-ok\n__exit 0"
+    }
+  ],
+  "notes": {
+    "as root, permissions bypassed, without IS_SANDBOX": "Permission deny rule (/root/.claude/settings.json): Write(~/.railway/**) is not matched by file permission checks — only Edit(path) rules are. Use Edit(~/.railway/**) instead (Edit rules cover all file-editing tools).\n--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons\n__exit 0",
+    "rootWithoutIsSandboxRefused": true
+  }
+}

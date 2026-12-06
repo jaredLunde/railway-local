@@ -1,0 +1,101 @@
+{
+  "gate": "6a",
+  "at": "2026-12-06T02:32:04.315Z",
+  "durationMs": 173724,
+  "result": "PASS",
+  "passed": 7,
+  "total": 7,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "b1d6342",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M src/connection.ts",
+        " M src/sandbox.ts",
+        " M test/connection.test.ts",
+        " M test/door-a/door.ts",
+        " M test/door-a/gate.ts",
+        " M test/fixtures/raildev-ship.json",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        " M test/sandbox.test.ts",
+        "?? test/door-a/idle.ts",
+        "?? test/door-a/runs/",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {
+    "turnAfterDoorExitSeconds": {
+      "value": 129,
+      "measured": "from the SIGTERM to the checks above ending"
+    }
+  },
+  "checks": [
+    {
+      "name": "a turn is started in the same thread as gate 2",
+      "result": "PASS",
+      "detail": "Sent.\n"
+    },
+    {
+      "name": "the turn is in flight",
+      "result": "PASS",
+      "detail": "status running"
+    },
+    {
+      "name": "the door process on this machine has exited (signalled by PID) and its forward no longer answers",
+      "result": "PASS",
+      "detail": "pid 39395"
+    },
+    {
+      "name": "with no door, the turn carried on in the sandbox and completed",
+      "result": "PASS",
+      "detail": "status completed; settled 122s after the door exited"
+    },
+    {
+      "name": "the edit the turn made after the door was gone is in the workspace",
+      "result": "PASS",
+      "detail": "apps/web/views.js"
+    },
+    {
+      "name": "the daemon saw it with no client attached: the generation rose and was applied",
+      "result": "PASS",
+      "detail": "generation 2 -> 3, applied 3"
+    },
+    {
+      "name": "the public address serves it",
+      "result": "PASS",
+      "detail": "HTTP 200, generation 3"
+    }
+  ],
+  "notes": {
+    "what the app shows with the door gone": "Code\nLD\nlaunchpad\n6m\nSettle\nWhat is running in this sandbox right now, on which branch and at which generat…\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nLD\nlaunchpad\nDone\nSettle\nWhat is running in this sandbox right now, on which branch and at which generat…\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nLD\nlaunchpad\n22m\nSettle\nMake the API's /health also report a field named door_a with the value \"dooramx…\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nWorking\n1\nSettled\n0\nLD\nlaunchpad\n/\nWhat is running in this sandbox right now, on which branch and at which generat…\nAgent\nAgent\nWhat is running in this sandbox right now, on which branch and at which generation? Then make one small fork of it ca",
+    "Settings > Connections with the door gone": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nReconnecting…\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n3 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "reopen": "start the door again on the same local port: door.ts --label gate --port 56350; then gate 6a2"
+  }
+}

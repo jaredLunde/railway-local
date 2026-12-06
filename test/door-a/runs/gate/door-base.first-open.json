@@ -1,0 +1,54 @@
+{
+  "sandbox": "launchpad-69e6",
+  "sandboxId": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+  "pid": 39395,
+  "localPort": 56350,
+  "remotePort": 3773,
+  "openedInMs": 99148,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 41503,
+      "detail": "Sandbox launchpad-69e6 (73bf59b1) is prepared to be opened as a remote environment (19.6 s). Nothing was copied or converted: it is the same sandbox, code and d"
+    },
+    {
+      "stage": "attached",
+      "ms": 341,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 2274,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 36735,
+      "detail": "install cold 185312913 bytes 17648 ms; server started pid 10592 12755 ms; as root uid=0 home=/root; 4051 total 2294 available cpus 2; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "project",
+      "ms": 9739,
+      "detail": "Added project 99e8f282-72b1-4c7d-bdd6-65766241eafb (launchpad) at /work/launchpad."
+    },
+    {
+      "stage": "forward",
+      "ms": 2460,
+      "detail": "127.0.0.1:56350 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 6093,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T02:23:07.882Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "cold 185312913 bytes 17648 ms",
+    "server": "started pid 10592 12755 ms",
+    "environmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba",
+    "memory": "4051 total 2294 available cpus 2",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

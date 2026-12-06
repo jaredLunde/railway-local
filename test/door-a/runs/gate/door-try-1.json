@@ -1,0 +1,56 @@
+{
+  "sandbox": "try-1",
+  "sandboxId": "c283df73-23de-401a-8bf2-239a4e029ce0",
+  "pid": 70182,
+  "localPort": 50222,
+  "remotePort": 3773,
+  "openedInMs": 114260,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 29410,
+      "detail": "Sandbox launchpad-69e6-try-1 (c283df73) is prepared to be opened as a remote environment (14.8 s). Nothing was copied or converted: it is the same sandbox, code"
+    },
+    {
+      "stage": "attached",
+      "ms": 334,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 2366,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 52691,
+      "detail": "install warm; server started pid 37217 17412 ms; as root uid=0 home=/root; 2259 total 919 available cpus 1; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is {\"pid\":37217,\"providers\":[\"claude\",\"/t3 __process-launcher\",\"t3-resource-monitor\",\"/opt/rlocal/mcp/server.ts\",\"read -r _ <&4\"]}; keeper started pid 38153; 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "project",
+      "ms": 12837,
+      "detail": "    at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23)"
+    },
+    {
+      "stage": "forward",
+      "ms": 2550,
+      "detail": "127.0.0.1:50222 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 14069,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T02:52:44.200Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "warm",
+    "server": "started pid 37217 17412 ms",
+    "environmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba",
+    "memory": "2259 total 919 available cpus 1",
+    "registered": "{\"pid\":37217,\"providers\":[\"claude\",\"/t3 __process-launcher\",\"t3-resource-monitor\",\"/opt/rlocal/mcp/server.ts\",\"read -r _ <&4\"]}",
+    "keeper": "started pid 38153",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

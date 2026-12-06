@@ -1,0 +1,183 @@
+// Door A, lifetime: a small fork with a SHORT idle timeout (6 minutes, so one linger is 3), used for three things the
+// long-lived gate sandbox cannot show:
+//
+//   fork     make it (the product's railway_fork, in process, with the short timeout) and wait until it is READY
+//   think    a turn is started there; while it runs the agent process is stopped (SIGSTOP: no CPU time, no file
+//            change, no command: what a long think looks like to the daemon), the laptop side (its door) is gone,
+//            and nothing touches the sandbox for three lingers. It must still be there; continued, the turn completes.
+//   idleout  after the turn, with nothing asked of it, it must idle out (the keeper let go); how long that took
+//   resume   railway_up resume=<name> from a fresh checkout; what of ~/.t3 (the threads) is on the resumed disk
+//
+//   node --experimental-strip-types --disable-warning=ExperimentalWarning test/door-a/idle.ts <stage> --label gate
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { prepareCopy, recordOf } from "../loops/lib.ts";
+import { aimAtRaildev, alive, evidenceDir, execInSandbox, killPid, loadState, option, quote, repliesOf, saveState, sleep, sshScript, threadSettle, threadShow, threadStart, treeFacts } from "./lib.ts";
+
+process.env.T3_RECORD = "0";
+const stage = process.argv[2] ?? "";
+const label = option("--label", "gate");
+const forkLabel = option("--fork", "idle-1");
+const idleMinutes = Number(option("--idle", "6"));
+const model = option("--model", "claude-sonnet-5-5");
+const state = loadState(label);
+const dir = evidenceDir(state);
+const factsFile = join(dir, "idle.json");
+const facts: Record<string, any> = existsSync(factsFile) ? JSON.parse(readFileSync(factsFile, "utf8")) : {};
+const checks: Array<{ name: string; result: "PASS" | "FAIL"; detail: string }> = [];
+const check = (name: string, ok: boolean, detail = ""): boolean => {
+  checks.push({ name, result: ok ? "PASS" : "FAIL", detail: detail.slice(0, 1600) });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ::  ${detail.replace(/\s+/g, " ").slice(0, 400)}`);
+  return ok;
+};
+const say = (text: string): void => console.log(`[${new Date().toISOString().slice(11, 19)}Z] ${text}`);
+const finish = (): never => {
+  facts[stage] = { ...(facts[stage] ?? {}), at: new Date().toISOString(), tree: treeFacts(), checks };
+  writeFileSync(factsFile, `${JSON.stringify(facts, null, 2)}\n`);
+  const failed = checks.filter(entry => entry.result === "FAIL").length;
+  console.log(`\n${failed ? "FAIL" : "PASS"}  idle ${stage}: ${checks.length - failed}/${checks.length}`);
+  process.exit(failed ? 1 : 0);
+};
+const words = (result: any): string => (result.content ?? []).map((part: any) => part.text).join("\n");
+await aimAtRaildev();
+const { liveSandboxes, listCaptures } = await import("../../src/raildev.ts");
+const listed = async (id: string): Promise<string> => ((await liveSandboxes(state.environmentId!)).find(sandbox => sandbox.id === id)?.status ?? "gone");
+const serverEnv = (cwd: string, trace: string): void => void Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: state.projectId, RLOCAL_RAILWAY_ENVIRONMENT: state.environmentId, RAILWAY_MCP_CWD: cwd, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: String(idleMinutes), RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RAILWAY_MCP_TRACE: trace });
+const alivePoll = `cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "/alive", {}, "idle-" + Date.now()); console.log("__alive " + JSON.stringify(a?.reply ?? null));' 2>&1 | tail -n 1`;
+
+if (stage === "fork") {
+  serverEnv(state.copy!.project, join(dir, "idle-fork.mcp-trace.jsonl"));
+  const server = await import("../../mcp/server.ts");
+  const began = Date.now();
+  const forked = words(await server.callTool("railway_fork", { label: forkLabel, count: 1, size: "small" }));
+  say(forked.split("\n")[0]!.slice(0, 300));
+  let ready = false;
+  let status = "";
+  for (let attempt = 0; attempt < 8 && !ready; attempt += 1) {
+    status = words(await server.callTool("railway_status", { fork: forkLabel }));
+    const record = recordOf(state.copy!.project);
+    for (const fork of record?.forks ?? []) if (!state.created.includes(fork.id)) state.created.push(fork.id);
+    saveState(state);
+    ready = /: READY/.test(status);
+  }
+  const fork = (recordOf(state.copy!.project)?.forks ?? []).find(entry => entry.label === forkLabel);
+  check(`a small fork with a ${idleMinutes}-minute idle timeout is READY`, ready && Boolean(fork?.id), `${fork?.id} ${status.split("\n").slice(0, 2).join(" | ").slice(0, 300)}`);
+  const seed = await execInSandbox(state, "cat /work/.rlocal/seed.json | head -c 600", 60_000, fork!.id);
+  const live = (await liveSandboxes(state.environmentId!)).find(sandbox => sandbox.id === fork!.id) as any;
+  check("the fork's own record of its idle timeout is the short one (what the daemon's linger is derived from)", new RegExp(`"idleTimeoutMinutes":\\s*${idleMinutes}\\b`).test(seed.output), seed.output.replace(/\s+/g, " ").slice(0, 300));
+  facts.fork = { id: fork!.id, name: live?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, idleMinutes, readySeconds: Math.round((Date.now() - began) / 1000) };
+  finish();
+}
+
+const fork = facts.fork as { id: string; name: string; label: string };
+if (!fork?.id) {
+  console.log("no fork on record: run the fork stage first");
+  process.exit(2);
+}
+
+if (stage === "think") {
+  const door = state.doors[fork.label];
+  check("the fork's door is open (railway_open, T3's server, the keeper)", Boolean(door) && alive(door!.pid), door ? `pid ${door.pid}` : "none");
+  const nonce = `think${Date.now().toString(36)}`;
+  const started = await threadStart(state, model, `Run "sleep 40" in your shell. When it has finished, create the file THINK.md at the top of the repository containing exactly the line: ${nonce}`, fork.id);
+  if (!check("a turn is started on the fork's own server", Boolean(started.threadId), started.raw.slice(0, 200))) finish();
+  facts.think = { threadId: started.threadId, nonce };
+  // Wait for the agent's sleep to be running, then stop the agent's process: from here it burns nothing.
+  let stopped = "";
+  for (let attempt = 0; attempt < 40 && !stopped; attempt += 1) {
+    await sleep(3000);
+    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -P $C -x sleep >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
+    stopped = /^__stopped (.*)$/m.exec(ran.stdout)?.[1] ?? "";
+  }
+  if (!check("mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see", /^\d+ T /.test(stopped), stopped || "the agent's sleep was never seen")) finish();
+  const stoppedAt = Date.now();
+  const doorPid = door!.pid;
+  killPid(doorPid, "SIGTERM");
+  await sleep(2000);
+  check("the laptop side is gone: the fork's door process has exited", !alive(doorPid), `pid ${doorPid}`);
+  // Three lingers and more than the whole idle timeout, with nothing asked of the sandbox: only the platform's list is read.
+  const waitMinutes = Number(option("--wait", String(Math.ceil(idleMinutes * 1.5))));
+  const seen: string[] = [];
+  for (let minute = 1; minute <= waitMinutes; minute += 1) {
+    await sleep(60_000);
+    const status = await listed(fork.id).catch(() => "list failed");
+    seen.push(`${minute}m ${status}`);
+    say(`untouched for ${minute} min: ${status}`);
+  }
+  const still = await listed(fork.id);
+  check(`after ${waitMinutes} minutes untouched (idle timeout ${idleMinutes} min, linger ${idleMinutes / 2} min), agent stopped mid-turn and no laptop: the sandbox is still there`, still === "RUNNING", seen.join(", "));
+  const after = await sshScript(state, `tail -n 4 /root/.t3/door-a/keeper.log; echo "__keep $(cat /work/${state.slug}/.railway/local/workspace/keep.json 2>/dev/null)"; ${alivePoll}; C=$(pgrep -f 'claude --output-format' | head -1); echo "__state $(awk '{print $3}' /proc/$C/stat)"; kill -CONT $C; echo "__continued $C"\n`, { sandboxId: fork.id, timeoutMs: 60_000 }).catch(error => ({ stdout: String(error) }));
+  check("what held it: the keeper inside, renewing an explicit hold because T3's own state had a run in flight", /holding: 1 run\(s\) in flight/.test(after.stdout) && /kept until/.test(after.stdout), after.stdout.replace(/\s+/g, " ").slice(0, 700));
+  const settled = await threadSettle(state, started.threadId, 6, fork.id);
+  const file = await execInSandbox(state, `cat /work/${state.slug}/THINK.md 2>&1 | head -2`, 60_000, fork.id);
+  check("continued, the turn completed and did its work", settled.settled && settled.shown?.thread?.status === "completed" && file.output.includes(nonce), `status ${settled.shown?.thread?.status}; THINK.md: ${file.output.trim().slice(0, 80)}`);
+  facts.think = { ...facts.think, stoppedSeconds: Math.round((Date.now() - stoppedAt) / 1000), seen, reply: (repliesOf(settled.shown).at(-1) ?? "").slice(0, 300), settledAt: new Date().toISOString() };
+  finish();
+}
+
+if (stage === "idleout") {
+  // Nothing is asked of the sandbox from here: only the platform's list is read.
+  const began = Date.parse(facts.think?.settledAt ?? new Date().toISOString());
+  const limit = Number(option("--limit", "25"));
+  let status = await listed(fork.id);
+  const seen: string[] = [];
+  while (status !== "gone" && Date.now() - began < limit * 60_000) {
+    await sleep(30_000);
+    status = await listed(fork.id).catch(() => "list failed");
+    if (seen.at(-1)?.split(" ")[1] !== status) seen.push(`${Math.round((Date.now() - began) / 1000)}s ${status}`);
+    if (status !== "RUNNING") say(`${Math.round((Date.now() - began) / 1000)} s after the turn: ${status}`);
+  }
+  check(`with the turn over and nothing asked of it, the sandbox idled out (idle timeout ${idleMinutes} min): the keeper's hold was let go`, status === "gone", `${seen.join(", ")}; ${Math.round((Date.now() - began) / 1000)} s after the turn settled (upper bound: polled every 30 s)`);
+  const captures = (await listCaptures(state.environmentId!)).filter((capture: any) => JSON.stringify(capture).includes(fork.id));
+  check("it left its teardown capture", captures.length > 0, JSON.stringify(captures).slice(0, 300));
+  facts.idleout = { goneSeconds: Math.round((Date.now() - began) / 1000), seen };
+  finish();
+}
+
+if (stage === "resume") {
+  const copy = facts.resume?.copy ?? prepareCopy(`door-a-${label}-resume`);
+  facts.resume = { copy };
+  writeFileSync(factsFile, `${JSON.stringify(facts, null, 2)}\n`);
+  serverEnv(copy.project, join(dir, "idle-resume.mcp-trace.jsonl"));
+  process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES = "60";
+  const server = await import("../../mcp/server.ts");
+  const began = Date.now();
+  const up = words(await server.callTool("railway_up", { target: "sandbox", resume: fork.name }));
+  say(up.split("\n")[0]!.slice(0, 400));
+  let status = "";
+  let ready = false;
+  for (let attempt = 0; attempt < 8 && !ready; attempt += 1) {
+    status = words(await server.callTool("railway_status", {}));
+    const record = recordOf(copy.project);
+    if (record?.id && !state.created.includes(record.id)) state.created.push(record.id);
+    saveState(state);
+    ready = /: READY/.test(status);
+  }
+  const record = recordOf(copy.project);
+  check(`railway_up resume="${fork.name}" from a fresh checkout brings a sandbox up`, ready && Boolean(record?.id), `${record?.id} (${record?.name}) in ${Math.round((Date.now() - began) / 1000)} s; ${status.split("\n").slice(0, 3).join(" | ").slice(0, 500)}`);
+  if (!record?.id) finish();
+  const said = status.split("\n").filter(line => /resum|capture|carr/i.test(line)).join(" | ");
+  console.log(`INFO  what the status says of the resume :: ${said.slice(0, 600)}`);
+  const disk = await execInSandbox(state, `echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"; echo "__runtime $(ls /root/.t3/runtime/versions 2>/dev/null | tr '\\n' ' ')"; echo "__think $(cat /work/${state.slug}/THINK.md 2>/dev/null)"; echo "__git $(cd /work/${state.slug} && git status --porcelain | tr '\\n' ' ')"; echo "__runs $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select thread_id,status from orchestration_v2_projection_runs").all()))}catch(e){console.log("unreadable: "+e.message)}' 2>&1 | tail -n 1)"; echo "__server $(ps -eo pid,args | grep '[t]3 serve --host' | awk '{print $1}' | tr '\\n' ' ')"; echo "__claude $(ls /root/.claude/projects 2>/dev/null | tr '\\n' ' ')"`, 90_000, record.id);
+  const read = (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(disk.output)?.[1]?.trim() ?? "";
+  check("the resumed disk has the workspace as the turn left it: the uncommitted file the stopped-then-continued turn wrote", read("think") === facts.think?.nonce, `THINK.md "${read("think")}"; git status: ${read("git")}`);
+  check("the resumed disk has T3's home: its installed server, its identity, and the threads with their runs", read("env") !== "" && read("runtime") !== "" && read("runs").includes(facts.think?.threadId ?? "\u0000"), `environment-id ${read("env")}; runtime ${read("runtime")}; runs ${read("runs").slice(0, 300)}; server running: "${read("server")}"`);
+  facts.resume = { copy, id: record.id, name: record.name, seconds: Math.round((Date.now() - began) / 1000), said, environmentId: read("env"), claudeProjects: read("claude"), status: status.slice(0, 1500) };
+  finish();
+}
+
+if (stage === "resumed-thread") {
+  // The resumed sandbox's door must be open (door.ts --sandbox <id> --name resumed): T3's server started on the resumed disk.
+  const id = facts.resume?.id as string;
+  const shown = await threadShow(state, facts.think.threadId, id);
+  const replies = repliesOf(shown);
+  check("T3's server on the resumed disk shows the thread from before the idle-out, with its reply", shown?.thread?.status === "completed" && replies.length > 0, `status ${shown?.thread?.status}; ${replies.length} assistant message(s); last: ${(replies.at(-1) ?? "").replace(/\s+/g, " ").slice(0, 160)}`);
+  const sent = await (await import("./lib.ts")).threadSend(state, facts.think.threadId, "In one sentence: what did you do in this thread before now, and is THINK.md still there?", id);
+  const settled = sent.ok ? await threadSettle(state, facts.think.threadId, 5, id) : undefined;
+  const reply = (repliesOf(settled?.shown).at(-1) ?? "").replace(/\s+/g, " ");
+  check("a new turn in that thread, after the resume, completes and the agent still has the thread's context", Boolean(settled?.settled) && settled?.shown?.thread?.status === "completed" && /THINK\.md/.test(reply), `${sent.raw.slice(0, 80)} => ${reply.slice(0, 300)}`);
+  finish();
+}
+
+console.log(`unknown stage "${stage}"`);
+process.exit(2);

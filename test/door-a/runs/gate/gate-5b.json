@@ -1,0 +1,113 @@
+{
+  "gate": "5b",
+  "at": "2026-12-06T02:25:14.485Z",
+  "durationMs": 145037,
+  "result": "PASS",
+  "passed": 3,
+  "total": 3,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "7c0d4d8",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M mcp/fanout.ts",
+        " M mcp/open.ts",
+        " M mcp/server.ts",
+        " M mcp/ship.ts",
+        " M mcp/workspace.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/gate.ts",
+        " M test/harness/workspace.ts",
+        " M test/mcp/inside-live.ts",
+        " M test/mcp/tools.test.ts",
+        " M test/probe/story.test.ts",
+        " M test/probe/story.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        " M test/workspace.test.ts",
+        "?? test/door-a/runs/",
+        "?? test/probe/s3.ts",
+        "?? test/probe/s5.ts",
+        "?? test/probe/s6.ts",
+        "?? test/probe/s9.ts",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {
+    "forkOpenMs": {
+      "total": 114260,
+      "stages": {
+        "prepared": 29410,
+        "attached": 334,
+        "agent settings": 2366,
+        "host": 52691,
+        "project": 12837,
+        "forward": 2550,
+        "pairing": 14069
+      },
+      "measured": "the fork's door process's own clock"
+    }
+  },
+  "checks": [
+    {
+      "name": "the door for the fork is up (railway_open on the fork, T3's server started there, a second forward)",
+      "result": "PASS",
+      "detail": "pid 70182, 127.0.0.1:50222"
+    },
+    {
+      "name": "the open on the fork is a warm one: T3's server was already on its disk",
+      "result": "PASS",
+      "detail": "warm"
+    },
+    {
+      "name": "a link handed to the RUNNING app (a second launch, as the OS does) is asked about the same way",
+      "result": "PASS",
+      "detail": "\"Add the backend at http://127.0.0.1:50222?\", 403 ms after the link was handed over"
+    }
+  ],
+  "notes": {
+    "the fork's server": {
+      "who": "root uid=0 home=/root",
+      "install": "warm",
+      "server": "started pid 37217 17412 ms",
+      "environmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba",
+      "memory": "2259 total 919 available cpus 1",
+      "registered": "{\"pid\":37217,\"providers\":[\"claude\",\"/t3 __process-launcher\",\"t3-resource-monitor\",\"/opt/rlocal/mcp/server.ts\",\"read -r _ <&4\"]}",
+      "keeper": "started pid 38153",
+      "loginGiven": true,
+      "sshRefusals": 0
+    },
+    "environments before the fork's link": "Add environment\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "environments after the fork's link was confirmed": "Add environment\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "the window after": "Code\nLD\nlaunchpad\nDone\nSettle\nWhat is running in this sandbox right now, on which branch and at which generat…\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nLD\nlaunchpad\n16m\nSettle\nMake the API's /health also report a field named door_a with the value \"dooramx…\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nSettled\n0\nLD\nlaunchpad\n/\nMake the API's /health also report a field named door_a with the value \"dooramx…\nAgent\nAgent\nMake the API's /health also report a field named door_a with the value \"dooramxb79jwi\". Check it and tell me the address where I can see it.\n\nMake the API's /health also report a field named door_a with the value \"dooramxb79jwi\". Check it and tell me the address where I can see it.\n\n6:06 PM\n\nWorked for 1m 15s\n6:06 PM\nT3 Code\n\n/health now returns door_a with the value \"dooramxb79jwi\".\n\nAddress: https://api-f0c6e075f0622c26.up.railway-develop.app/health\n\nChange: one line in health() in index.ts. It now returns { ok, ...checks, replica, door_a: \"dooramxb79jwi\" }. The change is uncommitted on branch launchpad-69e6.\n\nWhat I checked:\n\nWiring: the check passed 17 of 17 after the edit (generation 2).\nRoute: I requested /health four times from inside the api container. Each ",
+    "clients connected to the base's server": "[{\"label\":\"rlocal door: launchpad-69e6\",\"connected\":false},{\"label\":\"rlocal door: launchpad-69e6\",\"connected\":false}]",
+    "clients connected to the fork's server": "[{\"label\":\"rlocal door: launchpad-69e6\",\"connected\":false},{\"label\":\"rlocal door: launchpad-69e6\",\"connected\":false}]",
+    "sameEnvironmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba"
+  }
+}

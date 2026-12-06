@@ -1,0 +1,10 @@
+__who root uid=0 home=/root
+__install warm
+__server started pid 37217 17412 ms
+__registered {"pid":37217,"providers":["claude","/t3 __process-launcher","t3-resource-monitor","/opt/rlocal/mcp/server.ts","read -r _ <&4"]}
+__keeper started pid 38153
+__login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root
+__environment 0c499085-21f3-43f1-8e54-8195bf76b4ba
+__mem 2259 total 919 available cpus 1
+__host_done
+

@@ -188,6 +188,9 @@ if (gate === "2") {
   const health = curlHead(`${apiUrl}/health`);
   check("the public address serves it: /health from this machine has the field, answered by the new generation", health.status === 200 && health.body.includes(nonce) && Number(health.generation) >= after.generation, `HTTP ${health.status}, X-Rlocal-Generation ${health.generation}, body ${health.body.slice(0, 200).replace(/\s+/g, " ")}`);
   check("the agent's reply gives the address", /https:\/\/api-[0-9a-f]+\.up\.railway-develop\.app/.test(done.reply), (done.reply.match(/https:\/\/[^\s)`*]+/) ?? ["no address in the reply"])[0]!);
+  const applied = await execInSandbox(state, `stat -c %Y.%N /work/${state.slug}/.railway/local/workspace/applied.json | cut -c1-14`, 30_000);
+  const appliedAt = Number(applied.output.trim().split("\n").at(-1)) * 1000;
+  if (writes[0] && appliedAt) numbers.editToAppliedSeconds = { value: Math.round((appliedAt - writes[0].at) / 100) / 10, measured: "same clock (the sandbox's): from T3's timestamp of the agent's own Edit step to the modification time of the daemon's applied.json for the generation that edit made. No tool of ours is in the write path: the daemon saw the file change." };
   numbers.turnSeconds = { value: done.seconds, measured: "from sending the prompt (one exec of `t3 thread start` in the sandbox) to the thread reading settled, polled every 2.5 s plus one exec each; under load" };
   numbers.steps = sequence(done.steps);
   finish();
@@ -195,22 +198,27 @@ if (gate === "2") {
 
 // ---- 3. the MCP server in the image: the agent inside sees the railway tools and uses them ------------------------------------
 if (gate === "3") {
-  const liveBefore = new Set((saved?.forks ?? []).map(fork => fork.id));
+  const liveBefore = new Set(flag("--judge-again") ? [] : (saved?.forks ?? []).map(fork => fork.id));
   const prompt = "What is running in this sandbox right now, on which branch and at which generation? Then make one small fork of it called try-1, wait until it is ready, and tell me how to reach it.";
-  const done = await turn(prompt, 25);
+  // --judge-again: the turn already ran (its thread is on record); only the reading of it is repeated.
+  const ranThread = flag("--judge-again") ? readFileSync(join(dir, "gate-3.thread"), "utf8").trim() : "";
+  const again = ranThread ? await threadShow(state, ranThread) : undefined;
+  const earlier = ranThread && existsSync(join(dir, "gate-3.json")) ? JSON.parse(readFileSync(join(dir, "gate-3.json"), "utf8")) : undefined;
+  const done = ranThread ? { threadId: ranThread, ok: again?.thread?.status === "completed", seconds: Number(earlier?.numbers?.turnSeconds?.value ?? 0), reply: repliesOf(again).at(-1) ?? "", steps: await threadSteps(state, ranThread), shown: again } : await turn(prompt, 25);
+  if (ranThread) notes.judgedAgain = "the turn was not run again: the first reading failed one check because the harness expected the tool's text bare and T3 records it inside a JSON envelope";
   writeFileSync(join(dir, "gate-3.thread"), done.threadId);
   // Whatever the turn made is recorded for cleanup before anything is judged.
   const record = recordOf(state.copy!.project);
   for (const fork of record?.forks ?? []) if (!state.created.includes(fork.id)) state.created.push(fork.id);
   saveState(state);
   check("the turn completed", done.ok, `status ${done.shown?.thread?.status}, ${done.seconds}s; ${sequence(done.steps).slice(0, 900)}`);
-  note("reply", done.reply.slice(0, 1200));
+  note("reply", done.reply.slice(0, 4000));
   const railway = done.steps.filter(step => step.tool.startsWith("railway_"));
   check("the agent inside sees the railway tools: it called them, with no tool named in the prompt", railway.length > 0, railway.map(step => step.tool).join(", "));
   const skill = done.steps.find(step => /ReadMcpResource/.test(step.tool) && inputText(step).includes("skill://railway/SKILL.md"));
   check("the inside skill is served and the agent read it", Boolean(skill) && /inside the sandbox/i.test(skill!.output), skill ? skill.output.slice(0, 200) : "no read of skill://railway/SKILL.md in the thread");
   const status = railway.find(step => step.tool === "railway_status");
-  check("railway_status, from inside, begins with the home line: this sandbox, edited with the agent's own file tools", Boolean(status) && /^Your workspace is this sandbox[^\n]*own file tools/.test(status!.output), (status?.output ?? "no railway_status call").split("\n")[0]!.slice(0, 240));
+  check("railway_status, from inside, begins with the home line: this sandbox, edited with the agent's own file tools", Boolean(status) && /Your workspace is this sandbox[^\n"\\]*own file tools/.test(status!.output), (status?.output ?? "no railway_status call").split("\n")[0]!.slice(0, 240));
   const forked = railway.find(step => step.tool === "railway_fork");
   check("it made the fork with railway_fork, a call home cannot do natively: relayed to the attached client on this machine", Boolean(forked) && /Forking sandbox/.test(forked!.output), (forked?.output ?? "no railway_fork call").slice(0, 240));
   const { liveSandboxes } = await import("../../src/raildev.ts");
@@ -221,6 +229,11 @@ if (gate === "3") {
   check("the platform lists a new fork of this sandbox", forks.length === 1, forks.map(fork => `${fork.id} (${(fork as any).name ?? ""}, ${fork.status})`).join(", ") || "none");
   const doorLog = existsSync(door!.log) ? readFileSync(door!.log, "utf8") : "";
   note("the door process's own count of tool calls answered for the agent inside", doorLog.split("\n").filter(line => line.includes("holding:")).at(-1) ?? "");
+  const forkStatus = railway.find(step => step.tool === "railway_status" && /"fork"/.test(inputText(step)));
+  if (forked && forkStatus) numbers.forkReadySeconds = { value: Math.round((forkStatus.at - forked.at) / 1000), measured: "T3's own timestamps: from the railway_fork step to the railway_status(fork) step that answered READY (the status waits at its barrier)" };
+  note("what railway_status says of the fork, from inside (its first line)", (forkStatus?.output ?? "").replace(/^\{"content":"\{\\"summary\\":\\"/, "").split("\\n")[0]!.slice(0, 400));
+  const ownCurls = done.steps.filter(step => nativeKind(step) === "shell" && /curl/.test(inputText(step)));
+  note("the agent's own shell asking public addresses, from inside", ownCurls.map(step => `${inputText(step).replace(/\s+/g, " ").slice(0, 160)} => ${String(step.output).replace(/\s+/g, " ").slice(0, 200)}`));
   numbers.turnSeconds = { value: done.seconds, measured: "as gate 2; under load" };
   numbers.steps = sequence(done.steps);
   finish();
@@ -251,12 +264,12 @@ if (gate === "4") {
 if (gate === "5") {
   const fork = (recordOf(state.copy!.project)?.forks ?? []).at(-1);
   if (!check("a fork of the base exists (gate 3 made it)", Boolean(fork?.id), fork ? `${fork.label} ${fork.id}` : "no fork in the checkout's record")) finish();
-  const read = `echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"; echo "__server $(pgrep -f 'serve --host 127.0.0.1' | head -3 | tr '\\n' ' ')"; echo "__runtime $(ls /root/.t3/runtime/versions 2>/dev/null | tr '\\n' ' ')"; echo "__threads $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});const t=d.prepare("select name from sqlite_master where type=\\"table\\" and name like \\"%projection_thread%\\"").all().map(r=>r.name);const n=d.prepare("select count(distinct thread_id) c from orchestration_v2_projection_turn_items").get().c;console.log(n+" thread(s) with turn items")}catch(e){console.log("unreadable: "+e.message)}' 2>&1 | tail -n 1)"; echo "__guard $(head -n 1 /root/.profile)"; echo "__mcp $(grep -c railway-dev /root/.claude.json 2>/dev/null)"; echo "__inside $(node -e 'try{const c=JSON.parse(require("fs").readFileSync("/root/.claude.json","utf8")).mcpServers["railway-dev"];console.log(c.env.RAILWAY_MCP_INSIDE)}catch{console.log("")}')"`;
+  const read = `echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"; echo "__server $(ps -eo pid,etimes,args | grep '[t]3 serve --host' | awk '{print $1" (up "$2"s)"}' | tr '\\n' ' ')"; echo "__keeper $(ps -eo pid,args | grep '[k]eeper.mjs' | awk '{print $1}' | tr '\\n' ' ')"; echo "__up $(awk '{print int($1)}' /proc/uptime)s; claude: $(ps -eo args | grep -c '^[/a-z.]*claude ')"; echo "__runtime $(ls /root/.t3/runtime/versions 2>/dev/null | tr '\\n' ' ')"; echo "__threads $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});const n=d.prepare("select count(distinct thread_id) c from orchestration_v2_projection_turn_items").get().c;console.log(n+" thread(s) with turn items")}catch(e){console.log("unreadable: "+e.message)}' 2>&1 | tail -n 1)"; echo "__guard $(head -n 1 /root/.profile)"; echo "__mcp $(grep -c railway-dev /root/.claude.json 2>/dev/null)"; echo "__inside $(node -e 'try{const c=JSON.parse(require("fs").readFileSync("/root/.claude.json","utf8")).mcpServers["railway-dev"];console.log(c.env.RAILWAY_MCP_INSIDE)}catch{console.log("")}')"`;
   const parse = (text: string) => (step: string): string => new RegExp(`^__${step} ?(.*)$`, "m").exec(text)?.[1]?.trim() ?? "";
   const base = parse((await execInSandbox(state, read, 60_000)).output);
   const forkSaid = parse((await execInSandbox(state, read, 60_000, fork!.id)).output);
   note("base", { environmentId: base("env"), server: base("server"), threads: base("threads") });
-  note("fork, as forked", { environmentId: forkSaid("env"), server: forkSaid("server") || "none running", runtime: forkSaid("runtime"), threads: forkSaid("threads"), profileGuard: forkSaid("guard"), railwayDevRegisteredFor: forkSaid("inside") });
+  note("fork, as forked", { environmentId: forkSaid("env"), server: forkSaid("server") || "none running", keeper: forkSaid("keeper") || "none running", uptime: forkSaid("up"), baseUptime: base("up"), runtime: forkSaid("runtime"), threads: forkSaid("threads"), profileGuard: forkSaid("guard"), railwayDevRegisteredFor: forkSaid("inside") });
   check("the fork's disk carries the base's T3 state: the same environment-id, the server's files, the base's threads; no server is running in it", forkSaid("env") !== "" && forkSaid("env") === base("env") && forkSaid("server") === "" && forkSaid("runtime") !== "", `environment-id ${forkSaid("env")} (base ${base("env")}); server processes "${forkSaid("server")}"; ${forkSaid("threads")}`);
   check("the fork's copy of the agent's tool registration still names the BASE as its home (railway_open has not been run on the fork)", forkSaid("inside") === state.sandbox!.id, `RAILWAY_MCP_INSIDE=${forkSaid("inside")}; base ${state.sandbox!.id}; fork ${fork!.id}`);
   numbers.fork = { id: fork!.id, label: fork!.label };
@@ -292,6 +305,52 @@ if (gate === "5b") {
   note("clients connected to the base's server", await sessions(state.sandbox!.id));
   note("clients connected to the fork's server", await sessions(forkId));
   notes.sameEnvironmentId = forkFacts.host.environmentId;
+  const catalog = join(state.desktop!.home, ".t3", "userdata", "connection-catalog.json");
+  note("the app's saved-environments file after the fork's link was confirmed", existsSync(catalog) ? `${statSync(catalog).size} bytes, last changed ${new Date(statSync(catalog).mtimeMs).toISOString()} (the first pairing)` : "absent");
+  page.close();
+  finish();
+}
+
+// ---- 5c. the fork given an identity of its own: T3's server there stopped, its environment-id removed, started again -------
+if (gate === "5c") {
+  const [forkId = "", forkLabel = ""] = readFileSync(join(dir, "gate-5.fork"), "utf8").trim().split("\n");
+  const forkDoor = state.doors[forkLabel]!;
+  const catalog = join(state.desktop!.home, ".t3", "userdata", "connection-catalog.json");
+  const catalogFacts = (): string => (existsSync(catalog) ? `${statSync(catalog).size} bytes, changed ${new Date(statSync(catalog).mtimeMs).toISOString()}` : "absent");
+  const before5b = existsSync(join(dir, "gate-5b.json")) ? JSON.parse(readFileSync(join(dir, "gate-5b.json"), "utf8")) : undefined;
+  note("after 5b (same environment-id as the base): the app's saved environments file", catalogFacts());
+  const catalogBefore = catalogFacts();
+  const reset = await sshScript(state, `RPID=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); OLD=$(cat /root/.t3/userdata/environment-id); kill $RPID; for i in $(seq 1 40); do kill -0 $RPID 2>/dev/null || break; sleep 0.5; done; rm -f /root/.t3/userdata/environment-id; echo "__old $OLD"; echo "__stopped $(kill -0 $RPID 2>/dev/null && echo no || echo yes)"\n`, { sandboxId: forkId, timeoutMs: 90_000 });
+  note("reset on the fork", reset.stdout.trim());
+  const { startHost } = await import("./lib.ts");
+  const host = await startHost(state, { sandboxId: forkId });
+  const oldId = /^__old (.*)$/m.exec(reset.stdout)?.[1]?.trim() ?? "";
+  check("started again without its environment-id file, T3's server on the fork gives itself a new identity", host.ok && host.environmentId !== "" && host.environmentId !== oldId, `was ${oldId} (the base's), now ${host.environmentId}; server ${host.server}`);
+  await waitFor("the fork's forward to answer again", 60_000, async () => (await fetch(`http://127.0.0.1:${forkDoor.localPort}/`, { signal: AbortSignal.timeout(3000) }).then(r => r.status, () => 0)) === 200);
+  const pairing = await createPairing(state, `rlocal door: ${forkLabel}`, forkId);
+  const opened = await openDesktop(state);
+  const page = opened.page;
+  const shot = shotIn(page, "gate-5c");
+  deliverLink(state, appLink(pairUrl(forkDoor.localPort, pairing.credential)));
+  const asked = await confirmBackend(page, `http://127.0.0.1:${forkDoor.localPort}`, state.slug!, shot).catch(error => ({ question: String(error), buttons: [], askedMs: -1, connectedMs: -1, connected: false, welcomed: false }));
+  check("the app asks about the fork's server", /Add the backend at/.test(asked.question), asked.question);
+  await sleep(8000);
+  const hostnames = [(await execInSandbox(state, "hostname", 30_000)).output.trim().split("\n").at(-1)!, (await execInSandbox(state, "hostname", 30_000, forkId)).output.trim().split("\n").at(-1)!];
+  const environments = await environmentsText(page).catch(error => String(error));
+  await page.evaluate(`location.hash = '#/settings/connections'`);
+  await sleep(2500);
+  await shot("environments");
+  const whole = await page.text();
+  await page.evaluate("history.back()");
+  note("hostnames (base, fork)", hostnames);
+  note("Settings > Connections after", environments.slice(0, 900));
+  check("after one click the app has saved a SECOND environment: its saved-environments file changed and it lists both sandboxes' hostnames", catalogFacts() !== catalogBefore && hostnames.every(name => whole.includes(name)) && hostnames[0] !== hostnames[1], `file: ${catalogBefore} -> ${catalogFacts()}; base ${hostnames[0]} listed ${whole.includes(hostnames[0]!)}; fork ${hostnames[1]} listed ${whole.includes(hostnames[1]!)}`);
+  const sessions = await sshScript(state, `"${hostBin(state.host!.version)}" auth session list --base-dir /root/.t3 --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify(j.map(x=>({label:x.client?.label,lastConnectedAt:x.lastConnectedAt}))))})'\n`, { sandboxId: forkId, timeoutMs: 60_000 });
+  check("the fork's server has a client paired through the fork's own door", sessions.stdout.includes(`rlocal door: ${forkLabel}`), sessions.stdout.trim().slice(0, 400));
+  const sidebar = (await page.text()).split("Settled")[0]!.replace(/\n+/g, " | ");
+  await shot("sidebar");
+  note("the sidebar with both", sidebar.slice(0, 900));
+  notes.with5b = before5b ? "5b: the same link flow with the fork still carrying the base's environment-id was asked and confirmed, and the app saved nothing new (file unchanged) and no client paired on the fork" : "";
   page.close();
   finish();
 }

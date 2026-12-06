@@ -1,0 +1,95 @@
+{
+  "gate": "5",
+  "at": "2026-12-06T02:20:42.942Z",
+  "durationMs": 18748,
+  "result": "PASS",
+  "passed": 3,
+  "total": 3,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "26f5844",
+    "gitStatusAtUp": [
+      "M docs/ARCHITECTURE.md",
+      " M docs/speed/loop.md",
+      " M docs/speed/mcp.md",
+      " M src/workspace.ts",
+      " M test/harness/workspace.ts",
+      " M test/reports/isolation.json",
+      " M test/reports/no-iac.json",
+      " M test/reports/strays.json",
+      " M test/workspace.test.ts",
+      "?? test/door-a/",
+      "?? test/reports/loop-local.json",
+      "?? test/reports/loop-local2.json"
+    ],
+    "now": {
+      "commit": "7c0d4d8",
+      "gitStatus": [
+        "M docs/ARCHITECTURE.md",
+        " M mcp/fanout.ts",
+        " M mcp/server.ts",
+        " M mcp/workspace.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/gate.ts",
+        " M test/harness/workspace.ts",
+        " M test/probe/story.test.ts",
+        " M test/probe/story.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/runs/",
+        "?? test/probe/s9.ts",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json"
+      ]
+    }
+  },
+  "numbers": {
+    "fork": {
+      "id": "c283df73-23de-401a-8bf2-239a4e029ce0",
+      "label": "try-1"
+    }
+  },
+  "checks": [
+    {
+      "name": "a fork of the base exists (gate 3 made it)",
+      "result": "PASS",
+      "detail": "try-1 c283df73-23de-401a-8bf2-239a4e029ce0"
+    },
+    {
+      "name": "the fork's disk carries the base's T3 state: the same environment-id, the server's files, the base's threads; no server is running in it",
+      "result": "PASS",
+      "detail": "environment-id 0c499085-21f3-43f1-8e54-8195bf76b4ba (base 0c499085-21f3-43f1-8e54-8195bf76b4ba); server processes \"\"; 2 thread(s) with turn items"
+    },
+    {
+      "name": "the fork's copy of the agent's tool registration still names the BASE as its home (railway_open has not been run on the fork)",
+      "result": "PASS",
+      "detail": "RAILWAY_MCP_INSIDE=73bf59b1-7dd8-4e5d-a5df-e44a3540390a; base 73bf59b1-7dd8-4e5d-a5df-e44a3540390a; fork c283df73-23de-401a-8bf2-239a4e029ce0"
+    }
+  ],
+  "notes": {
+    "base": {
+      "environmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba",
+      "server": "10592 (up 1686s)",
+      "threads": "2 thread(s) with turn items"
+    },
+    "fork, as forked": {
+      "environmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba",
+      "server": "none running",
+      "keeper": "none running",
+      "uptime": "189999s; claude: 0",
+      "baseUptime": "189996s; claude: 0",
+      "runtime": "0.1.13",
+      "threads": "2 thread(s) with turn items",
+      "profileGuard": "[ -n \"${BASH_VERSION:-}\" ] || return 0",
+      "railwayDevRegisteredFor": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a"
+    }
+  }
+}
