@@ -122,12 +122,12 @@
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  994
+  1003
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1580
+  1601
  ],
  [
   "mcp/server.ts",
@@ -152,17 +152,17 @@
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1005
+  1014
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  2312
+  2335
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2330
+  2353
  ],
  [
   "mcp/server.ts",
@@ -172,7 +172,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2190
+  2213
  ],
  [
   "mcp/server.ts",
@@ -182,7 +182,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1476
+  1493
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -232,12 +232,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1279
+  1283
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1145
+  1149
  ],
  [
   "src/cli.ts",
@@ -252,7 +252,7 @@
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1181
+  1185
  ],
  [
   "src/cli.ts",
