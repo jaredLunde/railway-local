@@ -187,12 +187,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  2573
+  2575
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2591
+  2593
  ],
  [
   "mcp/server.ts",
@@ -202,7 +202,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2447
+  2449
  ],
  [
   "mcp/server.ts",
@@ -327,7 +327,7 @@
  [
   "src/isolation.ts",
   "RLOCAL_NETWORK_GUARD?.trim()",
-  239
+  237
  ],
  [
   "src/isolation.ts",
@@ -427,7 +427,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  1984
+  1985
  ],
  [
   "src/sandbox.ts",
@@ -467,7 +467,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2589
+  2590
  ],
  [
   "src/sandbox.ts",
@@ -487,7 +487,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  3064
+  3099
  ],
  [
   "src/sandbox.ts",
@@ -507,12 +507,12 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2467
+  2468
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2548
+  2549
  ],
  [
   "src/sandbox.ts",
@@ -542,7 +542,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  2054
+  2055
  ],
  [
   "src/sandbox.ts",
@@ -582,7 +582,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  3020
+  3055
  ],
  [
   "src/sandbox.ts",
@@ -592,7 +592,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2487
+  2488
  ],
  [
   "src/sandbox.ts",
@@ -607,12 +607,12 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  3052
+  3087
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  2339
+  2340
  ],
  [
   "src/sandbox.ts",

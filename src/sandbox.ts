@@ -1769,7 +1769,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     const exported = gitIn(cwd, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/", "refs/rlocal/"], { allowFailure: true }).out.split("\n").filter(Boolean).map(line => ({ commit: line.slice(0, line.indexOf(" ")), ref: line.slice(line.indexOf(" ") + 1) }));
     resumed = chooseResume(resumeName, live, withSources(captures, readTemplates(loaded)), exported);
     mark("resume:chosen", { how: resumed.how });
-    if (resumed.how === "nothing") throw new Error(`Nothing named ${resumeName} can be resumed: no sandbox of that name is running in this environment, the platform holds no capture or save of one, and this repository holds no branch it exported.`);
+    if (resumed.how === "nothing") throw new Error(`Nothing named ${resumeName} can be resumed: no sandbox of that name is running in this environment, the platform holds no capture or save of one (a destroy whose work was verified as exported keeps none), and this repository holds no branch a sandbox of that name exported.${exportedNames(exported).length ? ` Exported here: ${exportedNames(exported).join(", ")}.` : " No sandbox has exported anything here."}`);
+    if (resumed.how === "several") throw new Error(severalSaid(resumeName, resumed));
     if (resumed.how === "ambiguous") throw new Error(`More than one sandbox was named ${resumeName}. Say which by its id:\n${resumed.candidates.map(each => `  ${each.from}  captured ${each.capturedAt}  (${each.key})`).join("\n")}`);
     if (resumed.how === "running") {
       // Case 1: still running. This checkout's record becomes a pointer to it; everything else is the platform's and the sandbox's own.
@@ -2734,6 +2735,7 @@ export type Resume =
   | { how: "capture"; key: string; from: string; name: string; capturedAt: string; kind: "teardown" | "save"; prepare?: string; withData: boolean }
   | { how: "refs"; id8: string; branch: string; commit: string; wip?: string }
   | { how: "ambiguous"; candidates: Array<{ key: string; from: string; capturedAt: string }> }
+  | { how: "several"; exports: Array<{ id8: string; branch: string; commit: string; seeded: boolean; wip: boolean; others: string[] }> }
   | { how: "nothing" };
 
 /**
@@ -2763,15 +2765,48 @@ export function chooseResume(wanted: string, live: Array<{ id: string; name?: st
   if (sources.size > 1) return { how: "ambiguous", candidates: fits.map(row => ({ key: row.key, from: row.sourceSandboxId ?? "", capturedAt: row.createdAt })) };
   const capture = fits[0];
   if (capture) return { how: "capture", key: capture.key, from: capture.sourceSandboxId ?? "", name: capture.sourceSandboxName ?? wanted, capturedAt: capture.createdAt, kind: capture.key.startsWith("teardown.") ? "teardown" : "save", ...(capture.teardownPrepare ? { prepare: capture.teardownPrepare } : {}), withData: capture.volumeMountPaths.length > 0 };
-  // Only what was exported: refs/remotes/rlocal-<id8>/<branch>, with its snapshot if one was in progress.
-  const branches = refs.filter(entry => /^refs\/remotes\/rlocal-[0-9a-f]{8}\//.test(entry.ref) && (entry.ref.endsWith(`/${wanted}`) || entry.ref.startsWith(`refs/remotes/rlocal-${wanted.replace(/-/g, "").slice(0, 8)}/`)));
-  const branch = branches[0];
-  if (branch && branches.length === 1) {
-    const [, id, name] = /^refs\/remotes\/rlocal-([0-9a-f]{8})\/(.+)$/.exec(branch.ref)!;
-    const wip = refs.find(entry => entry.ref === `refs/rlocal/${id}/wip/${name}`)?.commit;
-    return { how: "refs", id8: id!, branch: name!, commit: branch.commit, ...(wip ? { wip } : {}) };
+  // Only what was exported: refs/remotes/rlocal-<id8>/<branch>, with its snapshot if one was in progress. A fork is a
+  // copy of its base's disk, so it exports its own copy of the base's branch beside its own: several sandboxes hold a
+  // ref that ends in the name. The name is the sandbox's that OWNED it: the one this repository seeded
+  // (refs/rlocal/<id8>/seed; a fork is never seeded), else the only one that holds no other branch. Never a guess:
+  // when neither says, the candidates are listed with what each is.
+  const byId = wanted.replace(/-/g, "").slice(0, 8);
+  const exported = refs.flatMap(entry => {
+    const found = /^refs\/remotes\/rlocal-([0-9a-f]{8})\/(.+)$/.exec(entry.ref);
+    return found ? [{ id8: found[1]!, branch: found[2]!, commit: entry.commit }] : [];
+  });
+  const seeded = (id: string) => refs.some(entry => entry.ref === `refs/rlocal/${id}/seed`);
+  const others = (id: string, branch: string) => exported.filter(entry => entry.id8 === id && entry.branch !== branch).map(entry => entry.branch);
+  const refsOf = (entry: { id8: string; branch: string; commit: string }): Resume => {
+    const wip = refs.find(each => each.ref === `refs/rlocal/${entry.id8}/wip/${entry.branch}`)?.commit;
+    return { how: "refs", id8: entry.id8, branch: entry.branch, commit: entry.commit, ...(wip ? { wip } : {}) };
+  };
+  const described = (list: typeof exported) => ({ how: "several" as const, exports: list.map(entry => ({ id8: entry.id8, branch: entry.branch, commit: entry.commit, seeded: seeded(entry.id8), wip: refs.some(each => each.ref === `refs/rlocal/${entry.id8}/wip/${entry.branch}`), others: others(entry.id8, entry.branch) })) });
+  const named = exported.filter(entry => entry.branch === wanted);
+  if (named.length === 1) return refsOf(named[0]!);
+  if (named.length > 1) {
+    const owners = named.filter(entry => seeded(entry.id8));
+    if (owners.length === 1) return refsOf(owners[0]!);
+    const alone = (owners.length ? owners : named).filter(entry => others(entry.id8, entry.branch).length === 0);
+    if (alone.length === 1) return refsOf(alone[0]!);
+    return described(named);
   }
+  // By id: that sandbox's branches. One: it. Several (a fork holds its base's too): they are listed.
+  const ofId = /^[0-9a-f]{8}$/.test(byId) ? exported.filter(entry => entry.id8 === byId) : [];
+  if (ofId.length === 1) return refsOf(ofId[0]!);
+  if (ofId.length > 1) return described(ofId);
   return { how: "nothing" };
+}
+
+/** The branches sandboxes exported into this repository, each once: what a refusal offers instead. */
+export const exportedNames = (refs: Array<{ ref: string }>): string[] => [...new Set(refs.flatMap(entry => /^refs\/remotes\/rlocal-[0-9a-f]{8}\/(.+)$/.exec(entry.ref)?.[1] ?? []))].sort();
+
+/** The refusal of a resume whose name several exported sandboxes hold: each candidate, and what it is. */
+export function severalSaid(wanted: string, found: Extract<Resume, { how: "several" }>): string {
+  return [
+    `${wanted} cannot be resumed from this repository without saying which sandbox: ${found.exports.length} sandboxes exported a branch that fits, and none of them can be told to be the one that owned the name. Resume by the sandbox's id (its first eight characters are enough):`,
+    ...found.exports.map(each => `  ${each.id8}  ${each.branch} at ${each.commit.slice(0, 8)}${each.wip ? ", with uncommitted work saved beside it" : ""}; ${each.seeded ? "started from this repository" : "a copy of another sandbox's disk (a fork, or a start from a save)"}${each.others.length ? `; also holds ${each.others.join(", ")}` : ""}`),
+  ].join("\n");
 }
 
 // ---- work out: the sandbox's work, in the user's repository (src/export.ts) --------------------------------------

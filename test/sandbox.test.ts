@@ -816,3 +816,38 @@ test("a sandbox brought up again whose workspace was left sealed is unsealed, no
   assert.equal(sealLeft("sealing", []), "busy", "a seal still being taken is somebody's, now");
   assert.equal(sealLeft("preparing", []), "open");
 });
+
+test("resume from the repository: a name is the sandbox's that owned it, not a fork's copy of its branch; candidates that cannot be told apart are listed, never 'nothing'", async () => {
+  const { chooseResume, severalSaid, exportedNames } = await import("../src/sandbox.ts");
+  const sha = (n: number) => String(n).repeat(40);
+  // Found live: the base and its two forks each exported the base's branch.
+  const refs = [
+    { ref: "refs/remotes/origin/main", commit: sha(9) },
+    { ref: "refs/remotes/rlocal-6ab1a391/launchpad-2c94", commit: sha(1) },
+    { ref: "refs/rlocal/6ab1a391/seed", commit: sha(0) },
+    { ref: "refs/rlocal/6ab1a391/wip/launchpad-2c94", commit: sha(2) },
+    { ref: "refs/remotes/rlocal-d9176977/launchpad-2c94", commit: sha(1) },
+    { ref: "refs/remotes/rlocal-d9176977/launchpad-2c94-sweep-1", commit: sha(3) },
+    { ref: "refs/rlocal/d9176977/wip/launchpad-2c94-sweep-1", commit: sha(4) },
+    { ref: "refs/remotes/rlocal-aaaa1111/launchpad-2c94", commit: sha(1) },
+    { ref: "refs/remotes/rlocal-aaaa1111/launchpad-2c94-sweep-2", commit: sha(5) },
+  ];
+  assert.deepEqual(chooseResume("launchpad-2c94", [], [], refs), { how: "refs", id8: "6ab1a391", branch: "launchpad-2c94", commit: sha(1), wip: sha(2) }, "the seeded sandbox owns the name; its uncommitted work comes with it");
+  assert.deepEqual(chooseResume("launchpad-2c94-sweep-1", [], [], refs), { how: "refs", id8: "d9176977", branch: "launchpad-2c94-sweep-1", commit: sha(3), wip: sha(4) }, "a fork by its own name");
+  // No seed ref (a base started from a save): the only one that holds no other branch.
+  const unseeded = refs.filter(entry => !entry.ref.endsWith("/seed"));
+  assert.equal((chooseResume("launchpad-2c94", [], [], unseeded) as { id8: string }).id8, "6ab1a391");
+  // Nothing tells them apart: listed, with what each is.
+  const two = unseeded.filter(entry => !entry.ref.includes("6ab1a391"));
+  const several = chooseResume("launchpad-2c94", [], [], two);
+  assert.equal(several.how, "several");
+  const said = severalSaid("launchpad-2c94", several as never);
+  assert.match(said, /d9176977 {2}launchpad-2c94 at 11111111.*also holds launchpad-2c94-sweep-1/);
+  assert.match(said, /aaaa1111/);
+  assert.doesNotMatch(said, /no branch/);
+  // By id: a fork holds two branches; they are listed. A base holds one.
+  assert.equal(chooseResume("d9176977-0000-0000-0000-000000000000", [], [], refs).how, "several");
+  assert.equal((chooseResume("6ab1a391", [], [], refs) as { branch: string }).branch, "launchpad-2c94");
+  assert.equal(chooseResume("never-was", [], [], refs).how, "nothing");
+  assert.deepEqual(exportedNames(refs), ["launchpad-2c94", "launchpad-2c94-sweep-1", "launchpad-2c94-sweep-2"]);
+});

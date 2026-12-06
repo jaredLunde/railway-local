@@ -902,7 +902,7 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   run.note("named: the saved sandbox destroyed", `exit ${gone.status} in ${gone.seconds} s; ${status}`);
   const timing = join(LOGS, "named-timing.jsonl");
   rmSync(timing, { force: true });
-  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", "--from-template", saveName, ...upArgs], "10-named-up", 20 * 60_000, { RLOCAL_TIMING_FILE: timing });
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", "--from-template", saveName, ...upArgs.filter(arg => arg !== "--volume" && arg !== "db=fork")], "10-named-up", 20 * 60_000, { RLOCAL_TIMING_FILE: timing });
   run.timings.namedUpS = up.seconds;
   const saved = recordOf(project);
   if (saved?.id && saved.id !== target.sandboxId) extraSandboxes.push(saved.id);
