@@ -483,7 +483,7 @@ write after the final snapshot, an unreachable sandbox and a failed export are a
   there; the idle timeout is in `seed.json` for it. The client's own heartbeat for "a request sent that has not
   arrived" is not built.
 
-### Forks and keep-one (design 5.1, 5.2, 6.6): built; blocked live at the daemon's seal
+### Forks and keep-one (design 5.1, 5.2, 6.6): live in run 7
 
 `sandboxFork` on this path: `/seal` on the base (in place of the old hold), ONE fork of the base, `/unseal` as soon
 as that create is answered, the other forks asked for together from the first fork once it is RUNNING and before
@@ -493,12 +493,37 @@ handed again), the daemon started as a durable session, `/ready { kind: "fork", 
 name. `sandbox destroy --keep <fork>` destroys the others through `destroyBox` (export verified, then `discard`)
 and records the kept fork as home.
 
-Measured (runs 3 and 4, sandboxes 594e74fa and ed47572c): `sandbox fork --labels one,two` sent `/seal`; the daemon
-answered after 44.4 s and 54.0 s (it waits for a build in hand) with `ok: false`, "launchpad-api-2 would not stop",
-both times. The api runs two replicas in this slice. No fork was asked for and the base stayed open, which is what
-this side is meant to do on a refused seal; so nothing after the seal (one copy of the base, the second fork from
-the first, `/ready`, the fork's branch, keep-one with `discard`, home) has run on raildev. W7 is not run. The
-harness's fork leg (`forks` in `test/harness/workspace.ts`) is written and waits for a seal that succeeds.
+Measured (run 7, base 7c31df71 `launchpad-ec9a`, forks 953bb03c and b20868b6, small, 29 of 30 checks, two other
+agents' runs on raildev beside it; tree: HEAD eb8262c with the daemon's 33f297b and the daemon owner's uncommitted
+`src/cli.ts`, `compose.ts`, `docker.ts`, `workspace-server.ts`). `sandbox fork --labels one,two`, seconds from the
+command's start, read from its timing marks:
+
+| step | at |
+|---|---|
+| `/seal` answered (ok) | 79.4 |
+| fork one asked of the base / answered / RUNNING | 79.6 / 87.4 / 91.6 |
+| fork two asked of fork one / answered / RUNNING | 91.6 / 96.5 / 100.9 |
+| daemons started as durable sessions (one, two) | 111.0, 114.7 |
+| `/unseal` answered (the request took 50.3 s; the base was sealed 137.5 s in all) | 137.7 |
+| `/ready` answered (one 129.8 s, two 148.0 s after it was asked) | 240.7, 262.7 |
+| each fork's `rlocal up` ended | 280.6, 290.5 |
+| the command exited by itself | 291.2 |
+
+Read back from the platform and the forks: lineage one <- base, two <- one; the base open again; each fork on
+branch `launchpad-ec9a-one` / `-two` (its sandbox name) at the base's commit 0eb4c42b, holding the file written
+before the seal, lock open, the guard table present, 6 containers running; an edit made in one fork is in neither
+the base nor the other fork; each fork's export complete, on its own branch's refs. Keep-one
+(`sandbox destroy --keep one`): 8.8 s; fork two destroyed with `discard` after its export was verified, no
+`teardown.<id>` capture taken, its branch still in the checkout, the record's home the kept fork. The three
+largest shares are the daemon's: `/seal` 79 s, `/unseal` 50 s, `/ready` 130 to 148 s per fork; not traced here.
+
+The one failed check was this side's: the first exec in each fork saw `guard=off running=1` and stopped that
+container. The seal stops every container but rlocal's own router (`src/cli.ts`, `stopServices`), so a copy taken
+under a seal boots with the router; the count did not say which container it was. Since f299fc6 the copy's first
+exec counts workload apart from the router and leaves the router running (unit tested); not yet seen live.
+
+Before the daemon's fix (runs 3 and 4): `/seal` answered `ok: false`, "launchpad-api-2 would not stop", after 44.4 s
+and 54.0 s; no fork was asked for and the base stayed open, which is what this side does on a refused seal.
 
 Measured in run 3 (the leg before it): attach by name from an empty bare repository: the platform query, the
 sandbox's own `seed.json`, an `/edit`, and an export of 73,924 bytes (a whole bundle) in 4618 ms; that repository's
@@ -506,9 +531,10 @@ configuration byte-identical.
 
 Found by run 4, in the daemon's uncommitted snapshot change, not in this area: with `.railway/local` ignored, the
 added pathspec `:(exclude,literal).railway/local` makes `git add` exit 1 and no snapshot ref is written, so an
-export is "complete" without the work in progress. Reported to the coordinator with a three-line reproduction.
+export is "complete" without the work in progress. Reported to the coordinator with a three-line reproduction. Fixed by the
+daemon owner in 33f297b; run 7's exports held the work in progress.
 
-### Resume by name (design 5.3): built, not run live
+### Resume by name (design 5.3): from a capture, live in run 8
 
 `sandbox up` with no sandbox recorded and a name to resume (`SandboxFlags.resume`; until `src/cli.ts` passes a flag,
 `RLOCAL_RESUME=<name or id>`): `chooseResume` (unit tested) picks, in order: (1) a live sandbox of that name: this
@@ -519,7 +545,17 @@ data, brought up as a copy with `/ready { kind: "restore", freshData }`; two des
 name are listed with their ids and nothing is guessed; (3) only refs in this repository: a new sandbox seeded from
 the exported branch's commit, the snapshot put back as uncommitted changes with
 `git restore --source=<wip> --worktree -- .` (unit tested: modified, deleted and new files). The output says which
-case applied and, in cases 2 and 3, that the data is a fresh fork. None of the three has been run on raildev.
+case applied and, in cases 2 and 3, that the data is a fresh fork.
+
+Measured (run 8, small, 29 of 29 checks, `test/reports/workspace-resume.json`; tree: HEAD f299fc6 with the daemon
+owner's uncommitted `src/` files), case 2. The sandbox `launchpad-c1b0` (3f54f495) held a commit made in it and a
+file written after its last export; its daemon left, the platform's idle timer destroyed it 116 s later and took
+`teardown.3f54f495`. `sandbox up` with `RLOCAL_RESUME=launchpad-c1b0` from the same checkout: exit 0 in 245.5 s; a
+new sandbox (ede8b98d) of the same name RUNNING 12.6 s after the request, on a fresh fork of the environment's
+volume; the output names the capture, its time, and that the data is a fresh fork. Read in the new sandbox: the
+same branch, the sandbox's own commit, the never-exported file with its content, 2 uncommitted paths, lock open,
+the manifest under the new sandbox's id. Case 1 (still running) and case 3 (only exported refs) have not been run
+on raildev; case 3's restore of the snapshot is unit tested.
 
 ### Not built, or not as the design has it (this area)
 
@@ -529,7 +565,8 @@ case applied and, in cases 2 and 3, that the data is a fresh fork. None of the t
   home is not built, nor a second machine's own export target.
 - Import after create (a thin bundle into `refs/remotes/host/*`) is not built.
 - The attached client's loop is not started by anything; `rlocal forget` does not exist (`forgetRefs` does).
-- The teardown prepare file (`/etc/sandbox/pre-teardown`) and the `/root/.profile` guard are not installed at create.
+- The `/root/.profile` guard is not installed at create (the teardown prepare file is installed by the daemon
+  since 33f297b; not checked by this area).
 - The checkout's sync and handed-snapshot records are still written (rlocal's own tree is still synced by them).
 - A raildev project rlocal created itself is not deleted while a running sandbox's work could not be exported;
   there is no flag yet to say "delete it anyway".
@@ -547,7 +584,7 @@ case applied and, in cases 2 and 3, that the data is a fresh fork. None of the t
   (5) `seed.json` (`/work/.rlocal/seed.json`) holds the export target, the seeded commits and the idle timeout, for
   the manifest and the linger.
 - **CLI (`src/cli.ts`):** `sandbox up --resume <name>` -> `SandboxFlags.resume`; `sandbox export [--fork x]` ->
-  `sandboxExport`; `forget <sandbox>` -> `forgetRefs`.
+  `sandboxExportCommand` (closes the held connections; `sandboxExport` itself is the library call and does not); `forget <sandbox>` -> `forgetRefs`.
 - **MCP:** `channelTo(targetOf(box, slug))`; `attachExporter(farOf(box, slug), repo, waitForNext)` is the loop the
   server should hold per sandbox (for `waitForNext`, `/wait { needs: generation + 1, timeoutSec: 25 }` on the
   channel is the long poll that exists today); `pickBox(saved)` with no name now returns the kept fork after

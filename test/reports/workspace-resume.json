@@ -1,0 +1,180 @@
+{
+  "suite": "workspace-resume",
+  "startedAt": "2026-12-06T01:06:48.845Z",
+  "durationMs": 1125121,
+  "result": "PASS",
+  "passed": 29,
+  "total": 29,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "workspace": "sandbox",
+  "size": "small",
+  "idleTimeoutMinutes": 1,
+  "timings": {
+    "upS": 402.8,
+    "streamOpenToFirstReplyMs": 3143,
+    "roundTripMedianMs": 418,
+    "roundTripP90Ms": 621,
+    "pipelinedPerRequestMs": 26.9,
+    "reconnectToReplyMs": 4942,
+    "exportFirstMs": 4795,
+    "exportSecondMs": 3768,
+    "exportNothingNewMs": 1822,
+    "heldWithoutClientS": 201,
+    "reapedAfterDaemonLeftS": 116,
+    "resumeS": 245.5
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 12.8s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started",
+      "result": "PASS",
+      "detail": "exit 0 in 402.8 s; Ready in 6m15s | The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."
+    },
+    {
+      "name": "seed: the repository is cloned into the sandbox at a known commit: the checkout's HEAD with its history, on a branch named for the sandbox, with no remote",
+      "result": "PASS",
+      "detail": "checkout HEAD bd09c604; in the sandbox: host/main bd09c604, HEAD^ bd09c604, 2 commits, branch launchpad-c1b0 (sandbox name launchpad-c1b0), 0 remotes"
+    },
+    {
+      "name": "seed: the uncommitted work of a dirty tree is carried in once, as one labelled commit on top; an untracked secret-named file is not sent and is named",
+      "result": "PASS",
+      "detail": "HEAD is \"rlocal: uncommitted at seed\"; the untracked file arrived: true; apps/api/.env.harness in the sandbox: absent; named in the output: true; tree clean there: true; rlocal's own .railway/local.env handed over: present"
+    },
+    {
+      "name": "seed: the checkout keeps what the sandbox started from as a ref of its own, and nothing else changed in it",
+      "result": "PASS",
+      "detail": "refs/rlocal/3f54f495/seed = d8beb80e (the sandbox's HEAD); checkout HEAD still bd09c604"
+    },
+    {
+      "name": "connection: the daemon is the command of a durable session of the sandbox, running after the bring-up's own exec has ended",
+      "result": "PASS",
+      "detail": "sessions listed by the platform: warm-charlie… exited 0, sdk-96c13dd0… running, lively-tende… exited 0"
+    },
+    {
+      "name": "connection: a /read goes from this machine to the daemon in the sandbox over the held stream, through the relay",
+      "result": "PASS",
+      "detail": "status 200 in 3143 ms (includes opening the stream); where: sandbox 3f54f495, branch launchpad-c1b0, generation 1; 2807 bytes of .railway/railway.ts, hash cc23cd59f14f6c4a"
+    },
+    {
+      "name": "connection: an /edit goes over the same stream and the daemon answers with the generation it made",
+      "result": "PASS",
+      "detail": "status 200 in 3060 ms; ok true, generation 2, rebuilds [api]; streams opened so far: 1"
+    },
+    {
+      "name": "connection: the next /read on the stream returns what the /edit wrote, at the edit's generation or later",
+      "result": "PASS",
+      "detail": "content \"written over the held stream\\n\", generation 2, in 1665 ms"
+    },
+    {
+      "name": "connection: one request on the held stream costs one round trip, and requests in flight together are pipelined",
+      "result": "PASS",
+      "detail": "30 /read one at a time: median 418 ms, p90 621 ms, min 325 ms; 50 sent together: 1346 ms in all, 26.9 ms each; still 1 stream"
+    },
+    {
+      "name": "connection: after the socket is cut, a new stream reaches the same daemon and a resent request id gets the kept reply, not a second run",
+      "result": "PASS",
+      "detail": "1 socket(s) to the gateway destroyed; streams 1 -> 2; id harness-mxb5f4ih: first answer generation 3, resent after the drop: generation 3 in 4942 ms (a write with no hash over a file that exists is refused as stale when it really runs: a NEW id got ok=false, reason stale); daemon pid 139 before, 139 after"
+    },
+    {
+      "name": "connection: requests in flight when the socket is cut are sent again under their ids and answered",
+      "result": "PASS",
+      "detail": "5 of 5 answered; streams now 3"
+    },
+    {
+      "name": "export: the work in progress in the sandbox arrives in the checkout's repository as a snapshot ref, checked by its SHA-256",
+      "result": "PASS",
+      "detail": "complete true at generation 3: refs/rlocal/3f54f495/wip/launchpad-c1b0, refs/remotes/rlocal-3f54f495/launchpad-c1b0; 881 bytes in 4795 ms; the snapshot holds the file the /edit wrote: true"
+    },
+    {
+      "name": "export: work leaves the sandbox as a branch the user can fetch from their own repository, review and merge: its commits are refs there, with no remote configured",
+      "result": "PASS",
+      "detail": "complete true: refs/remotes/rlocal-3f54f495/launchpad-c1b0 = e01359ab, the sandbox's commit e01359ab; shown by git branch -r; 856 bytes in 3768 ms; `git diff HEAD...<ref>` shows the change"
+    },
+    {
+      "name": "export: the checkout's own HEAD, status and git configuration are byte-identical before and after (W13)",
+      "result": "PASS",
+      "detail": "HEAD bd09c604, 3 uncommitted path(s) as before, .git/config unchanged: true"
+    },
+    {
+      "name": "export: with nothing new, an export moves nothing and no bundle travels",
+      "result": "PASS",
+      "detail": "complete true, 0 bytes, 0 refs, 1822 ms"
+    },
+    {
+      "name": "identity: from an empty directory, by the sandbox's name alone: attached, edited, and its work exported into a repository there, whose configuration is untouched (W13)",
+      "result": "PASS",
+      "detail": "name launchpad-c1b0 -> sandbox 3f54f495, workspace /work/launchpad (from the sandbox's own record), branch launchpad-c1b0; edit ok true; export complete true: 73929 bytes (a whole bundle: this repository held nothing) in 4281 ms; config byte-identical: true"
+    },
+    {
+      "name": "lifetime: with an idle timeout of 1 minute, the sandbox outlives three idle timeouts with no client attached and no heartbeat, held by the daemon's durable session alone",
+      "result": "PASS",
+      "detail": "status RUNNING after 201 s with nothing attached (the platform reaps an idle sandbox with this timeout at about 66 s: docs/speed/backboard.md)"
+    },
+    {
+      "name": "lifetime: when the work is over the daemon leaves, and its session ends",
+      "result": "PASS",
+      "detail": "✓ launchpad stopped (data kept; --volumes deletes it) daemon=gone"
+    },
+    {
+      "name": "lifetime: with no work in hand the sandbox is reaped by the platform's idle timer, within 2.5 idle timeouts of the daemon leaving",
+      "result": "PASS",
+      "detail": "status DESTROYED 116 s after the daemon left (bound: 150 s)"
+    },
+    {
+      "name": "destroy with unpushed work on the disk and no client attached (the idle reap): the platform captures the disk first, so nothing is stranded",
+      "result": "PASS",
+      "detail": "checkpoint teardown.3f54f495-3464-4958-bc88-15a5f769e264 exists in the environment (the file written after the last export is on it; booting it is resume's second case)"
+    },
+    {
+      "name": "resume: by name, the sandbox being gone: a new sandbox is started from its capture, and the output says so and that the data is a fresh fork",
+      "result": "PASS",
+      "detail": "exit 0 in 245.5 s; new sandbox ede8b98d (was 3f54f495), name launchpad-c1b0"
+    },
+    {
+      "name": "resume returns to the code as it was left: the same branch, the commit made in the sandbox, and the uncommitted file that was only ever on its disk; the workspace is open under the new sandbox's id",
+      "result": "PASS",
+      "detail": "branch launchpad-c1b0 (was launchpad-c1b0); the file written after the last export, never exported: \"on the disk only\"; the sandbox's own commit in the log: 1; 2 uncommitted path(s); lock open, manifest ede8b98d"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 18s: ede8b98d"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "seed: what the bring-up said": "✓ workspace /work/launchpad is a clone of this repository: 2 commits at bd09c604 (main), with your uncommitted changes as one commit on top (d8beb80e, \"rlocal: uncommitted at seed\"), on branch launchpad-c1b0; 71 KB as a git bundle",
+    "resume: what it said": "✓ resuming launchpad-c1b0 from its capture of 2026-12-06 01:20 UTC (teardown.3f54f495-3464-4958-bc88-15a5f769e264): code, uncommitted changes and build cache as they were on its disk. Its data is gone: this is a fresh fork of the environment as it is now."
+  },
+  "screenshots": []
+}
