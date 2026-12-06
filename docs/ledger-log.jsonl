@@ -114,3 +114,11 @@
 {"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"F3","result":"verified","definition":"569f9331"}
 {"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"F5","result":"failing","check":"F5.2","why":"no test named /record.*(closed|removed|dropped) only (when|once).*gone/ in the files of npm test","definition":"617eb928"}
 {"at":"2026-12-06T03:16:53Z","commit":"d986a0af2d","dirty":32,"row":"F13","result":"verified","definition":"afb940e1"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"A2","result":"failing","check":"A2.2","why":"docs/design/workspace-review.md:4292 the last dated verdict does not say \"0 open blocker\" and \"0 open major\": **2026-12-05 verdict on v17 (`docs/design/workspace.md` at commit `5974848`): does not pass; 0 open blocker, 3 open major, 4 open minor.**","definition":"77dc1523"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"A3","result":"verified","definition":"2fb9964c"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"B4","result":"failing","check":"B4.2","why":"test/reports/bench-boards.json: no step by a tool /^railway_/ in any job's latest round","definition":"d598a648"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"D2","result":"failing","check":"D2.2","why":"`git --no-optional-locks -C $HOME/Code/monorepo status --porcelain` printed 2 line(s), expected none: M packages/frontend/src/graphql/v2/sdk.ts ?? .direnv/","definition":"948750ac"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G1","result":"failing","check":"G1.3","why":"no report test/reports/s1-door-b.json","definition":"db64df62"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G3","result":"failing","check":"G3.3","why":"test/reports/s3-door-b.json: 35 of 36 passed","definition":"cd339f40"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G5","result":"verified","definition":"b440e649"}
+{"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G6","result":"verified","definition":"4f5fb3fe"}
