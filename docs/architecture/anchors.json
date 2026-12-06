@@ -437,7 +437,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2223
+  2226
  ],
  [
   "src/sandbox.ts",
@@ -457,7 +457,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2698
+  2701
  ],
  [
   "src/sandbox.ts",
@@ -477,12 +477,12 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2102
+  2105
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2182
+  2185
  ],
  [
   "src/sandbox.ts",
@@ -552,7 +552,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2654
+  2657
  ],
  [
   "src/sandbox.ts",
@@ -562,7 +562,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2122
+  2125
  ],
  [
   "src/sandbox.ts",
@@ -577,7 +577,7 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2686
+  2689
  ],
  [
   "src/sandbox.ts",

@@ -2058,9 +2058,12 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (copies !== 0) return;
     if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
     // The one copy of the base is taken: its services come back. The others are copies of the first fork.
-    released = connectionTo(targetOf(source, slug)).request<{ ok?: boolean; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 }).then(
+    released = connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 }).then(
       answer => {
-        mark("copy:unsealed", { box: source.id, ok: answer.status === 200 && answer.reply.ok === true, sealedMs: Math.round(performance.now() - sealedAt) });
+        // Open at once; its services start behind the reply (`started.pending`), as after a build: not a failure.
+        const ok = answer.status === 200 && answer.reply.ok === true;
+        mark("copy:unsealed", { box: source.id, ok, pending: answer.reply.started?.pending === true, ...(ok ? {} : { status: answer.status, reason: (answer.reply.reason ?? "").slice(0, 120) }), sealedMs: Math.round(performance.now() - sealedAt) });
+        if (!ok) out(`${sym.warn} ${c.dim(`the base's workspace did not say it is open again after the copy (${answer.reply.reason ?? `the daemon answered ${answer.status}`}); rlocal sandbox exec status shows it`)}`);
         if (answer.reply.changedWhileSealed?.length) out(`${sym.warn} ${c.dim(`files changed in the base while it was sealed for the fork (written straight to its disk): ${answer.reply.changedWhileSealed.join(", ")}`)}`);
       },
       () => void mark("copy:unsealed", { box: source.id, ok: false }),
