@@ -1,0 +1,52 @@
+#!/bin/sh
+# Runs one door-B story thread (test/probe/s2.ts … s9.ts) under the raildev coordination rules
+# (docs/DIRECTIVES.md, "Running on raildev"), filmed, and releases what it took the moment the run ends.
+#
+#   test/probe/story.sh <s2|s3|…|s9> <forks|single> <log file> [arguments for the story…]
+#
+# A real T3 thread holds /tmp/t3-harness.lock with `thread` as the first line of its owner file; its
+# sandboxes hold one functional slot: /tmp/raildev-slot-1 or -2 for a story that forks, -3 as well for a
+# story with exactly one small sandbox. Both are taken together or not at all (nothing is held while
+# waiting), /tmp/raildev-hold is honoured, and nothing is ever removed that this script did not make.
+# The film goes to test/probe/film (2 frames a second); the script waits for the encoder and then
+# removes that film's raw frames.
+cd "$(dirname "$0")/../.." || exit 1
+story="$1"; kind="$2"; log="$3"; shift 3
+LOCK=/tmp/t3-harness.lock
+if [ "$kind" = "forks" ]; then slots="/tmp/raildev-slot-1 /tmp/raildev-slot-2"; else slots="/tmp/raildev-slot-3 /tmp/raildev-slot-1 /tmp/raildev-slot-2"; fi
+lock=""; slot=""; waited=0
+while [ -z "$slot" ]; do
+  if [ ! -e /tmp/raildev-hold ] && mkdir "$LOCK" 2>/dev/null; then
+    printf 'thread\nstory agent (test/probe): door-B story %s, one real T3 thread, about 20 min\npid %s, since %s\n' "$story" "$$" "$(date -u +%H:%M:%SZ)" > "$LOCK/owner"
+    for candidate in $slots; do
+      if mkdir "$candidate" 2>/dev/null; then slot="$candidate"; break; fi
+    done
+    if [ -z "$slot" ]; then rm -f "$LOCK/owner"; rmdir "$LOCK"; else lock="$LOCK"; fi
+  fi
+  if [ -z "$slot" ]; then
+    sleep 10; waited=$((waited + 10))
+    if [ $((waited % 300)) -eq 0 ]; then echo "story.sh: still waiting for the thread lock and a slot after ${waited}s" >&2; fi
+  fi
+done
+release() { rm -f "$slot/owner"; rmdir "$slot" 2>/dev/null; rm -f "$lock/owner"; rmdir "$lock" 2>/dev/null; }
+trap release EXIT
+trap 'exit 130' INT TERM
+printf 'story agent (test/probe): door-B story %s (%s): the sandboxes of one real T3 thread, small\npid %s, since %s\n' "$story" "$kind" "$$" "$(date -u +%H:%M:%SZ)" > "$slot/owner"
+echo "story.sh: holding $lock and $slot after ${waited}s" >&2
+film="$PWD/test/probe/film"
+T3_RECORD=1 T3_RECORD_FPS=2 T3_RECORD_MAX_MB=250 T3_RECORD_DIR="$film" RLOCAL_RAILDEV_ROOT="${RLOCAL_RAILDEV_ROOT:-$HOME/Code/monorepo}" \
+  node --experimental-strip-types --disable-warning=ExperimentalWarning --use-system-ca "test/probe/$story.ts" "$@" > "$log" 2>&1
+code=$?
+release; trap - EXIT
+# The film: encoded in the background when the browser closed. Wait for it, then drop its raw frames.
+label=$(ls "$film/raw" 2>/dev/null | grep "^probe-$story-" | sort | tail -1)
+if [ -n "$label" ]; then
+  n=0
+  while [ $n -lt 90 ]; do
+    if [ -s "$film/$label.mp4" ] && ! pgrep -f "encode.swift $film/raw/$label" >/dev/null 2>&1; then break; fi
+    sleep 5; n=$((n + 1))
+  done
+  if [ -s "$film/$label.mp4" ]; then rm -rf "$film/raw/$label"; echo "story.sh: film test/probe/film/$label.mp4 ($(du -h "$film/$label.mp4" | cut -f1))" >&2; else echo "story.sh: NO film for $label (raw frames kept in $film/raw/$label)" >&2; fi
+fi
+echo "story.sh: $story exited $code: $(grep -E 'checks passed in' "$log" | tail -1)" >&2
+exit $code

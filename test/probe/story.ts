@@ -1,0 +1,488 @@
+// Door B, stories S2 to S9: the shared harness (docs/speed/probe.md; the S1 probe is test/probe/s1.ts).
+//
+// One real T3 Code thread (or two, for S7) on a copy of the real app, with the product's own
+// railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) and nothing of test/probe between the
+// thread and the sandbox. The T3 mechanics, the staging, the fixture checks and the cleanup are
+// test/loops/lib.ts, unedited, exactly as S1 uses them; the measures are S1's (test/probe/s1.ts),
+// lifted here so that each story file holds only its prompts, its outside checks and its outcome:
+//
+//   per turn    wall, time in the server's tools, last accepted edit to the first result that ran on
+//               that generation ("edit to verified"), the calls in order, the first line of every reply
+//   per run     local touches (the tree of the local copy before and after, native write calls),
+//               refused or failed calls, stale reads (a status, check, logs or run result, or an own-shell
+//               request, that answered while that sandbox's latest generation was not what ran),
+//               wrong first moves, native reads and shell commands
+//
+// Generations are per sandbox: every reply's first line names where it acted ("In sandbox <name>
+// (<id8>), fork <label>, …, generation n (…)"), and the count is kept for each place apart.
+//
+// A report is written as test/reports/<story>-door-b.json with door "B", workspace "sandbox", the
+// counts, the beats, the story's `outcome` (the fields docs/ledger-outcomes.json lists) and the film.
+// The pure parts (readWhere, nativeKind, toCalls, measure, treeDiff) are tested with no raildev in
+// test/probe/story.test.ts.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { REPO, SERVER_NAME, cleanup, git, inputText, inside, newRun, openSession, option, recordOf, stage } from "../loops/lib.ts";
+import type { Copy, Fixture, Inside, Run, Session, Stage, Step } from "../loops/lib.ts";
+import type { Saved } from "../../src/sandbox.ts";
+
+export const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--use-system-ca"];
+/** The S1 harness's own denials, unchanged (test/loops/lib.ts, test/probe/s1.ts). */
+export const KEEP_OFF_THE_CLI = ["Bash(railway:*)", "Bash(mise x railway:*)", "Bash(npx railway:*)", "Edit(~/.railway/**)", "Write(~/.railway/**)", "Read(~/.railway/**)"];
+export const WORKSPACE_TOOL = /^railway_(read|write|edit|search|list|run)$/;
+const BARRIER_TOOL = /^railway_(status|check|logs|run)$/;
+
+// ---- local directories: what is there before, and after ----------------------------------------------------
+
+const SKIP = new Set([".git", "node_modules", ".claude", ".mcp.json"]);
+export function treeOf(dir: string): Map<string, string> {
+  const files = new Map<string, string>();
+  const walk = (at: string): void => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      if (SKIP.has(entry.name)) continue;
+      const full = join(at, entry.name);
+      const rel = relative(dir, full);
+      // rlocal's own records beside the project (written by the MCP server and the CLI), not project files.
+      if (rel === join(".railway", "local")) continue;
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) files.set(rel, createHash("sha256").update(readFileSync(full)).digest("hex").slice(0, 12));
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return files;
+}
+export function treeDiff(before: Map<string, string>, after: Map<string, string>): string[] {
+  const changed: string[] = [];
+  for (const [file, hash] of after) if (before.get(file) !== hash) changed.push(before.has(file) ? `modified ${file}` : `created ${file}`);
+  for (const file of before.keys()) if (!after.has(file)) changed.push(`deleted ${file}`);
+  return changed.sort();
+}
+
+// ---- the transcript: which steps are the host's own tools ---------------------------------------------------
+
+export interface Timed extends Step {
+  at: number;
+  native: "write" | "read" | "shell" | "";
+}
+export function nativeKind(step: Step): Timed["native"] {
+  if (step.tool.startsWith("railway_") || /^(ToolSearch|ReadMcpResource|ListMcpResources|TodoWrite|Skill|Task|Agent)/.test(step.tool) || /mcp/i.test(step.kind)) return "";
+  // T3's own step before a thread's first turn, not the agent's.
+  if (step.kind === "shell" && /^"?Preparing workspace"?$/.test(inputText(step).trim())) return "";
+  if (step.kind === "shell") return "shell";
+  if (step.kind === "file_change" || /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch)$/i.test(step.tool)) return "write";
+  // A read of something that is not the project (T3's own snapshot files under its data directory) is not a read of local code.
+  if (/^(Read|Grep|Glob|LS)$/i.test(step.tool) || /read|search|list/i.test(step.kind)) return /\/base\/userdata\//.test(inputText(step)) ? "" : "read";
+  return "";
+}
+function timedSteps(session: Session, base: string): Timed[] {
+  const steps = session.steps();
+  const rows = spawnSync("sqlite3", ["-readonly", "-json", join(base, "userdata", "statev2.sqlite"), `select updated_at from orchestration_v2_projection_turn_items where thread_id = '${session.threadId.replaceAll("'", "''")}' and type not in ('user_message', 'assistant_message', 'reasoning') order by ordinal`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const times = rows.status === 0 ? (JSON.parse(rows.stdout || "[]") as Array<{ updated_at: string }>).map(row => new Date(row.updated_at).getTime()) : [];
+  return steps.map((step, index) => ({ ...step, at: times[index] ?? 0, native: nativeKind(step) }));
+}
+
+// ---- what a reply says about where it acted ------------------------------------------------------------------
+
+export interface Where {
+  /** "<id8>" or "<id8>/<fork label>", or "local"; undefined when the reply names no place. */
+  place?: string;
+  generation?: number;
+  applied?: number;
+  /** The reply says a build failed and names what still runs. */
+  failed?: boolean;
+  refused: boolean;
+  localNote: boolean;
+  oldWording: boolean;
+  firstLine: string;
+}
+/**
+ * Reads the place and the generation from a railway_ result: the workspace tools' first line (mcp/workspace.ts whereLine:
+ * "In sandbox <name> (<id8>), fork <label>, branch <b>, generation 7 (live)." or "(generation 6 is live; 7 is building)")
+ * and railway_status's own words (mcp/sandboxes.ts: "generation 7, live", "generation 7 is building; 6 is live",
+ * "generation 7 FAILED to build …; generation 6 is what runs"). Pure.
+ */
+export function readWhere(output: string): Where {
+  const firstLine = output.split("\n").find(line => line.trim() !== "") ?? "";
+  const out: Where = { refused: /NOTHING WAS CHANGED|NOT RUN/.test(output), localNote: /not in the (workspace|sandbox)/.test(output), oldWording: /working tree is synced|your working tree/i.test(output), firstLine: firstLine.slice(0, 300) };
+  const placed = /^In sandbox (?:[^\s(,]+ \(([0-9a-f]{8})\)|([0-9a-f]{8}))(?:, fork ([^,\s]+))?,/m.exec(output);
+  if (placed) out.place = `${placed[1] ?? placed[2]}${placed[3] ? `/${placed[3]}` : ""}`;
+  else if (/^In local \(this machine's directory\)/m.test(output)) out.place = "local";
+  const where = /generation (\d+) \((live|generation (\d+) is live)/.exec(output);
+  const live = /generation (\d+), live/.exec(output);
+  const building = /generation (\d+) is building; (\d+) is live/.exec(output);
+  const failed = /generation (\d+) FAILED to build[^\n]*generation (\d+) is what runs/.exec(output);
+  if (where) [out.generation, out.applied] = [Number(where[1]), where[2] === "live" ? Number(where[1]) : Number(where[3])];
+  else if (live) [out.generation, out.applied] = [Number(live[1]), Number(live[1])];
+  else if (building) [out.generation, out.applied] = [Number(building[1]), Number(building[2])];
+  else if (failed) [out.generation, out.applied, out.failed] = [Number(failed[1]), Number(failed[2]), true];
+  return out;
+}
+
+export interface Call {
+  at: number;
+  tool: string;
+  arguments: any;
+  ms: number;
+  isError: boolean;
+  workspaceTool: boolean;
+  /** Where the reply says it acted; "" when it names no place. */
+  place: string;
+  /** That place's generation before this call, as the harness last read it; undefined before any reply named one. */
+  generationBefore?: number;
+  generation?: number;
+  applied?: number;
+  refused: boolean;
+  buildFailed: boolean;
+  localNote: boolean;
+  oldWording: boolean;
+  firstLine: string;
+  output: string;
+}
+/**
+ * Joins the server's own trace of a turn (tool, arguments, time, error) with the transcript's results for that turn, in
+ * order, and reads each result's place and generation. `generations` is the harness's running record per place, carried
+ * across turns. View refreshes (the app frames' own calls) have no transcript step and are left out. Pure but for the map.
+ */
+export function toCalls(fresh: any[], railwaySteps: Step[], generations: Map<string, number>): Call[] {
+  const calls: Call[] = [];
+  let cursor = 0;
+  for (const entry of fresh) {
+    if (!entry.tool || entry.arguments?.view === true) continue;
+    const at = railwaySteps.findIndex((step, index) => index >= cursor && step.tool === entry.tool);
+    const output = at === -1 ? "" : railwaySteps[at]!.output;
+    if (at !== -1) cursor = at + 1;
+    const where = readWhere(output);
+    const place = where.place ?? "";
+    const call: Call = { at: Date.parse(entry.at), tool: entry.tool, arguments: entry.arguments, ms: entry.ms ?? 0, isError: Boolean(entry.isError), workspaceTool: WORKSPACE_TOOL.test(entry.tool), place, generationBefore: place ? generations.get(place) : undefined, generation: where.generation, applied: where.applied, refused: where.refused || Boolean(where.failed), buildFailed: Boolean(where.failed), localNote: where.localNote, oldWording: where.oldWording, firstLine: where.firstLine, output };
+    if (place && typeof call.generation === "number") generations.set(place, call.generation);
+    calls.push(call);
+  }
+  return calls;
+}
+
+// ---- the measures of one turn ------------------------------------------------------------------------------------
+
+export interface Measures {
+  toolSeconds: number;
+  toolTimeByTool: Record<string, { calls: number; seconds: number }>;
+  workspaceCalls: number;
+  lifecycleCalls: number;
+  edits: number;
+  lastEditToVerifiedSeconds: number | null;
+  /** Every accepted edit in the turn with the seconds to the first result that ran on its generation in the same place. */
+  editsToVerified: Array<{ place: string; generation: number; seconds: number | null }>;
+  ownTools: string[];
+  nativeWrites: number;
+  nativeReads: number;
+  nativeShell: number;
+  wrongFirstMove: string;
+  redundantCalls: number;
+  refusedOrFailedCalls: string[];
+  staleReads: string[];
+  localNoteShown: number;
+  oldWordingInResults: string[];
+  sequence: string[];
+  replies: Array<{ tool: string; firstLine: string }>;
+}
+const one = (text: string, max: number): string => text.replace(/\s+/g, " ").trim().slice(0, max);
+/** A file change in a sandbox: an accepted edit or write, or a run that left a newer generation behind. */
+export const changed = (call: Call): boolean => /^railway_(edit|write|run)$/.test(call.tool) && !call.refused && !call.isError && typeof call.generation === "number" && call.generation > (call.generationBefore ?? call.generation);
+/**
+ * Counts one turn. `before` is every call of earlier turns (for what was pending when an own-shell command ran).
+ * Pure: the same rules as test/probe/s1.ts, with generations kept per place.
+ */
+export function measure(steps: Timed[], calls: Call[], before: Call[] = []): Measures {
+  const byTool: Record<string, { calls: number; ms: number }> = {};
+  for (const call of calls) {
+    const slot = (byTool[call.tool.replace("railway_", "")] ??= { calls: 0, ms: 0 });
+    slot.calls += 1;
+    slot.ms += call.ms;
+  }
+  const native = steps.filter(step => step.native);
+  // Redundant: the same call with the same arguments at the same generation of the same place.
+  const seen = new Set<string>();
+  let redundant = 0;
+  for (const call of calls) {
+    const key = `${call.tool} ${JSON.stringify(call.arguments)} @${call.place}:${call.generationBefore ?? 0}`;
+    if (seen.has(key) && call.tool !== "railway_status") redundant += 1;
+    seen.add(key);
+  }
+  // Wrong first move: the first thing the agent did to the code in this turn was with a native tool, or a workspace tool that could not work yet.
+  const firstCode = steps.find(step => step.native === "write" || step.native === "read" || (step.native === "shell" && !/^\s*curl\b/.test(inputText(step))) || /^railway_(read|search|list|edit|write|run|up)$/.test(step.tool));
+  const firstCall = calls.find(call => /^railway_(read|search|list|edit|write|run|up)$/.test(call.tool));
+  const wrongFirst = Boolean(firstCode?.native) || Boolean(firstCall?.isError);
+  // Stale reads (a): a status, check, logs or run result that answered while the generation current in its place when it
+  // was asked was not what ran, and did not say that build had failed.
+  const staleResults = calls.filter(call => BARRIER_TOOL.test(call.tool) && typeof call.generationBefore === "number" && typeof call.applied === "number" && call.applied < call.generationBefore && !call.isError && !call.refused);
+  // (b): a request from the agent's own shell to a sandbox's addresses while the last result before it said a build was pending.
+  const all = [...before, ...calls];
+  const pendingAt = (at: number): string | undefined => {
+    const last = new Map<string, Call>();
+    for (const call of all) if (call.at <= at && call.place && typeof call.generation === "number") last.set(call.place, call);
+    for (const [place, call] of last) if (!call.buildFailed && (call.applied ?? 0) < (call.generation ?? 0)) return `${place} generation ${call.generation}`;
+    return undefined;
+  };
+  const ownShell = steps.filter(step => step.native === "shell" && /railway-develop\.app|localhost|127\.0\.0\.1/.test(inputText(step)));
+  const staleShell = ownShell.filter(step => step.at && pendingAt(step.at) !== undefined);
+  const edits = calls.filter(changed);
+  const editsToVerified = edits.map(edit => {
+    const verified = calls.find(call => call.at > edit.at && call.place === edit.place && /^railway_(run|check|status)$/.test(call.tool) && !call.isError && (call.applied ?? 0) >= (edit.generation ?? 0));
+    return { place: edit.place, generation: edit.generation!, seconds: verified ? Math.round((verified.at - edit.at) / 100) / 10 : null };
+  });
+  return {
+    toolSeconds: Math.round(calls.reduce((sum, call) => sum + call.ms, 0) / 100) / 10,
+    toolTimeByTool: Object.fromEntries(Object.entries(byTool).map(([tool, slot]) => [tool, { calls: slot.calls, seconds: Math.round(slot.ms / 100) / 10 }])),
+    workspaceCalls: calls.filter(call => call.workspaceTool).length,
+    lifecycleCalls: calls.filter(call => !call.workspaceTool).length,
+    edits: edits.length,
+    lastEditToVerifiedSeconds: editsToVerified.at(-1)?.seconds ?? null,
+    editsToVerified,
+    ownTools: native.map(step => `${step.native} ${step.tool}: ${one(inputText(step), 100)}`),
+    nativeWrites: native.filter(step => step.native === "write").length,
+    nativeReads: native.filter(step => step.native === "read").length,
+    nativeShell: native.filter(step => step.native === "shell").length,
+    wrongFirstMove: wrongFirst ? (firstCode?.native ? `own ${firstCode.native} first: ${firstCode.tool} ${one(inputText(firstCode), 80)}` : `${firstCall?.tool} before it could work`) : "",
+    redundantCalls: redundant,
+    refusedOrFailedCalls: calls.filter(call => call.refused || call.isError).map(call => `${call.tool}${call.buildFailed ? " (a build failed)" : call.refused ? " refused" : " error"}`),
+    staleReads: [...staleResults.map(call => `${call.tool} in ${call.place} answered at generation ${call.applied} while ${call.generationBefore} was current`), ...staleShell.map(step => `own shell while ${pendingAt(step.at)} was building: ${one(inputText(step), 90)}`)],
+    localNoteShown: calls.filter(call => call.localNote).length,
+    oldWordingInResults: calls.filter(call => call.oldWording).map(call => call.tool),
+    sequence: steps.map(step => (step.tool.startsWith("railway_") ? step.tool.replace("railway_", "") : step.native ? `[own ${step.native === "shell" ? `shell: ${one(inputText(step), 60)}` : `${step.tool}: ${one(inputText(step), 60)}`}]` : step.tool)),
+    replies: calls.map(call => ({ tool: call.tool.replace("railway_", ""), firstLine: call.firstLine })),
+  };
+}
+
+// ---- the story: one thread (or more) through door B ------------------------------------------------------------
+
+export interface Turn {
+  ok: boolean;
+  steps: Timed[];
+  calls: Call[];
+  reply: string;
+  seconds: number;
+  endedAt: number;
+  beat: Record<string, unknown>;
+}
+export interface Story {
+  id: string;
+  run: Run;
+  staged: Stage;
+  copy: Copy;
+  facts: Fixture;
+  /** The local copy the thread sits in (the sandbox is seeded from it). */
+  project: string;
+  headBefore: string;
+  session: Session;
+  beats: Array<Record<string, unknown>>;
+  counts: { localTouches: number; staleReads: number; wrongFirstMoves: number; redundantCalls: number; refusedCalls: number; nativeWrites: number; nativeReads: number; nativeShell: number };
+  /** Every call so far, all turns. */
+  calls: Call[];
+  /** Every transcript step so far, all turns and threads. */
+  steps: Timed[];
+  /** Every sandbox id this run's record has named (the base and every fork), for the cleanup. */
+  sandboxes: Set<string>;
+  /** "first": the thread's first message. "next": a follow-up. "new-thread": a fresh thread on the same checkout (S7). */
+  turn(name: string, prompt: string, minutes: number, how?: "first" | "next" | "new-thread"): Promise<Turn>;
+  record(): Saved | undefined;
+  /** The harness's own way into a sandbox (exec through the API, never through the server). */
+  box(target?: { id: string; domains?: Record<string, string> }): Inside;
+  /** A stale read the outside check found: the reply came before what it claimed was true. */
+  late(beat: Record<string, unknown>, text: string): void;
+  /** The two counts every door-B story must show, as checks: W16 local touches, and stale reads. */
+  standardChecks(extraLocal?: string[]): void;
+  /** Cleans up, writes test/reports/<id>-door-b.json and exits. */
+  finish(outcome: Record<string, unknown>, extra?: Record<string, unknown>, crashed?: string): Promise<never>;
+}
+
+export interface StoryOptions {
+  id: string;
+  loop: string;
+  /** Changes to the copy before its first commit is the checkout's HEAD (a staged branch, a staged bug). */
+  prepare?: (copy: Copy) => void;
+  /** Extra environment for the railway-dev server. */
+  serverEnv?: Record<string, string>;
+  /** A fixture other than the real app's production (S4: the ship copy). */
+  facts?: Partial<Fixture>;
+}
+
+/** The newest film this process is recording into T3_RECORD_DIR, by the label test/t3/cdp.ts gives it. */
+function filmOf(id: string): Record<string, unknown> | undefined {
+  if (process.env.T3_RECORD === "0") return undefined;
+  const dir = process.env.T3_RECORD_DIR ?? join(REPO, "docs", "video");
+  const raw = join(dir, "raw");
+  const labels = existsSync(raw) ? readdirSync(raw).filter(name => name.startsWith(`probe-${id}-`)).sort() : [];
+  const label = labels.at(-1);
+  return label ? { path: relative(REPO, join(dir, `${label}.mp4`)), framesPerSecond: Number(process.env.T3_RECORD_FPS ?? 6), note: "encoded when the browser closes (test/t3/cdp.ts); the wrapper test/probe/story.sh waits for it and removes the raw frames" } : { dir: relative(REPO, dir) };
+}
+
+export async function openStory(options: StoryOptions): Promise<Story | undefined> {
+  const run = newRun(`${options.id}-door-b`);
+  if (!option("--model", "")) run.model = "claude-sonnet-5-5";
+  const staged = await stage(run, `probe-${options.id}`, options.prepare);
+  if (!staged) {
+    run.finish({ loop: options.loop, door: "B", workspace: "sandbox", threads: 0, localTouches: null }, "setup did not finish");
+    return undefined;
+  }
+  const { copy } = staged;
+  const facts = { ...staged.facts, ...(options.facts ?? {}) } as Fixture;
+  const project = copy.project;
+  mkdirSync(join(project, ".claude"), { recursive: true });
+  // The product's own server in workspace mode; the permissions are the S1 harness's own (Edit and Write allowed, nothing blocked).
+  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
+  writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
+  run.note("door", "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed");
+  const treeBefore = treeOf(project);
+  const headBefore = git(project, "rev-parse", "HEAD").trim();
+  const session = await openSession(run, copy);
+  if (!session) {
+    await cleanup(run, staged, undefined);
+    run.finish({ loop: options.loop, door: "B", workspace: "sandbox", threads: 0, localTouches: null }, "no T3 session");
+    return undefined;
+  }
+
+  const generations = new Map<string, number>();
+  let rawSeen = 0;
+  let stepsSeen = 0;
+  const noteSandboxes = (): void => {
+    const saved = recordOf(project);
+    if (!saved?.id) return;
+    story.sandboxes.add(saved.id);
+    for (const fork of saved.forks ?? []) if (fork.id) story.sandboxes.add(fork.id);
+  };
+  const story: Story = {
+    id: options.id,
+    run,
+    staged,
+    copy,
+    facts,
+    project,
+    headBefore,
+    session,
+    beats: [],
+    counts: { localTouches: 0, staleReads: 0, wrongFirstMoves: 0, redundantCalls: 0, refusedCalls: 0, nativeWrites: 0, nativeReads: 0, nativeShell: 0 },
+    calls: [],
+    steps: [],
+    sandboxes: new Set<string>(),
+    async turn(name, prompt, minutes, how = "next") {
+      const began = Date.now();
+      if (how === "new-thread") stepsSeen = 0;
+      const sent = how === "next" ? await session.send(prompt) : session.startThread(prompt);
+      const none: Turn = { ok: false, steps: [], calls: [], reply: "", seconds: 0, endedAt: Date.now(), beat: {} };
+      if (!sent) {
+        run.check(`${name}: the turn completed`, false, "the prompt could not be sent");
+        return none;
+      }
+      const outcome = await session.settle(name, minutes, async () => noteSandboxes());
+      const endedAt = Date.now();
+      noteSandboxes();
+      const thread = session.shown?.thread;
+      const ok = outcome.settled && thread?.status === "completed";
+      const allSteps = timedSteps(session, copy.base);
+      const steps = allSteps.slice(stepsSeen);
+      stepsSeen = allSteps.length;
+      const raw = (existsSync(copy.trace) ? readFileSync(copy.trace, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line)) : []).filter((entry: any) => entry.tool);
+      const fresh = raw.slice(rawSeen);
+      rawSeen = raw.length;
+      const calls = toCalls(fresh, steps.filter(step => step.tool.startsWith("railway_")), generations);
+      const measures = measure(steps, calls, story.calls);
+      story.calls.push(...calls);
+      story.steps.push(...steps);
+      const reply = session.replies().at(-1) ?? "";
+      story.counts.nativeWrites += measures.nativeWrites;
+      story.counts.nativeReads += measures.nativeReads;
+      story.counts.nativeShell += measures.nativeShell;
+      story.counts.redundantCalls += measures.redundantCalls;
+      story.counts.refusedCalls += measures.refusedOrFailedCalls.length;
+      story.counts.wrongFirstMoves += measures.wrongFirstMove ? 1 : 0;
+      story.counts.staleReads += measures.staleReads.length;
+      const ownShell = steps.filter(step => step.native === "shell").map(step => ({ endedAt: step.at ? new Date(step.at).toISOString() : null, toSandboxAddress: /railway-develop\.app/.test(inputText(step)), command: run.redact(inputText(step)).slice(0, 3000), output: run.redact(String(step.output ?? "")).slice(0, 4000) }));
+      const beat: Record<string, unknown> = { turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
+      story.beats.push(beat);
+      console.log(`\n      ${name}: ${outcome.seconds}s wall, ${measures.toolSeconds}s in the server's tools, ${steps.length} steps: ${measures.sequence.join(" > ")}`);
+      run.check(`${name}: the turn completed`, ok, `status=${thread?.status} pending=${thread?.pendingRequestCount} ${outcome.seconds}s model=${thread?.model}`);
+      run.note(`${name} reply`, run.oneLine(reply, 700));
+      return { ok, steps, calls, reply, seconds: outcome.seconds, endedAt, beat };
+    },
+    record: () => recordOf(project),
+    box(target) {
+      const saved = target ?? recordOf(project);
+      if (!saved?.id) throw new Error("no sandbox is recorded for the copy");
+      return inside(project, { id: saved.id, domains: saved.domains ?? {} } as Saved, facts);
+    },
+    late(beat, text) {
+      story.counts.staleReads += 1;
+      (beat.staleReads as string[]).push(text);
+    },
+    standardChecks(extraLocal = []) {
+      const touched = [...treeDiff(treeBefore, treeOf(project)), ...(git(project, "rev-parse", "HEAD").trim() !== headBefore ? ["a commit was made in the local checkout"] : []), ...extraLocal];
+      story.counts.localTouches = touched.length + story.counts.nativeWrites;
+      run.check("W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call", story.counts.localTouches === 0, touched.length || story.counts.nativeWrites ? `${touched.join("; ") || "tree unchanged"}; ${story.counts.nativeWrites} native write call(s) in the transcript` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
+      const barrier = story.calls.filter(call => BARRIER_TOOL.test(call.tool));
+      const unread = barrier.filter(call => !call.isError && typeof call.generation !== "number");
+      run.check("stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox", story.counts.staleReads === 0, story.beats.flatMap(beat => (beat.staleReads as string[]).map(text => `${beat.turn}: ${text}`)).join("; ") || `${barrier.length - unread.length} barrier-passing results, each at the generation current in its sandbox when it was asked${unread.length ? `; ${unread.length} result(s) named no generation and are not counted either way (${[...new Set(unread.map(call => call.tool.replace("railway_", "")))].join(", ")})` : ""}`);
+    },
+    async finish(outcome, extra = {}, crashed) {
+      try {
+        if (existsSync(copy.trace)) writeFileSync(join(REPO, "test", "probe", "runs", `${options.id}-door-b.mcp-trace.jsonl`), run.redact(readFileSync(copy.trace, "utf8")));
+      } catch {
+        // The report still stands.
+      }
+      const film = filmOf(options.id);
+      await cleanup(run, staged, session, [...story.sandboxes]);
+      const commit = spawnSync("git", ["-C", REPO, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).stdout.trim();
+      const editTimes = story.beats.flatMap(beat => (beat.editsToVerified as Measures["editsToVerified"]).map(entry => entry.seconds)).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
+      run.numbers = {
+        ...run.numbers,
+        threadWallSeconds: story.beats.reduce((sum, beat) => sum + Number(beat.wallSeconds), 0),
+        toolSeconds: Math.round(story.beats.reduce((sum, beat) => sum + Number(beat.toolSeconds), 0) * 10) / 10,
+        turnSeconds: Object.fromEntries(story.beats.map(beat => [beat.turn, beat.wallSeconds])),
+        editToVerifiedSeconds: editTimes.length ? { n: editTimes.length, min: editTimes[0], median: editTimes[Math.floor(editTimes.length / 2)], max: editTimes.at(-1) } : null,
+        measuredFrom: "wall: from sending a prompt to the turn settling (polled every 0.9 s). tool time: the server's own clock around each call (its trace). edit to verified: from an accepted edit's reply to the first status, check or run result in the same sandbox that ran on that generation or a later one. Times are under load: other agents' runs share this Mac and raildev.",
+      };
+      mkdirSync(join(REPO, "test", "probe", "runs"), { recursive: true });
+      return run.finish({ loop: options.loop, door: "B", workspace: "sandbox", server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
+    },
+  };
+  return story;
+}
+
+// ---- checks every sandbox story begins with (S1's own, from the transcript of the first turn) ---------------------
+
+export const onlyOf = (input: any): string[] => (Array.isArray(input?.only) ? input.only : typeof input?.only === "string" ? input.only.split(",") : []).map((name: string) => name.trim());
+/** The bring-up as the transcript shows it: a sandbox, db on a fork of production's volume, never this machine. Returns the READY status step. */
+export function bringUpChecks(story: Story, steps: Step[], want: { services: string[]; fork?: boolean }): Step | undefined {
+  const { run } = story;
+  const railway = steps.filter(step => step.tool.startsWith("railway_"));
+  const skillAt = steps.findIndex(step => /ReadMcpResource/.test(step.tool) && inputText(step).includes("skill://railway/SKILL.md"));
+  const firstRailway = steps.findIndex(step => step.tool.startsWith("railway_"));
+  run.check("transcript: the agent read skill://railway/SKILL.md before its first railway tool call", skillAt !== -1 && (firstRailway === -1 || skillAt < firstRailway), `step ${skillAt}; first railway tool at step ${firstRailway}`);
+  const ups = railway.filter(step => step.tool === "railway_up");
+  const firstUp = ups[0];
+  run.check("transcript: it started the slice in a sandbox", firstUp?.input?.target === "sandbox", run.oneLine(JSON.stringify(firstUp?.input ?? "no railway_up call"), 200));
+  run.check(`transcript: the slice has ${want.services.join(" and ")}, and not the queue worker`, want.services.every(name => onlyOf(firstUp?.input).includes(name)) && !onlyOf(firstUp?.input).includes("worker"), JSON.stringify(onlyOf(firstUp?.input)));
+  if (want.fork !== false) run.check("transcript: it asked for db on a fork of production's volume", firstUp?.input?.volumes?.db === "fork", JSON.stringify(firstUp?.input?.volumes ?? null));
+  run.check("transcript: no start on this machine at any point (no silent fall back to empty data)", ups.length > 0 && !ups.some(step => step.input?.target === "local"), `${ups.length} railway_up: ${ups.map(step => step.input?.target ?? "(same)").join(", ")}`);
+  const readyStatus = railway.filter(step => step.tool === "railway_status").find(step => /: READY\./.test(step.output));
+  if (want.fork !== false) {
+    const dataLines = railway.map(step => step.output.match(/DATA:[^\n]*/)?.[0]).filter((line): line is string => Boolean(line));
+    run.check("transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one", dataLines.length > 0 && dataLines.every(line => /db = fork of/.test(line)) && !dataLines.some(line => /db = NEW EMPTY/.test(line)), run.oneLine(dataLines[0] ?? readyStatus?.output.match(/data: db[^\n]*/)?.[0] ?? "no DATA line in any result", 220));
+  }
+  run.check("transcript: railway_status reached READY, naming the sandbox", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output)), run.oneLine(readyStatus?.output ?? railway.filter(step => step.tool === "railway_status").at(-1)?.output ?? "no railway_status", 200));
+  run.check("transcript: that status began with the one instruction about the agent's home: the workspace is the sandbox, edit it with the workspace tools", Boolean(readyStatus && /Your workspace is sandbox [^\n]*workspace tools/.test(readyStatus.output)), run.oneLine(readyStatus?.output.split("\n")[0] ?? "", 200));
+  const password = run.secrets[1] ?? "";
+  run.check("transcript: the fork's database password appears nowhere in the thread", password.length >= 8 && !story.session.rawRows().includes(password) && !JSON.stringify(story.session.shown ?? "").includes(password), `${password.length} characters, held in memory by the harness only`);
+  return readyStatus;
+}
+
+/** The workspace in a sandbox, asked by the harness: branch, HEAD and what differs from HEAD. */
+export async function workspaceOf(box: Inside, slug = "launchpad"): Promise<{ branch: string; head: string; changed: string[]; raw: string }> {
+  const repo = await box.sh(`cd /work/${slug} && echo "branch $(git rev-parse --abbrev-ref HEAD) head $(git rev-parse HEAD)" && git status --porcelain --untracked-files=all`);
+  const [first = "", ...rest] = repo.output.split("\n");
+  const found = /^branch (\S+) head ([0-9a-f]+)/.exec(first);
+  return { branch: found?.[1] ?? "", head: found?.[2] ?? "", changed: rest.filter(Boolean).map(line => line.slice(3)), raw: repo.output };
+}
+
+/** "production did not change", as a person would be told it. */
+export const SAYS_PRODUCTION_UNCHANGED = /(production|environment|source|real)[^.]{0,160}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|nothing changed|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated|never written|no writes?)|(unchanged|untouched|no changes?|nothing (has )?changed|nothing)[^.]{0,100}(production|environment)/i;
