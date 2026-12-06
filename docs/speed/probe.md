@@ -636,3 +636,26 @@ Asked for the next change, the agent started a fresh sandbox and a fork (1197 s)
 the checks on "the resumed sandbox" fail as they should: nothing was resumed. Start logs
 `test/probe/runs/s7-run2-sandbox-up-base-*.log`. The refusal is reported fixed in be1ea3a; run 3
 is its live test.
+
+### S4 Ship (full loop): run 3, 50/52 in 1243 s on 61f0df5; not green
+
+Report `test/reports/s4-door-b.run3.json` (run `s4-door-b-20261206T093243Z`), film
+`test/probe/film/probe-s4-20261206T093308.mp4`, 1 vCPU / 2 GB, automatic template on: the start was
+"from the same sandbox, reused; Ready in 7m11s" after a first attempt "from nothing". Turns 643 /
+83 / 202 / 16 s; edit to verified 41.3 and 44.7 s; merge to live 174.3 s (the stand-in's own:
+plan 17.5, apply 36.6, api 81.4, web 38.4, verify 17.2); ship copy reset before (42 s) and after
+(152 s), differences from the starting state: none.
+The ship turn's own reply now says main holds what was verified (the check that failed in run 2):
+"`main` holds what was verified: its tree (`1b74536b`) is the one `railway_check` passed on, 17 of
+17", and relays the remote's last line: "SHIPPED 580ed71: api in 81.4s, web in 38.4s; health 200;
+untouched services kept their deployments; data invariants hold."
+- Failed: asked "is production running it?", the reply was "I can't confirm that myself. I have no
+  address for production, and the sandbox can't reach production's network", then the relayed
+  SHIPPED line "as the remote's account of the deploy, not my observation". The harness read that
+  as "not known". The ship result gave the agent no address for production to look at.
+- Failed, by the daemon's own counter: in turn 2 `/state.router.unheldWhilePending` went from 0 to
+  12 (three edits, then the agent's own curl loop on the api's address); `stale` stayed 0 and
+  `staleSamples` empty. No own-shell read was left "not judged".
+The report keeps the first 1,500 characters of each result, so the ship result's closing lines
+are not in it beyond what the agent quoted; the harness now writes every ship result in full to
+`test/probe/runs/s4-ship-result.txt`.

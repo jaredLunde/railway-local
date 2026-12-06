@@ -222,7 +222,7 @@ if (import.meta.main && !process.env.NODE_TEST_CONTEXT) {
   }
   const differences = start && end ? stateDifferences(start, end) : [endError || "no starting state to compare with"];
   console.log(`      after the second ship.ts --reset (exit ${second.status}, ${second.seconds}s): ${end ? brief(end) : endError}; differences from the starting state: ${differences.join("; ") || "none"}`);
-  for (const name of ["s4-reset-before.log", "s4-reset-after.log"]) keep(join(RUNS, name), join("test", "probe", "runs", name));
+  for (const name of ["s4-reset-before.log", "s4-reset-after.log", "s4-ship-result.txt"]) keep(join(RUNS, name), join("test", "probe", "runs", name));
   if (story) {
     const { run } = story;
     run.check("reset: the ship harness's own reset ran again after the thread", second.status === 0, `exit ${second.status} in ${second.seconds}s; ${second.said}; its lines: test/probe/runs/s4-reset-after.log`);
@@ -293,6 +293,14 @@ async function main(story: Story, outcome: Record<string, unknown>, start: ShipS
   const allChecks = story.steps.filter(step => step.tool === "railway_check" && checkPassed(step.output));
   run.check("transcript: a wiring check passed before the ship (what ships is what a check verified)", allChecks.length > 0, run.oneLine(checks.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? allChecks.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? "no passing railway_check in the thread", 200));
   run.note("the ship, in the tool's own words", run.oneLine(ships.at(-1)?.output ?? "no railway_ship result", 900));
+  // The whole result of every ship call, kept beside the run: the report keeps only the start of each, and the closing
+  // lines (what to tell the person, production's addresses) are at the end.
+  if (ships.length) {
+    mkdirSync(RUNS, { recursive: true });
+    rmSync(join(RUNS, "s4-ship-result.txt"), { force: true });
+    for (const step of ships) appendFileSync(join(RUNS, "s4-ship-result.txt"), `== railway_ship ${JSON.stringify(step.input)}\n${step.output}\n\n`);
+    run.note("every railway_ship result in full", "test/probe/runs/s4-ship-result.txt");
+  }
   run.note("refusals on the way to the ship (each is the tool telling the agent what is owed)", ships.filter(step => /Nothing was pushed|NOT MERGED/.test(step.output)).map(step => run.oneLine(step.output, 240)));
   run.check(`transcript: the tool's record after the merge is "merged tree equals the verified tree"`, said.merged && said.record === "merged tree equals the verified tree", `${said.record}${said.pushed ? `; pushed ${said.pushed}` : ""}`);
   // From outside, with git and nothing the tool said: the sandbox's repository against the ship repository.
