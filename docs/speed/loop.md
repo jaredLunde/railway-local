@@ -925,3 +925,15 @@ in `src/compose.ts`.
 and the feed never ask the hold; curl, node's fetch and a client with no User-Agent are held and labelled with the
 generation waited for; `X-Rlocal-Wait: 0` reaches the hold and its refusal is what the caller gets; a generation
 header sent from outside is not passed on). **live:** below.
+
+**After** (**live**, the same sandbox with `bac05a6`, 01:20 to 01:25Z, the same edit and sampler, now as two
+clients at once; this rebuild took 288 s, the VM and this machine both loaded):
+
+| client | what it got, from the edit until the generation was applied |
+|---|---|
+| `User-Agent: curl/8.7.1` | four answers of 503 with the hold's words ("generation 19 is still building … after 60 s; this is not your service answering"), each after being held 60 to 70 s; then one request held 30.2 s and answered 200 by a NEW replica under `X-Rlocal-Generation: 19`. No answer from the old version, no 502. |
+| `User-Agent: Mozilla/5.0 …` | never held (longest answer 7.9 s, during the swap): 131 answers of 200 from the two old replicas under `18` with `X-Rlocal-Pending: 19`; three 502 while the replicas were swapped (about 20 s this time); then the new replicas under the old header until the apply ended (about 15 s this time); then `19`. |
+
+`/wait` answered at 290.3 s with `seen: { generation: 19, errors: [] }`. So for a client that is not a browser the
+first answer after an edit is the edit's generation or words that say it is still building; with a build longer
+than the bound it is the words, and the caller asks again.
