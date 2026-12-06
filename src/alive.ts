@@ -12,6 +12,21 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+/** In the daemon's state directory: the pid of the sandbox's counted session (`rlocal alive`). */
+export const ALIVE_FILE = "alive.pid";
+
+/** Whether the counted session's process is there. Read from the state directory: the relay asks it per reply. */
+export function aliveRunning(stateDir: string): boolean {
+  try {
+    const pid = Number(readFileSync(join(stateDir, ALIVE_FILE), "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 /** What the daemon answers on `/alive`. */
 export interface AliveAnswer {
   work: string[];

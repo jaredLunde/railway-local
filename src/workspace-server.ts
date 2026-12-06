@@ -221,6 +221,14 @@ export class WorkspaceCore {
   /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
   private readonly pendingPaths = new Set<string>();
 
+  private lagTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly lags: Array<{ at: number; ms: number; building: boolean }> = [];
+
+  /** The event loop's lateness over the last five minutes: the worst, and the worst while a build ran. */
+  loopLag(): { worstMs: number; worstWhileBuildingMs: number; samples: number } {
+    return { worstMs: this.lags.reduce((most, row) => Math.max(most, row.ms), 0), worstWhileBuildingMs: this.lags.reduce((most, row) => (row.building ? Math.max(most, row.ms) : most), 0), samples: this.lags.length };
+  }
+
   constructor(options: CoreOptions) {
     this.options = options;
     this.stateFile = join(options.stateDir, "applied.json");
@@ -249,6 +257,16 @@ export class WorkspaceCore {
       this.step = { n: 0, what: `this disk is a copy of ${manifest.sandboxId.slice(0, 8)}: waiting for the ready procedure` };
     }
     this.workspace.start();
+    // How late this process's own timer fires: what tells a blocked event loop or a starved CPU from a route that waits.
+    let due = Date.now() + LAG_EVERY_MS;
+    this.lagTimer = setInterval(() => {
+      const now = Date.now();
+      const late = Math.max(0, now - due);
+      due = now + LAG_EVERY_MS;
+      this.lags.push({ at: now, ms: late, building: this.building !== undefined });
+      while (this.lags.length > 0 && now - this.lags[0]!.at > LAG_WINDOW_MS) this.lags.shift();
+    }, LAG_EVERY_MS);
+    this.lagTimer.unref();
     // What is on disk was applied by whoever brought the stack up, unless a change was made while nobody watched.
     if (this.applied === 0) this.settle(this.workspace.generation, { ok: true });
     else if (this.workspace.generation > this.applied) this.onGeneration(this.workspace.generation);
@@ -257,6 +275,7 @@ export class WorkspaceCore {
 
   /** Stops watching (the process is going). Not the lock's `closing`: see `closing()`. */
   close(): void {
+    clearInterval(this.lagTimer);
     this.workspace.close();
     for (const waiter of this.waiters.splice(0)) waiter();
     for (const id of [...this.ups.keys()]) this.settleUp(id, { status: 502, reply: { gone: true, error: "the daemon stopped before the client answered; whether the request was carried out is not known" } });
@@ -401,7 +420,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, loop: this.loopLag(), ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1381,6 +1400,8 @@ export class WorkspaceCore {
   private runCounter = 0;
 }
 
+const LAG_EVERY_MS = 250;
+const LAG_WINDOW_MS = 5 * 60_000;
 const NO_CLIENT = () => ({ status: 503, reply: { noClient: true, error: "no client attached" } });
 
 /**
@@ -1406,8 +1427,10 @@ export function answerHttp(core: WorkspaceCore, request: IncomingMessage, respon
       asked = JSON.parse(text || "{}");
     } catch {}
     const id = String(request.headers["x-request-id"] ?? (asked as { id?: string }).id ?? "") || undefined;
+    const began = Date.now();
     void core.handle(request.url ?? "", asked, id).then(answer => {
-      response.writeHead(answer.status, { "content-type": "application/json" });
+      // The daemon's own share of what the caller waits: the rest is the way here (an exec, a process started for it).
+      response.writeHead(answer.status, { "content-type": "application/json", "x-rlocal-ms": String(Date.now() - began) });
       response.end(JSON.stringify(answer.reply));
     });
   });

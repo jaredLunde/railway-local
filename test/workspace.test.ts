@@ -2046,3 +2046,70 @@ test("/edit shows what it did: each write and replace comes back as the edited r
   assert.ok(cut.after![0]!.text.includes("line 9\nline 11"), JSON.stringify(cut.after));
   assert.deepEqual(regionAfter("a\nb\nc\n", 2, 3), { from: 1, to: 3, text: "a\nb\nc" });
 });
+
+test("the daemon says how late its own event loop ran (/state loop): a blocked loop shows as lateness, and whether a build was running then; an HTTP reply carries the daemon's own time", async () => {
+  const { WorkspaceCore, answerHttp } = await import("../src/workspace-server.ts");
+  const { createServer } = await import("node:http");
+  const { root, state } = scratch();
+  let release: () => void = () => {};
+  const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: () => new Promise(resolve => (release = () => resolve({ ok: true }))) }).start();
+  const server = createServer((request, response) => answerHttp(daemon, request, response)).listen(0, "127.0.0.1");
+  try {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const quiet = daemon.loopLag();
+    assert.ok(quiet.samples >= 1 && quiet.worstMs < 400, JSON.stringify(quiet));
+    // A build is running, and something holds the loop for 700 ms: the next sample is that late.
+    writeFileSync(join(root, "src", "a.ts"), "export const a = 2;\n");
+    await daemon.handle("/read", { path: "src/a.ts" });
+    await new Promise(resolve => setTimeout(resolve, 150));
+    const until = Date.now() + 700;
+    while (Date.now() < until);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const held = (daemon.state() as { loop: { worstMs: number; worstWhileBuildingMs: number } }).loop;
+    assert.ok(held.worstMs >= 400 && held.worstWhileBuildingMs >= 400, JSON.stringify(held));
+    const { port } = server.address() as { port: number };
+    const answered = await fetch(`http://127.0.0.1:${port}/state`, { method: "POST", body: "{}" });
+    assert.match(answered.headers.get("x-rlocal-ms") ?? "", /^\d+$/);
+  } finally {
+    release();
+    server.close();
+    daemon.close();
+  }
+});
+
+test("W17 (the returning user): in a sandbox the relay's reply line carries session: false while the counted session is not running, and nothing while it runs; no route's reply changes, and outside a sandbox nothing is added", async () => {
+  const { relay } = await import("../src/apply-client.ts");
+  const { ALIVE_FILE, aliveRunning } = await import("../src/alive.ts");
+  const { PassThrough } = await import("node:stream");
+  const { state, close } = await served();
+  const record = join(state, "record");
+  const ask = async (counted: boolean | undefined): Promise<Record<string, unknown>> => {
+    const input = new PassThrough();
+    const lines: Array<Record<string, unknown>> = [];
+    const ended = counted === undefined ? relay(record, input, line => void lines.push(JSON.parse(line) as Record<string, unknown>)) : relay(record, input, line => void lines.push(JSON.parse(line) as Record<string, unknown>), counted);
+    input.write(`${JSON.stringify({ id: `r-${Math.random()}`, route: "/read", body: { path: "src/a.ts" } })}\n`);
+    input.end();
+    await ended;
+    return lines.find(line => line.status !== undefined)!;
+  };
+  try {
+    // No session was ever recorded here: not running.
+    assert.equal(aliveRunning(record), false);
+    const none = await ask(true);
+    assert.deepEqual([none.status, none.session, Object.keys(none).sort()], [200, false, ["id", "reply", "session", "status"]]);
+    assert.equal((none.reply as { session?: unknown }).session, undefined, "beside the reply, not in it");
+    // The session runs (its pid file names a live process): nothing is said.
+    writeFileSync(join(record, ALIVE_FILE), `${process.pid}\n`);
+    const running = await ask(true);
+    assert.deepEqual([running.status, "session" in running], [200, false]);
+    // It ended (the pid is of no process): said again.
+    const gone = spawnSync("true");
+    writeFileSync(join(record, ALIVE_FILE), `${gone.pid}\n`);
+    assert.equal((await ask(true)).session, false);
+    // Not in a sandbox: there is no counted session, and nothing is added.
+    assert.equal("session" in (await ask(false)), false);
+    if (!process.env.RAILWAY_SANDBOX_ID) assert.equal("session" in (await ask(undefined)), false);
+  } finally {
+    close();
+  }
+});

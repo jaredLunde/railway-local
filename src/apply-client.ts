@@ -4,6 +4,7 @@ import { request } from "node:http";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { aliveRunning } from "./alive.ts";
 
 // The asking half of the apply server (src/cli.ts, `rlocal up --serve`).
 //
@@ -212,10 +213,11 @@ export function attachServer(stateDir: string, onLine: (line: string) => void, e
  * The relay a held stream runs. Down: one JSON line in (`{ id, route, body }`), one JSON line out
  * (`{ id, status, reply }`), each passed to the daemon on its socket. Up: a request the daemon sends to the client is
  * one line out (`{ up, route, body }`), and the client's answer is one line in (`{ up, status, reply }`), handed back
- * to the daemon. It holds nothing: when its input ends (the caller's connection dropped) it exits, the daemon sees its
+ * to the daemon. In a sandbox (`counted`) a reply line also carries `"session": false` while `rlocal alive` is not
+ * running. It holds nothing: when its input ends (the caller's connection dropped) it exits, the daemon sees its
  * client gone, and a caller that reconnects and asks again with the same `id` gets the daemon's kept reply.
  */
-export async function relay(stateDir: string, input: NodeJS.ReadableStream = process.stdin, output: (line: string) => void = line => void process.stdout.write(line)): Promise<void> {
+export async function relay(stateDir: string, input: NodeJS.ReadableStream = process.stdin, output: (line: string) => void = line => void process.stdout.write(line), counted = Boolean(process.env.RAILWAY_SANDBOX_ID)): Promise<void> {
   let buffer = "";
   const pending = new Set<Promise<void>>();
   const detach = attachServer(stateDir, output);
@@ -229,7 +231,9 @@ export async function relay(stateDir: string, input: NodeJS.ReadableStream = pro
     // The client's answer to a request that went up: back to whoever waits in the daemon. Nothing is written for it.
     if (typeof asked.up === "string") return void (await requestServer(stateDir, "/up/reply", { up: asked.up, status: asked.status, reply: asked.reply }));
     const answer = await requestServer(stateDir, String(asked.route ?? ""), asked.body, asked.id);
-    output(`${JSON.stringify({ id: asked.id, ...(answer ?? { status: 503, reply: { error: "rlocal's daemon is not answering here" } }) })}\n`);
+    // In a sandbox, beside the reply and outside it (no route's reply changes): the counted session is not running.
+    // A client that reads this starts the session again; nothing is said while it runs (design 4.6).
+    output(`${JSON.stringify({ id: asked.id, ...(answer ?? { status: 503, reply: { error: "rlocal's daemon is not answering here" } }), ...(counted && !aliveRunning(stateDir) ? { session: false } : {}) })}\n`);
   };
   try {
     for await (const chunk of input) {

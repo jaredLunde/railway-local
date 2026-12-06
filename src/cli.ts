@@ -4,7 +4,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
+import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serverStateDir, socketPath, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp } from "./workspace-server.ts";
@@ -635,17 +635,8 @@ function stopServer(stateDir: string): void {
   rmSync(join(stateDir, SERVER_FILE), { force: true });
 }
 
-/** In the state directory: the pid of the sandbox's counted session (`rlocal alive`). */
-const ALIVE_FILE = "alive.pid";
-/** Beside it: when and why the last session ended, for whoever asks why a sandbox went (or is about to). */
+/** Beside the session's pid file: when and why the last session ended, for whoever asks why a sandbox went (or is about to). */
 const ALIVE_ENDED_FILE = "alive.ended.json";
-const aliveRunning = (stateDir: string): boolean => {
-  try {
-    return pidAlive(Number(readFileSync(join(stateDir, ALIVE_FILE), "utf8")) || -1);
-  } catch {
-    return false;
-  }
-};
 const aliveEnded = (stateDir: string): { at: string; why: string } | undefined => {
   try {
     return JSON.parse(readFileSync(join(stateDir, ALIVE_ENDED_FILE), "utf8")) as { at: string; why: string };
