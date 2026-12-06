@@ -128,3 +128,6 @@
 {"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"D2","result":"failing","check":"D2.1","why":"`git --no-optional-locks status --porcelain` printed 9 line(s), expected none: M docs/ARCHITECTURE.md M docs/architecture/anchors.json M docs/speed/sandbox.md M mcp/remote.ts M mcp/server.ts M src/sandbox.ts M test/harness/workspace.ts M test/mcp/tools.test.t…","definition":"948750ac"}
 {"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"G3","result":"verified","definition":"cd339f40"}
 {"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"G7","result":"verified","definition":"e13584f5"}
+{"at":"2026-12-06T12:06:24Z","commit":"30c42d6b28","dirty":9,"row":"A3","result":"verified","definition":"2fb9964c"}
+{"at":"2026-12-06T12:06:24Z","commit":"30c42d6b28","dirty":9,"row":"B6","result":"failing","check":"B6.4","why":"test/reports/bench-boards.json: S1: not on the scoreboard","definition":"cd28f31c"}
+{"at":"2026-12-06T12:06:24Z","commit":"30c42d6b28","dirty":9,"row":"C1","result":"failing","check":"C1.4","why":"no report test/reports/architecture-claims.json","definition":"380f702b"}
