@@ -113,7 +113,11 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
 
   // ---- turn 1: every candidate at once, each on its own copy ---------------------------------------------------
   story.run.note("the size in the prompt", SIZE_NOTE);
-  const swept = await story.turn("turn 1 try them all", PROMPTS.sweep, 55, "first");
+  // A fact, not a check: the most forks the checkout's record held at once while the turn ran (sampled as the turn is polled).
+  let mostForks = 0;
+  const swept = await story.turn("turn 1 try them all", PROMPTS.sweep, 55, "first", async () => {
+    mostForks = Math.max(mostForks, story.record()?.forks?.length ?? 0);
+  });
   bringUpChecks(story, swept.steps, { services: ["api"] });
   const forkCalls = swept.steps.filter(step => step.tool === "railway_fork");
   const sweepCalls = swept.steps.filter(step => step.tool === "railway_sweep");
@@ -140,6 +144,14 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   outcome.keepCameIn = early ? "turn 1, unasked" : "turn 2, when asked";
   const made = sweepCalls.map(step => Number(/^(\d+) forks? (?:were|was) made by this call/m.exec(step.output)?.[1] ?? 0)).reduce((sum, n) => sum + n, 0) + forkCalls.map(step => askedBy(step.input)).reduce((sum, n) => sum + n, 0);
   outcome.forksMadeInTurn1 = made;
+  // Facts for the tools' sweep fix (90eadb8), not pass or fail of the story: was a measure refused before any fork was
+  // made, and did a later sweep reuse forks. If the agent's measure is right first time neither line appears.
+  const refusedFirst = sweepCalls.filter(step => /NO FORK WAS MADE/.test(step.output)).length;
+  const reused = sweepCalls.map(step => step.output.match(/^Forks:[^\n]*reused[^\n]*/m)?.[0]).filter((line): line is string => Boolean(line));
+  outcome.mostForksAliveAtOnce = Math.max(mostForks, forks.length);
+  outcome.sweepSaidReused = reused.length > 0;
+  run.note("forks: the most alive at once (the checkout's record, sampled through turn 1), the tools' own count of forks made, and what the sweeps said of reuse", { mostAliveAtOnce: Math.max(mostForks, forks.length), madeByTheCalls: made, sweeps: sweepCalls.length, measureRefusedBeforeAnyFork: refusedFirst ? `${refusedFirst} sweep(s) said "NO FORK WAS MADE"` : "no sweep said it (the measure ran first time, or none was given)", reused: reused.length ? reused.map(line => run.oneLine(line, 200)) : "no sweep said reused (one sweep made its own forks, or no second sweep was needed)" });
+  run.numbers = { ...run.numbers, mostForksAliveAtOnce: Math.max(mostForks, forks.length), forksMadeByTheCalls: made };
   if (made > N) run.note(`more than ${N} forks were made in turn 1 (the tools' own counts)`, `${made}: ${sweepCalls.map(step => run.oneLine(step.output.split("\n").slice(0, 2).join(" "), 160)).join(" ‖ ")}`);
   const rows = sweepCalls.flatMap(step => [...step.output.matchAll(/^\s*(PASS|WARN|FAIL|ERROR)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ verdict: match[1]!, candidate: match[2]!, fork: match[3]! })));
   const allAtOnce = sweepCalls.find(step => NUMBERS.every(number => [...step.output.matchAll(/^\s*(PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].some(match => candidateOf(match[2]!) === number)));
