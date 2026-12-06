@@ -906,6 +906,10 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   const saved = recordOf(project)!;
   await baseServes(name, saved.domains?.api);
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
+  // What this pass made is this run's to destroy whatever the checkout's record says later: a resume that fails
+  // rewrites the record without its forks (run 33-B2 left four alive). The ids are the marks' own.
+  for (const entry of marksOf(timing)) if (typeof entry.box === "string" && typeof entry.label === "string" && !extraSandboxes.includes(entry.box)) extraSandboxes.push(entry.box);
+  for (const fork of made) if (fork?.id && !extraSandboxes.includes(fork.id)) extraSandboxes.push(fork.id);
   const table = forkTable(timing);
   await evidence(target, name, made);
   passDone(name, forked.seconds, stolen, forked.status === 0, pacesOfPass(name, labels), forked.swap);
@@ -1547,6 +1551,12 @@ async function teardownResume(staged: Stage, target: SandboxTarget, where: strin
     const edited = await execOnce(target, `sed -i 's/^exec /RLOCAL_TEARDOWN_LIMITS_MS=1,1,1 exec /' /etc/sandbox/pre-teardown && grep -c '^RLOCAL_TEARDOWN_LIMITS_MS=1,1,1 exec ' /etc/sandbox/pre-teardown`, { cwd: target.projectDir });
     if (!run.check(`${leg}: the installed teardown step is given one millisecond a step, just before the destroy`, edited.status === 0 && edited.output.trim().endsWith("1"), run.oneLine(edited.output, 200))) return undefined;
   }
+  // Docker as it stands just before the destroy: every container with its state, any that is only created or being
+  // removed, and any file Docker is in the middle of writing (it writes `.tmp-*` beside a container's config and
+  // renames it). A capture of a disk Docker was writing is told from anything else by this.
+  const dockerLook = [`echo "all=$(docker ps -a --format '{{.Names}}:{{.State}}' | sort | tr '\\n' ' ')"`, `echo "midway=$(docker ps -a --filter status=created --filter status=removing --filter status=restarting --format '{{.Names}}:{{.State}}' | tr '\\n' ' ')"`, `echo "tmp=$(find /var/lib/docker/containers -maxdepth 2 -name '.tmp-*' 2>/dev/null | wc -l | tr -d ' ')"`, `echo "fs=$(dmesg 2>/dev/null | grep -ciE 'EXT4-fs error|XFS.*corrupt|structure needs cleaning')"`].join("\n");
+  const docker = await execOnce(target, dockerLook, { cwd: target.projectDir }).catch(error => ({ output: `unread: ${String(error).slice(0, 120)}` }));
+  run.note(`${leg}: Docker in the sandbox just before the destroy`, run.oneLine(docker.output, 1200));
   disconnect(target);
   const began = Date.now();
   await destroySandbox(target.sandboxId, target.environmentId, { discard: false });
@@ -1569,7 +1579,15 @@ async function teardownResume(staged: Stage, target: SandboxTarget, where: strin
   const lines = up.output.split("\n").map(line => run.oneLine(line, 600));
   const about = lines.filter(line => /teardown step|crash image|capture's manifest/.test(line));
   run.note(`${leg}: what the resume said of the capture`, [lines.find(line => /resuming/.test(line)) ?? "no resuming line", ...about, lines.find(line => /as it was last applied there/.test(line)) ?? "no line about what was last applied"].join(" | ").slice(0, 1500));
-  if (!run.check(`${leg}: resumed by name in a new sandbox from the teardown capture, ending ready`, up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)})`) || !saved?.id) return undefined;
+  if (!run.check(`${leg}: resumed by name in a new sandbox from the teardown capture, ending ready`, up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)})`) || !saved?.id) {
+    // A resume that failed is kept as it is, with its capture: the disk is the evidence, and cleanup deletes neither.
+    run.keep = true;
+    const failed = saved?.id && saved.id !== target.sandboxId ? { ...target, sandboxId: saved.id } : undefined;
+    const there = failed ? await execOnce(failed, `${dockerLook}\necho "record=$(tr -d ' \\n' < /work/.rlocal/teardown.json 2>/dev/null | head -c 900)"\necho "dmesg=$(dmesg 2>/dev/null | grep -iE 'EXT4-fs|XFS|corrupt|needs cleaning' | tail -n 5 | tr '\\n' '|')"`, { cwd: "/" }).catch(error => ({ output: `unread: ${String(error).slice(0, 160)}` })) : { output: "no new sandbox" };
+    run.note(`${leg}: KEPT for reading (nothing of this is deleted by the run)`, `capture ${capture?.key}; the sandbox that failed ${failed?.sandboxId ?? "none"}; in it: ${run.oneLine(there.output, 1600)}`);
+    return undefined;
+  }
+  if (!extraSandboxes.includes(saved.id)) extraSandboxes.push(saved.id);
   const marks = marksOf(timing);
   const disk = marks.find(entry => entry.phase === "capture:disk");
   const vouching = about.filter(line => /capture's manifest is its own teardown step's/.test(line)).length;
