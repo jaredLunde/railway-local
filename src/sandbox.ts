@@ -3128,9 +3128,11 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     // it has restarted them for nothing. The trees no seal quiets (rlocal's own, the home's files) must be still now.
     // The platform answers (a save it cannot take is not found out under the seal).
     await listTemplates(saved.environment);
-    const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees), { timeoutMs: 120_000 });
+    // Waited for as long as the save itself would wait (two minutes of movement): nothing is stopped while it waits, so an install that is finishing costs the services nothing.
+    out(c.dim("  checking that nothing is writing beside the workspace (rlocal's own tree, the home's files) before anything is stopped"));
+    const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees, 120), { timeoutMs: 240_000 });
     mark("save:precheck", { box: box.id, ok: pre.status === 0 });
-    if (pre.status !== 0) throw new Error(`Nothing was saved, and nothing was stopped: sandbox ${box.id} is being written to (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
+    if (pre.status !== 0) throw new Error(`Nothing was saved, and nothing was stopped: sandbox ${box.id} was still being written to after two minutes (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
     const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)) }).catch(error => {
       // Refused after the seal: the services were stopped and started again, and the person is told so.
       throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were stopped and are started again; nothing else changed.`);
