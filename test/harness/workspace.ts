@@ -1857,4 +1857,6 @@ if (staged && !run.keep) {
   for (const id of mine) await deleteTemplate(staged.facts.environmentId, `teardown.${id}`).catch(() => {});
 }
 releaseSlot();
-run.finish({ workspace: "sandbox", size: SIZE, idleTimeoutMinutes: IDLE_MINUTES }, crashed);
+// The commit this harness ran on, at the report's top level (the ledger reads `report.commit`).
+const commit = spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
+run.finish({ commit, workspace: "sandbox", size: SIZE, idleTimeoutMinutes: IDLE_MINUTES }, crashed);
