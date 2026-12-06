@@ -197,7 +197,20 @@ the daemon reads T3's own state, and bounds it at two hours.
 
 **Limit.** It also listed "2 commands are running under the host's server ([bash] <defunct>; [bash] <defunct>)":
 the stopped agent's dead shell children. So the run shows the turn-in-flight line present, not that it alone is
-enough. A defunct process counted as a command is a daemon defect (sent); the separating run is not made yet.
+enough. A defunct process counted as a command is a daemon defect (sent).
+
+**The separating run was made and cannot separate** (`separation.ts`; `runs/s7-run2/separation.json`, `.txt`;
+measured, on S7 run 2's resumed home with a 12-minute idle timeout). The agent's process was stopped 1.7 s after
+it began, before any shell. Two things defeat the method. Its one child, its own railway MCP server, was already
+in the daemon's work list as "a command is running under the host's server (node …)", beside the turn in flight:
+an agent with the railway tools is never without a counted command. And the stop did not hold: T3's own record
+has the turn COMPLETED 5 min 12 s after the stop (T3 0.1.13 does not leave an agent stopped at its start; which
+of continue or replace it did is not traced). What the run does show: with the door killed and nothing asked of
+the sandbox for 18 minutes, the turn ran to its end, the work list emptied, the counted session ended by itself
+one linger later ("no work in hand for 361 s (the linger is 360 s)"), no client attached, no keeper, and the
+platform listed the sandbox RUNNING at every minute, 7 of them after the session ended. That stands as the
+gate's live evidence; the separation itself is the daemon owner's unit test, once an agent's own tool servers
+stop counting as commands (sent). No further live run.
 
 ### 3.3 An idle host is not work: 200 s with no reset (`runs/s1/idle-host.alive.txt`)
 
@@ -385,11 +398,40 @@ its own home (relayed to the door) and **nothing was saved**:
 - Known, fixed at a554e1b: this medium home (MemTotal 4,051 MB) was told "TOO SMALL TO BE AN AGENT'S HOME" (the
   floor compared against 4,096), and the agent passed it on to the person.
 
-Not reached, and built for the rerun: the night (door closed, home destroyed by id), the home again **by hand**
-from the save (`up.ts --again --template <name>`: with door A the agent goes with its home, so nobody is there to
-ask; the person, or an agent on the laptop, runs `railway_up template=` and opens the door), the port rule on a
-resume, a new thread in the resumed home, which side asks for the ready procedure, and the separating run of
-gate 6c (`separation.ts`: the agent stopped before any shell, on a home with a 12-minute idle timeout).
+**S7, run 2** (day 1 and its save on a1401b6, which has the client's ecc4e19: under /root only the login files
+and the hand-over note are vouched; day 2's bring-up and door on 2d1814f). A two-part record, because one check
+of the harness failed falsely after the save and the story stopped by its own rule; the second process started
+at the night on the same live home. `test/reports/s7-door-a.run2-day1.json` (15/17) and
+`s7-door-a.run2-night-day2.json` (29/31; both failures are misreads by the harness of true facts, said in the
+report), films `docs/video/s7-door-a.run2-day1.mp4`, `.run2-night-day2.mp4`, evidence `runs/s7-run2/`. Measured:
+
+- **The save from inside works**: "saved as template … in 49.2s", the turn 80 s, T3's server not restarted.
+- **The night**: door closed, home destroyed by id. **By hand**: `railway_up template=<name>` from the same
+  checkout (`up.ts --again --template`), READY in **72 s** (234 s from nothing that morning); the door 81 s;
+  212 s from the door closing to the app holding the resumed home. With door A the agent goes with its home, so
+  this step is the person's, or an agent's on the laptop.
+- **The port rule on a resume**: day 1 on 127.0.0.1:63048, day 2 on 57152. In the app: one question, one click,
+  the project in the sidebar 420 ms later; Connections lists the dead entry ("Reconnecting…") beside the new one,
+  nothing removed first. Section 3.5's hand step is gone.
+- **Which side asked for the ready procedure**: the client on the laptop (mark `copy:ready`, kind restore,
+  3.5 s); the up inside saw the lock open and went. The daemon's manifest: data is a copy, said by the caller.
+- **The settle** (`settled.json`): copy true; cleared the registered host, the source's runs, its session file,
+  T3's server record and identity; "turns in flight will not continue by themselves"; restored by T3's recovery
+  77 s later. It has no line about the home's databases or `.claude.json` (e6dcd73 says only what it had to
+  change; a clean pass is silent: sent). `node --version` in the home: v26.13.0.
+- **Yesterday's thread came back with the disk** and the app shows it under the new environment. The story
+  still starts a new thread, as door B's does.
+- **Day 2's thread**: it found the work running, started nothing, migrated nothing. Code tree as left byte for
+  byte (same commit, same digest of the uncommitted diff), data as left (the migration's result and the checksum
+  of every account), `/api/renames` 200 on the new address, `/health` reporting `handles_unique` from outside the
+  moment the turn ended, the wiring check called again on the live generation, production unchanged.
+
+Found by run 2 and sent: the save's own turn reads as an orphan on the resumed home (`railway_up`,
+`railway_status` and `railway_open` all lead with "NOTHING IS CARRYING OUT A TURN … since 09:18:09Z": the turn
+that called `railway_save`, long finished on the source); a resumed medium reports MemTotal 3,539 MB (4,051
+before); the platform completes a save whose CLI was killed (run 1's appeared 20 minutes later under the agent's
+name; the client now saves under an `unchecked.` name first, 8c7712a); door B's story and this one chose the same
+save name in the same environment and one deleted the other's (the name now carries the door and the run).
 
 ### The login line's three cases: PASS 7/7 (`runs/s3-run1/login-line.json`, `login-line.txt`)
 

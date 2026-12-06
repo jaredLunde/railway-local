@@ -223,6 +223,16 @@
       "total": 7,
       "at": "2026-12-06T07:01:08.700Z",
       "evidence": "test/door-a/runs/s3-run1/login-line.json"
+    },
+    {
+      "gate": "6c, the separating run",
+      "what": "the agent stopped before any shell, the door killed, 18 minutes untouched on a home with a 12-minute idle timeout",
+      "result": "NOT SEPARABLE LIVE",
+      "passed": 7,
+      "total": 11,
+      "at": "2026-12-06T09:52:00Z",
+      "evidence": "test/door-a/runs/s7-run2/separation.json",
+      "note": "The method cannot separate: the agent's own railway MCP server is counted as a command for as long as the agent lives, and T3 did not leave the agent stopped (the turn completed 5 min 12 s after the stop). Shown live: with the laptop gone the turn ran to its end, the counted session ended one linger later, the sandbox stayed listed. The separation is the daemon owner's unit test (decision by the coordinator: no further live run)."
     }
   ]
 }
