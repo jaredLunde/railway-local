@@ -141,3 +141,8 @@
 {"at":"2026-12-06T19:06:25Z","commit":"7ff89532f2","dirty":2,"row":"B6","result":"failing","check":"B6.1","why":"docs/speed/sandbox.md has uncommitted changes; evidence is what is committed","definition":"cd28f31c"}
 {"at":"2026-12-06T21:06:23Z","commit":"a1f8b17999","dirty":1,"row":"B6","result":"failing","check":"B6.4","why":"test/reports/bench-boards.json: S1: not on the scoreboard","definition":"cd28f31c"}
 {"at":"2026-12-06T21:06:23Z","commit":"a1f8b17999","dirty":1,"row":"D4","result":"failing","check":"D4.2","why":"`test ! -e /tmp/raildev-slot-1` exited 1, expected 0","definition":"499752ea"}
+{"at":"2026-12-06T22:30:12Z","commit":"13065d9656","dirty":10,"row":"D4","result":"failing","check":"D4.1","why":"`test ! -e /tmp/t3-harness.lock` exited 1, expected 0","definition":"499752ea"}
+{"at":"2026-12-06T22:30:12Z","commit":"13065d9656","dirty":10,"row":"F1","result":"verified","definition":"32540932"}
+{"at":"2026-12-06T22:30:12Z","commit":"13065d9656","dirty":10,"row":"F4","result":"verified","definition":"f893d7a1"}
+{"at":"2026-12-06T22:30:12Z","commit":"13065d9656","dirty":10,"row":"F14","result":"verified","definition":"79cfdce3"}
+{"at":"2026-12-06T22:30:12Z","commit":"13065d9656","dirty":10,"row":"G4","result":"verified","definition":"b968bc18"}
