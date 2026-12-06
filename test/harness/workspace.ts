@@ -794,9 +794,14 @@ const QUIET_FILE = "/tmp/raildev-quiet";
  */
 async function forkByTool(staged: Stage, target: SandboxTarget, name: string, labels: string[], timing: string): Promise<{ status: number; output: string; seconds: number; swap: SwapDelta }> {
   const project = staged.copy.project;
-  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: staged.facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: staged.facts.environmentId, RAILWAY_MCP_CWD: project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "20", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TARGET: "sandbox", RLOCAL_WORKSPACE: "1", RLOCAL_INSTANCE: "", NO_COLOR: "1" });
-  // RAILWAY_MCP_TARGET: this checkout's sandbox was started by the CLI, so the server has no target file for it, and
-  // railway_fork (which takes no target) would look on this machine and refuse (run 33-B's first try).
+  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: staged.facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: staged.facts.environmentId, RAILWAY_MCP_CWD: project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "20", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RLOCAL_INSTANCE: "", NO_COLOR: "1" });
+  // No target is named for the server: this checkout's sandbox was started by the CLI, and a call with no target
+  // follows the checkout's own sandbox record (the tools owner's b27fdb8; run 33-B's first try was refused before it).
+  delete process.env.RAILWAY_MCP_TARGET;
+  // The server's own waits between the tool call and the job's start are in its trace (`fork.beforeStart`).
+  const traceFile = join(LOGS, `${name}-mcp-trace.jsonl`);
+  rmSync(traceFile, { force: true });
+  process.env.RAILWAY_MCP_TRACE = traceFile;
   const server = await import("../../mcp/server.ts");
   const remote = await import("../../mcp/remote.ts");
   const said = (result: unknown): string => (result as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
@@ -860,6 +865,16 @@ async function forkByTool(staged: Stage, target: SandboxTarget, name: string, la
   const notLent = marks.filter(entry => entry.phase === "stream:not-lent");
   const sealRelay = marks.find(entry => entry.phase === "stream:relay" && entry.route === "/seal");
   run.timings[`${name}ToolToJobS`] = Number.isFinite(jobBegan) ? Math.round((jobBegan - began) / 100) / 10 : -1;
+  const beforeStart = (existsSync(traceFile) ? readFileSync(traceFile, "utf8").split("\n") : []).flatMap(line => {
+    try {
+      const entry = JSON.parse(line) as { fork?: { beforeStart?: Record<string, unknown> } };
+      return entry.fork?.beforeStart ? [entry.fork.beforeStart] : [];
+    } catch {
+      return [];
+    }
+  }).at(-1);
+  run.note(`${name}: the server's waits between the tool call and the job's start (its trace, fork.beforeStart)`, beforeStart ? JSON.stringify(beforeStart) : "no fork.beforeStart in the trace");
+  delete process.env.RAILWAY_MCP_TRACE;
   run.check(
     `${name}: the fork job borrowed the server's stream to the base: its requests were carried by the lender, it opened no relay of its own there`,
     borrowed === 1 && notLent.length === 0 && !sealRelay && before !== undefined && after !== undefined && after - before >= 3,
