@@ -114,7 +114,8 @@ function box(id: string, domains: Record<string, string> | undefined) {
       const hash = await hashOf(path);
       const text = String(((await ask("/read", { files: [{ path }] })).files as Array<{ content?: string; text?: string }>)[0]?.content ?? "");
       let operation: Json;
-      if (what === "api") operation = { op: "replace", path, old: apiValue ? apiLine(apiValue) : API_ANCHOR, new: apiLine(value), hash };
+      // The line as the file has it now: a fork's file is the base's as it lay at the seal.
+      if (what === "api") operation = { op: "replace", path, old: /return json\(\{ ok, \.\.\.checks, replica(, bench: "[^"]*")? \}/.exec(text)?.[0] ?? (apiValue ? apiLine(apiValue) : API_ANCHOR), new: apiLine(value), hash };
       else if (what === "web") {
         const was = /\/\/ -{20,} plumbing( \S+)?/.exec(text)?.[0] ?? "// ------------------------------------------------------------ plumbing";
         operation = { op: "replace", path, old: was, new: `// ------------------------------------------------------------ plumbing ${value}`, hash };
@@ -144,6 +145,8 @@ function box(id: string, domains: Record<string, string> | undefined) {
         ...(reply.timedOut ? { timedOut: true } : {}),
         ...(reply.buildFailed ? { buildFailed: reply.buildFailed } : {}),
         ...(reply.refused ? { refused: reply.refused } : {}),
+        // No word of how it went live: what the reply did hold, so that the reason can be read afterwards.
+        ...(reply.ok && !reply.lastLive ? { replyKeys: Object.keys(reply), doing: (await ask("/state").then(state => ({ lock: state.lock, building: state.building, doing: state.doing, builds: state.builds, production: state.production }), () => null)) } : {}),
       };
     },
     /** A check asked of the daemon: the wall time, the promotion as the daemon gave it, the check's counts and what it said of the set. */
@@ -172,6 +175,8 @@ async function firstAnswer(url: string, value: string, began: number, limitSec: 
   return { ms: Date.now() - began, seen: false };
 }
 
+/** Each service's mode and nothing else of /state's `modes` (its image's tag moves with every build). */
+const modeOf = (modes: unknown): string => JSON.stringify(Object.entries((modes ?? {}) as Record<string, { mode?: string }>).map(([name, each]) => [name, each.mode]).sort());
 const idsOf = (rows: Array<{ id: string; name: string; project: string }>, project: string): Record<string, string> => Object.fromEntries(rows.filter(row => row.project === project).map(row => [row.name, row.id]));
 const same = (a: Record<string, string>, b: Record<string, string>): boolean => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
@@ -235,7 +240,7 @@ try {
   check("at ready no production set is up", !rows0.some(row => row.project === SET) && !state0.production?.set, `${rows0.filter(row => row.project === SET).length} containers of ${SET}`);
 
   // One daemon, by ps, before anything is asked of it and again at the end of the base's part.
-  const daemons = async (): Promise<number> => Number((await base.sh("ps -eo args | grep -c '[r]local up --serve'")).output.trim().split("\n").pop());
+  const daemons = async (): Promise<number> => Number((await base.sh("ps -eo args | grep -c '[u]p --serve'")).output.trim().split("\n").pop());
   numbers.daemonsAtReady = await daemons();
   check("one daemon runs in the sandbox at ready", numbers.daemonsAtReady === 1, `${numbers.daemonsAtReady} by ps`);
   // The automatic template's save follows a verified bring-up and seals the workspace: the first edit is asked once
@@ -256,7 +261,7 @@ try {
   note("base: what the daemon says was saved", (await base.ask("/saved").catch(error => ({ error: String(error).slice(0, 200) }))) as Json);
   const stateOpen = await base.state();
   note("base: modes after the automatic save", stateOpen.modes);
-  check("after the automatic template's save the services are on what they were on at ready (no mode changed)", JSON.stringify(stateOpen.modes) === JSON.stringify(state0.modes), JSON.stringify(stateOpen.modes));
+  check("after the automatic template's save the services are on what they were on at ready (no mode changed)", modeOf(stateOpen.modes) === modeOf(state0.modes), modeOf(stateOpen.modes));
 
   // ---- 2. three source edits ------------------------------------------------------------------------------------------
   const edits: Json[] = [];
@@ -281,7 +286,7 @@ try {
   note("base: verified after check 1", state2.verified);
   check("check 1: the set's containers are up beside the dev project's", rows2.some(row => row.project === SET && row.state === "running") && Boolean(state2.production?.set), `${rows2.filter(row => row.project === SET).map(row => `${row.name} ${row.state}`).join(", ")}`);
   check("check 1: no dev container was replaced or stopped (ids as before, all running)", same(dev1, idsOf(rows2, DEV)) && rows2.filter(row => row.project === DEV && rows1.find(was => was.id === row.id)?.state === "running").every(row => row.state === "running"), JSON.stringify({ before: dev1, after: idsOf(rows2, DEV) }));
-  check("check 1: the modes are what they were", JSON.stringify(state2.modes) === JSON.stringify(state0.modes), JSON.stringify(state2.modes));
+  check("check 1: the modes are what they were", modeOf(state2.modes) === modeOf(state0.modes), modeOf(state2.modes));
   const check2 = await base.check();
   numbers.check2 = check2;
   check("check 2 (asked again, nothing changed): answered from the record", check2.fromRecord === true && check2.failed === 0, JSON.stringify(check2).slice(0, 600));
@@ -326,17 +331,13 @@ try {
   await room.quiet();
   const raceBegan = Date.now();
   const racing = base.check().catch(error => ({ threw: error instanceof Error ? error.message : String(error) }) as Json);
-  // The check has to be in its promotion (building, on one vCPU) when the edit lands.
-  let inHand: Json | undefined;
-  for (let waited = 0; waited < 60 && !inHand; waited += 1) {
-    await sleep(500);
-    const production = (await base.state()).production as Json | undefined;
-    if (production?.building !== undefined || production?.set) inHand = production;
-  }
+  // The check has to be in its promotion (the build, then the set's start: 10 s and more) when the edit lands.
+  await sleep(3000);
+  const inHand = (await base.state()).production as Json | undefined;
   const editAt = Date.now();
   const during = await base.edit("api", "e6");
   const raced = await racing;
-  numbers.superseded = { checkAskedToEditMs: editAt - raceBegan, sawInHand: inHand ? { building: inHand.building, set: Boolean(inHand.set) } : null, edit: during, check: raced, answerAfterEditMs: Date.now() - editAt, checkMs: raced.ms };
+  numbers.superseded = { checkAskedToEditMs: editAt - raceBegan, setAlreadyUp: Boolean(inHand?.set), edit: during, check: raced, answerAfterEditMs: Date.now() - editAt, checkMs: raced.ms };
   check("a check whose build an edit overtakes answers that it was superseded, and verifies nothing", raced.promotion?.superseded === true && raced.failed === 1 && /superseded by an edit/.test(JSON.stringify(raced.failures ?? raced.promotion?.lines ?? [])), JSON.stringify(numbers.superseded).slice(0, 1500));
   check("the edit that landed during the check was made live by the dev server", during.ok && during.publicSeen === true, JSON.stringify(during));
   const check3 = await base.check();
@@ -401,7 +402,7 @@ try {
     note("fork: production", forkState.production);
     const forkRows = await fork.containers();
     note("fork: containers", forkRows);
-    check("the fork's services are in dev mode, as the base's are", JSON.stringify(forkState.modes) === JSON.stringify(state0.modes) && !forkRows.some(row => row.project === SET), JSON.stringify(forkState.modes));
+    check("the fork's services are in dev mode, as the base's are", modeOf(forkState.modes) === modeOf(state0.modes) && !forkRows.some(row => row.project === SET), modeOf(forkState.modes));
     const predeployBefore = await fork.sh(`cat /work/${PROJECT}/.railway/local/beside/predeploy.json 2>/dev/null || echo ABSENT`);
     note("fork: the pre-deploy record on the copy, before its check", predeployBefore.output.trim().slice(0, 1500));
     const forkEdit1 = await fork.edit("api", "f1");
