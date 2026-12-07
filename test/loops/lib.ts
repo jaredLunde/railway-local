@@ -23,7 +23,6 @@ import { join, relative } from "node:path";
 import { destroySandbox, liveSandboxes, mintToken, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
-import { stopFollowing } from "../../src/watch.ts";
 import { Browser, findChrome, waitFor } from "../t3/cdp.ts";
 
 export const HERE = import.meta.dirname;
@@ -270,42 +269,66 @@ export const inputText = (step: Step): string => (typeof step.input === "string"
 // ---- the app frames in T3's UI ------------------------------------------------------------------------
 
 export interface FrameState {
-  id: string; family: string; rendered: string; mode: string; phase: string; source: string; refreshCount: number; innerWidth: number; innerHeight: number; inter: string; barState: string; clipped: string[];
-  sandbox: { id: string; state: string; size: string; region: string; text: string; steps: string; panel: string; volumes: string[]; following: string; followingText: string } | null;
+  id: string; family: string; rendered: string; mode: string; phase: string; source: string; refreshCount: number; stale: string; innerWidth: number; innerHeight: number; inter: string; barState: string; clipped: string[];
+  /** The sandbox's row, read opened: `text` is all of it, `volumes` one "name: sentence" per forked volume. */
+  sandbox: { id: string; state: string; size: string; region: string; text: string; steps: string; panel: string; volumes: string[] } | null;
+  /** One per service row, read opened: `urlText` is the address inside it, `sub` everything the opened row says. */
   rows: Record<string, { state: string; status: string; urlText: string; steps: string; lead: boolean; sub: string }>;
   rowOrder: string[];
+  /**
+   * What failed, where the view says it: the failing service's own row (opened by itself, the reason and the end of the log
+   * inside it), or a row of its own when the failure belongs to no failing row. `what` is the row's name and its one fact,
+   * `where` the first thing the view says to try. The service's row carries no stage, so it is read from the row's state as
+   * mcp/model.ts derives it (failed: build; unhealthy: healthcheck; anything else: deploy).
+   */
   failure: { service: string; stage: string; what: string; why: string; where: string; log: string } | null;
   evidence: Array<{ group: string; ok: boolean; text: string }>;
+  /** `verdict` is pass or fail; `verdictText` the header's title sentence; `verdictSub` the sandbox row; `tally` the header's figure ("9 of 9 checks passed"). */
   verdict: string; verdictText: string; verdictSub: string; tally: string;
   /** Evidence rows drawn taller than four lines of text: a column squeezed until its text stands one letter per line. */
   tallEvidence: string[];
 }
+// The reader of test/t3/sandbox.ts (commit c07275e), for the views as mcp/app/canvas.html draws them now: `.r[data-row]`
+// rows, closed at rest (a name and one fact), with the address in `[data-url] .text` and everything else inside `.r-more`,
+// which exists only while the row is open. What a row holds is read with it opened; every row opened here is closed again
+// before this returns, so a picture taken afterwards shows the view as a person would find it.
 const FRAME_READ = `(() => {
   const body = document.body;
   if (!body || !document.getElementById("frame")) return null;
   const d = body.dataset;
   const text = element => ((element && element.innerText) || "").replace(/\\s+/g, " ").trim();
   const data = (element, key) => (element && element.dataset[key]) || "";
+  const openedHere = [];
+  for (let n = 0; n < 80; n++) { const closed = [...document.querySelectorAll('.r > .r-line > button.r-main[aria-expanded="false"]')].find(button => !openedHere.includes(button.closest(".r").dataset.row)); if (!closed) break; openedHere.push(closed.closest(".r").dataset.row); closed.click(); }
+  const closeAgain = () => { for (const id of openedHere) { const button = document.querySelector('.r[data-row="' + CSS.escape(id) + '"] > .r-line > button.r-main[aria-expanded="true"]'); if (button) button.click(); } if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); };
   const rows = {};
   const rowOrder = [];
-  for (const row of document.querySelectorAll(".row[data-node]")) {
+  for (const row of document.querySelectorAll(".r[data-node]")) {
     rowOrder.push(row.dataset.node);
-    rows[row.dataset.node] = { state: row.dataset.state, status: data(row.querySelector("[data-status]"), "status"), urlText: text(row.querySelector(".addr .text")).replace(/\\s+/g, ""), steps: [...row.querySelectorAll("[data-step]")].map(step => step.dataset.step + ":" + step.dataset.stepState).join(" "), lead: row.hasAttribute("data-lead"), sub: text(row.querySelector(".sub")) };
+    rows[row.dataset.node] = { state: row.dataset.state, status: row.dataset.status || "", urlText: text(row.querySelector("[data-url] .text")).replace(/\\s+/g, ""), steps: [...row.querySelectorAll("[data-step]")].map(step => step.dataset.step + ":" + step.dataset.stepState).join(" "), lead: row.hasAttribute("data-lead"), sub: text(row.querySelector(".r-more")) };
   }
   const box = document.querySelector("[data-sandbox]");
-  const follow = box && box.querySelector("[data-following]");
-  const sandbox = box ? { id: box.dataset.sandbox, state: box.dataset.sandboxState, size: box.dataset.sandboxSize, region: box.dataset.sandboxRegion, text: text(box), steps: [...box.querySelectorAll("[data-step]")].map(step => text(step) + ":" + step.dataset.stepState).join(" | "), panel: data(box.querySelector("[data-panel]"), "panel"), volumes: [...box.querySelectorAll("[data-sandbox-volume]")].map(element => element.dataset.sandboxVolume + ": " + text(element)), following: data(follow, "following"), followingText: text(follow) } : null;
-  const fail = document.querySelector("[data-failure]");
-  const failure = fail ? { service: fail.dataset.failure || "", stage: fail.dataset.failureStage || "", what: text(fail.querySelector(".what")), why: text(fail.querySelector(".why")), where: text(fail.querySelector(".where")), log: ((fail.querySelector("[data-log]") || {}).innerText || "").trim() } : null;
-  const clipped = [...document.querySelectorAll(".name, .addr .text, #bar .project, .status, .verdict .what, .sbx .what, .sbx .id")].filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== "visible").map(element => element.className + ":" + element.textContent.slice(0, 24));
+  const sandbox = box ? { id: box.dataset.sandbox, state: box.dataset.sandboxState, size: box.dataset.sandboxSize, region: box.dataset.sandboxRegion, text: text(box), steps: [...box.querySelectorAll("[data-step]")].map(step => text(step).replace(/(…| failed)$/, "") + ":" + step.dataset.stepState).join(" | "), panel: data(box.querySelector("[data-panel]"), "panel"), volumes: [...box.querySelectorAll("[data-sandbox-volume]")].map(element => element.dataset.sandboxVolume + ": " + text(element)) } : null;
+  const failureOf = (row, service, stage) => ({ service, stage, what: [text(row.querySelector(".r-name")), text(row.querySelector(".r-fact"))].filter(Boolean).join(": "), why: text(row.querySelector(".r-more .why")), where: text(row.querySelector("[data-try]")), log: ((row.querySelector("[data-log]") || {}).innerText || "").trim() });
+  const ownRow = document.querySelector(".r[data-failure]");
+  const failingRow = [...document.querySelectorAll(".r[data-node]")].find(row => row.querySelector(".r-more .why"));
+  const failure = d.mode !== "failure" ? null
+    : failingRow ? failureOf(failingRow, failingRow.dataset.node, failingRow.dataset.state === "failed" ? "build" : failingRow.dataset.state === "unhealthy" ? "healthcheck" : "deploy")
+    : ownRow ? failureOf(ownRow, ownRow.dataset.failure || "", ownRow.dataset.failureStage || "") : null;
+  const clipped = [...document.querySelectorAll(".r-name, .r-fact, #bar .project, #bar .title")].filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== "visible").map(element => element.className + ":" + element.textContent.slice(0, 24));
   const verdict = document.querySelector("[data-verdict]");
-  return {
-    id: d.first || "", family: d.family || "", rendered: d.rendered || "", mode: d.mode || "", phase: d.phase || "", source: d.source || "", refreshCount: Number(d.refreshCount || 0),
+  // The verdict in words is the header: its title, the sentence in the title's tooltip, and the figure on the right.
+  const barTitle = document.querySelector("#bar .title");
+  const evidence = [...document.querySelectorAll("[data-evidence]")];
+  const read = {
+    id: d.first || "", family: d.family || "", rendered: d.rendered || "", mode: d.mode || "", phase: d.phase || "", source: d.source || "", refreshCount: Number(d.refreshCount || 0), stale: d.stale || "",
     innerWidth: window.innerWidth, innerHeight: window.innerHeight, inter: d.inter || "", barState: text(document.querySelector("[data-bar-state]")), clipped,
-    sandbox, rows, rowOrder, failure, evidence: [...document.querySelectorAll("[data-evidence]")].map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: text(entry) })),
-    verdict: data(verdict, "verdict"), verdictText: text(verdict && verdict.querySelector(".what")), verdictSub: text(verdict && verdict.querySelector(".sub")), tally: text(verdict && verdict.querySelector(".tally")),
-    tallEvidence: [...document.querySelectorAll("[data-evidence]")].filter(entry => entry.getBoundingClientRect().height > 110).map(entry => Math.round(entry.getBoundingClientRect().height) + "px: " + text(entry).slice(0, 90)),
+    sandbox, rows, rowOrder, failure, evidence: evidence.map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: text(entry) })),
+    verdict: data(verdict, "verdict"), verdictText: (barTitle && barTitle.getAttribute("title")) || text(barTitle), verdictSub: verdict ? text(box) : "", tally: verdict ? text(document.querySelector("[data-bar-state]")) : "",
+    tallEvidence: evidence.filter(entry => entry.getBoundingClientRect().height > 110).map(entry => Math.round(entry.getBoundingClientRect().height) + "px: " + text(entry).slice(0, 90)),
   };
+  closeAgain();
+  return read;
 })()`;
 
 // ---- one isolated T3 Code server, one browser on it ------------------------------------------------------
@@ -727,11 +750,6 @@ export async function cleanup(run: Run, staged: Stage | undefined, session: Sess
         // Finished already.
       }
     }
-  }
-  try {
-    stopFollowing(join(copy.project, ".railway", "local"), { target: "raildev" } as never);
-  } catch {
-    // No follower.
   }
   const saved = recordOf(copy.project);
   const mine = [...new Set([...(saved ? [saved.id, ...(saved.forks ?? []).map(fork => fork.id)] : []), ...extraIds])].filter(id => id && !staged.liveBefore.has(id));
