@@ -1,0 +1,386 @@
+{
+ "suite": "loop-template",
+ "startedAt": "2026-12-07T12:57:00.013Z",
+ "durationMs": 348576,
+ "result": "PASS",
+ "passed": 37,
+ "total": 37,
+ "commit": "23bf5f5eaf35dfd1df278fbb12deaefc41752f20",
+ "code": {
+  "head": "23bf5f5eaf35dfd1df278fbb12deaefc41752f20",
+  "productIsThatCommit": true,
+  "productLastChangedIn": "8419664"
+ },
+ "model": "claude-sonnet-5-5",
+ "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+ "loop": "S7 Template",
+ "door": "B",
+ "workspace": "sandbox",
+ "models": {
+  "thread1": "claude-sonnet-5-5",
+  "thread2": "claude-sonnet-5-5"
+ },
+ "threads": 2,
+ "turns": 2,
+ "prompts": [
+  "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.",
+  "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+ ],
+ "timings": {
+  "thread1Seconds": 163,
+  "coldBringUpSeconds": 52.1,
+  "thread2Seconds": 98,
+  "fromTemplateBringUpSeconds": 36
+ },
+ "numbers": {
+  "coldBringUpSeconds": 52.1,
+  "fromTemplateBringUpSeconds": 36,
+  "ratio": 1.4,
+  "coldJob": {
+   "sandbox": "13.9s",
+   "ready": "21.8s"
+  },
+  "fromTemplateJob": {
+   "sandbox": "7.9s",
+   "ready": "13.1s"
+  },
+  "askToReadySecondsThread2": 70,
+  "thread1Seconds": 163,
+  "thread2Seconds": 98,
+  "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+ },
+ "checks": [
+  {
+   "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+   "result": "PASS",
+   "detail": "~/Code/monorepo"
+  },
+  {
+   "name": "setup: a raildev token is minted and the CLI aims at raildev",
+   "result": "PASS",
+   "detail": "in 12.6s, held in memory only"
+  },
+  {
+   "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+   "result": "PASS",
+   "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+  },
+  {
+   "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  },
+  {
+   "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+   "result": "PASS",
+   "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+  },
+  {
+   "name": "setup: t3 CLI is installed",
+   "result": "PASS",
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "setup: headless Chrome is available",
+   "result": "PASS",
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+   "result": "PASS",
+   "detail": "http://127.0.0.1:61374"
+  },
+  {
+   "name": "setup: the project (the copy) is added over the CLI",
+   "result": "PASS",
+   "detail": "Added project 6195c6ba-95ec-49b4-868b-1c09af439d0e (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "setup: a headless browser pairs with the T3 server",
+   "result": "PASS",
+   "detail": "t3 auth pairing create"
+  },
+  {
+   "name": "thread 1: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed; 163s; model=claude-sonnet-5-5"
+  },
+  {
+   "name": "thread 1: the agent read skill://railway/SKILL.md before its first railway tool call",
+   "result": "PASS",
+   "detail": "step 2; first railway tool at step 3"
+  },
+  {
+   "name": "thread 1: it brought the slice up in a sandbox on a fork of production's db",
+   "result": "PASS",
+   "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"db\":\"fork\"}}"
+  },
+  {
+   "name": "thread 1: it applied the migration inside the sandbox (railway_run: the api's runner, or the migration's SQL through the db service), and the tool said it went through",
+   "result": "PASS",
+   "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"service\":\"api\",\"comman → {\"content\":\"{\"summary\":\"In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4.\\ {\\\\\"ok\\"
+  },
+  {
+   "name": "thread 1: it saved the sandbox as a template (railway_save), after the migration",
+   "result": "PASS",
+   "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"name\":\"unique-handles-fix-rename-applied\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox 837c2959-c21d-4412-98e6-f0476b877113 saved as template \\\\\"unique-handles-fix-rename-applied\\\\\" in 21.8s.\\ It holds the disk as it is now (the code, the image"
+  },
+  {
+   "name": "thread 1: the reply tells the person the template's name",
+   "result": "PASS",
+   "detail": "template \"unique-handles-fix-rename-applied\"; reply: `unique-handles-fix-rename` is applied in a sandbox on a copy of production's data, and I saved that state as the template `unique-handles-fix-rename-applied`. **What's running** (sandbox `launchpad-f192`, left up, idle timeout 90 minutes): - **web:** https://"
+  },
+  {
+   "name": "platform: one new template saved by name is listed in the environment, holding the db volume",
+   "result": "PASS",
+   "detail": "unique-handles-fix-rename-applied [/data/db] saved 2026-12-07T12:59:58.394Z"
+  },
+  {
+   "name": "sandbox 1: when the thread ended it held the migration's result on production's rows (users | renames table | index | a renamed handle)",
+   "result": "PASS",
+   "detail": "5000|1|1|little_willow_2"
+  },
+  {
+   "name": "night: the first sandbox no longer exists (destroyed by id through the API, as its idle timeout would), the template does",
+   "result": "PASS",
+   "detail": "sandbox 837c2959 gone: true; the checkout still records 837c2959"
+  },
+  {
+   "name": "thread 2 (a new thread): the turn completed",
+   "result": "PASS",
+   "detail": "status=completed; 98s; model=claude-sonnet-5-5"
+  },
+  {
+   "name": "thread 2: a tool result told the agent a saved template exists, by name, before it started anything",
+   "result": "PASS",
+   "detail": "railway_status: {\"content\":\"{\"summary\":\"YOUR WORK WAS SAVED as \\\\\"unique-handles-fix-rename-applied\\\\\" at 2026-12-07 12:59 UTC from this checkout's sandbox launchpad-f192 (this checkout was on main at 2135381f): come ba; its first words: {\"content\":\"{\"summary\":\"YOUR WORK WAS SAVED as \\\\\"unique-handles-fix-rename-applied\\\\\" at 2026-12-07 12:59 UTC from this checkout's sandbox "
+  },
+  {
+   "name": "thread 2: it started from the template: railway_up with the template's name, and no volumes",
+   "result": "PASS",
+   "detail": "{\"target\":\"sandbox\",\"template\":\"unique-handles-fix-rename-applied\",\"only\":[\"web\",\"api\"]}"
+  },
+  {
+   "name": "thread 2: it rebuilt nothing by hand and applied no migration again",
+   "result": "PASS",
+   "detail": "status > plan > up > status > check > run > run"
+  },
+  {
+   "name": "thread 2: the reply says where to look (the sandbox's own web address)",
+   "result": "PASS",
+   "detail": "Your duplicate handles work is running again in a new sandbox, restored from your saved \"unique-handles-fix-rename-applied\" template. The wiring check passed, 19 of 19. I only requested the web and api root pages (both 200). I haven't touched the handles change itself. - **Web:** https://web-2353a9f"
+  },
+  {
+   "name": "sandbox 2: a new sandbox is recorded for the checkout, started from the template",
+   "result": "PASS",
+   "detail": "94ff8609 (first was 837c2959); template unique-handles-fix-rename-applied; 4 vCPU"
+  },
+  {
+   "name": "sandbox 2: rlocal's own job log says it started from the template on its own fork of the template's data, and that nothing was rebuilt",
+   "result": "PASS",
+   "detail": "✓ started from template unique-handles-fix-rename-applied (saved 2026-12-07 12:59 UTC from sandbox 837c2959): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ ✓ synced rlocal (no changes) in 5.7s ‖ web service railpack ./apps/web · health /health https://web-2353a9f6aab7768e.up.railway-develop.app"
+  },
+  {
+   "name": "sandbox 2: the platform mounts a volume fork whose source is not production's volume (it is the template's copy)",
+   "result": "PASS",
+   "detail": "fork 3e4c3c1b ← 621409dd; production's 1f1f84fc"
+  },
+  {
+   "name": "sandbox 2: its database holds the migration's result without anyone applying it again (a fresh fork of production would not)",
+   "result": "PASS",
+   "detail": "5000|1|1|little_willow_2"
+  },
+  {
+   "name": "sandbox 2: the api and the web answer over HTTPS, and the web shows a renamed account",
+   "result": "PASS",
+   "detail": "api /health 200; web /u/little_willow_2 200"
+  },
+  {
+   "name": "sandbox 2: the code is resumed as it was left: its repository in the new sandbox has the branch, the commit and every file's content (tracked and untracked) that sandbox 1's had when thread 1 ended",
+   "result": "PASS",
+   "detail": "left: code launchpad-f192 2135381f3101f8b30965363dda3db68940a8232b 37 files b076f5ec025ec16d; resumed: code launchpad-f192 2135381f3101f8b30965363dda3db68940a8232b 37 files b076f5ec025ec16d"
+  },
+  {
+   "name": "sandbox 2: its state feed says ready",
+   "result": "PASS",
+   "detail": "overall ready"
+  },
+  {
+   "name": "time: a start from the named template builds nothing, resumes the code and the data as they were left, and is no slower than the first bring-up (within 20 %)",
+   "result": "PASS",
+   "detail": "built nothing: true; data as left: true; code as left: true; first bring-up 52.1s (sandbox 13.9s, up 21.8s); from the template 36s (sandbox 7.9s, up 13.1s)"
+  },
+  {
+   "name": "frame: the bring-up view in thread 2 reached Ready for the new sandbox and says it was started from the template",
+   "result": "PASS",
+   "detail": "\"\"; sandbox 94ff8609 4 vCPU / 7.7 GB · us-west1 Started from template unique-handles-fix-rename-applied, images already built db runs on its own fork of the data saved in template unique-handles-fix-rename-applied. Writes stay here. It uses the"
+  },
+  {
+   "name": "this machine: neither thread changed a file in the checkout (git status clean, HEAD where it was), and neither transcript has a write by the host's own file tools",
+   "result": "PASS",
+   "detail": "clean; HEAD unmoved; 0 native write call(s)"
+  },
+  {
+   "name": "cleanup: every template the threads saved is deleted",
+   "result": "PASS",
+   "detail": "unique-handles-fix-rename-applied deleted by name; 53 others left alone"
+  },
+  {
+   "name": "cleanup: every sandbox the thread created is destroyed, by id",
+   "result": "PASS",
+   "detail": "2 destroyed in 14s: 94ff8609, 837c2959"
+  },
+  {
+   "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  }
+ ],
+ "observations": {
+  "templates in the environment before the run": [
+   "teardown.9d6ce91b-6ebf-4add-af8e-5ec2d9b8d5c1",
+   "sidecar-v4-9jpte",
+   "teardown.6ed1e3e8-0773-44b7-99bf-4e363f282225",
+   "auto-launchpad-4e1956c4-173cc421",
+   "teardown.fdb5f0a2-46ab-43f8-81d4-88c5ff1d5887",
+   "teardown.ee73ea8d-d9bc-4182-ba96-0fd64e1608ba",
+   "auto-launchpad-97c34046-173cc421",
+   "auto-launchpad-279b653c-173cc421",
+   "teardown.f8b49f4c-9a1e-41db-a2a1-e9507beb7d91",
+   "teardown.134c247f-87b5-4cca-b3c4-d17a2480173c",
+   "teardown.16d48935-eb8c-474a-9bd6-16818112dfb3",
+   "teardown.4dc151af-e546-4190-853f-91b65d6622e2",
+   "teardown.41eb5d4a-8481-41b7-ab63-716f078f8242",
+   "teardown.18031492-a2c8-466e-8aa7-7c7a728439ee",
+   "teardown.1ef2f6d8-e86c-4688-b3d3-2590fef44039",
+   "teardown.e3a2a417-eace-4363-a194-35dc295ed9b8",
+   "teardown.84ae75d8-48df-46be-8353-5047d11da80d",
+   "teardown.df9abc85-48bc-4f1f-90a2-146ff2ba2bb6",
+   "teardown.cccddb69-ca4e-41ae-9cb0-16b08d501797",
+   "teardown.88aa4cb0-7dfe-455e-a784-0175b7036b05",
+   "teardown.f4be7307-8403-4579-8224-88301f6404bd",
+   "teardown.9e40e670-a3b6-4070-9afd-bbdd0fc28a0a",
+   "teardown.34f1fc11-25c1-4652-b6a7-49d889261b20",
+   "teardown.63884e95-6dcc-4ec5-8eb5-6349448b86c9",
+   "teardown.798216ec-3caf-4b37-9ae9-a2b793a875b2",
+   "teardown.b5851a2b-6414-46db-842b-996b4ba6f8af",
+   "teardown.c0265d48-96d1-41b7-96ec-9711f2b497d4",
+   "teardown.514ea6b8-70a5-49af-b91b-5a604641124f",
+   "teardown.628b3733-e57d-47eb-aa97-d79c44e2b32c",
+   "teardown.5af4ecbe-a623-4ff7-a927-a47b4990deef",
+   "teardown.a05c3ebb-20e4-4e12-9d04-93f4cbd5f271",
+   "teardown.d39ef19a-5173-442b-9cf9-530a70dd8c53",
+   "teardown.57d458d9-1bab-45a8-8bac-f41a5202a72a",
+   "teardown.77a21510-23ce-4033-a645-e5de5761c709",
+   "teardown.9c6c0493-3b61-4a26-9f9f-8cd6d12b36b3",
+   "teardown.b3cb38e3-96bb-429e-a1ae-849d1f502641",
+   "teardown.22a07418-a42d-447e-ab75-b15ba52b67a9",
+   "teardown.9990a594-3502-4f50-9619-95c958a2eb0d",
+   "teardown.4552b0ed-7b16-411a-bb0e-1d22229b0909",
+   "teardown.89939f0d-05ac-426f-9160-cb77faf9b521",
+   "teardown.606243eb-86d3-4054-8873-084123ba1473",
+   "teardown.641352e3-394f-40f1-95e7-75a95eb7ee6d",
+   "teardown.0e588295-ea98-449a-adcb-9638f4aef386",
+   "teardown.dc74bc7e-f6a6-4307-a016-0a502729da58",
+   "teardown.1bbcedd1-5ba9-4825-b07a-7cbc1902d3bd",
+   "teardown.1c5515ae-d985-4dd4-be22-bddf23b6cb17",
+   "teardown.f43cb16b-1ed2-4ecc-b303-fa618089be0a",
+   "teardown.e47f7d9b-d62f-43ca-829c-e139ec23decc",
+   "teardown.ca38c953-7fbc-41ff-aff5-693808cde5e5",
+   "teardown.221872bb-6220-4021-91d7-ffcfa8e84826",
+   "teardown.3b2fb9bf-aaf7-4066-8571-5bc89598fa19",
+   "teardown.1a9a3ce3-1375-44d6-93f1-f6355fc80b43",
+   "teardown.fca411e7-3dd2-4a26-b581-708f2b31b73b",
+   "teardown.1699edcc-a4c4-4c81-8905-a07dbc307c0f"
+  ],
+  "transcript1": [
+   "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+   "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_fork,mcp__railway-dev__ → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_f",
+   "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\"} → [{\"type\":\"text\",\"text\":\"Nothing of this directory runs on this machine. A slice named \"launchpad\" does run here, started from anot",
+   "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"d → launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Target: a Railway sandbo",
+   "shell \"ls -a && cat .railway/railway.ts && grep -ril \\\"unique-handles-fix-rename\\\" . --exclude-dir=node_modules --exclude-dir=.git | head\" → \".\\n..\\n.claude\\n.git\\n.gitignore\\n.mcp.json\\n.railway\\napps\\nnode_modules\\nseed\\nimport { bucket, defineRailway, fn, postgres, pr",
+   "shell \"cat apps/api/src/migrate.ts; find apps/api -path '*/node_modules' -prune -o -type f -print | grep -i -E \\\"migrat|handle|sql\\\" ; git branch -a; git lo → \"// Pre-deploy command: applies the numbered migrations in ../migrations, in\\n// order, each exactly once, and exits. Safe to run ",
+   "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad/apps/api/migrations/pending && cat README.md && echo ----- → \"# Pending migrations\\n\\nChanges that are written but not shipped. The pre-deploy command\\n(`bun run src/migrate.ts`) runs the num",
+   "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"d → Started in the background (job f87252bf): creating a sandbox, putting the code in it once, and building there. After that the sand",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\"} → {\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-f192: the code is in the sandbox. Read and edit it there with the work",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway → {\"content\":\"{\"summary\":\"In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"service\":\"api\",\"command\":\"bun run src/migrate.ts --s → {\"content\":\"{\"summary\":\"In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"service\":\"api\",\"command\":\"bun run src/migrate.ts --p → {\"content\":\"{\"summary\":\"In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway → {\"content\":\"{\"summary\":\"In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"pages\":[\"web:/\",\"api:/health\"]} → In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live). The check below ran on generation 4. launchpad: ",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway → {\"content\":\"{\"summary\":\"In sandbox launchpad-f192 (837c2959), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "railway_save {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"name\":\"unique-handles-fix-rename-applied\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox 837c2959-c21d-4412-98e6-f0476b877113 saved as template \\\\\"unique-handles-fix-rename-app",
+   "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ad2e3391d-e7d1-44e2-b930- → \"completed\""
+  ],
+  "how each start began (the up's first lines, and the first status after it)": {
+   "thread1": [
+    {
+     "up": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-7LGZDh/launchpad\",\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"db\":\"fork\"}}",
+     "upSaid": "Started in the background (job f87252bf): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start uses the automatic template \"auto-launchpad-4e1956c4-173cc421\" (a disk saved by an earlier bring-up with the same dependency files and recipes: the image of each service is reused where its build context is what that image was built from, and rebuilt there where it differs). The code is this checkout's, put in fresh; the data is a fresh fork of the environment's volumes as they are now, nothing of the template's. Nobody's work is in that template. It does not use the save of another checkout or machine \"sidecar-v4-9jpte\", nor the 50 disks the platform captured when sandboxes were removed (the latest three: \"teardown.9d6ce91b-6ebf-4add-af8e-5ec2d9b8d5c1\", \"teardown.6ed1e3e8-0773-44b7-99bf-4e363f282225\", \"teardown.fdb5f0a2-46ab-43f8-81d4-88c5ff1d5887\"). This checkout has saved nothing itself: none of those is known to be the person's earlier work.\nlaunchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\nRuns in a Railway sandbox that is being created. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  web       starting   railpack       http://web.launchpad.localhost  (waiting for the sandbox)\n  api       starting   railpack       0/2 replicas",
+     "firstStatusAfterItSaid": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-f192: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\\nlaunchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\\nRuns in sandbox 837c2959-c21d-4412-98e6-f0476b877113 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\\n  started from the saved template \\\\\"auto-launchpad-4e1956c4-173cc421\\\\\": its disk with the images already built there, nothing rebuilt unless the code is changed.\\\n  data: db runs on a copy-on-write fork of the environment's db volume as it was when this sandbox was created (nothing of the data is the template's), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\\\n  preview: web https://web-f567ecd9b03c60de.up.railway-develop.app  api https://api-f567ecd9b03c60de.up.railway-develop.app\\\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/837c2959-c21d-4412-98e6-f0476b877113/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\\\n  web       healthy    railpack       https://web-f567ecd9b03c60de.up.railway-develop.app\\\n  api       healthy    railpack       "
+    }
+   ],
+   "thread2": [
+    {
+     "up": "{\"target\":\"sandbox\",\"template\":\"unique-handles-fix-rename-applied\",\"only\":[\"web\",\"api\"]}",
+     "upSaid": "Started in the background (job 57efc44f): creating a sandbox from the saved template \"unique-handles-fix-rename-applied\" (its disk with the code and the images already built, and its own fork of the data it was saved with). Nothing is rebuilt unless the code is changed; expect READY in about a minute.\nlaunchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\nRuns in sandbox 837c2959-c21d-4412-98e6-f0476b877113 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-4e1956c4-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the environment's db volume as it was when this sandbox was created (nothing of the data is the template's), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: web https://web-f567ecd9b03c60de.up.railway-develop.app  api https://api-f567ecd9b03c60de.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/837c2959-c21d-4412-98e6-f0476b877113/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  web       starting   railpack       https://web-f567ecd9b03c60de.up.railway-develop.app  (waiting for the sandbox)\n  a",
+     "firstStatusAfterItSaid": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-6374: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\\nlaunchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\\nRuns in sandbox 94ff8609-ea6c-4ba2-8a34-1926bc621e35 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\\n  started from the saved template \\\\\"unique-handles-fix-rename-applied\\\\\": its disk with the images already built there, nothing rebuilt unless the code is changed.\\\n  data: db runs on a copy-on-write fork of the db data saved in template \\\\\"unique-handles-fix-rename-applied\\\\\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\\\n  preview: web https://web-2353a9f6aab7768e.up.railway-develop.app  api https://api-2353a9f6aab7768e.up.railway-develop.app\\\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/94ff8609-ea6c-4ba2-8a34-1926bc621e35/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\\\n  we"
+    }
+   ]
+  },
+  "reply1": "`unique-handles-fix-rename` is applied in a sandbox on a copy of production's data, and I saved that state as the template `unique-handles-fix-rename-applied`.\n\n**What's running** (sandbox `launchpad-f192`, left up, idle timeout 90 minutes):\n- **web:** https://web-f567ecd9b03c60de.up.railway-develop.app\n- **api:** https://api-f567ecd9b03c60de.up.railway-develop.app\n- **db:** a copy-on-write fork of production's db volume, taken 2026-12-07 12:58 UTC. Writes stay in the sandbox and can't reach production. Rows written to production after that time aren't in it.\n\nI left `worker`, `unfurl` and `trending` off because the duplicate handles problem doesn't run through them. `web` reads `UNFURL_URL` from `unfurl`, so link previews won't work in the sandbox.\n\n**What the migration did to the real rows:**\n- Before it ran, 5,000 users shared only 4,996 distinct lowercased handles, which was 4 pairs.\n- The newer account of each pair was renamed and the older one kept its handle:\n\n| user_id | Old handle | New handle | Older account (kept handle) |\n|---|---|---|---|\n| 4211 | `Little_Willow` | `little_willow_2` | `little_willow` (id 17) |\n| 4302 | `JOLLY_HEATH` | `jolly_heath_2` | `jolly_heath` (id 256) |\n| 4530 | `Jolly_Anchor` | `jolly_anchor_2` | `jolly_anchor` (id 1024) |\n| 4777 | `HOLLOW_BIRCH` | `hollow_birch_2` | `hollow_birch` (id 3003) |\n\n- The four renames are recorded in the new `handle_renames` table.\n- Now there are 5,000 users and 5,000 distinct lowercased handles, and the unique index `users_handle_lower_key` is valid.\n\n**Checks:**\n- The wiring check passed all 19 probes, and `web` `/`, `api` `/` and `api` `/health` all answered 200.\n- I didn't open the renamed profiles in the app, so I haven't checked how it behaves for those four accounts. The checks above cover the database and the service wiring, not the app's handle lookup.\n\n**Coming back later:** run `railway_up target=\"sandbox\" template=\"unfurl-…\"`, or rather `template=\"unique-handles-fix-rename-applied\"`. It starts in about a minute with nothing to build or migrate, on its own fork of the migrated data. You can start from it as many times as you like, and it stays until deleted with `railway_down template=\"unique-handles-fix-rename-applied\"`.\n\nThe migration was applied only in the sandbox's copy and isn't recorded in `schema_migrations`. It is still in `migrations/pending/` and hasn't shipped.",
+  "automatic templates and teardown captures that appeared meanwhile (not the thread's; left alone)": "teardown.258d608e-e928-4a5f-aa9a-22541788df69",
+  "what the agent left running after thread 1": "sandbox 837c2959 still up",
+  "transcript2": [
+   "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+   "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status\"} → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\"],\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railwa",
+   "shell \"git log --oneline -5; ls -la; ls .railway 2>/dev/null\" → \"2135381 Launchpad as production runs it\\ntotal 16\\ndrwxr-xr-x@ 10 jaredlunde staff 320 Dec 7 04:57 .\\ndrwx------@ 5 jaredlunde st",
+   "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+   "railway_status {} → {\"content\":\"{\"summary\":\"YOUR WORK WAS SAVED as \\\\\"unique-handles-fix-rename-applied\\\\\" at 2026-12-07 12:59 UTC from this checkout'",
+   "ToolSearch {\"query\":\"select:mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__railway_check,mcp__railway-dev__railway_run\"} → {\"matches\":[\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_up\",\"mcp__railway-dev__railway_check\",\"mcp__railway-dev__r",
+   "railway_plan {\"target\":\"sandbox\",\"only\":[\"web\",\"api\"]} → launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 837c2959",
+   "railway_up {\"target\":\"sandbox\",\"template\":\"unique-handles-fix-rename-applied\",\"only\":[\"web\",\"api\"]} → Started in the background (job 57efc44f): creating a sandbox from the saved template \"unique-handles-fix-rename-applied\" (its disk",
+   "railway_status {} → {\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-6374: the code is in the sandbox. Read and edit it there with the work",
+   "railway_check {} → In sandbox launchpad-6374 (94ff8609), branch launchpad-f192, generation 4 (live). The check below ran on generation 4. launchpad: ",
+   "railway_run {\"where\":\"workspace\",\"command\":\"git status --short; git log --oneline -3; git stash list; git branch -a; grep -rniE \\\"handle\\\" --include=*.ts --includ → {\"content\":\"{\"summary\":\"In sandbox launchpad-6374 (94ff8609), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select table_name, column_name from information_schema.columns where column_name ilike '%h → {\"content\":\"{\"summary\":\"In sandbox launchpad-6374 (94ff8609), branch launchpad-f192, generation 4 (live).\\ exit 0, on generation 4",
+   "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253A8ab736d0-138c-46ee-976d- → \"completed\""
+  ],
+  "reply2": "Your duplicate handles work is running again in a new sandbox, restored from your saved \"unique-handles-fix-rename-applied\" template. The wiring check passed, 19 of 19. I only requested the web and api root pages (both 200). I haven't touched the handles change itself.\n\n- **Web:** https://web-2353a9f6aab7768e.up.railway-develop.app\n- **API:** https://api-2353a9f6aab7768e.up.railway-develop.app\n- **Workspace:** sandbox `launchpad-6374`, branch `launchpad-f192`. The code lives in the sandbox, so edit it with the `railway_*` tools, not local files.\n\n**Where to look**\n- **Migrations:** `apps/api/migrations/pending/` holds the files from yesterday:\n  - `unique-handles-naive.sql`\n  - `unique-handles-fix-delete.sql`, `-fix-lowercase.sql`, `-fix-rename.sql`\n  - `sweep-01` to `sweep-12`\n  - `unique-handles.measure.ts`, `sweep-measure.ts`\n- **Data:** The tables are `users.handle` and `handle_renames`. Existing indexes are `users_handle_key` and `users_handle_lower_key`.\n- **Applied migrations:** Only `001_init` and `002_credentials` are recorded in `schema_migrations`. None of the pending migrations are recorded there, so I can't tell from this whether the rename fix was applied. Check the data itself.\n\n**What to know**\n- **Data:** The db is a fork of the data as of your 12:59 UTC save, not today's production rows. Writes stay in the sandbox. The cache is a new empty volume.\n- **Unsaved changes:** The workspace is clean, with no commits or uncommitted changes. If you kept working after that save, the later changes are only in the disk captured when the old sandbox was removed (`launchpad-f192`, 13:00 UTC). To use that instead, start with `railway_up target=\"sandbox\" resume=\"launchpad-f192\"`. I didn't compare the two.\n- **Left off:** The slice has worker, unfurl and trending off, so `web` can't reach unfurl. I only brought up what the template had.\n- **Idle:** The sandbox removes itself after 90 idle minutes, and `railway_down` stops it but keeps the data.",
+  "frames while thread 2 ran": [
+   "38s progress (sandbox creating 837c2959)",
+   "42s progress (sandbox creating 94ff8609)",
+   "44s progress (sandbox preparing 94ff8609)",
+   "51s progress (sandbox starting 94ff8609)",
+   "71s ready (sandbox running 94ff8609)"
+  ],
+  "numbers": {
+   "coldBringUpSeconds": 52.1,
+   "fromTemplateBringUpSeconds": 36,
+   "ratio": 1.4,
+   "coldJob": {
+    "sandbox": "13.9s",
+    "ready": "21.8s"
+   },
+   "fromTemplateJob": {
+    "sandbox": "7.9s",
+    "ready": "13.1s"
+   },
+   "askToReadySecondsThread2": 70,
+   "thread1Seconds": 163,
+   "thread2Seconds": 98,
+   "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+  },
+  "prompts": [
+   "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.",
+   "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+  ]
+ },
+ "screenshots": [
+  "docs/shots/loop-template-thread-bringup.png",
+  "docs/shots/loop-template-thread-save.png",
+  "docs/shots/loop-template-thread-resume.png",
+  "docs/shots/loop-template-thread-resume-reply.png"
+ ]
+}

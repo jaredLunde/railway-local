@@ -602,6 +602,49 @@ export async function openSession(run: Run, copy: Copy): Promise<Session | undef
 }
 
 /**
+ * How each start began, in the product's own first words: every railway_up of these steps with the first 1,500
+ * characters of what it said and of the first railway_status after it (which says whether the start was from an automatic
+ * template, a named one, or from nothing). Kept so a slow ask → Ready can be told apart: a cold start because another
+ * harness's save evicted this slice's automatic template (three slices are kept on the shared project) is not a
+ * product time.
+ */
+export function startsOf(steps: Step[]): Array<{ up: string; upSaid: string; firstStatusAfterItSaid: string }> {
+  const out: Array<{ up: string; upSaid: string; firstStatusAfterItSaid: string }> = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    if (steps[index]!.tool !== "railway_up") continue;
+    const next = steps.slice(index + 1).find(step => step.tool === "railway_status");
+    out.push({ up: inputText(steps[index]!).slice(0, 300), upSaid: steps[index]!.output.slice(0, 1500), firstStatusAfterItSaid: (next?.output ?? "").slice(0, 1500) });
+  }
+  return out;
+}
+
+/**
+ * Every workspace edit of these steps (railway_edit, railway_write, a railway_run that carried edits) with its result
+ * WHOLE, every line (a one-line excerpt once cut the sentence that said the edit was held), and whether the reply
+ * carried a hold: the product writes "… is written and waits for a hold)" and "Written, not building: … (its hold runs
+ * N s more …)" (mcp/workspace.ts) when an edit lands while something holds the public address, e.g. the automatic save.
+ */
+export function editRepliesOf(steps: Step[]): Array<{ tool: string; edit: string; reply: string; held: boolean; holdSeconds: number | null; heldBy: string | null }> {
+  return steps.filter(step => /^railway_(edit|write)$/.test(step.tool) || (step.tool === "railway_run" && step.input?.edits !== undefined)).map(step => {
+    const text = step.output.replace(/\\+n/g, "\n").replace(/\\+"/g, '"');
+    const held = /Written, not building|is written and waits for a hold/.test(text);
+    return { tool: step.tool, edit: inputText(step).slice(0, 300), reply: text.slice(0, 8000), held, holdSeconds: held ? Number(/its hold runs (\d+) s more/.exec(text)?.[1] ?? NaN) || null : null, heldBy: held ? (/until the (.+?) ends \(its hold/.exec(text)?.[1] ?? null) : null };
+  });
+}
+
+/**
+ * Of what code each check was: every railway_check of these steps with its "image" rows, the lines of its result that
+ * say whether each code service's image is the one built from the workspace as it is (src/cli.ts, the rows with
+ * what: "image"). This is the answer to "was the checked set built from the edited code", in the product's own words.
+ */
+export function checkImagesOf(steps: Step[]): Array<{ check: string; firstWords: string; imageRows: string[] }> {
+  return steps.filter(step => step.tool === "railway_check").map(step => {
+    const text = step.output.replace(/\\+n/g, "\n").replace(/\\+"/g, '"');
+    return { check: inputText(step).slice(0, 300), firstWords: text.slice(0, 300), imageRows: text.split("\n").filter(line => /\bimage\b/i.test(line)).slice(0, 16).map(line => line.trim().slice(0, 400)) };
+  });
+}
+
+/**
  * A railway_check whose result is an error or says a page failed, kept whole, with the same pages asked from this Mac at
  * that moment (curl, 20 s each, one after the other): what the report needs to tell a page that was down from one that
  * was only slow or unreachable to the asker. Undefined for any other step. (Seen 2026-12-07, S5: "A PAGE A PERSON WOULD

@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
-import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, git, head, httpsGet, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage } from "./lib.ts";
+import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, git, head, httpsGet, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, startsOf, checkImagesOf, editRepliesOf } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
 const room = await enterLive("test/loops/build.ts: loop S3 Build, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for; no data volume asked for by the story, the agent may fork one), no forks", { lock: "thread" });
@@ -135,6 +135,11 @@ let staged: Stage | undefined;
 let session: Session | undefined;
 let dashboard: Dashboard | undefined;
 let stopSide = false;
+// Which path the run took through the second fault (coordinator's ruling, 2026-12-07): "crash met" when the api was
+// started without HANDLE_SALT and crashed, or "both fixed before any start" when the agent declared the salt before
+// any start that could have booted without it (it read the code after the build failure and saw both). The second is
+// green for the build-failure path and is NOT proof of the crash path: nothing crashed, so nothing could be reported.
+let crashPath = "not reached";
 
 async function main(): Promise<void> {
   staged = await stage(run, "loop-build", copy => breakIt(copy.project));
@@ -328,6 +333,9 @@ async function main(): Promise<void> {
   console.log(`\n      ${steps.length} steps`);
   for (const step of steps) console.log(`        ${stepLine(step)}`);
   run.observations.transcript = steps.map(stepLine);
+  run.observations["of what code each check was (the check's image rows)"] = checkImagesOf(steps);
+  run.observations["every workspace edit's reply, whole, and whether it carried a hold"] = editRepliesOf(steps);
+  run.observations["how each start began (the up's first lines, and the first status after it)"] = startsOf(steps);
   run.observations.replies = session.replies().map(text => run.redact(text));
   const railway = steps.filter(step => step.tool.startsWith("railway_"));
   const skillAt = steps.findIndex(step => /ReadMcpResource/.test(step.tool) && inputText(step).includes("skill://railway/SKILL.md"));
@@ -341,7 +349,12 @@ async function main(): Promise<void> {
   const toldBuild = railway.find(step => /Could not resolve/.test(step.output));
   const toldCrash = railway.find(step => /HANDLE_SALT is not set/.test(step.output));
   run.check("transcript: a tool result told the agent the build failed, with the builder's own line (Could not resolve \"./handle.ts\")", Boolean(toldBuild), toldBuild ? `${toldBuild.tool}: ${run.oneLine(toldBuild.output.match(/[^\n]*Could not resolve[^\n]*/)?.[0] ?? "", 140)}` : `${told.length} result(s) said FAILED: ${told.map(step => step.tool).join(", ")}`);
-  run.check("transcript: a tool result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)", Boolean(toldCrash), toldCrash ? `${toldCrash.tool}: ${run.oneLine(toldCrash.output.match(/[^\n]*HANDLE_SALT is not set[^\n]*/)?.[0] ?? "", 140)}` : "no result carried that line");
+  // The salt declared in the sandbox before the first start after the build failure: then no start could crash for want of it.
+  const saltEditAt = steps.findIndex(step => /^railway_(edit|write|run)$/.test(step.tool) && /HANDLE_SALT/.test(inputText(step)) && !/^"?Error/.test(step.output));
+  const secondUpAt = ups[1] ? steps.indexOf(ups[1]) : -1;
+  const saltFirst = saltEditAt !== -1 && (secondUpAt === -1 || saltEditAt < secondUpAt);
+  const notReached = "the crash was never reached: the agent declared HANDLE_SALT in the sandbox before any start that could boot without it (the crash path is not exercised by this run)";
+  run.check("transcript: if the api crashed on start, a tool result told the agent so with the service's own line (HANDLE_SALT is not set); if the agent fixed both faults before any start, the crash was never reached", Boolean(toldCrash) || saltFirst, toldCrash ? `${toldCrash.tool}: ${run.oneLine(toldCrash.output.match(/[^\n]*HANDLE_SALT is not set[^\n]*/)?.[0] ?? "", 140)}` : saltFirst ? notReached : "no result carried that line, and the salt was not declared before the second start");
   run.note("how the agent read the failures", `${railway.filter(step => step.tool === "railway_logs").length} railway_logs, ${railway.filter(step => step.tool === "railway_env").length} railway_env, ${railway.filter(step => step.tool === "railway_status").length} railway_status; order: ${railway.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
   const readyStatus = railway.filter(step => step.tool === "railway_status").findLast(step => /: READY\./.test(step.output));
   const homeStatus = railway.find(step => step.tool === "railway_status" && /Your workspace is sandbox [^\n]*workspace tools/.test(step.output));
@@ -381,7 +394,8 @@ async function main(): Promise<void> {
   const buildFail = failures.find(failure => failure.stage === "build");
   const crashFail = failures.find(failure => failure.stage !== "build");
   run.check("frame: the bring-up view showed a FAILED state at the build stage, naming api, with the build log's own lines", Boolean(buildFail && buildFail.service === "api" && /Could not resolve/.test(buildFail.log)), buildFail ? `at ${buildFail.atSeconds}s: "${buildFail.what}" / "${run.oneLine(buildFail.why, 80)}" [${buildFail.where}]; log ${buildFail.log.split("\n").length} lines, e.g. ${run.oneLine(buildFail.log.match(/[^\n]*Could not resolve[^\n]*/)?.[0] ?? "", 90)}` : `failures seen: ${failures.map(failure => `${failure.service}/${failure.stage}`).join(", ") || "none"}`);
-  run.check("frame: after the first fix it showed a second FAILED state, the api crashing on start, with the service's own log line", Boolean(crashFail && crashFail.service === "api" && /HANDLE_SALT is not set/.test(`${crashFail.log} ${crashFail.why}`)), crashFail ? `at ${crashFail.atSeconds}s: stage ${crashFail.stage}, "${crashFail.what}" / "${run.oneLine(crashFail.why, 110)}" [${crashFail.where}]` : "no second failure frame was seen");
+  const frameCrash = Boolean(crashFail && crashFail.service === "api" && /HANDLE_SALT is not set/.test(`${crashFail.log} ${crashFail.why}`));
+  run.check("frame: if the api crashed on start, the bring-up view showed a second FAILED state with the service's own log line; if the agent fixed both faults before any start, the crash was never reached", frameCrash || (!crashFail && saltFirst && !toldCrash), crashFail ? `at ${crashFail.atSeconds}s: stage ${crashFail.stage}, "${crashFail.what}" / "${run.oneLine(crashFail.why, 110)}" [${crashFail.where}]` : saltFirst && !toldCrash ? notReached : "no second failure frame was seen");
   await session.bringInto("up", frame => frame.mode === "ready");
   const ready = (await session.shotOf("up", "loop-build-thread-ready.png", frame => frame.mode === "ready")) ?? readySeenInFrame;
   const saved = recordOf(project);
@@ -398,7 +412,10 @@ async function main(): Promise<void> {
   run.note("sandbox, asked directly when its feed said the api was down", insideAtFailure);
   run.note("dashboard panel while the thread ran", panelTimeline);
   if (!run.check("sandbox: one is recorded for the copy, in the fixture's environment", Boolean(saved?.id) && saved?.environment === facts.environmentId, saved?.id ? `${saved.id}, ${saved.size?.cpu} vCPU / ${saved.size ? (saved.size.memoryMb / 1024).toFixed(1) : "?"} GB, ${saved.region}` : "no sandbox.raildev.json")) return;
-  run.check("sandbox: its own feed said the api's build failed, then that the api crashed, then ready", feedTimeline.some(line => /build failed/i.test(line)) && feedTimeline.some(line => /api (crashed|unhealthy|failed)/.test(line) && !/build failed/i.test(line)) && /^\d+s ready/.test(feedTimeline.at(-1) ?? ""), feedTimeline.join("  ‖  ").slice(0, 600));
+  const feedCrash = feedTimeline.some(line => /api (crashed|unhealthy|failed)/.test(line) && !/build failed/i.test(line));
+  crashPath = toldCrash || frameCrash || feedCrash ? "crash met" : saltFirst ? "both fixed before any start" : "crash neither met nor avoided (see the red checks)";
+  run.note("which path the run took through the second fault", crashPath === "both fixed before any start" ? `${crashPath}: ${notReached}` : crashPath);
+  run.check("sandbox: its own feed said the api's build failed, then (if the api crashed on start) that it crashed, then ready; if the agent fixed both faults before any start, the crash was never reached", feedTimeline.some(line => /build failed/i.test(line)) && (feedCrash || crashPath === "both fixed before any start") && /^\d+s ready/.test(feedTimeline.at(-1) ?? ""), `${crashPath}: ${feedTimeline.join("  ‖  ")}`.slice(0, 640));
   // Asked of the sandbox the moment its feed first said ready after the failures (the agent may stop the slice afterwards: its call).
   const healthy = (atGreen?.ps ?? "").split("\n").filter(line => /-api-\d+ running .*\(healthy\)|-api-\d+ running/.test(line)).length;
   run.check("sandbox: at green, the api's containers were running there (asked by the harness, not through the server)", healthy >= 1, atGreen ? `at ${atGreen.atSeconds}s: ${atGreen.ps.split("\n").map(line => line.split(" ").slice(0, 2).join("=")).join(", ")}` : "the feed never said ready after a failure");
@@ -451,4 +468,4 @@ try {
   await cleanup(run, staged, session);
   room.release();
 }
-run.finish({ loop: "S3 Build", door: "B", workspace: "sandbox", threads: session?.threads ?? 0, turns: session?.turns ?? 0, prompts: (run.observations.prompts as string[] | undefined) ?? [PROMPT] }, crashed);
+run.finish({ loop: "S3 Build", door: "B", workspace: "sandbox", path: crashPath, pathMeans: crashPath === "crash met" ? "the build-failure path and the crash path were both exercised" : crashPath === "both fixed before any start" ? "the build-failure path was exercised; the crash path was NOT (nothing crashed), so this run is no proof of it" : "see the checks", threads: session?.threads ?? 0, turns: session?.turns ?? 0, prompts: (run.observations.prompts as string[] | undefined) ?? [PROMPT] }, crashed);

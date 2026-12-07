@@ -384,6 +384,10 @@ async function main(): Promise<void> {
     console.log(`      ${name}: ${outcome.seconds}s, ${calls.length} railway call(s): ${calls.map(call => `${call.tool}${call.input?.fork ? `[${call.input.fork}]` : ""}${call.input?.target ? `(${call.input.target})` : ""}`).join(" ")}`);
     console.log(`      reply: ${oneLine(reply, 500)}`);
     observations.transcript = railwayCalls().map(call => `${call.tool} ${oneLine(JSON.stringify(call.input ?? {}), 140)}`);
+    // How each start began, in the product's own first words (the up, and the first status after it): tells a start from an automatic template from a cold one.
+    // Every workspace edit's reply whole, and whether it carried a hold (the product's "Written, not building" under e.g. the automatic save's hold).
+    observations["every workspace edit's reply, whole, and whether it carried a hold"] = ((steps: any[]) => steps.filter((step: any) => /^railway_(edit|write)$/.test(step.tool) || (step.tool === "railway_run" && step.input?.edits !== undefined)).map((step: any) => { const text = String(step.output ?? "").replace(/\\+n/g, "\n").replace(/\\+"/g, '"'); const held = /Written, not building|is written and waits for a hold/.test(text); return { tool: step.tool, edit: JSON.stringify(step.input ?? {}).slice(0, 300), reply: text.slice(0, 8000), held, holdSeconds: held ? Number(/its hold runs (\d+) s more/.exec(text)?.[1] ?? NaN) || null : null, heldBy: held ? (/until the (.+?) ends \(its hold/.exec(text)?.[1] ?? null) : null }; }))(railwayCalls());
+    observations["how each start began (the up's first lines, and the first status after it)"] = ((steps: any[]) => { const out: unknown[] = []; for (let i = 0; i < steps.length; i += 1) { if (steps[i].tool !== "railway_up") continue; const next = steps.slice(i + 1).find((step: any) => step.tool === "railway_status"); out.push({ up: JSON.stringify(steps[i].input ?? {}).slice(0, 300), upSaid: String(steps[i].output ?? "").slice(0, 1500), firstStatusAfterItSaid: String(next?.output ?? "").slice(0, 1500) }); } return out; })(railwayCalls());
     return { ...outcome, reply, calls };
   };
 
