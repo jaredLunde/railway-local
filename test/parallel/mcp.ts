@@ -235,7 +235,8 @@ async function main(): Promise<void> {
   let codeLines: Array<{ label: string; differs: string[] }> = [];
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const seen = await call("railway_status", { wait_seconds: 0 });
-    codeLines = (seen.structuredContent?.forkTree?.forks ?? []).map((fork: any) => ({ label: fork.label, differs: fork.differs ?? [] }));
+    // A status that draws no frame hands the lean result: the forks are its `forks` rows (the full canvas's `forkTree` when a frame is drawn).
+    codeLines = (seen.structuredContent?.forkTree?.forks ?? seen.structuredContent?.forks ?? []).map((fork: any) => ({ label: fork.label, differs: fork.differs ?? [] }));
     if (codeLines.some(fork => fork.label === "late" && fork.differs.some(text => /uncommitted file/.test(text))) && codeLines.some(fork => fork.label !== "late" && fork.differs.includes("same code as base"))) break;
     await sleep(3000);
   }

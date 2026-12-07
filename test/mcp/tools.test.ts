@@ -1259,7 +1259,8 @@ test("S6 follow-ups: railway_fork with sandbox= refuses in words; a check by nam
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
     assert.match(source, /previewsOfDomains\(\(await reach\(input\)\.catch\(\(\) => undefined\)\)\?\.facts\.domains\)/);
     assert.match(source, /const wanted = previews\.length \? pagesFor\(previews, input\.pages\) : \[\];/);
-    assert.match(source, /describePages\(early \?\? \(await requestPages\(wanted\)\)\)/);
+    assert.match(source, /const asked = wanted\.length \? \(early \?\? \(await requestSettled\(wanted\)\)\) : \[\];\n  const pages = wanted\.length \? describePages\(asked\)/);
+    assert.match(source, /recordPages\(answer\.structuredContent, asked, early \? "with the check" : "after the check"\);/);
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
     if (before !== undefined) process.env.RLOCAL_SANDBOX_TARGET = before;
@@ -3473,6 +3474,83 @@ test("a check is ONE exchange with the daemon: no /wait before it, the look and 
   assert.match(tool, /\} else if \(channel\) \{\n    \/\/ A local slice with a workspace beside it: the barrier is passed first, and the check is this server's own\.\n    const waited = \(await channel\.request\("\/wait"/);
   // The picture is drawn from the look the reply carried: no exec is made for it.
   assert.match(source, /const looked = byDaemon\?\.look \? remote\.noteLook\(site, box, byDaemon\.look\) : undefined;\n  const canvas = await remote\.snapshot\(\{ tool: "railway_check", site, \.\.\.\(fork \? \{ fork \} : \{\}\), checks: results, \.\.\.\(looked\?\.rows && looked\.mounted \? \{ kept: true \} : \{\}\) \}\);/);
+});
+
+test("a page is asked until what serves it has settled: slow while the sandbox is busy is not a page that fails, and a page that does fail is a failed check in the words, the record and the trace", async () => {
+  const { PAGES_AT_ONCE, describePages, pageEvidence, recordPages, requestSettled, unsettled } = await import("../../mcp/pages.ts");
+  const server = await import("../../mcp/server.ts");
+  const page = (path: string) => ({ service: "web", url: `https://web-x.example${path}` });
+  // Each path answers by a script: "x" no answer, a number that status. At most PAGES_AT_ONCE are in flight.
+  const script: Record<string, Array<number | "x">> = { "/": ["x", 502, 200], "/u/ada": [200], "/u/bob": ["x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x"], "/boom": [500, 200], "/a": [200], "/b": [200], "/c": [200] };
+  const asked: Record<string, number> = {};
+  let flying = 0, most = 0, clock = 0;
+  const fetcher = (async (url: string) => {
+    const path = new URL(url).pathname;
+    const turn = script[path]![Math.min(asked[path] ?? 0, script[path]!.length - 1)]!;
+    asked[path] = (asked[path] ?? 0) + 1;
+    flying += 1;
+    most = Math.max(most, flying);
+    await new Promise(resolve => setImmediate(resolve));
+    flying -= 1;
+    if (turn === "x") throw new Error("The operation was aborted due to timeout");
+    return new Response("ok", { status: turn, headers: { "x-rlocal-generation": "7" } });
+  }) as unknown as typeof fetch;
+  const results = await requestSettled(Object.keys(script).map(page), { fetcher, settleMs: 60_000, now: () => clock, sleep: async ms => void (clock += ms) });
+  const by = (path: string) => results.find(result => new URL(result.url).pathname === path)!;
+  assert.equal(most <= PAGES_AT_ONCE, true, `never more than ${PAGES_AT_ONCE} at once (saw ${most})`);
+  // No answer, then a gateway's 502, then 200: asked three times, and it is its last answer that counts.
+  assert.deepEqual([by("/").status, by("/").asks, by("/").afterMs], [200, 3, 6000]);
+  // Answered at once: asked once. The service's own 500 is its answer: not asked again.
+  assert.deepEqual([by("/u/ada").asks, asked["/u/ada"], by("/boom").status, asked["/boom"]], [undefined, 1, 500, 1]);
+  // Never answers: asked until the 60 s are over (2 s, 4 s, then every 8 s), and then it is a failure.
+  assert.deepEqual([by("/u/bob").error !== undefined, by("/u/bob").asks, clock >= 60_000], [true, 10, true]);
+  assert.deepEqual([unsettled({ service: "web", url: "u", status: 503, ms: 1 }), unsettled({ service: "web", url: "u", status: 500, ms: 1 }), unsettled({ service: "web", url: "u", status: 404, ms: 1 })], [true, false, false]);
+  const said = describePages(results);
+  assert.equal(said.failed, true);
+  assert.match(said.text, /^A PAGE A PERSON WOULD OPEN FAILS: https:\/\/web-x\.example\/u\/bob did not answer; https:\/\/web-x\.example\/boom answered 500\./);
+  assert.doesNotMatch(said.text.split("\n")[0]!, /web-x\.example\/ /, "the page that was only slow does not lead as a failure");
+  assert.match(said.text, / {2}One page gave no answer at first and answered when asked again: slow while the sandbox was busy, not failing\. Each says how long it took\./);
+  assert.match(said.text, / {2}200 web https:\/\/web-x\.example\/ \[asked 3 times: it did not answer at first, and answered 6 s after the first ask\]/);
+  assert.match(said.text, / {2}NO ANSWER web https:\/\/web-x\.example\/u\/bob \(The operation was aborted due to timeout\) \[asked 10 times: still \d+ s after the first ask\]/);
+  // Only slow pages: nothing fails.
+  clock = 0;
+  for (const key of Object.keys(asked)) delete asked[key];
+  const slow = describePages(await requestSettled([page("/"), page("/u/ada")], { fetcher, now: () => clock, sleep: async ms => void (clock += ms) }));
+  assert.equal(slow.failed, false);
+  assert.match(slow.text, /^Pages requested as a browser would \(none answered 5xx\):/);
+  // One truth. The canvas's tally: a failed page is a failed check, with its row; a page that answered adds nothing.
+  assert.deepEqual(pageEvidence(by("/u/bob")), { group: "Page", ok: false, subject: "web", what: "GET /u/bob", target: "https://web-x.example/u/bob", detail: `no answer (The operation was aborted due to timeout), asked 10 times over ${Math.round(by("/u/bob").afterMs! / 1000)} s` });
+  const canvas: Record<string, unknown> = { view: "railway-canvas", nodes: [], mode: "verify", phase: "ready", checks: { passed: 17, failed: 0, total: 17, verdict: "Wiring verified: 9 references", failures: [], results: [{ group: "Health", ok: true, subject: "web", what: "GET /health", target: "web", detail: "healthy" }] } };
+  assert.equal(recordPages(canvas, results, "after the check"), 2);
+  const checks = canvas.checks as { passed: number; failed: number; total: number; verdict: string; failures: Array<{ group: string; target: string }>; results: Array<{ group: string; ok: boolean }> };
+  assert.deepEqual([checks.passed, checks.failed, checks.total], [17, 2, 19]);
+  assert.match(checks.verdict, /^Not verified: 2 pages a person would open failed \(Wiring verified: 9 references\)$/);
+  assert.deepEqual(checks.failures.map(row => [row.group, row.target]), [["Page", "https://web-x.example/u/bob"], ["Page", "https://web-x.example/boom"]]);
+  assert.deepEqual(checks.results.map(row => [row.group, row.ok]), [["Page", false], ["Page", false], ["Health", true]]);
+  const pagesRecord = canvas.pages as { asked: string; requested: number; failed: number; results: Array<{ url: string; asks?: number }> };
+  assert.deepEqual([pagesRecord.asked, pagesRecord.requested, pagesRecord.failed, pagesRecord.results.find(row => row.url.endsWith("/"))?.asks], ["after the check", 7, 2, 3]);
+  // The workspace reply's tally says the same.
+  const reply: Record<string, unknown> = { check: { passed: 17, failed: 0, ran: "now" } };
+  recordPages(reply, results, "after the check");
+  assert.deepEqual([(reply.check as { failed: number }).failed, (reply.check as { failures: string[] }).failures[0]], [2, `Page: web GET /u/bob -> https://web-x.example/u/bob: ${pageEvidence(by("/u/bob")).detail}`]);
+  // Pages that could not be judged (which services run is not known) are recorded and not counted.
+  const unjudged: Record<string, unknown> = { check: { passed: 17, failed: 0 } };
+  assert.equal(recordPages(unjudged, results, "after the check", false), 0);
+  assert.deepEqual([(unjudged.check as { failed: number }).failed, (unjudged.pages as { failed: number }).failed], [0, 0]);
+  // Nothing failed: the tally is the wiring's own.
+  const fine: Record<string, unknown> = { checks: { passed: 17, failed: 0, total: 17, verdict: "Wiring verified", failures: [], results: [] } };
+  assert.equal(recordPages(fine, [{ service: "web", url: "https://web-x.example/", status: 200, ms: 4 }], "with the check"), 0);
+  assert.deepEqual([(fine.checks as { failed: number; total: number }).failed, (fine.checks as { total: number }).total, (fine.pages as { failed: number }).failed], [0, 17, 0]);
+  // The trace records the result as it was: an error is an error, the tally is the result's, and "framed" means this result carries the picture.
+  const failedResult = { content: [{ type: "text" as const, text: said.text }], structuredContent: canvas, isError: true };
+  const traced = server.traceOf("railway_check", { fresh: true }, 249665, failedResult);
+  assert.deepEqual([traced.isError, traced.framed, traced.checks, traced.pages], [true, true, { passed: 17, failed: 2 }, { requested: 7, failed: 2, asked: "after the check" }]);
+  assert.deepEqual([server.traceOf("railway_check", {}, 5, { content: [{ type: "text", text: "x" }], structuredContent: reply }).framed, server.traceOf("railway_check", {}, 5, { content: [{ type: "text", text: "x" }], structuredContent: reply }).checks], [false, { passed: 17, failed: 2 }]);
+  assert.equal(server.traceOf("railway_status", {}, 5, { content: [{ type: "text", text: "ok" }], structuredContent: { ...canvas, checks: undefined } }).isError, false);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /trace\(traceOf\(name, input, Date\.now\(\) - started, output\)\);/);
+  assert.match(source, /recordPages\(ran\.structured, askedPages, "after the check", inSlice\.known\);/);
+  assert.doesNotMatch(source, /isError: false, framed: framed\(name\)/);
 });
 
 test("pages asked while a check is in flight are the check's own only by the daemon's word; anything else is asked again after the verdict; they are asked early only of a sandbox this server last saw on production", async () => {

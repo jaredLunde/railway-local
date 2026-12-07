@@ -14,6 +14,10 @@ export interface PageResult extends Page {
   generation?: string;
   ms: number;
   error?: string;
+  /** How many times it was asked, when more than once (`requestSettled`): the answer here is the last one. */
+  asks?: number;
+  /** How long after the first ask the last one was sent. */
+  afterMs?: number;
 }
 
 /** The pages to request: every public service's root, then each named path on each public service. A path may name its service: "web:/u/ada". Pure. */
@@ -49,6 +53,85 @@ export async function requestPages(pages: Page[], options: { timeoutMs?: number;
   );
 }
 
+/** No answer, or a gateway's answer (502, 503, 504: what stands in front of the service says it could not reach it). The service's own 500 is its answer. Pure. */
+export const unsettled = (result: PageResult): boolean => result.error !== undefined || result.status === 502 || result.status === 503 || result.status === 504;
+
+/** How long pages are asked again for, and how many are asked at once. */
+export const SETTLE_MS = 60_000;
+export const PAGES_AT_ONCE = 4;
+
+/**
+ * The pages, asked until what serves them has settled. Found live (a real thread, 2026-12-07): a check that had just
+ * built an image and started the production set beside the dev servers asked eleven pages at once, right after its
+ * verdict; none answered in 20 s, the result led with "A PAGE A PERSON WOULD OPEN FAILS", and the same address
+ * answered 200 a moment later. So: at most `PAGES_AT_ONCE` requests at a time; and a page that gives no answer, or a
+ * gateway's 502/503/504, is asked again (after 2 s, then 4 s, then every 8 s) until `settleMs` from the first ask
+ * have passed. Only what it says last is its result, with how many times it was asked. A page that answers 500 is
+ * not asked again: that is the service's own answer.
+ */
+export async function requestSettled(pages: Page[], options: { timeoutMs?: number; settleMs?: number; fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<PageResult[]> {
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const began = now();
+  const until = began + (options.settleMs ?? SETTLE_MS);
+  const some = async (list: Page[]): Promise<PageResult[]> => {
+    const out: PageResult[] = [];
+    for (let index = 0; index < list.length; index += PAGES_AT_ONCE) out.push(...(await requestPages(list.slice(index, index + PAGES_AT_ONCE), options)));
+    return out;
+  };
+  const results = await some(pages);
+  const asks = new Map<string, number>();
+  for (let round = 0; results.some(unsettled) && now() < until; round += 1) {
+    await sleep(Math.min([2000, 4000][round] ?? 8000, Math.max(0, until - now())));
+    const again = results.filter(unsettled);
+    const sentAt = now();
+    const answers = await some(again.map(({ service, url }) => ({ service, url })));
+    for (const answer of answers) {
+      const at = results.findIndex(result => result.url === answer.url);
+      const count = (asks.get(answer.url) ?? 1) + 1;
+      asks.set(answer.url, count);
+      if (at >= 0) results[at] = { ...answer, asks: count, afterMs: sentAt - began };
+    }
+  }
+  return results;
+}
+
+/** One page's outcome as a row of a check's evidence: a page that fails is a failed check, counted with the others. Pure. */
+export function pageEvidence(result: PageResult): { group: "Page"; ok: boolean; subject: string; what: string; target: string; detail: string } {
+  const again = result.asks ? `, asked ${result.asks} times over ${Math.round((result.afterMs ?? 0) / 1000)} s` : "";
+  const failed = result.error !== undefined || (result.status ?? 0) >= 500;
+  return { group: "Page", ok: !failed, subject: result.service, what: `GET ${new URL(result.url).pathname}`, target: result.url, detail: result.error !== undefined ? `no answer (${result.error})${again}` : `HTTP ${result.status}${again}` };
+}
+
+/**
+ * The pages' outcome written into a check's structured result, so that the words, the record and the frame say one
+ * thing: `pages` (when asked, how many, each result), and every page that failed added as a failed check to
+ * whichever tally the result carries (the canvas's `checks`, the workspace reply's `check`). Nothing is added for a
+ * page that answered: the wiring's count stays the wiring's. Returns how many failed.
+ */
+export function recordPages(structured: Record<string, unknown> | undefined, results: PageResult[], asked: string, judged = true): number {
+  const rows = results.map(pageEvidence);
+  const failures = judged ? rows.filter(row => !row.ok) : [];
+  if (!structured || results.length === 0) return failures.length;
+  structured.pages = { asked, requested: results.length, failed: failures.length, results: results.map(result => ({ service: result.service, url: result.url, ...(result.status !== undefined ? { status: result.status } : {}), ...(result.error !== undefined ? { error: result.error } : {}), ms: result.ms, ...(result.generation ? { generation: result.generation } : {}), ...(result.asks ? { asks: result.asks, afterMs: result.afterMs } : {}) })) };
+  if (!failures.length) return 0;
+  const said = `${failures.length === 1 ? "A page" : `${failures.length} pages`} a person would open failed`;
+  const checks = structured.checks as { passed: number; failed: number; total: number; verdict: string; failures: unknown[]; results: unknown[] } | undefined;
+  if (checks && typeof checks.failed === "number") {
+    checks.failed += failures.length;
+    checks.total = (checks.total ?? checks.passed) + failures.length;
+    checks.failures = [...(checks.failures ?? []), ...failures.map(({ group, subject, what, target, detail }) => ({ group, subject, what, target, detail }))];
+    checks.results = [...failures, ...(checks.results ?? [])];
+    checks.verdict = `Not verified: ${said}${checks.verdict ? ` (${checks.verdict})` : ""}`;
+  }
+  const check = structured.check as { passed: number; failed: number; failures?: unknown[] } | undefined;
+  if (check && typeof check.failed === "number") {
+    check.failed += failures.length;
+    check.failures = [...(check.failures ?? []), ...failures.map(row => `Page: ${row.subject} ${row.what} -> ${row.target}: ${row.detail}`)];
+  }
+  return failures.length;
+}
+
 /**
  * The pages asked WHILE a check was in flight, when they are the check's own; undefined when they must be asked again
  * after it. They stand only when every one of these holds: the daemon says what runs had been unchanged for longer
@@ -74,10 +157,13 @@ export function describePages(results: PageResult[], options: { unjudged?: strin
     return { text: [silent.length ? `${silent.length === 1 ? "A page" : `${silent.length} pages`} did not answer (${silent.map(result => `${result.service} ${result.error !== undefined ? "no answer" : result.status}`).join(", ")}), and that is NOT counted as a failure here: ${options.unjudged}` : "", "Pages requested as a browser would:", ...results.map(line)].filter(Boolean).join("\n"), failed: false };
   }
   const broken = results.filter(result => result.error !== undefined || (result.status ?? 0) >= 500);
-  const row = (result: PageResult): string => `  ${result.error !== undefined ? "NO ANSWER" : result.status} ${result.service} ${result.url}${result.error ? ` (${result.error})` : ""}`;
+  const asked = (result: PageResult): string => (result.asks ? ` [asked ${result.asks} times: ${result.error !== undefined || (result.status ?? 0) >= 500 ? "still" : "it did not answer at first, and answered"} ${Math.round((result.afterMs ?? 0) / 1000)} s after the first ask]` : "");
+  const row = (result: PageResult): string => `  ${result.error !== undefined ? "NO ANSWER" : result.status} ${result.service} ${result.url}${result.error ? ` (${result.error})` : ""}${asked(result)}`;
+  const late = results.filter(result => result.asks && result.error === undefined && (result.status ?? 0) < 500);
   const lines = [
     broken.length ? `A PAGE A PERSON WOULD OPEN FAILS: ${broken.map(result => `${result.url} ${result.error !== undefined ? "did not answer" : `answered ${result.status}`}`).join("; ")}. The wiring passing does not make that page work, and neither does the API behind it answering: read railway_logs for ${[...new Set(broken.map(result => result.service))].join(", ")}, fix it, and do not report success before this page answers.` : "",
     `Pages requested as a browser would${broken.length ? "" : " (none answered 5xx)"}:`,
+    late.length ? `  ${late.length === 1 ? "One page" : `${late.length} pages`} gave no answer at first and answered when asked again: slow while the sandbox was busy, not failing. Each says how long it took.` : "",
     ...results.map(row),
     results.every(result => new URL(result.url).pathname === "/") ? 'Only each service\'s root was requested. If your change shows on another page, name it: railway_check pages=["/the/path"].' : "",
   ];

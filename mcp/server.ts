@@ -57,7 +57,7 @@ import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, lookAt, lookedSaid, mayLook, productionOf, ship, userGh } from "./ship.ts";
 import type { Address, Looked } from "./ship.ts";
-import { describePages, pagesFor, requestPages, seenSaid, standingPages } from "./pages.ts";
+import { describePages, pagesFor, recordPages, requestPages, requestSettled, seenSaid, standingPages } from "./pages.ts";
 import type { PageResult } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
@@ -2891,7 +2891,10 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       const feed = listed.length ? await remote.feedOf({ domains: Object.fromEntries(listed.map(each => [each.name, each.url.replace(/^https:\/\//, "")])) } as Parameters<typeof remote.feedOf>[0]) : undefined;
       const inSlice = pagesInSlice(listed, feed);
       const previews = inSlice.previews;
-      const requested = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages)), inSlice.known ? {} : { unjudged: "which services this sandbox runs could not be read from its state document, so a page that does not answer may belong to a service left out of its slice by design. Read railway_status for what runs there before calling it broken." }) : { text: "", failed: false };
+      const askedPages = previews.length ? await requestSettled(pagesFor(previews, input.pages)) : [];
+      // The same record as on the other path: a failed page is a failed check there too, when it is judged at all.
+      recordPages(ran.structured, askedPages, "after the check", inSlice.known);
+      const requested = previews.length ? describePages(askedPages, inSlice.known ? {} : { unjudged: "which services this sandbox runs could not be read from its state document, so a page that does not answer may belong to a service left out of its slice by design. Read railway_status for what runs there before calling it broken." }) : { text: "", failed: false };
       const recorded = insideHome && summary && !failed ? `This check is on this sandbox's own daemon's record (generation ${checked.on}, the commit and tree the repository is at now): railway_ship ships exactly that, from here or from the person's machine. Commit first if anything is uncommitted: only a commit can be shipped.` : "";
       const pages = { ...requested, text: [requested.text, notInSandboxLine(inSlice.out), recorded].filter(Boolean).join("\n") };
       return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, ranSaid: said, hadAddresses: previews.length > 0 });
@@ -2943,8 +2946,13 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   const wanted = previews.length ? pagesFor(previews, input.pages) : [];
   // Asked beside the check, they are the check's own only by the daemon's word (`standingPages`); otherwise they are asked now.
   const early = flight ? standingPages(await flight.asked, wanted, { generation: checked?.on, ...(checked?.unchangedMs === undefined ? {} : { unchangedMs: checked.unchangedMs }), elapsedMs: flight.elapsedMs, promoted: Boolean(promotion) }) : undefined;
-  const pages = wanted.length ? describePages(early ?? (await requestPages(wanted))) : { text: "", failed: false };
+  // After the check they are asked until what serves them has settled (requestSettled): a page that is slow while a
+  // production set was just built and started is asked again, and is a failure only if it still fails.
+  const asked = wanted.length ? (early ?? (await requestSettled(wanted))) : [];
+  const pages = wanted.length ? describePages(asked) : { text: "", failed: false };
   if (wanted.length && answer.structuredContent) answer.structuredContent.pagesAsked = early ? "with the check" : "after the check";
+  // One truth: a page that failed is a failed check in the structured result too (the count, the failures, the frame's rows), not only in the words.
+  recordPages(answer.structuredContent, asked, early ? "with the check" : "after the check");
   if (answer.content[0] && (lead || note || pages.text || routerSaw.now || routerSaw.before)) {
     // A page that fails leads: it is the thing most likely to be missed under a passing check. What the router counted
     // before the last passing check is history: after the verdict, never before it.
@@ -3299,6 +3307,19 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/**
+ * What the trace records of a call that returned: what the RESULT was, not what the tool is. `isError` is the
+ * result's own (it was written as false for every result that did not throw: a check that failed on a page was
+ * traced as no error while its words began with one). `framed` says the tool is one that draws a frame AND this
+ * result carries the picture to draw; a host may still show an error result as text only, which is why `isError`
+ * stands beside it. `checks` is the result's own tally, failed pages included; `pages` how many were asked and failed. Pure.
+ */
+export function traceOf(name: string, input: unknown, ms: number, output: ToolResult): Record<string, unknown> {
+  const canvas = output.structuredContent as (Partial<Canvas> & { pages?: { requested?: number; failed?: number; asked?: string }; check?: { passed?: number; failed?: number } }) | undefined;
+  const tally = canvas?.checks ? { passed: canvas.checks.passed, failed: canvas.checks.failed } : canvas?.check && typeof canvas.check.failed === "number" ? { passed: canvas.check.passed, failed: canvas.check.failed } : undefined;
+  return { tool: name, arguments: input, ms, isError: output.isError === true, framed: framed(name) && canvas?.view === "railway-canvas" && Array.isArray(canvas.nodes), mode: canvas?.mode, phase: canvas?.phase, job: canvas?.job?.state, checks: tally, ...(canvas?.pages ? { pages: { requested: canvas.pages.requested, failed: canvas.pages.failed, asked: canvas.pages.asked } } : {}), states: canvas?.nodes ? Object.fromEntries(canvas.nodes.map(node => [node.name, node.state])) : undefined, chars: JSON.stringify(output.structuredContent ?? output.content).length };
+}
+
 function trace(entry: Record<string, unknown>): void {
   if (!process.env.RAILWAY_MCP_TRACE) return;
   try {
@@ -3488,8 +3509,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     let output = await calls.run({ ...(notify ? { progress: notify } : {}), ...(caller ? { caller } : {}) }, () => (alone ? handler(args) : serial(() => handler(args))));
     output = remindOfSkill(name, args as Record<string, unknown>, output);
     if (BUILD_SAID.has(name) && !output.isError && args.view !== true) output = await sayBuilding(name, args, output).catch(() => output);
-    const canvas = output.structuredContent as Partial<Canvas> | undefined;
-    trace({ tool: name, arguments: input, ms: Date.now() - started, isError: false, framed: framed(name), mode: canvas?.mode, phase: canvas?.phase, job: canvas?.job?.state, checks: canvas?.checks ? { passed: canvas.checks.passed, failed: canvas.checks.failed } : undefined, states: canvas?.nodes ? Object.fromEntries(canvas.nodes.map(node => [node.name, node.state])) : undefined, chars: JSON.stringify(output.structuredContent ?? output.content).length });
+    trace(traceOf(name, input, Date.now() - started, output));
     return output;
   } catch (error) {
     // Said for the directory that asked: another directory's slice of the same name is never this caller's to stop.
