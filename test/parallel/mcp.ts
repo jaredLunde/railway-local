@@ -15,13 +15,14 @@
 //
 // Everything the tools say is checked against the sandboxes themselves (psql, docker inspect and git, asked through
 // the API by this harness) and against the fixture. Destroys by id exactly what it created.
-// Holds one functional slot for the whole run (test/harness/live.ts): 1 base and n+1 small forks, so slot 1 or 2.
+// Holds one functional slot for the whole run (test/harness/live.ts): 1 base, n+1 small forks made by railway_fork,
+// and 2 more the sweeps make themselves (one for the candidate that has no unused fork, one for the last call), so slot 1 or 2.
 // A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { enterLive } from "../harness/live.ts";
+import { enterLive, repoCommit } from "../harness/live.ts";
 import { SANDBOX_SIZES } from "../../src/sandbox.ts";
 import { head, prepareCopy } from "../loops/lib.ts";
 import { REPO, REPORTS, adopt, destroy, exec, fixture, liveBoxes, ready, stackerFacts, verifySourceUnchanged } from "./lib.ts";
@@ -39,6 +40,8 @@ const ORDER = ["01", "03", "07", "02", "08", "10", "04", "05", "11", "09", "06",
 const PENDING = join(REPO, "launchpad", "apps", "api", "migrations", "pending");
 const ALL = readdirSync(PENDING).filter(name => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(name)).sort().map(name => name.replace(/\.sql$/, ""));
 const CANDIDATES = ORDER.map(prefix => ALL.find(name => name.startsWith(`sweep-${prefix}-`))!).slice(0, N).sort();
+/** One candidate more than the forks railway_fork leaves unused (the n named try-…): the sweep has to make a fork for it. */
+const SWEPT = ORDER.map(prefix => ALL.find(name => name.startsWith(`sweep-${prefix}-`))!).slice(0, N + 1).sort();
 /** What the API-level sweep found (parallel-sweep.json): the verdict each candidate must get on production's rows. */
 const EXPECT: Record<string, "pass" | "warn" | "fail"> = { "01": "fail", "02": "fail", "03": "warn", "04": "warn", "05": "pass", "06": "pass", "07": "pass", "08": "warn", "09": "fail", "10": "pass", "11": "pass", "12": "pass" };
 const MEASURE = `psql -U postgres -d railway -X -Atc "select 'users ' || count(*) from users union all select 'posts ' || count(*) || ' ' || md5(string_agg(id::text, ',' order by id)) from posts union all select 'follows ' || count(*) from follows union all select 'likes ' || count(*) from likes"`;
@@ -99,7 +102,7 @@ async function until(what: string, minutes: number, input: Record<string, unknow
 }
 
 // The room: one functional slot for the whole run; nothing is started while another's quiet file exists.
-const room = await enterLive(`mcp-tools agent (test/parallel/mcp.ts): the n-way tools with no model, functional and untimed; 1 ${size} base and ${N + 1} small forks`);
+const room = await enterLive(`mcp-tools agent (test/parallel/mcp.ts): the n-way tools with no model, functional and untimed; 1 ${size} base and ${N + 3} small forks (${N + 1} by railway_fork, 2 made by the sweeps)`);
 room.onStop = async () => {
   track();
   if (!keep) await Promise.all(created.map(id => destroy(id, ENV).catch(() => undefined)));
@@ -240,23 +243,33 @@ async function main(): Promise<void> {
 
   // ---- the sweep --------------------------------------------------------------------------
   beat = "sweep";
-  const short = await call("railway_sweep", { service: "api", candidates: [...CANDIDATES, "one-too-many", "two-too-many"], command: "bun run migrations/pending/sweep-measure.ts {candidate}" });
-  check("a sweep with more candidates than unused forks is refused before anything runs, with the number to make", short.isError === true && /only \d+ forks? that are ready and unused\. Make \d+ more with railway_fork/.test(words(short)), words(short).slice(0, 200));
+  // A sweep is no longer refused for want of forks (it was, until the server learnt to make them: mcp/server.ts, "Too
+  // few unused forks: the missing ones are made by this call"). So the sweep is sent with one candidate more than the
+  // unused forks, and must say which forks it reused, which it made, and which it would not reuse and why.
   const sweepBegan = Date.now();
-  const swept = await call("railway_sweep", { service: "api", candidates: CANDIDATES, command: "bun run migrations/pending/sweep-measure.ts {candidate}", measure: MEASURE, measure_service: "db" });
+  const swept = await call("railway_sweep", { service: "api", candidates: SWEPT, command: "bun run migrations/pending/sweep-measure.ts {candidate}", measure: MEASURE, measure_service: "db" });
   timings.sweepSeconds = Math.round((Date.now() - sweepBegan) / 1000);
   console.log(words(swept).split("\n").map(line => `      ${line}`).join("\n"));
   const rows: Array<{ fork: string; candidate: string; verdict: string; label: string; note: string; exitCode?: number }> = swept.structuredContent?.sweep?.rows ?? [];
   observations.sweep = rows;
-  check(`railway_sweep ran ${N} candidates, one per fork, never in the base`, !swept.isError && rows.length === N && new Set(rows.map(row => row.fork)).size === N && rows.every(row => row.fork !== "base"), rows.map(row => `${row.candidate.slice(6, 8)}@${row.fork}`).join(" "));
-  check("every candidate got the verdict the API-level sweep measured (fail on the real rows / green but data changed or not acceptable / pass)", rows.length === N && rows.every(row => row.verdict === EXPECT[row.candidate.slice(6, 8)]), rows.map(row => `${row.candidate.slice(6, 8)}:${row.verdict}(${EXPECT[row.candidate.slice(6, 8)]})`).join(" "));
+  const M = SWEPT.length;
+  check(`railway_sweep ran ${M} candidates, one per fork, never in the base`, !swept.isError && rows.length === M && new Set(rows.map(row => row.fork)).size === M && rows.every(row => row.fork !== "base"), rows.map(row => `${row.candidate.slice(6, 8)}@${row.fork}`).join(" "));
+  // Before it, the unused forks were the n named try-…; late's code had moved (the write above), so it is not one.
+  const forksSaid = words(swept).split("\n").filter(line => /^(Forks: |Not reused: )/.test(line)).join(" | ");
+  const reusedSaid = [...forksSaid.matchAll(/(\S+) reused\b/g)].map(match => match[1]!);
+  const madeSaid = [...forksSaid.matchAll(/(\S+) made by this call/g)].map(match => match[1]!);
+  check(`with one candidate more than the unused forks, the sweep says which forks it reused (the ${N} unused ones), makes exactly the 1 that was missing and says so, and names late as not reused, with why`, reusedSaid.length === N && reusedSaid.every(label => /^try-\d+$/.test(label)) && madeSaid.length === 1 && !madeSaid.includes("late") && /\b1 made: one per candidate that had no unused fork/.test(forksSaid) && /Not reused: late \(its code is at generation \d+, the base's at \d+: changed since the fork was made\)/.test(forksSaid) && rows.every(row => reusedSaid.includes(row.fork) || madeSaid.includes(row.fork)), forksSaid.slice(0, 420) || words(swept).slice(0, 200));
+  check("every candidate got the verdict the API-level sweep measured (fail on the real rows / green but data changed or not acceptable / pass)", rows.length === M && rows.every(row => row.verdict === EXPECT[row.candidate.slice(6, 8)]), rows.map(row => `${row.candidate.slice(6, 8)}:${row.verdict}(${EXPECT[row.candidate.slice(6, 8)]})`).join(" "));
   const lossy = rows.find(row => row.candidate.includes("-03-"));
   if (lossy) check("the candidate that goes green and deletes accounts is caught by the measurement, with both numbers", lossy.label === "Changed data" && /users 5000 → 4996/.test(lossy.note), lossy.note);
   const failedRow = rows.find(row => row.verdict === "fail");
   if (failedRow) check("a failing candidate's row quotes the database's own error", /duplicat|could not create unique index|contains expressions/i.test(failedRow.note), failedRow.note);
-  const treeAfter: Array<{ label: string; result?: { candidate: string; verdict: string } }> = swept.structuredContent?.forkTree?.forks ?? [];
+  const treeAfter: Array<{ label: string; id: string; result?: { candidate: string; verdict: string } }> = swept.structuredContent?.forkTree?.forks ?? [];
   check("the fork tree the view draws carries each fork's candidate and verdict", rows.every(row => treeAfter.some(fork => fork.label === row.fork && fork.result?.candidate === row.candidate && fork.result.verdict === row.verdict)), treeAfter.map(fork => `${fork.label}:${fork.result?.verdict ?? "-"}`).join(" "));
-  const after = await Promise.all(rows.map(row => truth(forks.find(fork => fork.label === row.fork)!.id)));
+  // The forks a sweep made are not in this harness's own list: every fork is taken from the result's fork tree.
+  const everyFork = treeAfter.map(fork => ({ label: fork.label, id: fork.id }));
+  check("the sweep's fork tree names, with its sandbox, every fork a candidate ran in", rows.every(row => everyFork.some(fork => fork.label === row.fork && Boolean(fork.id))), everyFork.map(fork => `${fork.label} ${String(fork.id).slice(0, 8)}`).join(", "));
+  const after = await Promise.all(rows.map(row => truth(everyFork.find(fork => fork.label === row.fork)?.id ?? "")));
   check("independently (psql in each fork): a failed candidate left 5,000 users and no index; the deleting ones 4,996; a pass 5,000 with the index", rows.every((row, index) => (row.verdict === "fail" ? after[index]!.users === 5000 && !after[index]!.index : /-0[34]-/.test(row.candidate) ? after[index]!.users === 4996 : after[index]!.users === 5000 && after[index]!.index)), rows.map((row, index) => `${row.candidate.slice(6, 8)}:${after[index]!.users}${after[index]!.index ? "+idx" : ""}`).join(" "));
   const baseAfter = await truth(base!.id);
   check("independently: the base still holds production's rows, no index", baseAfter.users === 5000 && !baseAfter.index, JSON.stringify(baseAfter));
@@ -265,6 +278,8 @@ async function main(): Promise<void> {
 
   // ---- keep one ---------------------------------------------------------------------------
   beat = "keep";
+  // The last call above may have made a fork of its own: the forks to see gone are the record's, with the tree's.
+  const known = [...everyFork, ...(record()?.forks ?? []).map(fork => ({ label: fork.label, id: fork.id }))].filter((fork, index, all) => all.findIndex(other => other.id === fork.id) === index);
   const winner = rows.find(row => row.verdict === "pass") ?? rows[0]!;
   const keptBegan = Date.now();
   const kept = await call("railway_down", { keep: winner.fork });
@@ -272,12 +287,12 @@ async function main(): Promise<void> {
   check("railway_down keep=<fork> answers in one call without waiting for the platform", !kept.isError && new RegExp(`kept fork ${winner.fork}`).test(words(kept)) && timings.keepCallSeconds < 60, `${timings.keepCallSeconds} s: ${words(kept).slice(0, 220)}`);
   const convergeBegan = Date.now();
   let liveNow = await liveBoxes(ENV);
-  while (forks.filter(fork => liveNow.some(box => box.id === fork.id)).length > 1 && Date.now() - convergeBegan < 12 * 60_000) {
+  while (known.filter(fork => liveNow.some(box => box.id === fork.id)).length > 1 && Date.now() - convergeBegan < 12 * 60_000) {
     await sleep(4000);
     liveNow = await liveBoxes(ENV).catch(() => liveNow);
   }
   timings.othersGoneSeconds = Math.round((Date.now() - convergeBegan) / 1000);
-  const left = forks.filter(fork => liveNow.some(box => box.id === fork.id));
+  const left = known.filter(fork => liveNow.some(box => box.id === fork.id));
   check("independently: exactly the kept fork and the base are still live", left.length === 1 && left[0]!.label === winner.fork && liveNow.some(box => box.id === base!.id), `live forks: ${left.map(fork => fork.label).join(", ") || "none"}; the others were gone ${timings.othersGoneSeconds} s after the call`);
   const status = await call("railway_status", { wait_seconds: 0 });
   const finalForks: Array<{ label: string; state: string; kept?: boolean; ran?: string }> = status.structuredContent?.forks ?? [];
@@ -323,6 +338,6 @@ try {
   room.release();
 }
 const failed = checks.filter(entry => !entry.ok);
-writeFileSync(join(REPORTS, "parallel-mcp.json"), `${JSON.stringify({ suite: "parallel-mcp", level: "mcp tools, no model", door: "the tools from the person's machine (B)", workspace: "sandbox", run: RUN, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: crashed.slice(0, 600) } : {}), n: N, baseSize: size, candidates: CANDIDATES, timings, observations, sandboxes: created, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })) }, null, 2)}\n`);
+writeFileSync(join(REPORTS, "parallel-mcp.json"), `${JSON.stringify({ suite: "parallel-mcp", commit: repoCommit(REPO), level: "mcp tools, no model", door: "the tools from the person's machine (B)", workspace: "sandbox", run: RUN, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: crashed.slice(0, 600) } : {}), n: N, baseSize: size, candidates: CANDIDATES, timings, observations, sandboxes: created, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })) }, null, 2)}\n`);
 console.log(`\n${failed.length === 0 && !crashed ? "PASS" : "FAIL"}: ${checks.length - failed.length}/${checks.length} checks in ${Math.round((Date.now() - startedAt.getTime()) / 1000)}s\nreport: test/reports/parallel-mcp.json`);
 process.exit(failed.length === 0 && !crashed ? 0 : 1);

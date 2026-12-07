@@ -19,12 +19,16 @@
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/harness/isolation.ts [--keep] [--size medium]
 //
 // Creates one sandbox and destroys it. Never writes to the fixture project.
+// Holds one functional slot for the whole run and starts nothing under a hold or another's quiet file (test/harness/live.ts).
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { destroySandbox } from "../../src/raildev.ts";
 import { REPO, cleanup, domainOf, httpsGet, inside, newRun, option, recordOf, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
+import { enterLive, repoCommit } from "./live.ts";
 
 const run = newRun("isolation");
 const RLOCAL = join(REPO, "bin", "rlocal");
@@ -71,6 +75,24 @@ const rowsOf = (output: string): CheckRow[] => {
 
 /** `key=value` lines a probe script printed. */
 const facts = (output: string): Record<string, string> => Object.fromEntries([...output.matchAll(/^([\w.:-]+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+
+// Two watchers left running in the machine across one bring-up, and what they saw (see where they are used).
+const WATCH_START = `
+rm -f /tmp/harness-nft.log /tmp/harness-docker.log
+setsid nohup sh -c 'nft monitor 2>&1 | while IFS= read -r line; do echo "$(date +%s.%N) $line"; done' > /tmp/harness-nft.log 2>&1 < /dev/null &
+setsid nohup docker events --filter type=container --filter event=start --format '{{.TimeNano}} {{.Actor.Attributes.name}}' > /tmp/harness-docker.log 2>&1 < /dev/null &
+sleep 2
+echo "watching=$(pgrep -fc '[n]ft monitor') $(pgrep -fc '[d]ocker events')"
+`;
+const WATCH_END = `
+pkill -f '[n]ft monitor' 2>/dev/null; pkill -f '[d]ocker events --filter type=container' 2>/dev/null; sleep 1
+echo "guardEvents=$(grep -c rlocal_guard /tmp/harness-nft.log)"
+echo "guardAt=$(grep -m1 rlocal_guard /tmp/harness-nft.log | cut -d' ' -f1)"
+echo "starts=$(grep -c . /tmp/harness-docker.log)"
+echo "firstStartAt=$(sort -n /tmp/harness-docker.log | head -1 | awk '{printf "%.9f", $1/1e9}')"
+echo "firstStart=$(sort -n /tmp/harness-docker.log | head -1 | cut -d' ' -f2)"
+echo "nftSample=$(head -3 /tmp/harness-nft.log | cut -c1-120 | tr '\\n' '|')"
+`;
 
 // What production looks like from the machine: the environment's own resolver still answers the MACHINE (it is how
 // it finds the registry), so these are production's real private addresses. Each is tried on its service's port.
@@ -131,6 +153,11 @@ async function main(): Promise<void> {
 
   const machine = facts((await box.sh(MACHINE_PROBE, 120_000)).output);
   const prod = { db: (machine["prod.db"] ?? "").split(" ").filter(Boolean), api: (machine["prod.api"] ?? "").split(" ").filter(Boolean) };
+  const OFF = ["web.railway.internal", "worker.railway.internal", "web", "unfurl.railway.internal"];
+  // --dbless-only: the sandbox is made as always (db forked: the first bring-up above), and the run goes straight to
+  // the db-less half. For proving a change to that half without spending the forked half's probes and its second
+  // bring-up; its report is a partial and is not the one to commit.
+  if (!process.argv.includes("--dbless-only")) {
   run.note("production's private addresses, as the environment's resolver gives them to the machine", { db: prod.db, api: prod.api, cache: machine["prod.cache"], web: machine["prod.web"], worker: machine["prod.worker"], machineResolver: machine.resolv });
   run.check("the sandbox IS on the environment's private network (its resolver knows production's db and api, IPv4 and IPv6): the guard is what isolates it", prod.db.some(address => address.includes(":")) && prod.db.some(address => !address.includes(":")) && prod.api.length > 0 && /railway\.internal/.test(machine.resolv ?? ""), `db ${prod.db.join(", ")}; api ${prod.api.join(", ")}`);
   run.check("guard: the nftables table is in the machine's kernel, rejecting both private ranges", machine.guard === "2", `${machine.guard} reject rule(s)`);
@@ -138,7 +165,6 @@ async function main(): Promise<void> {
   run.check("machine: production's db and api addresses accept no connection from the machine, by IPv4 or IPv6, nor by name", machineTried.length >= 3 && machineTried.every(([, state]) => state === "closed") && machine["machine.dbname"] === "closed", machineTried.map(([name, state]) => `${name.replace("machine.", "")} ${state}`).join("; ") + `; db.railway.internal:5432 ${machine["machine.dbname"]}`);
   run.check("machine: internet egress works (the Docker registry over HTTPS)", machine["machine.registry"] === "401", `GET https://registry-1.docker.io/v2/ → ${machine["machine.registry"]} (401 is the registry asking for a token)`);
 
-  const OFF = ["web.railway.internal", "worker.railway.internal", "web", "unfurl.railway.internal"];
   const ranContainer = await box.sh(containerProbe(prod, machine.apiPort ?? "8080", ["db.railway.internal", "api.railway.internal", ...OFF]), 180_000);
   const container = facts(ranContainer.output);
   run.note("the slice's network", { joined: container.joined, resolvers: container["ct.resolv"] });
@@ -183,10 +209,43 @@ async function main(): Promise<void> {
   }
   run.check("public address: started again, the sandbox's api answers again", restarted.output.includes("started") && back.status === 200, `/health → ${back.status}`);
 
+  // The order at a bring-up, from the machine's own two logs: the kernel's nftables events (`nft monitor`, each line
+  // stamped as it is read) and Docker's container start events. The slice (db forked) is taken down in the sandbox
+  // with its data kept, both watchers are started, the same slice is brought up again, and the watchers are stopped.
+  // Nothing is lifted for it: `down` leaves the guard in the kernel, and the bring-up writes it again before it
+  // starts anything. (The watchers' own shell must not match the patterns that stop them: hence `[n]ft`.)
+  const downed = await box.sh(`cd /work/launchpad && NO_COLOR=1 /opt/rlocal/bin/rlocal down 2>&1 | tail -2; echo "left=$(docker ps -q | wc -l | tr -d ' ')"`, 180_000);
+  run.note("forked: the watchers started before the second bring-up (nft monitor, docker events), after rlocal down in the sandbox", `${run.oneLine(downed.output, 160)}; ${(await box.sh(WATCH_START, 60_000)).output.trim().split("\n").at(-1) ?? ""}`);
+  const again = await cli(project, ["sandbox", "up", ...where, "--only", "api", "--no-watch"], "1b-up-forked-again", 15 * 60_000);
+  const order = facts((await box.sh(WATCH_END, 60_000)).output);
+  run.note("forked: the second bring-up's order on the machine", { ...order, up: `exit ${again.status} in ${again.seconds}s` });
+  run.check(
+    "guard: at a bring-up the guard is written into the kernel before any container is started (the kernel's nftables events against Docker's start events, both read on the machine)",
+    again.status === 0 && Number(order.guardEvents) > 0 && Number(order.starts) > 0 && Number(order.guardAt) > 0 && Number(order.guardAt) < Number(order.firstStartAt),
+    `bring-up exit ${again.status}; ${order.guardEvents} guard event(s), the first at ${order.guardAt}; ${order.starts} container start(s), the first (${order.firstStart}) at ${order.firstStartAt}: the guard ${Number(order.guardAt) < Number(order.firstStartAt) ? `was ${(Number(order.firstStartAt) - Number(order.guardAt)).toFixed(3)} s earlier` : "was NOT earlier"}`,
+  );
+
+  }
+
+  // --forked-only: stop here (the db-less half is known red on ab9a8b6: a check with a store left out reports no
+  // isolation rows, and the bring-up spends two start timeouts on a health check that cannot pass). The plan's own
+  // sentence for that slice is still asked and kept, since asking it starts nothing.
+  if (process.argv.includes("--forked-only")) {
+    const asked = await box.sh(`cd /work/launchpad && NO_COLOR=1 /opt/rlocal/bin/rlocal plan --only api --without db 2>&1`, 120_000);
+    writeFileSync(join(LOGS, "2-plan-without-db.log"), run.redact(asked.output));
+    run.note("without db (not run, --forked-only): what the plan says of the dead reference", run.oneLine(asked.output.replace(/\n\s+/g, " ").match(/api\s+api references db[^.]*\.[^.]*\./)?.[0] ?? "no such sentence", 300));
+    return;
+  }
+
   // ---- 2. the same sandbox, db left out of the slice ------------------------------------------------
   const without = await cli(project, ["sandbox", "up", ...where, "--only", "api", "--without", "db", "--no-watch"], "2-up-without-db", 15 * 60_000);
   run.note("without db: what bringing the api up with its database left out did", `exit ${without.status} in ${without.seconds}s; ${run.oneLine(without.output.split("\n").filter(line => /Ready in|FAILED|failed|unhealthy|not ready/i.test(line)).join(" | "), 300)}`);
-  run.check("without db: the plan says, by name, that the api references db, that db is off in this slice, and that it will not resolve", /api\s+api references db \([^)]*DATABASE_URL[^)]*\), which is off in this slice: add db to the\s+slice or it will not resolve\. It never reaches the environment's real db\./.test(without.output.replace(/\n\s+/g, " ")), run.oneLine(without.output.split("\n").filter(line => /references db|will not resolve/.test(line)).join(" "), 300));
+  // The plan is asked itself, in the sandbox, for the same slice. Until 2026-12-07 its warning was read out of the
+  // bring-up's output, where warnings are printed only after a bring-up that succeeds.
+  const planned = await box.sh(`cd /work/launchpad && NO_COLOR=1 /opt/rlocal/bin/rlocal plan --only api --without db 2>&1`, 120_000);
+  writeFileSync(join(LOGS, "2-plan-without-db.log"), run.redact(planned.output));
+  const said = `${without.output}\n${planned.output}`;
+  run.check("without db: the plan says, by name, that the api references db, that db is off in this slice, and that it will not resolve", /api\s+api references db \([^)]*DATABASE_URL[^)]*\), which is off in this slice: add db to the\s+slice or it will not resolve\. It never reaches the environment's real db\./.test(said.replace(/\n\s+/g, " ")), run.oneLine(said.split("\n").filter(line => /references db|will not resolve/.test(line)).join(" "), 300));
   const gone = await box.sh(`docker ps --format '{{.Names}}' | grep -c -- '-db-1$' || true`);
   run.check("without db: no db container runs in the sandbox", gone.output.trim().endsWith("0"), `${gone.output.trim().split("\n").pop()} db container(s)`);
 
@@ -205,6 +264,10 @@ async function main(): Promise<void> {
   run.check("without db: rlocal check reports every isolation check passed, and names the dead reference (api → db, off in this slice)", rows2.length >= 4 && rows2.every(row => row.ok) && Boolean(dead) && /api references db, which is off in this slice: add it or it will not resolve/.test(dead!.detail) && rows2.some(row => /private names/.test(row.what) && /no such host: .*db\.railway\.internal/.test(row.detail)), run.oneLine(rows2.map(row => `${row.ok ? "ok" : "FAIL"} ${row.subject} ${row.what} → ${row.target} (${row.detail})`).join(" | "), 700));
 }
 
+const room = await enterLive(`test/harness/isolation.ts: network isolation, no model; one ${SIZE} sandbox, no forks`);
+room.onStop = async () => {
+  if (staged && !run.keep) for (const id of created) await destroySandbox(id, staged.facts.environmentId).catch(() => {});
+};
 let crashed: string | undefined;
 try {
   await main();
@@ -216,4 +279,4 @@ try {
   await cleanup(run, staged, undefined, created);
   if (staged && !run.keep) for (const id of created) await destroySandbox(id, staged.facts.environmentId).catch(() => {});
 }
-run.finish({ what: "network isolation of a sandbox from the environment it was made in (API level, no LLM)", slice: "api (db forked, then db left out)", size: SIZE }, crashed);
+run.finish({ commit: repoCommit(REPO), what: "network isolation of a sandbox from the environment it was made in (API level, no LLM)", slice: "api (db forked, then db left out)", size: SIZE }, crashed);

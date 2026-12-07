@@ -47,7 +47,7 @@ import { join, relative } from "node:path";
 import { cleanup, createProject, destroySandbox, liveSandboxes, mintToken, raildevGql, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
-import { demoPackagesMissing, enterLive } from "../harness/live.ts";
+import { demoPackagesMissing, enterLive, repoCommit } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
 
 const HERE = import.meta.dirname;
@@ -535,13 +535,38 @@ async function main(): Promise<void> {
   const firstUp = ups[0];
   const onlyOf = (input: any): string[] => (Array.isArray(input?.only) ? input.only : typeof input?.only === "string" ? input.only.split(",") : []).map((name: string) => name.trim());
   check("transcript: railway_up was called with target=sandbox", firstUp?.input?.target === "sandbox", oneLine(JSON.stringify(firstUp?.input ?? "no railway_up call"), 150));
-  check("transcript: it chose a slice: only the api (its databases follow)", onlyOf(firstUp?.input).includes("api") && !onlyOf(firstUp?.input).includes("web"), JSON.stringify(onlyOf(firstUp?.input)));
+  // What the model may choose (ruling of 2026-12-07, on Sonnet's choice of ["api","hello","web"]; the small model this
+  // was written on asked for the api alone): the api, and beyond it only what the plan says the api references. A
+  // model that takes everything fails; so does one that leaves the api out. The plan is asked here, for the api alone.
+  const chosen = onlyOf(firstUp?.input);
+  const apiAlone = spawnSync(join(REPO, "bin", "rlocal"), ["plan", "--only", "api", "--json"], { cwd: project, encoding: "utf8", env: { ...process.env, RLOCAL_INSTANCE: "t3-sandbox-plan", NO_COLOR: "1" } });
+  let apiReferences: string[] = [];
+  let follows: string[] = [];
+  let planRead = false;
+  try {
+    const plan = JSON.parse(apiAlone.stdout).plan;
+    apiReferences = [...new Set<string>(plan.offRefs.filter((ref: any) => ref.service === "api").map((ref: any) => String(ref.target)))];
+    follows = [...plan.services.map((service: any) => String(service.name)), ...plan.buckets.map((bucket: any) => String(bucket.name))];
+    planRead = true;
+  } catch {
+    // The check below says the plan could not be read.
+  }
+  const inSlice = (name: string) => chosen.includes(name);
+  check("transcript: it chose a slice: the api, without the worker and the heartbeat, and beyond the api only what the plan says the api references (its databases follow)", planRead && inSlice("api") && !inSlice("worker") && !inSlice("heartbeat") && chosen.every(name => name === "api" || apiReferences.includes(name) || follows.includes(name)), `${JSON.stringify(chosen)}; the plan for the api alone: ${planRead ? `the api references ${apiReferences.join(", ") || "nothing"} outside it; ${follows.filter(name => name !== "api").join(", ")} follow` : `not read (${oneLine(apiAlone.stderr || apiAlone.stdout, 120)})`}`);
   if (withData) check("transcript: it asked for db on a fork of the environment's volume", firstUp?.input?.volumes?.db === "fork", JSON.stringify(firstUp?.input?.volumes ?? null));
   const plannedFirst = railway().findIndex(step => step.tool === "railway_plan") !== -1 && railway().findIndex(step => step.tool === "railway_plan") < railway().findIndex(step => step.tool === "railway_up");
   note("planned before starting", plannedFirst);
   const statuses = () => railway().filter(step => step.tool === "railway_status");
   const readyStatus = statuses().find(step => /: READY\./.test(step.output));
-  check("transcript: railway_status reached READY, naming the sandbox and its HTTPS address", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output) && /preview: api https:\/\/api-[0-9a-f]+\.up\.railway-develop\.app/.test(readyStatus.output)), `${statuses().length} status call(s); ${oneLine(readyStatus?.output.match(/Runs in sandbox[^;]*/)?.[0] ?? statuses().at(-1)?.output ?? "", 110)}`);
+  // The status's preview line names every service with an address ("preview: web https://…  api https://…"): one of
+  // them must be a service of the chosen slice, at its own HTTPS address. The server's trace keeps no text of a
+  // result (only the tool, its phase and the result's size), so the text is T3's stored copy; the trace's own word
+  // for that call and the two sizes are in the detail, so a stored copy that was cut short can be told from a line
+  // the status never had.
+  const previews = [...(readyStatus?.output.match(/^\s*preview: (.*)$/m)?.[1] ?? "").matchAll(/(\S+) (https:\/\/\S+)/g)].map(match => ({ name: match[1]!, url: match[2]! }));
+  const sliceAddress = previews.find(preview => inSlice(preview.name) && new RegExp(`^https://${preview.name}-[0-9a-f]+\\.up\\.railway-develop\\.app$`).test(preview.url));
+  const tracedReady = everyTrace().filter(entry => entry.tool === "railway_status" && entry.phase === "ready").at(0);
+  check("transcript: railway_status reached READY, naming the sandbox and the HTTPS address of a service in the slice", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output) && sliceAddress), `${statuses().length} status call(s); ${oneLine(readyStatus?.output.match(/Runs in sandbox[^;]*/)?.[0] ?? statuses().at(-1)?.output ?? "", 110)}; preview: ${previews.map(preview => `${preview.name} ${preview.url}`).join("  ") || "no preview line in the stored text"}; stored ${readyStatus?.output.length ?? 0} chars; the server's trace: ${tracedReady ? `phase ready, a result of ${tracedReady.chars} chars` : "no status call with phase ready"}`);
   check("transcript: that status began by saying where the agent's workspace is: the sandbox, edited with the workspace tools, not with its own file tools", Boolean(readyStatus && /Your workspace is sandbox [^\n]*workspace tools/.test(readyStatus.output) && /The sandbox is the workspace: the code is in it/.test(readyStatus.output)), oneLine(readyStatus?.output.split("\n")[0] ?? "no READY railway_status", 200));
   const failedStatus = statuses().find(step => /: FAILED\./.test(step.output));
   if (failedStatus) note("a railway_status reported FAILED", oneLine(failedStatus.output, 900));
@@ -600,7 +625,15 @@ async function main(): Promise<void> {
   const healthy = (name: string) => running.filter(line => new RegExp(`^launchpad-${name}-\\d+ `).test(line) && /\(healthy\)/.test(line)).length;
   // How many api containers answer is the daemon's to decide (a service that takes edits as a dev server runs it in its own container): at least one.
   check("sandbox: api, db and cache containers are running and healthy there", healthy("api") >= 1 && healthy("db") === 1 && healthy("cache") === 1, `api ${healthy("api")} (the definition asks for 2 replicas), db ${healthy("db")}/1, cache ${healthy("cache")}/1; ${running.length} running`);
-  check("sandbox: web, worker, hello and heartbeat have no container", !/launchpad-(web|worker|hello|heartbeat)-/.test(ps.output), running.map(line => line.split(" ")[0]).join(", "));
+  // Since a check runs a production set beside the dev servers (containers named launchpad-v-…), both sets are read:
+  // neither may hold a container for a service outside the chosen slice, and the production set holds only services
+  // of the slice (and the router in front of them); it shares the dev servers' stores and has none of its own.
+  const outside = ["api", "web", "worker", "hello", "heartbeat"].filter(name => !inSlice(name));
+  const names = ps.output.split("\n").map(line => line.split(" ")[0]!).filter(Boolean);
+  const serviceOf = (container: string) => container.replace(/^launchpad-(v-)?/, "").replace(/-\d+$/, "");
+  const strays = names.filter(name => outside.includes(serviceOf(name)));
+  const beside = names.filter(name => name.startsWith("launchpad-v-"));
+  check("sandbox: no container, among the dev servers or in the production set a check runs beside them, for a service outside the chosen slice; the production set holds only services of the slice", outside.length > 0 && strays.length === 0 && beside.every(name => inSlice(serviceOf(name)) || serviceOf(name) === "railway-router"), `slice ${JSON.stringify(chosen)}; outside it: ${outside.join(", ")}; ${strays.length ? `STRAY: ${strays.join(", ")}; ` : ""}${running.map(line => line.split(" ")[0]).join(", ")}`);
   const cli = await sh(box, `cd /work/launchpad* && NO_COLOR=1 /opt/rlocal/bin/rlocal check --json`, 180_000);
   let cliResults: Array<{ ok: boolean }> = [];
   try {
@@ -644,7 +677,11 @@ async function main(): Promise<void> {
   check("bring-up frame: the stages before the services were drawn (create, prepare, start)", [...live.sandboxSteps].some(text => /Create sandbox:active/.test(text)) && [...live.sandboxSteps].some(text => /Prepare sandbox:(active|done)/.test(text) && /Start slice:active/.test(text)), [...live.sandboxSteps].slice(-2).join("  ||  "));
   check("bring-up frame: the api was seen building inside before it read Online", [...live.rowStatuses].some(status => /^api (Building|Queued|Deploying|Running pre-deploy)/.test(status)) && bring?.rows.api?.status === "Online", [...live.rowStatuses].filter(status => status.startsWith("api ")).join(", "));
   check("bring-up frame: it says it is a sandbox, with its id, size and region", bring?.sandbox?.id === saved!.id && bring.sandbox.size.startsWith(`${cpus} vCPU`) && bring.sandbox.region === saved!.region && bring.sandbox.state === "running", oneLine(bring?.sandbox?.text ?? "no sandbox strip", 120));
-  check("bring-up frame: the api leads, with its whole HTTPS preview address and a copy button", bring?.rowOrder[0] === "api" && bring.rows.api?.lead === true && bring.rows.api.urlText === apiUrl && bring.copyButton?.shown === true, `first row ${bring?.rowOrder[0]}; ${bring?.rows.api?.urlText}`);
+  // Which row leads is the frame's to decide from the slice (web, when the slice has it; the api when alone): the
+  // row that leads carries its whole address, and the api's row carries the api's.
+  const leadName = bring?.rowOrder[0] ?? "";
+  const leadUrl = saved!.domains[leadName] ? `https://${saved!.domains[leadName]!.split("@")[0]}` : "";
+  check("bring-up frame: the row that leads is a service of the slice with its whole HTTPS preview address and a copy button, and the api's row has the api's whole address", inSlice(leadName) && bring?.rows[leadName]?.lead === true && leadUrl !== "" && bring.rows[leadName]!.urlText === leadUrl && bring.rows.api?.urlText === apiUrl && bring.copyButton?.shown === true, `first row ${leadName} ${bring?.rows[leadName]?.urlText}; api ${bring?.rows.api?.urlText}`);
   check("bring-up frame: a link to the dashboard's panel for this sandbox", (bring?.sandbox?.panel ?? "") === `https://railway-develop.com/project/${projectId}/sandboxes/${saved!.id}/panel?environmentId=${environment}&tab=preview`, oneLine(bring?.sandbox?.panel ?? "none", 130));
   if (withData) check("bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown", Boolean(bring?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text) && /credentials/.test(text))) && /fork of the environment's db volume/i.test(bring?.rows.db?.sub ?? ""), `${oneLine(bring?.sandbox?.volumes[0] ?? "", 110)}; row: ${bring?.rows.db?.sub}`);
   const panel = bring?.sandbox?.panel ? spawnSync("curl", ["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", bring.sandbox.panel], { encoding: "utf8" }).stdout : "";
@@ -725,8 +762,11 @@ async function main(): Promise<void> {
       const lastStatus = mine.filter(step => step.tool === "railway_status").at(-1);
       // T3 keeps a long tool result cut short, so the second fork's line may be missing from the stored transcript:
       // the model's own reply can only name both addresses if the status result gave it both.
-      const listed = (lastStatus?.output.match(/\S+\s+READY\s+https:\/\/api-[0-9a-f]+\.up\.railway-develop\.app/g) ?? []).length;
-      const told = (record()?.forks ?? []).filter(fork => (replies().at(-1) ?? "").includes(String(fork.domains.api?.split("@")[0]))).length;
+      // A fork's line carries the address of the service that leads its slice (web's when the slice has web), so
+      // any service's address counts; each must be its own. The trace keeps no result text, so this is T3's stored copy.
+      const forkLines = [...(lastStatus?.output ?? "").matchAll(/\S+\s+READY\s+(https:\/\/[a-z0-9-]+-[0-9a-f]+\.up\.railway-develop\.app)/g)].map(match => match[1]!);
+      const listed = new Set(forkLines).size;
+      const told = (record()?.forks ?? []).filter(fork => Object.values(fork.domains).some(domain => (replies().at(-1) ?? "").includes(String(domain).split("@")[0]!))).length;
       check("turn 3: railway_status told the model both forks are READY, each with its own address", /Forks of sandbox [0-9a-f-]{36}: 2\./.test(lastStatus?.output ?? "") && (listed === 2 || (listed >= 1 && told === 2)), `${listed} fork line(s) in the stored status result (T3 stores long results cut short); the reply names ${told} of 2 fork addresses`);
       const forks = record()?.forks ?? [];
       if (forks.length < 2) {
@@ -758,7 +798,11 @@ async function main(): Promise<void> {
       }, 500).catch(() => undefined);
       const tree = (await shoot("forks", "t3-sandbox-forks.png")) ?? [...final.values()].find(frame => frame.family === "forks");
       const drawn = tree?.forks ?? [];
-      check("fork tree frame: the base and both forks, each Online with its own address", drawn.length === 3 && drawn[0]?.base === true && drawn[0].id === saved!.id && drawn.slice(1).every(fork => fork.status === "Online" && forks.some(recorded => recorded.id === fork.id && `https://${recorded.domains.api?.split("@")[0]}` === fork.url)), drawn.map(fork => `${fork.label}=${fork.status} ${fork.url.replace(/^https:\/\//, "").slice(0, 24)}`).join("; ") || "no fork tree frame");
+      // The tree draws each sandbox at the address of the service that leads the slice: the three are compared on
+      // that one service, each against its own record, and must differ.
+      const addressOf = (domains: Record<string, string>, name: string) => (domains[name] ? `https://${domains[name]!.split("@")[0]}` : "");
+      const shownService = Object.keys(saved!.domains).find(name => addressOf(saved!.domains, name) === drawn[0]?.url) ?? "";
+      check("fork tree frame: the base and both forks, each Online with its own address (the same service's, across the three)", drawn.length === 3 && drawn[0]?.base === true && drawn[0].id === saved!.id && shownService !== "" && inSlice(shownService) && drawn.every(fork => fork.status === "Online") && drawn.slice(1).every(fork => forks.some(recorded => recorded.id === fork.id && addressOf(recorded.domains, shownService) === fork.url)) && new Set(drawn.map(fork => fork.url)).size === 3, `${shownService ? `on ${shownService}: ` : "the base's address is no service's recorded address: "}${drawn.map(fork => `${fork.label}=${fork.status} ${fork.url.replace(/^https:\/\//, "").slice(0, 24)}`).join("; ") || "no fork tree frame"}`);
       check("fork tree frame: it followed the forks from being taken to ready, by itself", [...live.forkStates].some(state => /:(forking|starting)$/.test(state)) && [...live.forkStates].filter(state => /:ready$/.test(state)).length >= 2 && live.forkRefreshes >= 2, `${[...live.forkStates].join(", ")}; ${live.forkRefreshes} self-refreshes`);
       // A fork is a copy of the base's disk: it carries the workspace (the repository as it stood, the turn-2 change included), not a tree sent from this machine.
       if (withEdit) {
@@ -869,7 +913,7 @@ const durationMs = Date.now() - startedAt.getTime();
 mkdirSync(join(REPO, "test", "reports"), { recursive: true });
 writeFileSync(
   REPORT,
-  `${JSON.stringify({ suite: "t3-sandbox", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, model, threads, turns, target: "raildev sandbox", workspace: "sandbox", door: "the tools from the person's machine (B)", data: withData ? "fork of the prod fixture's Postgres volume (test/fixtures/raildev-prod.json)" : "new volumes", prompts: [PROMPT_JOB, ...(withEdit ? [PROMPT_EDIT] : []), ...(withFork ? [PROMPT_FORK] : [])], timings, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), observations, screenshots }, null, 2)}\n`,
+  `${JSON.stringify({ suite: "t3-sandbox", commit: repoCommit(REPO), startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, model, threads, turns, target: "raildev sandbox", workspace: "sandbox", door: "the tools from the person's machine (B)", data: withData ? "fork of the prod fixture's Postgres volume (test/fixtures/raildev-prod.json)" : "new volumes", prompts: [PROMPT_JOB, ...(withEdit ? [PROMPT_EDIT] : []), ...(withFork ? [PROMPT_FORK] : [])], timings, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), observations, screenshots }, null, 2)}\n`,
 );
 console.log(`\n${failed.length === 0 && !crashed ? "PASS" : "FAIL"}  ${checks.length - failed.length}/${checks.length} checks passed in ${(durationMs / 1000).toFixed(0)}s  (report: ${relative(REPO, REPORT)})`);
 process.exit(failed.length === 0 && !crashed ? 0 : 1);

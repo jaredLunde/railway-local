@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { readSnapshot } from "../../src/environment.ts";
 import { mintToken, raildevGql } from "../../src/raildev.ts";
 import { REPO, RLOCAL, Report, docker, httpRequest, seconds } from "./lib.ts";
+import { repoCommit } from "./live.ts";
 
 // "No IaC? Still works": a checkout with NO Railway IaC file, linked to an
 // environment, and one command.
@@ -464,7 +465,7 @@ try {
 const file = join(REPO, "test", "reports", "no-iac.json");
 report.write(file);
 // The timings ride in the report beside the checks.
-writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), timings }, null, 2)}\n`);
+writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), commit: repoCommit(REPO), timings }, null, 2)}\n`);
 const failed = report.failed;
 console.log(`\n${failed.length ? `${failed.length} of ${report.checks.length} checks FAILED` : `${report.checks.length} of ${report.checks.length} checks passed`}  (test/reports/no-iac.json)`);
 for (const check of failed) console.log(`  ✗ ${check.suite}: ${check.name}  ${check.detail}`);

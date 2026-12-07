@@ -25,6 +25,7 @@ import { useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
 import { REPO, REPORTS, SHOTS, domainOf, fixture, inside, openDashboard, option, recordOf, sleep } from "../loops/lib.ts";
 import type { Dashboard, Fixture } from "../loops/lib.ts";
+import { repoCommit } from "./live.ts";
 
 export interface ReviewInput {
   facts: Fixture;
@@ -131,10 +132,15 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
     await dashboard.tab("Changes");
     await page.waitForSelector("[data-changes-summary]", { timeout: 45_000 }).catch(() => {});
     await page.waitForTimeout(1500);
-    // The sandbox's own repository says what the tab should show: its HEAD (the base) and its `git status`.
-    const there = await inside(input.project, sandbox, facts).sh(`cd /work/${basename(input.project)} 2>/dev/null || cd /work/launchpad* && git rev-parse HEAD && git status --porcelain --untracked-files=all`);
-    const [base = "", ...status] = there.output.replace(/\s+$/, "").split("\n");
-    const tree = status.filter(Boolean).map(line => line.slice(3).replace(/^"|"$/g, "")).sort();
+    // What the tab should show: the base is the one the stack's own changes document names (changes.base.commit;
+    // ref "seed" is the user's commit the workspace was seeded from), and the files are what the sandbox's repository
+    // says against that commit: `git diff <base> --name-only` plus its untracked files. Not `git status` against HEAD:
+    // after a seed that carried uncommitted work, HEAD is rlocal's own "uncommitted at seed" commit, so HEAD is not
+    // the base and the seeded work is not in `git status`.
+    const stated = await fetch(`https://${domainOf(sandbox, "canvas")}/_rlocal/changes.json`, { signal: AbortSignal.timeout(15_000) }).then(async got => (got.status === 200 ? ((await got.json()) as any) : undefined), () => undefined);
+    const base = String(stated?.base?.commit ?? "");
+    const there = /^[0-9a-f]{40}$/.test(base) ? await inside(input.project, sandbox, facts).sh(`cd /work/${basename(input.project)} 2>/dev/null || cd /work/launchpad* && { git diff ${base} --name-only; git ls-files --others --exclude-standard; }`) : { status: 1, output: "the stack's changes document names no base commit" };
+    const tree = there.status === 0 ? [...new Set(there.output.split("\n").map(line => line.trim().replace(/^"|"$/g, "")).filter(Boolean))].sort() : [];
     const files = input.files ?? tree;
     const changes = await page.evaluate(() => ({
       summary: (document.querySelector("[data-changes-summary]") as HTMLElement | null)?.innerText.replace(/\s+/g, " ").trim() ?? "",
@@ -143,7 +149,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
       pane: (document.querySelector('[data-tab-pane="changes"]') as HTMLElement | null)?.innerText.replace(/\s+/g, " ") ?? "",
       withheld: document.querySelector("[data-changes-withheld]")?.textContent ?? "",
     }));
-    check("changes: the tab says what the sandbox's workspace changes against its own base commit (the sandbox's repository, not a checkout on this machine), by service", /^[0-9a-f]{40}$/.test(base) && files.length > 0 && files.every(file => changes.pane.includes(file.split("/").at(-1)!)) && files.every(file => tree.includes(file)) && changes.base !== "" && base.startsWith(changes.base.trim().replace(/…$/, "")) && changes.services.length >= 2, `"${one(changes.summary, 160)}"; base ${changes.base} (the workspace's HEAD ${base.slice(0, 7) || "unread"}); ${changes.services.join(" ‖ ")}; git status in the sandbox: ${tree.join(", ") || one(there.output, 120)}`);
+    check("changes: the tab lists, by service, the files the sandbox's repository changes against the base its stack names (the commit the workspace was seeded from), untracked files included; not a checkout on this machine", /^[0-9a-f]{40}$/.test(base) && files.length > 0 && files.every(file => changes.pane.includes(file.split("/").at(-1)!)) && files.every(file => tree.includes(file)) && changes.base !== "" && base.startsWith(changes.base.trim().replace(/…$/, "")) && changes.services.length >= 2, `"${one(changes.summary, 160)}"; base ${changes.base} (the stack's changes document: ${base.slice(0, 7) || "unread"}, ref ${stated?.base?.ref ?? "?"}); ${changes.services.join(" ‖ ")}; git diff against it and untracked, in the sandbox: ${tree.join(", ") || one(there.output, 120)}`);
     // Open the web change: the diff itself, the line a reviewer would read.
     const fileRow = page.locator('[data-tab-pane="changes"]').getByText("views.js", { exact: false }).first();
     await fileRow.click({ timeout: 5000 }).catch(() => {});
@@ -229,7 +235,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
   mkdirSync(REPORTS, { recursive: true });
   writeFileSync(
     join(REPORTS, "review.json"),
-    `${JSON.stringify({ suite: "review", startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), result: failed === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed, total: checks.length, ...(crashed ? { crashed: one(crashed, 600) } : {}), target: "the dashboard's sidecar panel on raildev, for a sandbox in the real app's production fixture environment", loop: "S6 Review a teammate's change", sandbox: sandbox.id, ...(input.template ? { startedFromTemplate: input.template } : {}), checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })), observations, defects, screenshots }, null, 2)}\n`,
+    `${JSON.stringify({ suite: "review", commit: repoCommit(REPO), startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), result: failed === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed, total: checks.length, ...(crashed ? { crashed: one(crashed, 600) } : {}), target: "the dashboard's sidecar panel on raildev, for a sandbox in the real app's production fixture environment", loop: "S6 Review a teammate's change", sandbox: sandbox.id, ...(input.template ? { startedFromTemplate: input.template } : {}), checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })), observations, defects, screenshots }, null, 2)}\n`,
   );
   console.log(`      review: ${checks.length - failed}/${checks.length} checks passed (report: test/reports/review.json)`);
   return { passed: checks.length - failed, total: checks.length };

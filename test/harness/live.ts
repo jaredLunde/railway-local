@@ -13,10 +13,14 @@
 // in each harness, as its first statement:
 //
 //   if (process.env.NODE_TEST_CONTEXT) process.exit(0);
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const HOLD = "/tmp/raildev-hold";
+
+/** The commit a run was made on (the checkout's HEAD), for its report: the ledger believes no report that records none. */
+export const repoCommit = (repo: string): string => spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 
 /**
  * A worktree made for a frozen commit has no `demo/node_modules`: git does not track it, and without it the copy of

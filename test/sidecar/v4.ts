@@ -34,10 +34,25 @@ import { deleteTemplate, destroySandbox, listTemplates } from "../../src/raildev
 import { REPO, cleanup, domainOf, feedOf, git, httpsGet, newRun, recordOf, shotPath, sleep, stage, openDashboard } from "../loops/lib.ts";
 import type { Dashboard, Stage } from "../loops/lib.ts";
 import { execIn } from "../../src/sandbox.ts";
-import { enterLive } from "../harness/live.ts";
+import { enterLive, repoCommit } from "../harness/live.ts";
 import { review } from "../harness/review.ts";
 
 const run = newRun("sidecar-v4");
+
+/** The whole feed document of a sandbox's stack, asked of its router with the stack's token (read in the sandbox; kept in memory only). */
+async function fullFeedOf(project: string, box: { id: string; project: string; environment: string; domains: Record<string, string> }): Promise<{ status: number; tokenRead: boolean; feed?: any }> {
+  const canvas = (box.domains.canvas ?? "").split("@")[0];
+  if (!canvas) return { status: 0, tokenRead: false };
+  const read = await execIn(project, box, `cat "$(find /work/launchpad/.railway/local -maxdepth 3 -name feed-token | head -1)" 2>/dev/null`, { timeoutMs: 60_000 }).catch(() => undefined);
+  const token = String(read?.output ?? "").trim().split("\n").at(-1) ?? "";
+  if (!/^\S{16,}$/.test(token)) return { status: 0, tokenRead: false };
+  try {
+    const got = await fetch(`https://${canvas}/_rlocal/full/state.json`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
+    return { status: got.status, tokenRead: true, feed: got.status === 200 ? await got.json() : undefined };
+  } catch {
+    return { status: 0, tokenRead: true };
+  }
+}
 const RLOCAL = join(REPO, "bin", "rlocal");
 const LOGS = join(REPO, "test", ".tmp", "sidecar-v4");
 const NAME = `sidecar-v4-${Date.now().toString(36).slice(-5)}`;
@@ -98,7 +113,7 @@ function theChange(project: string): Record<string, string> {
   const webSource = readFileSync(web, "utf8");
   const chip = '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}</p>';
   if (!webSource.includes(chip)) throw new Error("launchpad's web no longer has the profile header this harness edits");
-  const webChanged = webSource.replace(chip, '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}${user.renamed_from ? ` <span class="chip" data-renamed-from>Was @${esc(user.renamed_from)}</span>` : ""}</p>'');
+  const webChanged = webSource.replace(chip, '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}${user.renamed_from ? ` <span class="chip" data-renamed-from>Was @${esc(user.renamed_from)}</span>` : ""}</p>');
   return { "apps/api/src/index.ts": apiChanged, "apps/web/views.js": webChanged };
 }
 
@@ -134,9 +149,17 @@ async function main(): Promise<void> {
   if (!boxA?.id) return;
   const failedFeed = await feedOf(boxA);
   const brokenApi = service(failedFeed, "api");
+  // The public document keeps only build.state (75706c2, by decision): the step that failed and the builder's lines
+  // are in the whole document, which the router serves at /_rlocal/full/state.json to a request carrying the stack's
+  // token. The token is read from the sandbox's own state directory and used for that one request: it is never
+  // printed and never written to a report. (At ab9a8b6 the router answered 401 to the right token after a failed
+  // first up; fixed on third-round-feed.)
+  const whole = await fullFeedOf(project, { id: boxA.id, project: facts.projectId, environment: facts.environmentId, domains: boxA.domains });
+  const wholeApi = service(whole.feed, "api");
+  run.note("A: the whole document (with the stack's token) for the failed build", { status: whole.status, token: whole.tokenRead ? "read in the sandbox (not shown)" : "NOT FOUND in the sandbox", state: wholeApi?.build?.state, stage: wholeApi?.build?.stage, tail: (wholeApi?.build?.lastLines ?? []).length });
   run.note("A: the failed build as the feed reports it", { phase: failedFeed?.phase, state: brokenApi?.state, detail: brokenApi?.detail, stage: brokenApi?.build?.stage, step: brokenApi?.build?.step, timing: brokenApi?.timing, tail: (brokenApi?.build?.lastLines ?? []).length });
-  run.check("3: the failed build's stage names the step that failed (the build script, where `bun build` broke), not the last step the builder started", failedFeed?.phase === "failed" && brokenApi?.build?.state === "failed" && /^(npm run build|bun run build|bun build\b.*)$/.test(brokenApi?.build?.stage ?? "") && !/^copy |mise/.test(brokenApi?.build?.stage ?? ""), `stage: ${brokenApi?.build?.stage}`);
-  run.check("3: the builder's own lines agree: the error is in that step", (brokenApi?.build?.lastLines ?? []).some((line: string) => /Could not resolve/.test(line)), run.oneLine((brokenApi?.build?.lastLines ?? []).find((line: string) => /Could not resolve/.test(line)) ?? "no such line", 160));
+  run.check("3: the failed build's stage names the step that failed (the build script, where `bun build` broke), not the last step the builder started", failedFeed?.phase === "failed" && brokenApi?.build?.state === "failed" && wholeApi?.build?.state === "failed" && /^(npm run build|bun run build|bun build\b.*)$/.test(wholeApi?.build?.stage ?? "") && !/^copy |mise/.test(wholeApi?.build?.stage ?? ""), `stage: ${wholeApi?.build?.stage} (the whole document, HTTP ${whole.status}); the public document: build.state ${brokenApi?.build?.state}`);
+  run.check("3: the builder's own lines agree: the error is in that step", (wholeApi?.build?.lastLines ?? []).some((line: string) => /Could not resolve/.test(line)), run.oneLine((wholeApi?.build?.lastLines ?? []).find((line: string) => /Could not resolve/.test(line)) ?? `no such line (the whole document, HTTP ${whole.status})`, 160));
   const span = brokenApi?.timing?.build;
   run.check("5: the failed build carries when it began and ended", Boolean(span?.startedAt && span?.finishedAt) && Date.parse(span.finishedAt) > Date.parse(span.startedAt), JSON.stringify(span));
 
@@ -451,4 +474,4 @@ try {
   if (staged && !run.keep) for (const id of created) await destroySandbox(id, staged.facts.environmentId).catch(() => {});
   room.release();
 }
-run.finish({ loop: "sidecar v4: a failed first up, a front page that forbids framing, per-service times, a sandbox started from a template", template: NAME, slice: SLICE }, crashed);
+run.finish({ commit: repoCommit(REPO), loop: "sidecar v4: a failed first up, a front page that forbids framing, per-service times, a sandbox started from a template", template: NAME, slice: SLICE }, crashed);

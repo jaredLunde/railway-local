@@ -70,8 +70,13 @@ export class Report {
         dockerOs: spawnSync("docker", ["info", "--format", "{{.OperatingSystem}} / {{.Driver}}"], { encoding: "utf8" }).stdout?.trim() ?? "",
         compose: spawnSync("docker", ["compose", "version", "--short"], { encoding: "utf8" }).stdout?.trim() ?? "",
       },
+      // What the ledger reads of a report (test/ledger/lib.ts `report-green`): the commit it was made on, and a
+      // count out of a total with a result, as every other harness's report has them.
+      commit: spawnSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout?.trim() ?? "",
+      result: this.failed.length === 0 ? "PASS" : "FAIL",
       passed: this.checks.length - this.failed.length,
       failed: this.failed.length,
+      total: this.checks.length,
       checks: this.checks,
     };
     mkdirSync(join(file, ".."), { recursive: true });
