@@ -3308,10 +3308,19 @@ test("a view's look at a busy sandbox is bounded and answered from the last look
 // ---- one exchange, carrying everything (docs/speed/loop.md, bring-up items 2, 3 and 5) ----
 
 test("the daemon's reply to a check carries the caller's look (run after the verdict), the repository's facts with the check's standing, how long what runs had been unchanged, and what the check took; /state gives the look and the facts when asked, and nothing more when not", async () => {
-  const { WorkspaceCore, runLook } = await import("../../src/workspace-server.ts");
+  const { WorkspaceCore, runLook, lookNamed } = await import("../../src/workspace-server.ts");
+  const { LOOKS, LOOK_PS, LOOK_MOUNTED } = await import("../../src/docker.ts");
+  const remote = await import("../../mcp/remote.ts");
+  const fanout = await import("../../mcp/fanout.ts");
+  // One source for the look's text: what the daemon runs by name is what the server's exec asks, to the byte.
+  assert.deepEqual(Object.keys(LOOKS), ["containers"]);
+  assert.equal(remote.LOOK_COMMAND, LOOKS.containers);
+  assert.equal(remote.LOOK_NAME, "containers");
+  assert.deepEqual([fanout.PS_COMMAND, fanout.MOUNTED_COMMAND], [LOOK_PS, LOOK_MOUNTED]);
+  assert.match((await lookNamed("nope", ".")).error ?? "", /^no look is named "nope"/);
   const { scratchDir } = await import("../temp.ts");
   const { execFileSync } = await import("node:child_process");
-  const { writeFileSync } = await import("node:fs");
+  const { writeFileSync, existsSync } = await import("node:fs");
   const { join } = await import("node:path");
   const root = scratchDir("rlocal-root-");
   const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
@@ -3323,11 +3332,12 @@ test("the daemon's reply to a check carries the caller's look (run after the ver
   const core = new WorkspaceCore({ root, stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), check: async () => (order.push("check"), writeFileSync(join(root, ".checked"), ""), { passed: 2, failed: 0, results: [{ group: "Health", ok: true, subject: "api", what: "answers", target: "http://api:3000/health", detail: "200", ms: 41 }] }) }).start();
   try {
     type Reply = { look?: { output: string; exitCode?: number; ms: number; error?: string }; git?: { head?: string; tree?: string; branch?: string; uncommitted?: unknown[]; verified?: unknown; lastCheckFailed?: unknown }; unchangedMs?: number; checkMs?: number; check?: { passed: number; ms?: number; results?: Array<{ ms?: number }> } };
-    // The look is the caller's own command, run in the workspace after the check ended (it sees what the check left).
-    const reply = (await core.handle("/run", { check: true, look: "ls -a | grep -c checked; echo __ps_done; pwd; echo __mounted_done" })).reply as Reply;
-    assert.deepEqual([reply.check?.passed, reply.look?.exitCode, reply.look?.error], [2, 0, undefined]);
-    assert.match(reply.look!.output, /^1\n__ps_done\n.*\n__mounted_done\n$/);
-    assert.ok(reply.look!.output.includes(root.split("/").pop()!), "it runs in the workspace's directory");
+    // The look is asked for by NAME and the command is the daemon's own (src/docker.ts LOOKS), run after the check ended.
+    // Docker need not be here: the command's markers are echoed whatever docker says, and that it ran to its end is what is read.
+    const reply = (await core.handle("/run", { check: true, look: "containers" })).reply as Reply;
+    assert.deepEqual([reply.check?.passed, reply.look?.error], [2, undefined]);
+    assert.ok(reply.look!.output.includes("__ps_done") && reply.look!.output.trimEnd().endsWith("__mounted_done"));
+    assert.deepEqual(order, ["check"]);
     // The repository's facts, as /git gives them, in the same reply.
     const facts = (await core.handle("/git", {})).reply as NonNullable<Reply["git"]>;
     assert.ok(reply.git?.head && reply.git.head === facts.head && reply.git.tree === facts.tree && reply.git.branch === "main");
@@ -3341,13 +3351,25 @@ test("the daemon's reply to a check carries the caller's look (run after the ver
     const plain = (await core.handle("/run", { check: true, again: true })).reply as Reply;
     assert.equal(plain.look, undefined);
     assert.ok(plain.git?.head);
-    const command = (await core.handle("/run", { command: "true", look: "echo __ps_done" })).reply as Reply;
+    const command = (await core.handle("/run", { command: "true", look: "containers" })).reply as Reply;
     assert.deepEqual([command.look, command.git, command.unchangedMs], [undefined, undefined, undefined]);
     // /state: the same two, only when asked.
-    const state = (await core.handle("/state", { look: "echo __ps_done; echo __mounted_done", git: true })).reply as Reply & { where?: unknown };
+    const state = (await core.handle("/state", { look: "containers", git: true })).reply as Reply & { where?: unknown };
     assert.ok(state.where);
-    assert.equal(state.look?.output, "__ps_done\n__mounted_done\n");
+    assert.ok(state.look?.output.includes("__ps_done") && state.look.output.trimEnd().endsWith("__mounted_done") && !state.look.error);
     assert.equal(state.git?.head, facts.head);
+    // A caller's command is never run: /state is a read, served while sealed, and is not a second /run. Anything that
+    // is not the name of one of the daemon's looks is refused in words, on /state and on a check alike, and nothing runs.
+    const marker = join(root, "ran-by-a-look");
+    for (const sent of [`touch ${marker}`, `containers; touch ${marker}`, "toString", "__proto__", "", 7, { name: "containers" }, ["containers"]]) {
+      const refused = (await core.handle("/state", { look: sent })).reply as Reply & { where?: unknown; lock?: unknown };
+      assert.match(refused.look?.error ?? "", /^no look is named .*: this daemon takes containers\. Nothing was run$/, JSON.stringify(sent));
+      assert.deepEqual([refused.look?.output, refused.look?.ms, Boolean(refused.where)], ["", 0, true], "the state itself is still answered");
+    }
+    const refusedCheck = (await core.handle("/run", { check: true, again: true, look: `touch ${marker}` })).reply as Reply;
+    assert.match(refusedCheck.look?.error ?? "", /^no look is named /);
+    assert.equal(refusedCheck.check?.passed, 2, "the check is answered all the same");
+    assert.equal(existsSync(marker), false);
     const bare = (await core.handle("/state", {})).reply as Reply;
     assert.deepEqual([bare.look, bare.git], [undefined, undefined]);
   } finally {
@@ -3374,7 +3396,7 @@ test("a check stamps each probe's row with when its answer was in (ms from the c
 
 test("a check is ONE exchange with the daemon: no /wait before it, the look and the record in its reply; a failed generation is NOT CHECKED in the same words as before; a daemon from before this is asked as before", async () => {
   const server = await import("../../mcp/server.ts");
-  const { LOOK_COMMAND } = await import("../../mcp/remote.ts");
+  const { LOOK_NAME } = await import("../../mcp/remote.ts");
   const { changesFrom, changesGiven } = await import("../../mcp/changes.ts");
   const where = { sandbox: { id: "4aa004c5-b4df-44a2-8b7a-9afeac89ec7d", name: "pinned-posts" }, branch: "pinned-posts", generation: 7, applied: 7 };
   const sent: Array<{ route: string; body: Record<string, unknown>; timeoutMs?: number }> = [];
@@ -3382,7 +3404,7 @@ test("a check is ONE exchange with the daemon: no /wait before it, the look and 
   const channel = (reply: Record<string, unknown>) => ({ request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => (sent.push({ route, body, ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) }), reply) });
   const full = await server.daemonCheck(channel({ where, output: "", ranOn: 7, check: { passed: 3, failed: 0 }, look: { output: "x\n__ps_done\n__mounted_done\n", exitCode: 0, ms: 80 }, git, unchangedMs: 60_000, lastLive: { generation: 7, kind: "sync", synced: { api: { said: "hot reload" } } } }) as never, false, { look: true });
   assert.deepEqual(sent.map(each => each.route), ["/run"]);
-  assert.equal(sent[0]!.body.look, LOOK_COMMAND);
+  assert.equal(sent[0]!.body.look, LOOK_NAME, "a name, never a command");
   assert.ok(sent[0]!.timeoutMs! >= 15 * 60_000 + 600_000, "the request waits out a build itself, as /wait did before it");
   assert.deepEqual([full.on, full.look, full.unchangedMs, full.buildFailed], [7, "x\n__ps_done\n__mounted_done\n", 60_000, undefined]);
   assert.equal(changesFrom({ ...full.git, where: full.where }).head, "a".repeat(40));
@@ -3453,11 +3475,10 @@ test("pages asked while a check is in flight are the check's own only by the dae
 
 test("a status asks the sandbox's daemon ONCE for its state, the look and the repository's facts; an exec only where the daemon cannot answer, and the result says which", async () => {
   const server = await import("../../mcp/server.ts");
-  const { LOOK_COMMAND } = await import("../../mcp/remote.ts");
   const where = { sandbox: { id: "4aa004c5-b4df-44a2-8b7a-9afeac89ec7d", name: "pinned-posts" }, branch: "pinned-posts", generation: 7, applied: 7 };
   const sent: Array<{ route: string; body: Record<string, unknown>; timeoutMs?: number }> = [];
   const said = await server.stateWithLook({ request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => (sent.push({ route, body, ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) }), { where, modes: {}, look: { output: "__ps_done\n__mounted_done\n", exitCode: 0, ms: 90 }, git: { head: "a".repeat(40) } }) } as never);
-  assert.deepEqual(sent, [{ route: "/state", body: { look: LOOK_COMMAND, git: true }, timeoutMs: server.STATE_LOOK_MS }]);
+  assert.deepEqual(sent, [{ route: "/state", body: { look: "containers", git: true }, timeoutMs: server.STATE_LOOK_MS }]);
   assert.equal(server.lookOf(said), "__ps_done\n__mounted_done\n");
   // No answer, an answer that is not the daemon's, a daemon from before this, a look that was cut: no look, so an exec.
   assert.equal(await server.stateWithLook({ request: async () => { throw new Error("closed"); } } as never), undefined);

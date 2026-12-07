@@ -1438,7 +1438,7 @@ export const STATE_LOOK_MS = 4000;
 
 /** One exchange: the daemon's state, with the look in this server's own command and the repository's facts. Undefined when it did not answer in the bound. */
 export async function stateWithLook(channel: Channel): Promise<StateWithLook | undefined> {
-  const said = (await within(channel.request("/state", { look: remote.LOOK_COMMAND, git: true }, { timeoutMs: STATE_LOOK_MS }).catch(() => undefined), STATE_LOOK_MS + 500, undefined)) as StateWithLook | undefined;
+  const said = (await within(channel.request("/state", { look: remote.LOOK_NAME, git: true }, { timeoutMs: STATE_LOOK_MS }).catch(() => undefined), STATE_LOOK_MS + 500, undefined)) as StateWithLook | undefined;
   return said?.where ? said : undefined;
 }
 
@@ -2770,7 +2770,7 @@ function pagesInFlight(sandboxId: string, input: Record<string, unknown>): { beg
  */
 export async function daemonCheck(channel: Channel, again = false, options: { look?: boolean } = {}): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string; seen?: RunReply["seen"]; where: Where; on: number; buildFailed?: RunReply["buildFailed"]; lastLive?: LastLive; look?: string; git?: Record<string, unknown>; unchangedMs?: number }> {
   // The barrier may wait out a build (15 minutes at most) before the check's own ten.
-  const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), ...(options.look ? { look: remote.LOOK_COMMAND } : {}), timeoutSec: 600 }, { timeoutMs: 15 * 60_000 + 630_000 })) as RunReply;
+  const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), ...(options.look ? { look: remote.LOOK_NAME } : {}), timeoutSec: 600 }, { timeoutMs: 15 * 60_000 + 630_000 })) as RunReply;
   const on = reply.changedTo ?? reply.ranOn ?? reply.where?.applied ?? 0;
   const carried = {
     where: reply.where,

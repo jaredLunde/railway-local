@@ -132,6 +132,17 @@ export function docker(args: string[]): Promise<{ status: number; stdout: string
  */
 export const PS_FORMAT = '{"ID":{{json .ID}},"Names":{{json .Names}},"State":{{json .State}},"Status":{{json .Status}},"Labels":{{json .Labels}}}';
 
+/**
+ * The looks a sandbox's daemon runs for a caller, by name (`/state` and a check's `/run` asked with `look: <name>`).
+ * The command text is here, in the daemon's source, and the MCP server asks the same text by an exec where no daemon
+ * answers (mcp/fanout.ts takes it from here): one source, so the two pictures cannot differ, and nothing a caller
+ * writes is ever run for a look. `containers`: every container in `PS_FORMAT`, the marker `__ps_done`, then what the
+ * running ones mount, which directories under /data are mounted volumes, and the network guard, ending `__mounted_done`.
+ */
+export const LOOK_PS = `docker ps -a --format '${PS_FORMAT}' 2>/dev/null`;
+export const LOOK_MOUNTED = `ids=$(docker ps -q 2>/dev/null); [ -n "$ids" ] && docker inspect --format '__ct|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{range .Mounts}}{{.Type}}>{{.Source}}>{{.Destination}};{{end}}' $ids 2>/dev/null; for d in /data/*; do mountpoint -q "$d" 2>/dev/null && echo "__mp|$d"; done; echo "__guard|$(grep -c 'railway\.internal' /etc/resolv.conf 2>/dev/null)|$(nft list table inet rlocal_guard 2>/dev/null | grep -c reject)|$(nft list table inet rlocal_guard 2>/dev/null | grep -o 'attached: [^"]*' | cut -c11- | sort -u | tr '\\n' ',')"; echo __mounted_done`;
+export const LOOKS: Readonly<Record<string, string>> = { containers: `${LOOK_PS}; echo __ps_done; ${LOOK_MOUNTED}` };
+
 const psArgs = (project: string): string[] => ["ps", "-a", "--filter", `label=com.docker.compose.project=${project}`, "--format", PS_FORMAT];
 
 /** The rows of one listing in `PS_FORMAT`. Pure. */

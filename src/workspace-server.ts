@@ -6,6 +6,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
+import { LOOKS } from "./docker.ts";
 import { withPart } from "./apply-client.ts";
 import { mark } from "./timing.ts";
 import { refreshChangesSoon } from "./state-feed.ts";
@@ -325,9 +326,11 @@ export interface RunRequest {
   /** The least generation that must be applied before the command runs (the barrier's `needs`). */
   needs?: number;
   /**
-   * A shell command the caller wants run on this machine once everything else in the request is done (after a check's
-   * verdict): what runs here and what it mounts, for the caller's picture. Its output comes back as `look`, so the
-   * caller needs no exchange of its own for it. Never run when the request ran nothing (a failed generation, a refused edit).
+   * The NAME of a look (src/docker.ts `LOOKS`) the caller wants taken on this machine once everything else in the
+   * request is done (after a check's verdict): what runs here and what it mounts, for the caller's picture. Its
+   * output comes back as `look`, so the caller needs no exchange of its own for it. The command is this daemon's own:
+   * a name it does not know is refused and nothing is run. Never taken when the request ran nothing (a failed
+   * generation, a refused edit).
    */
   look?: string;
 }
@@ -337,7 +340,17 @@ export const LOOK_MS = 10_000;
 const LOOK_BYTES = 512 * 1024;
 
 /**
- * Runs a caller's look on this machine and returns what it printed. Never blocks the loop, never throws: a look that
+ * A look asked for by name: this daemon's own command for it is run, and a name it does not know is refused in words
+ * with nothing run. A caller never sends a command: `/state` is a read, served while sealed, and is not a second /run.
+ */
+export function lookNamed(name: unknown, cwd: string, limitMs = LOOK_MS): Promise<{ output: string; exitCode?: number; ms: number; error?: string }> {
+  const command = typeof name === "string" && Object.hasOwn(LOOKS, name) ? LOOKS[name] : undefined;
+  if (!command) return Promise.resolve({ output: "", ms: 0, error: `no look is named ${JSON.stringify(String(name).slice(0, 60))}: this daemon takes ${Object.keys(LOOKS).join(", ")}. Nothing was run` });
+  return runLook(command, cwd, limitMs);
+}
+
+/**
+ * Runs one of this daemon's looks on this machine and returns what it printed. Never blocks the loop, never throws: a look that
  * could not be run or did not end in `LOOK_MS` says so in `error`, and the caller asks another way.
  */
 export function runLook(command: string, cwd: string, limitMs = LOOK_MS): Promise<{ output: string; exitCode?: number; ms: number; error?: string }> {
@@ -2715,13 +2728,13 @@ export class WorkspaceCore {
     if (route === "/up") return this.up(String(body.route ?? ""), body.body, { ...(id ? { id } : {}), ...(Number(body.timeoutSec) > 0 ? { timeoutMs: Number(body.timeoutSec) * 1000 } : {}) });
     if (route === "/up/reply") return { status: 200, reply: { taken: this.upReply(String(body.up ?? ""), Number(body.status) || 0, body.reply) } };
     if (route === "/state") {
-      // One exchange carries what a status needs. Asked for with `look`: what runs on this machine, in the caller's own
-      // command (it needs no exec of its own). Asked for with `git`: the repository's facts and the last check's
+      // One exchange carries what a status needs. Asked for with `look`: what runs on this machine, by the NAME of one
+      // of this daemon's own looks (the caller needs no exec of its own; nothing it writes is run). Asked for with `git`: the repository's facts and the last check's
       // standing, as `/git` gives them, when the workspace is in a state to be read.
       const asked = body as { look?: unknown; git?: unknown };
       const readable = this.lock !== "preparing" && this.lock !== "failed";
       const [look, git] = await Promise.all([
-        typeof asked.look === "string" && asked.look ? runLook(asked.look, this.options.root) : undefined,
+        asked.look !== undefined ? lookNamed(asked.look, this.options.root) : undefined,
         asked.git === true && readable ? this.workspace.flush().then(() => ({ ...this.gitFacts(), ...this.verifiedState() })).catch(() => undefined) : undefined,
       ]);
       return { status: 200, reply: { where: this.where(), ...this.state(), ...(await this.guardNow()), ...(await this.healthLag()), ...(look ? { look } : {}), ...(git ? { git } : {}) } };
@@ -3269,7 +3282,7 @@ export class WorkspaceCore {
     const seen = await this.seen();
     // With a check, the caller's picture comes in the same reply: its look at this machine (after the verdict, so it
     // sees what the check left running), and the repository's facts with the last check's standing, as `/git` gives them.
-    const look = request.look && request.check && !result?.running ? await runLook(request.look, this.options.root) : undefined;
+    const look = request.look !== undefined && request.check && !result?.running ? await lookNamed(request.look, this.options.root) : undefined;
     const git = request.check && check ? { ...this.gitFacts(), ...this.verifiedState() } : undefined;
     // For how long what runs has been what the check saw: since this generation went live, the last promotion ended,
     // or this daemon started, whichever is latest. A caller that asked something else of the sandbox while this request

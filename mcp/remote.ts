@@ -17,6 +17,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import type { FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { CheckResult } from "../src/check.ts";
+import { LOOKS } from "../src/docker.ts";
 import type { Container } from "../src/docker.ts";
 import { evaluate, findConfigFile } from "../src/evaluate.ts";
 import type { Evaluated } from "../src/evaluate.ts";
@@ -469,7 +470,9 @@ export function parsePs(stdout: string, project: string): Container[] {
  * (the view refreshing itself) gets it at once while a new one is fetched.
  */
 /** One exec that answers both questions a result needs: what runs there, and what it has mounted (with the network guard). */
-export const LOOK_COMMAND = `${PS_COMMAND}; echo __ps_done; ${MOUNTED_COMMAND}`;
+export const LOOK_COMMAND = LOOKS.containers!;
+/** The name a sandbox's daemon runs that same command by (`/state` and a check's `/run` with `look`): the daemon owns the text. */
+export const LOOK_NAME = "containers";
 
 /** Takes what any exec's output says about the containers and mounts of a sandbox (the look may have shared the exec with another command). */
 export function noteLook(site: Site, box: Box, output: string): { rows?: Container[]; mounted?: Mounted } {

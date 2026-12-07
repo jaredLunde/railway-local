@@ -1005,14 +1005,17 @@ claim below is **unit** or **read** unless it says live; the before/after on a l
 What the daemon's replies carry now (`src/workspace-server.ts`, the `/run` reply for a check and `/state`; nothing in
 `promote()`, seal or `applyMode` is touched):
 
-- `/run` with `check` and `look: <command>`: after the verdict the daemon runs the caller's command on its machine
-  (`runLook`: async, 10 s at most, never throws) and returns what it printed as `look`. The MCP server sends its own
-  `LOOK_COMMAND`, so the daemon does not know what a look is.
+- `/run` with `check` and `look: "containers"`: after the verdict the daemon takes that look on its machine
+  (`lookNamed`, `runLook`: async, 10 s at most, never throws) and returns what it printed as `look`. The look is
+  asked for by NAME. The command is the daemon's own (`src/docker.ts` `LOOKS`), and the MCP server's exec asks the
+  same text, taken from there (`mcp/fanout.ts`), so the two pictures have one source. A name the daemon does not know
+  is refused in words and nothing is run (ruled by the coordinator, on the daemon owner's view: `/state` is a read,
+  served while sealed, and must not be a second `/run`).
 - `/run` with `check`: `git` (the repository's facts and the check's standing, as `/git` gives them, read after the
   record is written), `unchangedMs` (for how long what runs had been what the check saw: since the generation went
   live, the last promotion ended, or the daemon started), and `checkMs` (what the whole check took in the daemon when
   the probes were run; beside `check`, not in it, so what is recorded is unchanged).
-- `/state` asked with `look` and `git: true`: the same two beside the state.
+- `/state` asked with `look: "containers"` and `git: true`: the same two beside the state.
 - `src/check.ts`: every row carries `ms`, when its answer was in, counted from the check's start. Rows of one batch
   (the references share probe containers) end together, so the split it gives is by batch. Measurement only: nothing
   about the probes is changed.

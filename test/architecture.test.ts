@@ -102,7 +102,7 @@ const MCP_ENTRY_POINTS: Record<string, string[]> = {
   "src/check.ts": ["check"],
   "src/connection.ts": ["connectionTo", "disconnect", "lendConnection", "lentPathFor", "startSession"],
   "src/diff.ts": ["diffApplied"],
-  "src/docker.ts": ["containerLogs", "dockerAvailable", "sleep"],
+  "src/docker.ts": ["LOOKS", "LOOK_MOUNTED", "LOOK_PS", "containerLogs", "dockerAvailable", "sleep"],
   "src/evaluate.ts": ["evaluate", "findConfigFile"],
   "src/graph.ts": ["projectSlug"],
   "src/link.ts": ["mapTrees", "projectRoot", "warmToken"],
