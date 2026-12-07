@@ -4869,3 +4869,167 @@ unmade.
 - The list of what is owed, at the top and in section 10, is complete against the body.
 
 **2026-12-06 verdict on v21 (`docs/design/workspace.md` at commit `c3f5617`): passes; 0 open blocker, 0 open major, 4 open minor.**
+
+## Review of v21 as it stands after the build (round 21)
+
+By a reviewer who wrote neither the design nor the earlier rounds.
+
+**Reviewed**: `docs/design/workspace.md` at commit
+`e1b4216ce4c863086933244fb2eeb2046cdffc08` (still titled v21). Round 20's pass was
+recorded against `c3f5617`; the file has changed once since (`e1b4216`, 16 lines added and
+one heading changed, all in section 1), and 211 commits of code, harnesses and decisions
+have landed on main beside it.
+
+**Read whole**: the diff `c3f5617..e1b4216` of the design; the design's lines 1-120 (the
+status and the round 19 and 18 tables), 695-1100 (words, sections 1 to 4.2's start),
+2029-2050, 3478-3492 and 4105-4600 (sections 8 to 14: the nine stories, what changes by
+layer, failure handling, the invariants, the build order); `docs/decisions.md` lines 70 to
+93, lines 85 to 93 word for word; `docs/DIRECTIVES.md` 7 to 7e; this file's "Sources" and
+round 20. **Read by search, not whole**: the rest of the design (sections 4.2 to 7, 15,
+16), for the words the later decisions turn on ("dev server", "dev command", "production
+image", "restarts on edit", "destroying", "follower", `treeDifference`, `shipChanges`,
+`RLOCAL_WORKSPACE`). Those sections are byte-identical to what round 20 passed, so what is
+judged of them here is only whether they are still true. **Code read, at main `58da6bd`**:
+`src/sandbox.ts:232`, `:598-615`, `:987`, `:4200-4231`, `:4275-4279`; `src/seed.ts:79-92`;
+`src/dev-mode.ts:1-25`; `src/workspace-server.ts:345-358`, `:710-775` (the comments);
+`src/apply-client.ts:45-58`; `src/watch.ts:1-30`, `:680-690`; `src/state-feed.ts:1573`;
+`mcp/remote.ts:42-46`, `:99`; `docs/ARCHITECTURE.md:954`, `:951`, `:344`, `:363`. In the
+platform's monorepo at `6f6c85bcf0`: `packages/frontend/src/routes/sandboxes[.]md.ts:63`,
+`:88-93`, `:106`; `packages/backboard/src/controllers/sandboxes/CLAUDE.md:320`. **Run**:
+nothing. No test, no sandbox. **Web sources: not re-fetched**, none of the seven.
+
+**Verdict: does not pass as the design of what is now built.** The one change to the file
+is true and harmless. What fails is everything the file did not change: two things the
+design states as its model are no longer the model, by recorded decisions and by the code.
+Round 20's pass of `c3f5617` stands as history; it was a pass of a design for a system in
+which every edit builds an image and the workspace path is being built beside the old one.
+Neither is so now.
+
+### The change since `c3f5617` (section 1, "What is known: the research")
+
+| Claim added | Checked against | Finding |
+|---|---|---|
+| The heading names section 1 as the research | the section | True: it is the survey of the two patterns, the platform's measured paths and the code read. Nothing else in the design refers to the old heading by its words. |
+| "Sources for the paragraph above, as the first review listed them" (seven links) | this file, "Sources" (lines 472-486) | True. The seven are character for character seven of that list's eleven. The four left out (Vercel private repositories, E2B, Modal, Daytona) are not cited in the paragraph, so leaving them out is right. |
+| "by that review's own note it read LangChain, Deep Agents, Docker and Vercel's fork directly and the rest through search summaries" | this file, lines 485-486 | True, and it is the honest thing to say: of the seven, OpenAI, Cloudflare and Fly.io are named there as read through search summaries. So the paragraph's "Cloudflare's tutorial and Fly.io's write-up do too" and "OpenAI's sandbox agents keep it outside" rest on summaries, and the design now says so. I did not re-fetch any of them and do not vouch for what they say. |
+| "Railway's own use is read in the monorepo, not on the web: the quick start quoted above" | `sandboxes[.]md.ts:93`, `:63` at `6f6c85bcf0` | True. Line 93 is the quoted command exactly; line 63 reads "Clone, install, and sign agents in once. Checkpoint the result, then boot or fork copies per attempt", of which the design quotes the middle. |
+| "A disk fork ... restarts the machine; processes are not copied (`controllers/sandboxes/CLAUDE.md`)" (unchanged, now under the sources) | `CLAUDE.md:320` | True for Railway's: "This clones the **filesystem**, not live processes/memory (fresh boot ...)". Vercel's half is a web source: not re-fetched. |
+| "directive 7b rules it out. Directive 7c: both patterns are supported, seamlessly" (unchanged) | `docs/DIRECTIVES.md:67-80` | True, in the directives' words. |
+| "and the findings under 'Read in the code' below" | design line 761 | The list is there under those words. |
+
+Contradictions with the rest of the design or with `docs/decisions.md` from
+workspace-is-the-only-path to the end: **none in the added text.** It claims nothing the
+local sources do not say. One thing it leaves as it was: "Editing locally and syncing in
+(Okteto and others)" has no source in the list and none in the first review's (g6).
+
+### Stale against what was built
+
+Every row is the design saying one thing and a decision or the code saying another.
+
+| | The design says | Where | Now | Where |
+|---|---|---|---|---|
+| f1 | Every change is built: "Builds follow the latest generation"; "`applied` is the newest generation whose build finished and whose containers run"; S1's beat "The edit is built: the same build of the touched service: real"; the agent waits "R + the build's remaining time"; S3 "a build fails", "per round: R or 2R plus the real build"; S5 "about 3R per attempt plus builds"; S8 "under 20 ms plus the build"; identical in every story: "the generation each edit produces and the build that follows it" | `workspace.md:829`, `:1078-1082`, `:4170`, `:4171`, `:4197`, `:4199`, `:4226`, `:4264`, `:4149` | "an edit does not build an image": a service with a dev command runs it from the production image built once, with the workspace mounted; one without is restarted on the mount; lockfiles, the Dockerfile and the definition alone force a build. Built and merged (`0805693`). | `decisions.md:89`; `src/dev-mode.ts:1-5`; `docs/ARCHITECTURE.md:344` |
+| f2 | Nothing about which image a check, a save, a fork or a ship runs on; "verified" is the last check's answer and no more | `workspace.md:45`, 6.5 (`:3392` on), S4 `:4210` | "before any of them the daemon puts every service on the production image of the current generation, and `verified` is written only then and names that"; "live" is never "verified" | `decisions.md:89`; `src/workspace-server.ts:348-352`, `:771-775`, `:264`; `docs/ARCHITECTURE.md:363` |
+| f3 | Status has no per-service mode; the words "dev server", "restarts on edit", "production image", "dev command" occur nowhere in the file | the whole file, by search | `/state` says per service one of the three; the dev command is found from the source by `launch`, tried, and may be set by a daemon request | `decisions.md:90`, `:92`; `src/workspace-server.ts:345` |
+| f4 | The stories' measures are sums of R and "the real build" | `workspace.md:4112-4136`, `:4174` | Each job is judged against a developer's own machine; "a measure defined by our own mechanism is a defect in the measure"; S1, S3, S5, S6, S7, S8, S9 each get a bar the design does not carry; S1's old measure is superseded by name | `decisions.md:91`, `:89` (last sentences) |
+| f5 | The workspace path is "being built beside the old one"; the old upload "is deleted in step 12"; the follower and the rest are "Deleted at build step 12 and not before"; "The new path is built beside the old one and chosen per sandbox at create by the harnesses until step 12" | `workspace.md:911-915`, `:4357-4359`, `:4531-4534`, `:4580-4584` | The workspace model is the only path; the old one is deleted on both sides and asking for it is refused in words | `decisions.md:85`; `src/sandbox.ts:598-603`, `:612-614`; `mcp/remote.ts:42-46` |
+| f6 | "Not a git repository: The client makes one in the rlocal home from the directory's files, one root commit." A project in a subdirectory of its repository, and a repository with no commit, are not mentioned | `workspace.md:909` | Refused, in words: not a git repository, a subdirectory of one, a shallow clone, no commit. "nothing falls back" | `decisions.md:86`; `src/seed.ts:80`, `:83`, `:85`, `:91-92` |
+| f7 | Target `railway` is not spoken of; the client is a stand-in that "talks to Backboard and to sandboxes" | `workspace.md:700-703` | Every sandbox command aimed at the production platform is refused before anything is read | `decisions.md:86`; `src/sandbox.ts:605-616` |
+| f8 | "No fact about a sandbox is owned by a checkout"; "The checkout's sandbox, sync and template records and the MCP server's `target-<instance>.json` are deleted (build step 12)"; W13 | `workspace.md:844-845`, `:1009-1010`, `:4494`, `:4582` | The checkout's record names what runs (`sandbox.raildev.json`); a destroyed sandbox's record is moved to a list beside it as "destroying" and closed only when the platform no longer lists the sandbox; a call that names no target follows the checkout's record; the MCP target file is still written | `src/sandbox.ts:232`, `:4200-4231`, `:4275-4279`; `mcp/remote.ts:99`, `:133`; `decisions.md:83`; `docs/ARCHITECTURE.md:951` |
+| f9 | S6: "after the sandbox is gone: the panel shows it destroyed" | `workspace.md:4238` | Between the platform's acknowledgement and its teardown rlocal's own word is "destroying", for minutes | `src/sandbox.ts:4278` |
+| f10 | I8 "is restated as 'the agent has one home; the core does not depend on which'" | `workspace.md:4515-4517` | I8 is restated otherwise: through door B the loop stays on the person's machine and nothing sent in carries a secret file, a private key or the agent's configuration; through door A the agent runs inside by design | `decisions.md:87`; `docs/ARCHITECTURE.md:954` |
+| f11 | Step 12 deletes, by name, `src/watch.ts`'s sandbox follower, `treeDifference`, `shipChanges` and every checkout record | `workspace.md:4357-4359`, `:4580-4583` | The deletion is called done (stage 3), and these names are still in the tree: `treeDifference` exported, `shipChanges` defined and called from the follower's sandbox arm, the follower file's header still describing the sandbox case | `src/sandbox.ts:987`; `src/state-feed.ts:1573`; `src/watch.ts:23-28`, `:688`, `:793` |
+| f12 | "none of the ten has run" (the freeze's conditions); "The last version to pass review is v16"; "Status: v21, proposed" | `workspace.md:46`, `:3` | Six of the ten are recorded as shown; v21 passed round 20 (`99fea77`); the design is built and its old path deleted | `decisions.md:72`; this file, line 4871 |
+| f13 | "a withdrawn pass does not live on in the checkout"; the record's limit as round 20's e2 found it too narrow | `workspace.md:3485-3487` | Decided and built since, and not carried: a ship from the file copy never merges; a host that exited, a removed container and an unwritable failure each stop the record answering | `decisions.md:70`, `:71` (`86f67a2`, `b4f28d7`) |
+
+`docs/decisions.md` lines 70 to 93 are 24 decisions, every one made after the design's
+last revision of substance (`c3f5617`). The design carries none of them. I judged the nine
+from line 85 on and lines 70 to 72 and 83; lines 73 to 82 and 84 (the manifests per take,
+the take's steps in the daemon, ready after a thaw, the resume's record, what a copy
+vouches) were not laid against sections 4.4 and 5 line by line, and I would expect more
+rows there.
+
+### Findings
+
+**Blocker**: none. Nothing in the design, followed today, would write production, lose
+work or let an unverified tree merge; the code is ahead of the design in the safe
+direction on each of those.
+
+**Major**
+
+**g1. The edit loop the design describes is not the one that is built or decided (f1 to
+f4).** This is the centre of the subject, not an edge of it: row A2's design is "per job
+S1..S9 what the user and agent do", and for S1, S3, S5 and S8 what the design says they
+wait for (an image build per edit) is what edits-reach-a-dev-server was made to remove,
+because the owner tried it and it was 12 to 25 s a save. A reader of this file learns a
+loop that no longer exists, does not learn that "live" and "verified" are now two things
+with a promotion between them, and does not learn that a check, a fork, a save and a ship
+each put the services on the production image first. Core rule 2 and section 4.2 need the
+two kinds of "applied" (reloaded by a dev server; running the production image); section
+6.5 needs what `verified` names; section 8 needs each job's beats and its bar from
+jobs-are-judged-against-a-laptop. W2, W19 and W22 are written in terms of builds and need
+the same reading. *To close*: a revision that carries `decisions.md:89-92` into core rule
+2, 4.2, 5.1 and 5.3 (what a fork and a save run on), 6.5, 7.2 (what an edit's result
+says), section 8 per story, and the invariants.
+
+**g2. The design still describes the old path as present and the workspace path as an
+option, and promises a behaviour that is refused (f5 to f7).** 3.1's table says a
+directory that is not a git repository gets a repository made for it; the decision and the
+code refuse it. Section 13 is a plan whose step 12 has happened; 9.2 says "not before".
+Nothing in the file says the model is the default, that there is no way back, or what is
+refused where it cannot run. *To close*: 3.1's row and "One model, and no silent
+regression" rewritten to no-workspace-means-refused; 9.2 and section 13 put in the past
+tense with what was in fact deleted; target `railway` said once.
+
+**Minor**
+
+**g3. A checkout does hold facts about a sandbox (f8, f9).** Core rule 7 and W13 say none;
+the code keeps the checkout's record, a "destroying" list beside it, and the MCP target
+file, and no-target-follows-the-checkouts-sandbox makes a rule of the first. The
+"destroying" rule itself is sound and is in `docs/ARCHITECTURE.md` as I5. *To close*: rule
+7 and W13 say what a checkout holds and why it is a pointer and not the truth (the
+platform is asked before a record is closed), or the records go as 3.3 says.
+
+**g4. I8 is restated two ways (f10).** The design's sentence and the decision's are not
+opposed, but only one is the invariant on record. *To close*: section 11's last paragraph
+takes the decision's words.
+
+**g5. The deletion named is wider than the deletion done (f11).** Either the design's list
+is what step 12 owes and the tree still owes it, or the list is cut to what was deleted
+and why the rest stays (the local target's follower). I did not trace whether the
+follower's sandbox arm can still be reached; `f15b8d5` says a test pins where a follower
+may start. This is as much a finding on the build as on the design.
+
+**g6. The design's own standing is out of date (f12, f13), and one source is missing.**
+Line 3 says the last version to pass is v16; line 46 says none of the ten conditions has
+run; 6.5 keeps the sentences round 20's e1 to e3 found untrue or too narrow, which the
+code has since made true or wide enough without the text following. "Okteto and others"
+has no source.
+
+**g7. Section 8 and section 13 contradict 5.1 on the fork's order** (not new; round 20
+passed it and I count it because I read it). S2 says "one platform fork; unseal; two more
+forks from the first", S9 "one fork under the seal, then eleven from it", step 9 "one
+sealed fork and n−1 from it" (`workspace.md:4184`, `:4273`, `:4569-4570`); 5.1 says n copies of
+the one sealed base, all under one seal (`:2036-2044`, fork-copies-together).
+
+**g8. Round 20's e4 is as it was** (what the harness records against what it judges);
+nothing in the file changed for it.
+
+### What stands
+
+- The root decision, the two doors, the six tools, work leaving by git, the fork as code
+  and data together, the seal, the ready procedure and ship's rule are not touched by
+  anything built since, as far as I read. The dev loop is a change to how a generation
+  becomes live, not to where the code lives.
+- The research section is true to the sources that can be checked here, and says plainly
+  which of its web sources were read only in summary.
+- agent-outside-is-door-b-only, no-workspace-means-refused, dev-command-is-found-not-asked
+  and detection-is-launch contradict nothing in the added text.
+
+### What would turn this
+
+A v22 that closes g1 and g2, reviewed at its own commit. g3 to g8 need not all close for a
+pass, but g3 and g4 are each one paragraph. No run is asked for by this round: every
+finding is the text against decisions and code already on main.
+
+**2026-12-07 verdict on v21 as it stands (`docs/design/workspace.md` at commit `e1b4216ce4c863086933244fb2eeb2046cdffc08`): does not pass; 0 open blocker, 2 open major, 6 open minor.**
