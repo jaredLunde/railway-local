@@ -1919,6 +1919,73 @@ test("saves say whose they are: this checkout's own by its own record, first; an
   }
 });
 
+test("the fork tree has a row for every fork that was asked for, from the moment the fork job is started: a tree with the base alone is never handed to a frame while forks are being made", async () => {
+  // Seen in a real thread (t3-sandbox on fb849eb): the fork tree frame drew the base alone and asked no more. The page
+  // follows a tree only while it has a fork row that is not gone or failed (mcp/app/canvas.html, schedulePoll), and the
+  // tree had none between the start of the fork job and the job's first progress file.
+  const remote = await import("../../mcp/remote.ts");
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  assert.deepEqual(remote.askedNotSeen({ job: { running: true, labels: ["approach-a", "approach-b"] }, seen: [] }), ["approach-a", "approach-b"]);
+  assert.deepEqual(remote.askedNotSeen({ forking: ["approach-a", "approach-b"], job: { running: true }, seen: ["approach-a"] }), ["approach-b"]);
+  assert.deepEqual(remote.askedNotSeen({ forking: ["approach-a"], job: { running: true, labels: ["approach-a", "approach-b"] }, seen: [] }), ["approach-a", "approach-b"]);
+  // A job that ended, or none: a name left behind in the record is not a fork being made.
+  assert.deepEqual(remote.askedNotSeen({ forking: ["approach-a"], job: { running: false, labels: ["approach-a"] }, seen: [] }), []);
+  assert.deepEqual(remote.askedNotSeen({ forking: ["approach-a"], seen: [] }), []);
+  // Through forkTree, over a checkout's own records.
+  const dir = mkdtempSync(join(tmpdir(), "forktree-"));
+  try {
+    const stateDir = join(dir, ".rlocal");
+    mkdirSync(join(stateDir, "mcp", "forks"), { recursive: true });
+    const site = { stateDir, root: dir, slug: "launchpad", remoteProject: "launchpad", evaluated: { root: dir, project: { name: "launchpad" } } } as never;
+    const base = { id: "base-0000", environment: "env", domains: {}, volumes: {} } as never;
+    const rows = async (saved: unknown = base): Promise<string[]> => (await remote.forkTree(site, { services: [] } as never, saved as never)).forks.map(fork => `${fork.label}:${fork.state}:${fork.detail}`);
+    assert.deepEqual(await rows(), [], "no fork job: nothing was asked for");
+    // The job is started (its process is alive, it has written nothing yet) with the names railway_fork asked for.
+    const job = { id: "j1", pid: process.pid, startedAt: new Date().toISOString(), args: [], log: join(stateDir, "mcp", "j1.log"), exit: join(stateDir, "mcp", "j1.exit"), labels: ["approach-a", "approach-b"] };
+    writeFileSync(join(stateDir, "mcp", "sandbox-fork.json"), JSON.stringify(job));
+    assert.deepEqual(await rows(), ["approach-a:forking:asked for: the fork job is starting", "approach-b:forking:asked for: the fork job is starting"]);
+    // Its first act: each fork's own progress. The row is then the job's, once.
+    writeFileSync(join(stateDir, "mcp", "forks", "fork-approach-a.json"), JSON.stringify({ label: "approach-a", pid: process.pid, step: "queued", requestedAt: new Date().toISOString() }));
+    assert.deepEqual(await rows({ ...(base as object), forking: ["approach-a", "approach-b"] }), ["approach-a:forking:taking a copy of the disk and volumes", "approach-b:forking:asked for: the fork job is starting"]);
+    // Recorded: the fork's own row, and no second one.
+    const made = { id: "aaaa-1111", label: "approach-a", parent: "base-0000", domains: {}, createdAt: new Date().toISOString() };
+    assert.deepEqual((await rows({ ...(base as object), forks: [made], forking: ["approach-b"] })).map(row => row.split(":").slice(0, 2).join(":")), ["approach-a:starting", "approach-b:forking"]);
+    // The job has ended: a name it never made is not shown as being made.
+    writeFileSync(job.exit, "1\n");
+    assert.deepEqual((await rows({ ...(base as object), forks: [made], forking: ["approach-b"] })).map(row => row.split(":")[0]), ["approach-a"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The page: the frame railway_fork opened asks again while its tree has no fork row (two minutes), so a tree handed too early mends itself.
+  const page = readFileSync(new URL("../../mcp/app/canvas.html", import.meta.url), "utf8");
+  assert.match(page, /const forksAsked = S\.family === "forks" && S\.opened === "railway_fork" && S\.data && S\.data\.forkTree && S\.data\.forkTree\.forks\.length === 0 && Date\.now\(\) - \(S\.openedAt \|\| 0\) < 120000;/);
+  assert.match(page, /forksMoving \|\| forksThere \|\| forksAsked/);
+  // railway_fork hands the job the names it worked out, whether they were given or counted.
+  assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /remote\.startFork\(site, named\.length \? \{ labels: named, [^;]*, labels\);/);
+});
+
+test("a disk captured at a teardown never stands among the saves: the listing names the save the person named as the way back, and the capture after it as what it is", async () => {
+  const remote = await import("../../mcp/remote.ts");
+  const mine = { name: "unique-handles-fix", savedAt: "2026-12-07T11:27:00.000Z", from: "df9abc85", fromName: "launchpad-df9a", environment: "env", slug: "launchpad", upArgs: ["api"] };
+  const own = remote.ownedView({ name: "unique-handles-fix", createdAt: "2026-12-07T11:27:10.000Z", volumeMountPaths: [] }, mine, { savedAt: "2026-12-07T11:27:00.000Z" });
+  const listed = { name: "teardown.df9abc85", createdAt: "2026-12-07T11:28:30.000Z", sourceSandboxId: "df9abc85", sourceSandboxName: "launchpad-df9a" };
+  const capture = remote.ownedByLineage(remote.ownedView({ ...listed, volumeMountPaths: [] }, undefined, undefined), listed, new Set(["df9abc85"]), []);
+  const theirs = Array.from({ length: 5 }, (_, index) => remote.ownedView({ name: `teardown.other-${index}`, createdAt: `2026-12-07T10:0${index}:00.000Z`, volumeMountPaths: [] }, undefined, undefined));
+  const said = remote.describeSaves([capture, ...theirs, own]);
+  const lines = said.split("\n");
+  assert.equal(lines[0], "Saved by THIS checkout (railway_save; newest first):");
+  assert.match(lines[1]!, /unique-handles-fix/);
+  assert.doesNotMatch(lines[1]!, /teardown/);
+  assert.match(said, /\nDisks the platform captured when THIS checkout's sandboxes were removed \(not saves anyone named: each is the whole disk as it was then, code and uncommitted work; newest first\):\n  "teardown\.df9abc85"  captured 2026-12-07 11:28 UTC of sandbox launchpad-df9a: railway_up target="sandbox" resume="launchpad-df9a" carries on from it\n5 more such disks of other checkouts' sandboxes are held in this environment: not this checkout's work\./);
+  assert.match(said, /To come back to this checkout's work: railway_up target="sandbox" template="unique-handles-fix" \(its newest own save\)/);
+  assert.doesNotMatch(said, /template="teardown/);
+  assert.equal((said.match(/teardown\.other/g) ?? []).length, 0, "other checkouts' captures are counted, never listed");
+  // And the headline over it (ownSaveLead) leads with the named save too.
+  assert.match(remote.ownSaveLead([capture, ...theirs, own]), /^YOUR WORK WAS SAVED as "unique-handles-fix"/);
+});
+
 test("a gone sandbox with a save of this checkout's own: status leads with it; a status by name of a sandbox this checkout did not make says so first, and its home state is reported as that sandbox's, not as something to act on", async () => {
   const remote = await import("../../mcp/remote.ts");
   const { describeHome } = await import("../../mcp/open.ts");
@@ -2128,6 +2195,9 @@ test("after a keep, to a caller inside the base \"home\" stays the one sandbox i
   const callsItHome = new RegExp(`Home is now|home is now|is now the home|(${kept.name}|${kept.fork})[^.\\n]*\\bis (now )?(your|the agent's|the) home\\b|your home workspace`);
   // 1. The keep itself, asked from inside.
   const keep = describeKeep({ fork: kept.fork, preview: "https://api-222.x" }, { name: base.name, preview: "https://api-111.x", idleMinutes: 120 }, [{ label: "try-1" }], true);
+  // The idle figure is the one this server asks for at a create, said as that: no derived number the code does not enforce.
+  assert.match(keep, /was not destroyed\. Untouched, it removes itself when idle \(this server asks for 120 idle minutes when it creates one\)\./);
+  assert.doesNotMatch(keep, /within \d+ minutes|300/);
   assert.match(keep, /try-2 is where the work continues/);
   assert.match(keep, /You are still running in launchpad-41c9/);
   // 2. railway_status with no fork, relayed from inside: at the client a call that names no fork now goes to the kept fork, and the lead says whose home is whose.
@@ -2441,7 +2511,7 @@ test("fork-job-borrows-the-servers-stream, the job's half: the fork job is told 
   assert.equal(lentFor(BASE), undefined);
   assert.deepEqual(forkJobEnv(BASE), {});
   const source = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
-  assert.match(source, /return spawnJob\(site, "sandbox-fork", args, forkJobPath\(site\), forkJobEnv\(record\(site\)\?\.id\)\);/);
+  assert.match(source, /const job = spawnJob\(site, "sandbox-fork", args, forkJobPath\(site\), forkJobEnv\(record\(site\)\?\.id\)\);/);
   assert.equal(source.match(/forkJobEnv\(/g)?.length, 2, "its definition and the fork job: no other job is told");
 });
 
