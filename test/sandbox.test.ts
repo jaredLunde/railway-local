@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, templateStartRequest } from "../src/sandbox.ts";
+import { AUTO_TEMPLATE_SLICES, askedSizeWords, autoTemplateName, buildInputs, chooseStart, sliceStem, smallerSlices, supersededTemplates as evicted, touchWanted, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2485,4 +2485,72 @@ test("no automatic template is saved from a sandbox where a code service's image
 test("a fork's disk has its own addresses and frame origins written into its base's records before its daemon starts", () => {
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.match(source, /env: \{ RLOCAL_COPY_OF: source\.id \},\n\s+copy: true,\n[^\n]*\n\s+templateDisk: "named",/);
+});
+
+test("warm starts: a slice that contains a saved one starts from that one's disk (the nearest: most services, then most volumes), says which services are reused and which are built, and never from a slice it does not contain", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const at = (name: string, hoursAgo: number, volumeMountPaths: string[] = []) => ({ name, createdAt: new Date(now.getTime() - hoursAgo * 3600_000).toISOString(), volumeMountPaths });
+  const slug = "launchpad";
+  const wanted = ["--only", "web,api,unfurl"];
+  const forks = ["db", "cache"];
+  const smaller = smallerSlices(slug, wanted, forks);
+  const stemOf = (only: string, volumes = forks) => sliceStem(slug, ["--only", only], volumes);
+  // The names a smaller slice's own bring-up has: the agent's order kept, and sorted; the same volumes first.
+  assert.equal(smaller[0]!.stem, stemOf("web,api"));
+  assert.deepEqual([smaller[0]!.has, smaller[0]!.adds], [["web", "api"], ["unfurl"]]);
+  assert.ok(smaller.some(each => each.stem === stemOf("api,web")), "the sorted order is tried too");
+  assert.ok(smaller.some(each => each.stem === stemOf("api", ["db"])), "one service, fewer volumes");
+  assert.ok(!smaller.some(each => each.stem === sliceStem(slug, wanted, forks)), "never the slice itself");
+  assert.ok(!smaller.some(each => each.stem === stemOf("web,api,worker")), "never a slice it does not contain");
+  const rank = (stem: string) => smaller.findIndex(each => each.stem === stem);
+  assert.ok(rank(stemOf("web,api")) < rank(stemOf("web,api", ["db"])) && rank(stemOf("web,api", ["db"])) < rank(stemOf("web")), "two services before one; the same volumes before fewer");
+  // The whole app names no slice; one service contains nothing smaller; two --only flags are not guessed at.
+  assert.deepEqual(smallerSlices(slug, [], forks), []);
+  assert.deepEqual(smallerSlices(slug, ["--only", "api"], forks), []);
+  assert.deepEqual(smallerSlices(slug, ["--only", "api", "--only", "web"], forks), []);
+  assert.equal(smallerSlices(slug, ["--only=web,api", "--no-watch"], forks)[0]!.stem, sliceStem(slug, ["--only=web", "--no-watch"], forks));
+  // Bounded: eight services give one or two taken out, not every subset.
+  assert.ok(smallerSlices(slug, ["--only", "a,b,c,d,e,f,g,h"], []).every(each => each.has.length >= 6));
+
+  const automatic = `${sliceStem(slug, wanted, forks)}11111111`;
+  const choose = (listed: ReturnType<typeof at>[], nearest = true) => chooseStart({ automatic, listed, wantsVolumes: true, templateData: false, nearest, now, smaller });
+  const webApi = `${stemOf("web,api")}22222222`;
+  const apiOnly = `${stemOf("api")}33333333`;
+  // The found case: web+api is saved, web+api+unfurl is asked for.
+  assert.deepEqual(choose([at(webApi, 2), at(apiOnly, 1)]), { path: "automatic-template", template: webApi, data: "environment", nearest: true, smaller: { has: ["web", "api"], adds: ["unfurl"] } });
+  assert.deepEqual(choose([at(apiOnly, 1)]), { path: "automatic-template", template: apiOnly, data: "environment", nearest: true, smaller: { has: ["api"], adds: ["web", "unfurl"] } });
+  // Its own slice's disk wins over a smaller one's; exact wins over both.
+  assert.deepEqual(choose([at(webApi, 0), at(`${sliceStem(slug, wanted, forks)}99999999`, 5)]), { path: "automatic-template", template: `${sliceStem(slug, wanted, forks)}99999999`, data: "environment", nearest: true });
+  assert.deepEqual(choose([at(webApi, 0), at(automatic, 5)]), { path: "automatic-template", template: automatic, data: "environment" });
+  // Never: a slice with a service this one has not, one with data, one past the age, or with the fallback off.
+  for (const other of [at(`${stemOf("web,api,worker")}22222222`, 0), at(webApi, 0, ["/data/db"]), at(webApi, 15 * 24)]) assert.equal(choose([other]).path, "cold", other.name);
+  assert.equal(choose([at(webApi, 2)], false).path, "cold");
+});
+
+test("warm starts: eight slices keep a template; the one evicted is the slice least recently used, because a template that is started from while at risk is saved again", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const at = (name: string, hoursAgo: number) => ({ name, createdAt: new Date(now.getTime() - hoursAgo * 3600_000).toISOString(), volumeMountPaths: [] as string[] });
+  const name = (slice: number, inputs = 1) => `auto-launchpad-${String(slice).repeat(8)}-${String(inputs).repeat(8)}`;
+  assert.equal(AUTO_TEMPLATE_SLICES, 8);
+  // Nine slices, slice 1 saved first: a ninth save evicts the oldest date.
+  const nine = [1, 2, 3, 4, 5, 6, 7, 8].map(slice => at(name(slice), 10 - slice));
+  assert.deepEqual(evicted(nine, "launchpad", name(9), now), [name(1)]);
+  assert.deepEqual(evicted(nine.slice(1), "launchpad", name(9), now), [], "eight slices are kept");
+  // Slice 1 is started from: it is in the older half, so it is saved again...
+  assert.equal(touchWanted(nine, "launchpad", name(1), now), true);
+  assert.equal(touchWanted(nine, "launchpad", name(4), now), true, "the fifth newest of eight is in the older half");
+  assert.equal(touchWanted(nine, "launchpad", name(5), now), false, "the newer half is not saved again: nothing can evict it yet");
+  assert.equal(touchWanted(nine, "launchpad", name(8), now), false);
+  // ...and with its new date the ninth save evicts slice 2, the one nobody used: least recently used, not first saved.
+  const touched = [at(name(1), 0.1), ...nine.slice(1)];
+  assert.deepEqual(evicted(touched, "launchpad", name(9), now), [name(2)]);
+  // Age: a template in the newer half whose date is past half the age is saved again when used; one not listed, a person's, or another project's, never.
+  assert.equal(touchWanted([at(name(1), 8 * 24)], "launchpad", name(1), now), true);
+  assert.equal(touchWanted([at(name(1), 6 * 24)], "launchpad", name(1), now), false);
+  assert.equal(touchWanted([], "launchpad", name(1), now), false);
+  assert.equal(touchWanted([at("pinned-posts", 300)], "launchpad", "pinned-posts", now), false);
+  // The start says the save, and the job is told it is one: in the code's own text.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /else if \(automatic && began\.path === "automatic-template" && began\.template === automatic && began\.data !== "template" && touchWanted\(listedAtStart, loaded\.plan\.slug, automatic\)\) saveAutomaticLater\(loaded, automatic, true\);/);
+  assert.match(source, /if \(!touch && \(await listTemplates\(saved\.environment\)/, "a job that saves it again is not stopped by \"saved already\"");
 });
