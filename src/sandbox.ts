@@ -103,7 +103,7 @@ export function smallerAfterNoRoom(asked: { cpu: number; memoryGB: number }): { 
 /** The error of a create that found no room at any size rlocal asks for: what the platform said to each, and what to do. Pure. */
 export function noRoomError(tried: { size: { cpu: number; memoryGB: number }; said: string }[]): string {
   const words = tried.map(({ size, said }) => `${size.cpu} vCPU / ${size.memoryGB} GB: ${said.split("\n")[0]}`).join("; ");
-  return `No sandbox could be made at a size rlocal runs on (${words}). Nothing smaller was asked for: rlocal does not run on 1 vCPU. Free room first (rlocal sandbox list shows this checkout's sandboxes and forks; rlocal sandbox destroy removes one), or try again later. RLOCAL_SANDBOX_SIZE=default asks for the platform's own default size instead, by your choice: builds are slow on it and the production image is never built in the background.`;
+  return `No sandbox could be made at a size rlocal runs on (${words}). Nothing smaller was asked for: rlocal does not run on 1 vCPU. Free room first (rlocal sandbox status shows this checkout's sandboxes and forks; rlocal sandbox destroy removes one), or try again later. RLOCAL_SANDBOX_SIZE=default asks for the platform's own default size instead, by your choice: builds are slow on it and the production image is never built in the background.`;
 }
 /** The size words of a start's "running" line: what was asked for, or that the platform's default was asked for by name. Pure. */
 export function askedSizeWords(requested: { cpu: number; memoryGB: number } | undefined, env: NodeJS.ProcessEnv = process.env): string {
