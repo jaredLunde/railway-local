@@ -220,7 +220,9 @@ async function main(): Promise<void> {
   for (const [who, ran, times] of [["author", mineUp, aTimes], ["teammate", mateUp, bTimes]] as const) {
     run.check(`start (${who}): rlocal says it started from the template, on its own fork of the template's data`, new RegExp(`started from template ${NAME} \\(saved .* from sandbox ${original!.id.slice(0, 8)}\\)`).test(ran.output) && /volume db forked from the template's copy of the data, mounted at \/data\/db/.test(ran.output), run.oneLine(ran.output.split("\n").filter(line => /template/.test(line)).join(" ‖ "), 300));
     run.check(`start (${who}): nothing was rebuilt: the builder says "no change, not rebuilt" for web and api`, times.rebuilt.length === 0 && times.notRebuilt.sort().join() === "api,web", `not rebuilt: ${times.notRebuilt.join(", ") || "none"}; rebuilt: ${times.rebuilt.join(", ") || "none"}`);
-    run.check(`start (${who}): the working tree was synced by difference against what the template holds, not sent whole`, /no changes|\d+ changed/.test(times.synced.split(" / ")[1] ?? "") && !/whole tree/.test(times.synced.split(" / ")[1] ?? ""), times.synced);
+    // The sandbox holds the workspace (decision workspace-is-the-only-path): a start from a template sends no tree; the workspace is the template's own repository.
+    const holds = ran.output.split("\n").find(line => /workspace \S+ is this sandbox's own repository/.test(line)) ?? "";
+    run.check(`start (${who}): no tree is sent from this machine: the workspace is the sandbox's own repository, as the template held it`, holds !== "" && /nothing from this machine overwrites it/.test(holds) && !/whole tree/.test(ran.output), run.oneLine(holds || "no such line", 200));
   }
   run.numbers = {
     cold: coldTimes,
