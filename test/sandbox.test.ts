@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
+import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2407,4 +2407,63 @@ test("the record on disk carries a forked volume's credential names from the syn
   assert.match(held, /credentials = await adoptedCredentials\(/);
   const staged = source.slice(source.indexOf('} else if (line === "staged") {'));
   assert.match(staged.slice(0, 2500), /if \(credentials\) recordCredentialNames\(loaded, saved!, \{ \[name\]: names \}\)/);
+});
+
+// ---- a template's disk carries another bring-up's records: none of them decides what this one runs ----------------
+
+function templateDisk(): string {
+  const dir = mkdtempSync(join(tmpdir(), "rlocal-template-records-"));
+  mkdirSync(join(dir, "workspace"));
+  mkdirSync(join(dir, "beside"));
+  mkdirSync(join(dir, "build"));
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ secrets: { a: "kept" }, ports: { router: 80 }, applied: { api: { image: "rlocal/launchpad-api:1" } }, publicDomains: { api: "old-api.example@8102" }, slice: { only: ["api"], tree: ["web", "api"] }, environment: { environment: "e", truth: "file" }, images: { api: { ref: "oven/bun@sha256:1", use: "deployed", image: "oven/bun@sha256:1" } }, startTimeout: 9 }));
+  writeFileSync(join(dir, "applied-up.json"), JSON.stringify({ at: "then", options: { maxReplicas: 2, slice: { only: ["api"] }, publicDomains: { api: "old-api.example@8102" }, frameOrigins: [] } }));
+  for (const name of ["environment.json", "dev.json", "feed.json", "probes.json", "workspace/verified.json", "beside/compose.json", "build/api.inputs.json", "feed-token", "hold-port"]) writeFileSync(join(dir, name), "{}");
+  return dir;
+}
+const runShell = (shell: string): string => spawnSync("sh", ["-c", shell], { encoding: "utf8" }).stdout;
+const bound = { publicDomains: { api: "new-api.example@8102" }, frameOrigins: ["https://dashboard.example"] };
+
+test("a start from an automatic template drops what the bring-up it was saved from recorded, and keeps the build records", () => {
+  const dir = templateDisk();
+  const said = runShell(templateRecordsShell("launchpad", "automatic", bound, dir));
+  assert.match(said, /template-records dropped=7 state=environment,images,slice,startTimeout/);
+  for (const name of TEMPLATE_RECORDS.dropped) assert.equal(existsSync(join(dir, name)), false, `${name} is another bring-up's`);
+  for (const name of ["build/api.inputs.json", "feed-token", "hold-port"]) assert.equal(existsSync(join(dir, name)), true, `${name} is kept`);
+  const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+  // The link to an environment, the image decisions made about it, and the slice with its tree list are what made a
+  // commit that could not build come up READY on the image its environment deployed.
+  assert.deepEqual(Object.keys(state).sort(), ["applied", "frameOrigins", "ports", "publicDomains", "secrets"]);
+  assert.deepEqual(state.publicDomains, bound.publicDomains);
+  assert.deepEqual(state.frameOrigins, bound.frameOrigins);
+  assert.equal(state.secrets.a, "kept");
+});
+
+test("a start from a named save keeps the saved work's records, and takes this sandbox's addresses and frame origins into them", () => {
+  const dir = templateDisk();
+  const said = runShell(templateRecordsShell("launchpad", "named", bound, dir));
+  assert.match(said, /template-records dropped=0 state=none/);
+  const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+  assert.deepEqual(state.slice, { only: ["api"], tree: ["web", "api"] });
+  assert.equal(state.environment.truth, "file");
+  assert.deepEqual(state.publicDomains, bound.publicDomains);
+  assert.deepEqual(state.frameOrigins, bound.frameOrigins);
+  // The plan the daemon was last handed is what it plans from until this bring-up hands its own: it names this sandbox now.
+  const handed = JSON.parse(readFileSync(join(dir, "applied-up.json"), "utf8"));
+  assert.deepEqual(handed.options.publicDomains, bound.publicDomains);
+  assert.deepEqual(handed.options.frameOrigins, bound.frameOrigins);
+  assert.equal(handed.options.maxReplicas, 2);
+  // Asked for the app's own headers: none in the state, and an empty list in the plan handed over (which says so, where absent would mean "as the state has it").
+  runShell(templateRecordsShell("launchpad", "named", { publicDomains: bound.publicDomains, frameOrigins: [] }, dir));
+  assert.equal("frameOrigins" in JSON.parse(readFileSync(join(dir, "state.json"), "utf8")), false);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "applied-up.json"), "utf8")).options.frameOrigins, []);
+});
+
+test("a template's records are settled after its disk is checked and before the daemon's session is started", () => {
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /const stage: string\[\] = \[\.\.\.\(options\.before\?\.first \? \[options\.before\.first\] : \[\]\), \.\.\.records, /);
+  assert.ok(source.indexOf("...records, ...(early ?") < source.indexOf('if (early) stage.push(signal("session")'), "the session line comes after");
+  assert.match(source, /began\.path === "automatic-template" \? \{ templateDisk: "automatic" as const \} : began\.path === "template" \|\| began\.path === "capture" \? \{ templateDisk: "named" as const \}/);
+  // A shell that cannot run its script never fails the start.
+  assert.match(templateRecordsShell("launchpad", "automatic", bound), /\|\| true$/);
 });

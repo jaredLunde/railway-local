@@ -1069,6 +1069,9 @@ export interface DevInputs {
   root: string;
 }
 
+/** How a code service is said to run when its image is not made from this workspace (the image its environment deployed, or one the slice names). */
+export const NOT_BUILT_HERE = "it runs an image that is not built from this workspace";
+
 /** The words /state says for a service that restarts on edit or runs its image: how a dev command can be given. */
 export const DEV_HINT = "a dev command can be given for it (the daemon's /dev request; the railway tools offer it)";
 
@@ -1088,7 +1091,7 @@ export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
     service.mode = "production image";
     const build = service.build;
     if (!build) {
-      service.modeChosen = service.kind === "code" || service.kind === "function" ? "it runs an image that is not built from this workspace" : "it is not built from source";
+      service.modeChosen = service.kind === "code" || service.kind === "function" ? NOT_BUILT_HERE : "it is not built from source";
       continue;
     }
     if (inputs.mode === "production") {

@@ -400,6 +400,28 @@ export function builtImage(service: LocalService, state: StateDir): { image: str
   }
 }
 
+/**
+ * Whether the image a check probed for a service is of the code in the workspace: the row a check adds for it. Pure.
+ *
+ * A service built here passes only when its build record says the image was built from the tree as it is (the
+ * record's fingerprint is the tree's) and that image is the one probed; with no record, or no word on which image
+ * was probed, it cannot be told, and that fails. A service whose code is in the workspace of a sandbox and which
+ * runs another image (the one its environment deployed, or one the slice names) fails: nothing of this workspace was checked for it (found
+ * live: a commit that could not build passed a check on the environment's image). Undefined: no row (a store, a
+ * service that is an image by its definition, or, outside a sandbox, a service the slice leaves on its deployed image).
+ */
+export function imageOfTree(service: { name: string; builds: boolean; codeHere: boolean; inSandbox: boolean; /** Why it does not build: the slice names an image for it (`--image`). Otherwise its environment's deployed image. */ named?: boolean; record?: { image: string; current: boolean } | undefined; probed?: string | undefined }): { ok: boolean; detail: string; target: string } | undefined {
+  if (!service.builds) {
+    if (!service.codeHere || !service.inSandbox) return undefined;
+    return { ok: false, target: service.probed ?? "its image", detail: `${service.name} runs ${service.probed ?? "an image"}, which ${service.named ? "the slice names for it (--image)" : "its environment deployed"}: it is not built from the code in this workspace, so nothing in this workspace was checked for ${service.name}` };
+  }
+  if (!service.record) return { ok: false, target: service.probed ?? "its image", detail: `it cannot be told whether ${service.probed ?? "the image that was probed"} is built from the code in this workspace: there is no build record for ${service.name}` };
+  if (!service.probed) return { ok: false, target: service.record.image, detail: `it cannot be told which image of ${service.name} was probed, so not whether it is built from the code in this workspace` };
+  if (!service.record.current) return { ok: false, target: service.probed, detail: `${service.probed} was not built from the code in this workspace as it is now: the files its build reads have changed since (${service.record.image} is the last build)` };
+  if (service.record.image !== service.probed) return { ok: false, target: service.probed, detail: `${service.probed} was probed, and the image built from the code in this workspace is ${service.record.image}` };
+  return { ok: true, target: service.probed, detail: "built from the code in this workspace as it is (the build record's fingerprint is the tree's)" };
+}
+
 /** Reads an image's working directory and its entries (one short container, no network): undefined when it cannot be read. */
 export async function readImageFacts(image: string, run: (args: string[]) => Promise<{ status: number; stdout: string }> = docker): Promise<ImageFacts | undefined> {
   const inspected = await run(["image", "inspect", image, "--format", "{{.Config.WorkingDir}}"]);

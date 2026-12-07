@@ -5900,3 +5900,55 @@ test("the daemon starts: `up --serve --durable` run as a process comes to listen
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+// ---- of what code: an edit never says "rebuilt" of a service nothing here builds, and a check names the image's tree --
+
+test("an edit's reply says of a service whose image is not built from this workspace that the edit does not reach it, never its mode (which reads as a build)", async () => {
+  const { WorkspaceCore, NOT_REACHED } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  writeFileSync(join(root, "a.ts"), "export const a = 0;\n");
+  const daemon = new WorkspaceCore({
+    root,
+    stateDir: state,
+    autoBuild: false,
+    build: async () => ({ ok: true }),
+    rebuilds: () => ["api", "web"],
+    modes: () => ({ api: { mode: "production image", chosen: "it runs an image that is not built from this workspace" }, web: { mode: "production image", chosen: "it has a build step and no dev command was found" } }),
+  }).start();
+  try {
+    const edited = (await daemon.handle("/edit", { operations: [{ op: "write", path: "b.ts", content: "export const b = 1;\n" }] }, "req-not-reached")).reply as { ok: boolean; modes?: Record<string, string> };
+    assert.equal(edited.ok, true);
+    assert.deepEqual(edited.modes, { api: NOT_REACHED, web: "production image" });
+    assert.match(NOT_REACHED, /does not reach it/);
+    assert.doesNotMatch(NOT_REACHED, /rebuilt|is built/);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("a check's image row: only an image recorded as built from the workspace's code as it is passes; a foreign image in a sandbox fails; what cannot be told fails", async () => {
+  const { imageOfTree } = await import("../src/build.ts");
+  const built = { name: "api", builds: true, codeHere: true, inSandbox: true };
+  assert.equal(imageOfTree({ ...built, record: { image: "rlocal/launchpad-api:aaa", current: true }, probed: "rlocal/launchpad-api:aaa" })?.ok, true);
+  // The tree changed since the build: the image is not of the generation.
+  const stale = imageOfTree({ ...built, record: { image: "rlocal/launchpad-api:aaa", current: false }, probed: "rlocal/launchpad-api:aaa" });
+  assert.equal(stale?.ok, false);
+  assert.match(stale!.detail, /was not built from the code in this workspace as it is now/);
+  // Another image than the one built from the tree was probed.
+  const other = imageOfTree({ ...built, record: { image: "rlocal/launchpad-api:bbb", current: true }, probed: "rlocal/launchpad-api:aaa" });
+  assert.equal(other?.ok, false);
+  assert.match(other!.detail, /rlocal\/launchpad-api:aaa was probed, and the image built from the code in this workspace is rlocal\/launchpad-api:bbb/);
+  // Cannot tell: no record, or no word on what was probed. Both fail.
+  assert.match(imageOfTree({ ...built, probed: "rlocal/launchpad-api:aaa" })!.detail, /cannot be told .* no build record for api/);
+  assert.equal(imageOfTree({ ...built, probed: "rlocal/launchpad-api:aaa" })!.ok, false);
+  assert.match(imageOfTree({ ...built, record: { image: "rlocal/launchpad-api:aaa", current: true } })!.detail, /cannot be told which image of api was probed/);
+  // The fault found live: the code is in the sandbox's workspace and the service runs the image its environment deployed.
+  const foreign = imageOfTree({ name: "api", builds: false, codeHere: true, inSandbox: true, probed: "oven/bun@sha256:3aa0" });
+  assert.equal(foreign?.ok, false);
+  assert.match(foreign!.detail, /api runs oven\/bun@sha256:3aa0, which its environment deployed: it is not built from the code in this workspace/);
+  // The same of an image the slice names for a service whose code is in the workspace.
+  assert.match(imageOfTree({ name: "api", builds: false, codeHere: true, named: true, inSandbox: true, probed: "rlocal/launchpad-api:old" })!.detail, /api runs rlocal\/launchpad-api:old, which the slice names for it \(--image\): it is not built from the code in this workspace/);
+  // No row: a service that is an image by definition; and, outside a sandbox, one the slice leaves on its deployed image.
+  assert.equal(imageOfTree({ name: "unfurl", builds: false, codeHere: false, inSandbox: true, probed: "ghcr.io/x/y:1" }), undefined);
+  assert.equal(imageOfTree({ name: "api", builds: false, codeHere: true, inSandbox: false, probed: "oven/bun@sha256:3aa0" }), undefined);
+});

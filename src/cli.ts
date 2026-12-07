@@ -12,7 +12,7 @@ import { DAEMON_LOCK_FILE, EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, dropDaemonLock
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage } from "./build.ts";
+import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage, imageOfTree } from "./build.ts";
 import { applyMode, besideCheckOn, besideDeps, besideDown, besideSaid, besideUp, endConsumers, joinStores } from "./beside.ts";
 import type { BesideUp } from "./beside.ts";
 import { annotateDev, classifyEdit, devTrialVerdict, ensureLaunchHere, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
@@ -866,7 +866,7 @@ async function serve(flags: Flags): Promise<void> {
     return current.plan;
   };
   /** The production set that is up beside the dev servers (src/beside.ts), as this daemon started it; undefined: none. */
-  let besideNow: { up: BesideUp; stores: BesideRendered["stores"]; images: Record<string, string>; routes: Array<{ service: string; host: string; url: string }>; consumersRan?: Record<string, number> } | undefined;
+  let besideNow: { up: BesideUp; stores: BesideRendered["stores"]; images: Record<string, string>; /** Each built service's build record as the set was started: its image, and whether it is of the tree as it was then. */ built?: Record<string, { image: string; current: boolean } | undefined>; routes: Array<{ service: string; host: string; url: string }>; consumersRan?: Record<string, number> } | undefined;
   /** This daemon's removal, at its start, of a set an earlier one left: no set is started before it has ended. */
   let besideCleared: Promise<void> = Promise.resolve();
   /** A service whose dev server failed after an edit: said in /state until an edit or an apply makes it live again. */
@@ -1211,7 +1211,8 @@ async function serve(flags: Flags): Promise<void> {
       const startMs = plan.services.some(service => deadReferences(plan, service.name).length) ? Math.min(budget, DEAD_REFERENCE_START_MS) : budget;
       const up = await besideUp(plan, rendered, besideDeps(stateDir, slug), { signal, startMs });
       mark("beside:up", { ok: up.ok, ms: up.ms, superseded: Boolean(up.superseded) });
-      besideNow = up.ok || (up.notHealthy && !up.superseded) ? { up, stores: rendered.stores, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
+      const builtOf = Object.fromEntries(plan.services.filter(service => service.build).map(service => [service.name, builtImage(service, current.state)]));
+      besideNow = up.ok || (up.notHealthy && !up.superseded) ? { up, stores: rendered.stores, built: builtOf, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
       return { ok: up.ok, ms: Date.now() - began, services, ...(up.superseded ? { superseded: true } : {}), ...(up.service ? { service: up.service } : {}), ...(up.notHealthy && !up.superseded ? { notHealthy: up.notHealthy } : {}), ...(up.ok ? {} : { lines: up.lines ?? [] }), set: { project: up.project, shared: Object.fromEntries(Object.entries(up.stores).map(([name, store]) => [name, store.container])), ...(besideNow ? { routes: besideNow.routes } : {}), preDeploy: up.preDeploy, onlyForTheCheck: Object.keys(up.consumers), notRun: up.cron, freshVolumes: up.freshVolumes, steps: up.steps } };
     },
     beside: {
@@ -1424,6 +1425,19 @@ async function serve(flags: Flags): Promise<void> {
         set.up.stores = joined.stores;
       }
       const results = await check(await load(flags), set ? { on: await besideCheckOn(slug, set.up, deps) } : asked?.groups ? { groups: asked.groups as Array<CheckResult["group"]> } : {});
+      // Of what code: each service's image must be the one built from the workspace as it is, or the check fails
+      // (decided 2026-12-07 after a check passed on the image an environment deployed while the workspace held a
+      // commit that could not build). With a production set: its images against the build records read when it was
+      // started. Without one: what is applied against the records as they are now.
+      if (!asked?.groups) {
+        const plan = devPlan();
+        const applied = current.state.state.applied as Record<string, { image?: string } | undefined> | undefined;
+        for (const service of plan.services) {
+          if (service.kind !== "code" && service.kind !== "function") continue;
+          const row = imageOfTree({ name: service.name, builds: Boolean(service.build), codeHere: Boolean(service.build || service.fallback || service.prebuilt), named: Boolean(service.prebuilt), inSandbox: Boolean(process.env.RAILWAY_SANDBOX_ID), record: service.build ? (set ? set.built?.[service.name] : builtImage(service, current.state)) : undefined, probed: set ? set.images[service.name] : (applied?.[service.key]?.image ?? service.image) });
+          if (row) results.push({ group: "Health", ok: row.ok, subject: service.name, what: "image", target: row.target, detail: row.detail });
+        }
+      }
       // A service that only consumes ran beside the dev one for the probes only: ended before anything is recorded.
       if (set) set.consumersRan ??= (await endConsumers(set.up, deps)).ran;
       const production = set ? { production: { project: set.up.project, said: besideSaid(set.up, set.consumersRan), routes: set.routes } } : {};
