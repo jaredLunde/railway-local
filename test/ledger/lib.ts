@@ -82,7 +82,7 @@ export const KINDS: Record<string, { required: string[]; optional: string[]; fas
   "grep-present": { required: ["paths", "pattern"], optional: ["flags", "every"], fast: true, what: "a pattern occurs in a set of files" },
   "test-passes": { required: [], optional: ["file", "name"], fast: false, what: "named tests exist, ran and passed (a skipped test is not a pass)" },
   "report-green": { required: ["path"], optional: ["newerThan", "maxAgeHours", "commit", "noChangesSince", "passField", "totalField", "timeField", "minTotal", "fields", "checksNamed", "counts"], fast: true, what: "a JSON report under test/reports/ whose pass count equals its total, recent enough, on a commit that is HEAD or an ancestor" },
-  scoreboard: { required: [], optional: ["file", "shape", "job", "jobs", "measure", "pole", "tool", "minRuns", "latestMsMax", "residualMsMax", "maxExecsPerCall", "unlessFloorProven", "newerThan", "minCounts"], fast: true, what: "a job, pole or tool on the speed scoreboard, measured in enough runs on a recorded commit, within a bound" },
+  scoreboard: { required: [], optional: ["file", "shape", "job", "jobs", "measure", "pole", "tool", "minRuns", "latestMsMax", "residualMsMax", "maxExecsPerCall", "withoutPreDeploy", "unlessFloorProven", "newerThan", "minCounts"], fast: true, what: "a job, pole or tool on the speed scoreboard, measured in enough runs on a recorded commit, within a bound" },
   command: { required: ["run"], optional: ["expectExit", "expectStdoutEmpty"], fast: false, what: "a read-only shell command exits as expected" },
   "coordinator-decision": { required: ["id"], optional: [], fast: true, what: `a dated line for the row in ${DECISIONS_FILE}, committed, stating the decision and its reason` },
   "review-verdict": { required: ["path", "subject"], optional: [], fast: true, what: "an independent review, committed, whose last dated verdict line says 0 open blocker and 0 open major objections, with the reviewed file unchanged since that verdict's commit" },
@@ -548,10 +548,25 @@ function scoreboard(check: Check, context: Context): CheckResult {
     let residual: number;
     let label: string;
     if (check.tool) {
-      const steps = runs.flatMap(run => (run.steps ?? []).filter((step: any) => typeof step.tool === "string" && new RegExp(check.tool).test(step.tool)));
+      let steps = runs.flatMap(run => (run.steps ?? []).filter((step: any) => typeof step.tool === "string" && new RegExp(check.tool).test(step.tool)));
       if (steps.length === 0) {
         if (check.job || check.jobs) problems.push(`${job}: no step by a tool /${check.tool}/`);
         continue;
+      }
+      // The bound is on a call that ran no pre-deploy (a write that runs a migration is not an interactive write). Only the
+      // board can say which calls those are: a call whose record does not say is not passed over, it fails the check.
+      if (check.withoutPreDeploy) {
+        const unsaid = steps.filter((step: any) => typeof step.preDeploy !== "boolean");
+        if (unsaid.length) {
+          problems.push(`${job}: ${unsaid.length} of ${steps.length} call(s) by a tool /${check.tool}/ do not record whether a pre-deploy ran (step.preDeploy), so a call that ran one cannot be told from one that did not`);
+          continue;
+        }
+        const all = steps.length;
+        steps = steps.filter((step: any) => step.preDeploy === false);
+        if (steps.length === 0) {
+          problems.push(`${job}: all ${all} call(s) by a tool /${check.tool}/ ran a pre-deploy; none without one is measured`);
+          continue;
+        }
       }
       toolSteps += steps.length;
       ms = median(steps.map((step: any) => step.ms));
@@ -864,7 +879,8 @@ export function describe(check: Check): string {
       if (check.latestMsMax !== undefined) parts.push(`median ≤ ${check.latestMsMax} ms`);
       if (check.residualMsMax !== undefined) parts.push(`median residual ≤ ${check.residualMsMax} ms`);
       if (check.maxExecsPerCall !== undefined) parts.push(`≤ ${check.maxExecsPerCall} exec per call`);
-      if (check.unlessFloorProven) parts.push(`or within ${check.unlessFloorProven.tolerancePct}% or ${check.unlessFloorProven.toleranceMs} ms (whichever is larger) of a platform floor recorded in \`${FLOORS_FILE}\` with its evidence report, commit, and an independent verifier's name and date`);
+      if (check.withoutPreDeploy) parts.push("counting only the calls whose record says no pre-deploy ran (step.preDeploy false); a call that does not say fails the check");
+      if (check.unlessFloorProven) parts.push(`or within ${check.unlessFloorProven.tolerancePct}% or ${check.unlessFloorProven.toleranceMs} ms (whichever is larger) of a measured floor recorded in \`${FLOORS_FILE}\` with its evidence report, commit, and who measured it and when`);
       break;
     }
     case "command":

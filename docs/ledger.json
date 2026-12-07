@@ -10,9 +10,12 @@
   ],
   "thresholds": [
     "A1: \"with sources\" is read as at least **3 links** in the research.",
-    "A15, A16 (were A5): \"interactive speed\" is read as a median of at most **1000 ms** per tool call.",
+    "A15, A16 (were A5): \"interactive speed\" is read as a median of at most **1000 ms** per tool call; for `railway_write`, of the writes that ran no pre-deploy (owner, 2026-12-07).",
     "B3: the exec floor counts as cut when it is at most **2099 ms** (below the 2.1 s it was).",
-    "B5, B8: a residual above zero passes only against a platform floor proven in `docs/speed/floors.json`, and only when the latest time is within **10% of that floor or 250 ms**, whichever is larger.",
+    "B4: every tool but `railway_up` makes at most **1 exec** per call; `railway_up` is bound at a median of **60 s** per call instead (owner, 2026-12-07; the number is the ledger agent's proposal from the board's latest rounds, to be confirmed).",
+    "B7 (A8, A13, A14, B9 read the same report): **4 forks** is enough (owner, 2026-12-07); it was 12.",
+    "B1: S3 to S8 are on the scoreboard by their **real-thread rounds** (owner, 2026-12-07); S1, S2 and S9 by three replay runs.",
+    "B5, B8: a residual above zero passes only against a floor written down once in `docs/speed/floors.json`, each entry naming the report that measured it and who measured it, and only when the latest time is within **10% of that floor or 250 ms**, whichever is larger (owner, 2026-12-07).",
     "D4: a verifier's listing of stray sandboxes and templates counts for **12 hours**.",
     "Scoreboard rows need **3 runs**, all green (directive 5a states three)."
   ],
@@ -158,7 +161,7 @@
           "kind": "test-passes",
           "file": "test/architecture.test.ts",
           "name": "cloned? into the sandbox|workspace is in the sandbox",
-          "note": "the architecture test for the corrected model does not exist yet"
+          "note": "the architecture test for the corrected model exists since 0662209 (\"the workspace is in the sandbox ...\")"
         }
       ]
     },
@@ -731,7 +734,7 @@
     {
       "id": "A15",
       "section": "A",
-      "statement": "Door B (agent outside, through workspace tools): the agent has file tools in the sandbox (read, write, edit, search, list) and commands, at interactive speed",
+      "statement": "Door B (agent outside, through workspace tools): the agent has file tools in the sandbox (read, write, edit, search, list) and commands, at interactive speed (for a write: the write without its pre-deploy)",
       "evidence": "MCP tools; unit tests; scoreboard latency rows per tool",
       "checks": [
         {
@@ -792,7 +795,8 @@
           "tool": "^railway_\\w*(write)",
           "latestMsMax": 1000,
           "newerThan": "2026-12-05T20:37:12Z",
-          "note": "write: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+          "note": "write: \"interactive\" is taken as a median of 1 s per call, for a write WITHOUT its pre-deploy (owner, 2026-12-07; decision write-bound-excludes-pre-deploy): a write that runs a migration is not counted. The board must say of each write whether a pre-deploy ran (step.preDeploy); a call that does not say is not passed over",
+          "withoutPreDeploy": true
         },
         {
           "kind": "scoreboard",
@@ -876,7 +880,7 @@
       "id": "B1",
       "section": "B",
       "statement": "Scoreboard exists: per job, its own measure, baseline, latest, floor, and seconds still ours, with commits and three runs",
-      "evidence": "`docs/speed/index.html`, `test/reports/bench-boards.json`",
+      "evidence": "`docs/speed/index.html`, `test/reports/bench-boards.json`; for S3 to S8, `test/reports/bench-boards-threads.json`",
       "checks": [
         {
           "kind": "file-exists",
@@ -901,16 +905,26 @@
           "jobs": [
             "S1",
             "S2",
+            "S9"
+          ],
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "the replay board: three runs on a recorded commit"
+        },
+        {
+          "kind": "scoreboard",
+          "file": "test/reports/bench-boards-threads.json",
+          "shape": "threads",
+          "jobs": [
             "S3",
             "S4",
             "S5",
             "S6",
             "S7",
-            "S8",
-            "S9"
+            "S8"
           ],
-          "minRuns": 3,
-          "newerThan": "2026-12-05T20:37:12Z"
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "S3 to S8 are accepted on their real-thread rounds, which is what exists for them (owner, 2026-12-07; decision scoreboard-accepts-real-thread-rounds). S4 and S6 have no real-thread round and fail here until one is run (B2)"
         }
       ]
     },
@@ -1019,7 +1033,7 @@
     {
       "id": "B4",
       "section": "B",
-      "statement": "Tool calls: one exec each; status waits on the awaited thing; failures immediate; results verified",
+      "statement": "Tool calls: one exec each (railway_up, which is many, is bound in seconds instead); status waits on the awaited thing; failures immediate; results verified",
       "evidence": "`docs/speed/mcp.md` before/after per tool",
       "checks": [
         {
@@ -1047,10 +1061,19 @@
         },
         {
           "kind": "scoreboard",
-          "tool": "^railway_",
+          "tool": "^railway_(?!up$)",
           "maxExecsPerCall": 1,
           "minRuns": 3,
-          "newerThan": "2026-12-05T20:37:12Z"
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "every tool but railway_up: one exec per call at most. On the board's latest rounds (2026-12-07) it holds for plan, status, search, list, read, edit, write, run and down; it does not hold for check (2), fork (2) and sweep (7), which keep this row failing: the owner's ruling loosened railway_up only"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_up$",
+          "latestMsMax": 60000,
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "railway_up is bound in seconds, not in execs (owner, 2026-12-07; decision up-is-bound-in-seconds): a cold start takes 9 or 10 execs and one exec was never realistic. 60 s is the bound on the median call per job; it is drawn from the latest rounds' medians (S1 44.4 s, S9 42.5 s, S2 23.8 s) with about a third over the slowest. PROPOSED by the ledger agent, to be confirmed by the coordinator before this is merged"
         },
         {
           "kind": "test-passes",
@@ -1093,7 +1116,8 @@
           "unlessFloorProven": {
             "tolerancePct": 10,
             "toleranceMs": 250
-          }
+          },
+          "note": "a residual above zero is judged against the measured floor written down once in docs/speed/floors.json (owner, 2026-12-07; decision residual-against-a-written-floor); a measure with no entry there fails"
         },
         {
           "kind": "scoreboard",
@@ -1104,7 +1128,8 @@
           "unlessFloorProven": {
             "tolerancePct": 10,
             "toleranceMs": 250
-          }
+          },
+          "note": "a residual above zero is judged against the measured floor written down once in docs/speed/floors.json (owner, 2026-12-07; decision residual-against-a-written-floor); a measure with no entry there fails"
         }
       ]
     },
@@ -1150,7 +1175,7 @@
     {
       "id": "B7",
       "section": "B",
-      "statement": "Forks start as the copies they are; isolation guard verified before any container; the 1-of-12 failure explained and fixed",
+      "statement": "Forks start as the copies they are; isolation guard verified before any container; the 1-of-12 failure explained and fixed (proven at twelve on 2026-12-05; a fresh run of four forks is what is required now)",
       "evidence": "`docs/speed/sandbox.md`; isolation harness",
       "checks": [
         {
@@ -1185,10 +1210,10 @@
           "fields": [
             {
               "path": "n",
-              "min": 12
+              "min": 4
             }
           ],
-          "note": "twelve of twelve forks, after the fix"
+          "note": "four of four forks: the standing bound since 2026-12-07 (decision four-forks-is-enough). The fix for the 1-of-12 failure was proven at twelve of twelve on 2026-12-05; that is history, told in docs/speed/sandbox.md, and is not re-run at twelve"
         },
         {
           "kind": "test-passes",
@@ -1222,7 +1247,8 @@
           "unlessFloorProven": {
             "tolerancePct": 10,
             "toleranceMs": 250
-          }
+          },
+          "note": "a residual above zero is judged against the measured floor written down once in docs/speed/floors.json (owner, 2026-12-07; decision residual-against-a-written-floor); a measure with no entry there fails"
         }
       ]
     },

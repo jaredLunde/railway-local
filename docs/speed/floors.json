@@ -1,0 +1,70 @@
+{
+  "what": "The measured floors a residual is judged against (ledger rows B5 and B8; test/ledger/lib.ts, provenFloor). Written down once, on 2026-12-07, by the owner's ruling (docs/decisions.md, residual-against-a-written-floor). Every entry is a floor a report under test/reports measured; a measure with no entry has no measured floor and its check fails.",
+  "floors": [
+    {
+      "job": "S1",
+      "measure": "s1.story",
+      "floorMs": 28217,
+      "what": "VM create and boot, every build and pre-deploy command",
+      "drawnFrom": "the median of the three runs' floorMs in round r2612071537 (started 2026-12-07T15:37:26.901Z): 157107, 28217, 25791 ms",
+      "evidence": {
+        "report": "test/reports/bench-boards.json",
+        "commit": "8095b37"
+      },
+      "verifiedBy": "test/bench/boards.ts, the scoreboard's own harness, which measured it in that round from the sandbox's events; copied here by the ledger agent, who read the report and measured nothing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "job": "S1",
+      "measure": "s1.edit.api",
+      "floorMs": 475,
+      "what": "the api's rebuild (railpack + BuildKit) and its pre-deploy command, from the sandbox's events",
+      "drawnFrom": "the median of the three runs' floorMs in round r2612071537 (started 2026-12-07T15:37:26.901Z): 33268, 475, 0 ms",
+      "evidence": {
+        "report": "test/reports/bench-boards.json",
+        "commit": "8095b37"
+      },
+      "verifiedBy": "test/bench/boards.ts, the scoreboard's own harness, which measured it in that round from the sandbox's events; copied here by the ledger agent, who read the report and measured nothing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "job": "S1",
+      "measure": "s1.edit.web",
+      "floorMs": 1787,
+      "what": "the web's rebuild, from the sandbox's events",
+      "drawnFrom": "the median of the three runs' floorMs in round r2612071537 (started 2026-12-07T15:37:26.901Z): 1250, 1787, 3420 ms",
+      "evidence": {
+        "report": "test/reports/bench-boards.json",
+        "commit": "8095b37"
+      },
+      "verifiedBy": "test/bench/boards.ts, the scoreboard's own harness, which measured it in that round from the sandbox's events; copied here by the ledger agent, who read the report and measured nothing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "job": "S2",
+      "measure": "s2.story",
+      "floorMs": 36411,
+      "what": "VM create and boot, builds, the platform's copies and boots, the candidates' own runs",
+      "drawnFrom": "the median of the three runs' floorMs in round r2612071419 (started 2026-12-07T14:19:53.962Z): 157270, 34643, 36411 ms",
+      "evidence": {
+        "report": "test/reports/bench-boards.json",
+        "commit": "8095b37"
+      },
+      "verifiedBy": "test/bench/boards.ts, the scoreboard's own harness, which measured it in that round from the sandbox's events; copied here by the ledger agent, who read the report and measured nothing",
+      "verifiedOn": "2026-12-07"
+    },
+    {
+      "job": "S9",
+      "measure": "s9.story",
+      "floorMs": 57175,
+      "what": "VM create and boot, the build, the forks' copies and boots, the slowest candidate's own run, the edit's rebuild",
+      "drawnFrom": "the median of the three runs' floorMs in round r2612070859 (started 2026-12-07T08:59:59.289Z): 57175, 58322, 47994 ms",
+      "evidence": {
+        "report": "test/reports/bench-boards.json",
+        "commit": "8095b37"
+      },
+      "verifiedBy": "test/bench/boards.ts, the scoreboard's own harness, which measured it in that round from the sandbox's events; copied here by the ledger agent, who read the report and measured nothing",
+      "verifiedOn": "2026-12-07"
+    }
+  ]
+}
