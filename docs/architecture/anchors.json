@@ -242,12 +242,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1947
+  1951
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1755
+  1759
  ],
  [
   "src/cli.ts",
@@ -267,12 +267,12 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1817
+  1821
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1733
+  1737
  ],
  [
   "src/cli.ts",
@@ -312,7 +312,7 @@
  [
   "src/dev-mode.ts",
   "export function classifyEdit",
-  228
+  249
  ],
  [
   "src/environment.ts",
@@ -662,12 +662,12 @@
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1656
+  1658
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1572
+  1574
  ],
  [
   "src/state-feed.ts",
@@ -677,7 +677,7 @@
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1475
+  1477
  ],
  [
   "src/state-feed.ts",
@@ -692,7 +692,7 @@
  [
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
-  1659
+  1661
  ],
  [
   "src/watch.ts",
@@ -727,22 +727,22 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1916
+  1923
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3156
+  3163
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a seal\")",
-  1630
+  1637
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1833
+  1840
  ],
  [
   "test/bench/boards.ts",
