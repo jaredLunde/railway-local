@@ -159,3 +159,26 @@
 {"at":"2026-12-07T02:06:23Z","commit":"945820bbdb","dirty":28,"row":"F5","result":"verified","definition":"617eb928"}
 {"at":"2026-12-07T02:06:23Z","commit":"945820bbdb","dirty":28,"row":"G2","result":"verified","definition":"fe0e4e01"}
 {"at":"2026-12-07T02:06:23Z","commit":"945820bbdb","dirty":28,"row":"G14","result":"verified","definition":"bb640f6f"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A1","result":"verified","definition":"37628a1e"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A3","result":"verified","definition":"52fe57d8"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A4","result":"verified","definition":"509c3590"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A6","result":"failing","check":"A6.3","why":"row A15 is failing","definition":"05f6dddc"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A9","result":"verified","definition":"f7b79f55"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A10","result":"verified","definition":"4d708886"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A11","result":"verified","definition":"1f03237c"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A13","result":"failing","check":"A13.9","why":"test/reports/parallel-t3.json ran 2026-12-05T12:20:08.405Z, not after 2026-12-05T20:37:12Z","definition":"1dde01bd"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A15","result":"failing","check":"A15.8","why":"test/reports/bench-boards.json: S1: 6 of 6 call(s) by a tool /^railway_\\w*(write)/ do not record whether a pre-deploy ran (step.preDeploy), so a call that ran one cannot be told from one that did not","definition":"ac4e369e"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"A16","result":"verified","definition":"52454bae"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B1","result":"failing","check":"B1.3","why":"test/reports/bench-boards-threads.json: S4: no real-thread round; S6: no real-thread round","definition":"9c061e5a"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B2","result":"failing","check":"B2.1","why":"test/reports/bench-boards-threads.json: S4: no real-thread round; S6: no real-thread round","definition":"4452a76d"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B4","result":"failing","check":"B4.2","why":"test/reports/bench-boards.json: S1: railway_check took 2 execs in one call, bound 1; S2: railway_fork took 2 execs in one call, bound 1; S9: railway_sweep took 7 execs in one call, bound 1","definition":"add977c5"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B5","result":"failing","check":"B5.2","why":"test/reports/bench-boards.json: S1: s1.edit.api latest 7893 ms is 7418 ms over the proven floor 475 ms; allowed 250 ms (10% or 250 ms, whichever is larger)","definition":"32142450"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B7","result":"failing","check":"B7.3","why":"test/reports/parallel-t3.json ran 2026-12-05T12:20:08.405Z, not after 2026-12-05T20:37:12Z","definition":"dad45934"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B8","result":"failing","check":"B8.1","why":"test/reports/bench-boards.json: S1: s1.story latest 135393 ms is 107176 ms over the proven floor 28217 ms; allowed 2822 ms (10% or 250 ms, whichever is larger); S2: s2.story latest 124307 ms is 87896 ms over the proven floor 36411 ms; allowed 3641 ms (10% or …","definition":"a7aa4b22"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"B9","result":"failing","check":"B9.9","why":"test/reports/parallel-t3.json ran 2026-12-05T12:20:08.405Z, not after 2026-12-05T20:37:12Z","definition":"94408f56"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"C1","result":"failing","check":"C1.5","why":"row F6 is failing","definition":"380f702b"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"C4","result":"failing","check":"C4.2","why":"row C3 is failing","definition":"0550d7ac"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"D2","result":"failing","check":"D2.2","why":"`git --no-optional-locks -C $HOME/Code/monorepo status --porcelain` printed 2 line(s), expected none: M packages/backboard/src/controllers/sandboxes/checkpoint.ts ?? .direnv/","definition":"948750ac"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"F2","result":"verified","definition":"1cb7dbf3"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"G10","result":"failing","check":"G10.2","why":"row A15 is failing","definition":"527bc657"}
+{"at":"2026-12-07T16:11:12Z","commit":"eaf54f16da","dirty":0,"row":"G12","result":"verified","definition":"dadbe7da"}
