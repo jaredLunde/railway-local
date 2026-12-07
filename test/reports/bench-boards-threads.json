@@ -4101,6 +4101,125 @@
     }
    },
    "finishedAt": "2026-12-07T15:09:07.723Z"
+  },
+  {
+   "id": "t2612071513",
+   "door": "B",
+   "startedAt": "2026-12-07T15:13:55.735Z",
+   "note": "counted round, S9 at four forks again after the harness port (sweep fan-out, instance path, forks read at each beat); code 8419664; Sonnet; slot 2 or 1",
+   "boards": {
+    "S9": {
+     "board": "S9",
+     "story": "one thread: four candidates, one per fork, keep the winner; four is the board (the owner's ruling of 2026-12-07; twelve was the earlier figure) (lifetime thread cap of the harness applies)",
+     "harness": "test/parallel/t3.ts --n 4",
+     "startedAt": "2026-12-07T15:15:21.264Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "06ad0f5e1a",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "52/56",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 1318,
+     "counts": {
+      "threads": 1,
+      "turns": 3,
+      "edits": 3,
+      "toolCalls": 16
+     },
+     "threadSeconds": {
+      "sweepSeconds": 292,
+      "waysSeconds": 440,
+      "keepSeconds": 28
+     },
+     "threadWallSeconds": 760,
+     "toolSeconds": 647,
+     "modelAndOtherSeconds": 113,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 16,
+      "railwayStatus": 3,
+      "workspace": 6,
+      "workspaceEdits": 3,
+      "shell": 0,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 2.7
+      },
+      "railway_status": {
+       "calls": 3,
+       "seconds": 411.9
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_sweep": {
+       "calls": 1,
+       "seconds": 101.6
+      },
+      "railway_run": {
+       "calls": 5,
+       "seconds": 108.7
+      },
+      "railway_search": {
+       "calls": 2,
+       "seconds": 1
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.5
+      },
+      "railway_fork": {
+       "calls": 1,
+       "seconds": 4.2
+      },
+      "railway_down": {
+       "calls": 1,
+       "seconds": 16.4
+      }
+     },
+     "frameRefreshes": {
+      "calls": 163,
+      "seconds": 490.9,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 0,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [
+      "frames: fan-out on screen: while the call that made the forks was in flight, a frame on screen showed forks being taken and coming up, by itself (the fork tree,",
+      "frames: the pictures of the fan-out were taken: under way, and every fork up",
+      "three ways: transcript: it changed the code in three forks or more with the workspace tools: railway_edit or railway_write naming each fork, or a railway_sweep ",
+      "three ways: the reply says which copy has which of the three ways"
+     ],
+     "report": "test/reports/bench-threads-S9-t2612071513.json",
+     "boardReport": "test/reports/parallel-t3.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612071513-S9/harness.log"
+    }
+   },
+   "finishedAt": "2026-12-07T15:37:19.633Z"
   }
  ]
 }

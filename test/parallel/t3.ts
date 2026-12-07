@@ -726,7 +726,9 @@ async function main(): Promise<void> {
   beat = "three ways";
   const waysTurn = await turn("ways", PROMPTS.ways, 30, false);
   check("the turn completed", waysTurn.settled && (shown?.thread?.status === "completed" || shown?.thread?.status === "waiting"), `status=${shown?.thread?.status} ${waysTurn.seconds}s`);
-  const codeCalls = waysTurn.calls.filter(call => /^railway_(edit|write)$/.test(call.tool));
+  // A workspace edit is railway_edit, railway_write, or a railway_run that carries `edits` (it writes them, then runs:
+  // the same thing the thread bench counts as an edit). Seen 2026-12-07: three railway_run calls, each fork= with edits.
+  const codeCalls = waysTurn.calls.filter(call => /^railway_(edit|write)$/.test(call.tool) || (call.tool === "railway_run" && Array.isArray(call.input?.edits) && call.input.edits.length > 0 && !/^"?Error/.test(call.output)));
   // The code is changed in a fork by railway_edit or railway_write naming it, or by a railway_sweep whose candidates
   // carry their own edits: the sweep makes a fork for each and applies that candidate's edits in it (its own record,
   // sweep.json, says which candidate went to which fork). The agent may make NEW forks for the three ways, so the
@@ -741,7 +743,7 @@ async function main(): Promise<void> {
   }
   const sweptWithEdits = waysRows.filter(row => withEdits.has(row.result.candidate) && row.result.verdict !== "error").map(row => row.fork);
   const editedForks = [...new Set([...codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)), ...sweptWithEdits])];
-  check("transcript: it changed the code in three forks or more with the workspace tools: railway_edit or railway_write naming each fork, or a railway_sweep whose candidates each carry their edits", editedForks.length >= 3, `${codeCalls.length} edit/write call(s), forks named: ${[...new Set(codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)))].join(", ") || "none"}${codeCalls.some(call => !call.input?.fork) ? `; ${codeCalls.filter(call => !call.input?.fork).length} without fork= (the base)` : ""}; railway_sweep with edits: ${waysRows.filter(row => withEdits.has(row.result.candidate)).map(row => `${row.result.candidate} in ${row.fork}`).join(", ") || "none"}`);
+  check("transcript: it changed the code in three forks or more with the workspace tools: railway_edit, railway_write or a railway_run with edits naming each fork, or a railway_sweep whose candidates each carry their edits", editedForks.length >= 3, `${codeCalls.length} edit/write/run-with-edits call(s), forks named: ${[...new Set(codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)))].join(", ") || "none"}${codeCalls.some(call => !call.input?.fork) ? `; ${codeCalls.filter(call => !call.input?.fork).length} without fork= (the base)` : ""}; railway_sweep with edits: ${waysRows.filter(row => withEdits.has(row.result.candidate)).map(row => `${row.result.candidate} in ${row.fork}`).join(", ") || "none"}`);
   record = readRecord() ?? record;
   const forksW = record!.forks?.length ? record!.forks : forks;
   for (const fork of forksW) if (!created.includes(fork.id)) created.push(fork.id);
