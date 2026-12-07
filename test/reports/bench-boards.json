@@ -11777,9 +11777,5495 @@
      ]
     }
    }
+  },
+  {
+   "id": "r2612070454",
+   "door": "B",
+   "startedAt": "2026-12-07T04:54:22.237Z",
+   "finishedAt": "2026-12-07T05:12:31.305Z",
+   "config": {
+    "only": [
+     "S1"
+    ],
+    "runs": 3
+   },
+   "note": "S1 through door B, the edit confirms itself: no status call after a confirmed save; detection by launch; 4 vCPU; against r2612070305",
+   "commitsAtStart": {
+    "railwayLocal": {
+     "head": "c7921d750d",
+     "branch": "",
+     "subject": "bench: an S1 edit reads its own result and asks no status after a confirmed save; the sand",
+     "dirtyFiles": 0,
+     "dirtyHash": ""
+    },
+    "monorepo": {
+     "head": "6f6c85bcf0",
+     "branch": "jared/road-to-glory",
+     "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+     "dirtyFiles": 1,
+     "dirtyHash": "92f77dbcf9"
+    }
+   },
+   "boards": {
+    "S1": {
+     "runs": [
+      {
+       "board": "S1",
+       "run": "bb1207050102",
+       "startedAt": "2026-12-07T05:01:02.047Z",
+       "finishedAt": "2026-12-07T05:04:58.240Z",
+       "wallMs": 236193,
+       "lockWaitMs": 399233,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "c7921d750d",
+         "branch": "",
+         "subject": "bench: an S1 edit reads its own result and asks no status after a confirmed save; the sand",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 1,
+         "dirtyHash": "92f77dbcf9"
+        }
+       },
+       "totalMs": 165930,
+       "measures": {
+        "s1.story": {
+         "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+         "ms": 154746,
+         "floorMs": 26582,
+         "residualMs": 128164,
+         "steps": 45,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ten": {
+         "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+         "ms": 37265,
+         "floorMs": 5321,
+         "residualMs": 31944,
+         "steps": 33,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.api": {
+         "label": "save → verified, one api source edit",
+         "ms": 15745,
+         "floorMs": 2609,
+         "residualMs": 13136,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.web": {
+         "label": "save → verified, one web source edit",
+         "ms": 3208,
+         "floorMs": 717,
+         "residualMs": 2491,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.migration": {
+         "label": "save → verified, a new SQL migration",
+         "ms": 2269,
+         "floorMs": 0,
+         "residualMs": 2269,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ready": {
+         "label": "ask → running on forks of production and checked (context for the job)",
+         "ms": 80477,
+         "floorMs": 21261,
+         "residualMs": 59216,
+         "steps": 6,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "first bring-up": {
+         "ms": 38330,
+         "floorMs": 21261,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 4216,
+         "floorMs": 0,
+         "steps": 2
+        },
+        "verification": {
+         "ms": 84156,
+         "floorMs": 0,
+         "steps": 19
+        },
+        "edit→live": {
+         "ms": 28044,
+         "floorMs": 5321,
+         "steps": 22
+        },
+        "teardown": {
+         "ms": 11184,
+         "floorMs": 477,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "d99e9e04-7cd5-439d-8264-61a71a3db7a3",
+          "cpus": 4,
+          "at": "start",
+          "ms": 21.2,
+          "first": true
+         },
+         {
+          "id": "d99e9e04-7cd5-439d-8264-61a71a3db7a3",
+          "cpus": 4,
+          "at": "end",
+          "ms": 27.4,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 209.6,
+         "swapins": 72,
+         "swapouts": 0,
+         "swapinsPerSecond": 0,
+         "swapoutsPerSecond": 0,
+         "compressions": 0,
+         "decompressions": 109928,
+         "swapUsedMb": 7032,
+         "load": [
+          11.02,
+          4.79
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 21.2 ms (4 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 12837,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "daemons": [
+         {
+          "when": "after the bring-up",
+          "n": 1,
+          "lines": [
+           "515 rlocal-daemon up --serve --durable"
+          ]
+         },
+         {
+          "when": "before the teardown",
+          "n": 1,
+          "lines": [
+           "515 rlocal-daemon up --serve --durable"
+          ]
+         }
+        ],
+        "execFloorMs": 2284,
+        "execFloorSamplesMs": [
+         2271,
+         2284,
+         2289
+        ],
+        "firstEditAfterCheck": {
+         "turn": 1,
+         "measure": "s1.edit.api",
+         "why": "railway_check ran just before it; the service goes back from its production image to its dev server"
+        },
+        "tenEdits": {
+         "mix": "api source ×5, web source ×3, new SQL migration ×2",
+         "order": "api, web, migration, api, api, web, api, migration, api, web"
+        },
+        "editModes": [
+         {
+          "edit": "edit 1/10, api source",
+          "atEdit": {
+           "api": "production image"
+          },
+          "editSaid": "building",
+          "atReady": {
+           "web": "dev server",
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "build",
+           "ms": 13578,
+           "at": "2026-12-07T05:03:11.212Z"
+          },
+          "detection": {
+           "web": {
+            "mode": "dev server",
+            "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+            "key": "web",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [
+               "API_PUBLIC_URL",
+               "API_URL",
+               "PORT",
+               "RAILWAY_ENVIRONMENT_NAME",
+               "RAILWAY_SERVICE_NAME",
+               "UNFURL_URL"
+              ],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "node server.js",
+             "candidates": [
+              {
+               "command": "node --watch server.js",
+               "reload": "watches",
+               "rule": "node's own watch form of the start command (node server.js)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "command": "node --watch server.js"
+           },
+           "api": {
+            "mode": "dev server",
+            "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+            "key": "api",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "bun run src/index.ts",
+             "candidates": [
+              {
+               "command": "bun --watch run src/index.ts",
+               "reload": "watches",
+               "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "command": "bun --watch run src/index.ts"
+           }
+          },
+          "statusCalls": 1
+         },
+         {
+          "edit": "edit 2/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 3,
+           "kind": "sync",
+           "ms": 405,
+           "at": "2026-12-07T05:03:15.987Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 389,
+             "printedAfterMs": 376
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 3/10, new SQL migration",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 4,
+           "kind": "sync",
+           "ms": 1201,
+           "at": "2026-12-07T05:03:21.727Z",
+           "synced": {
+            "api": {
+             "how": "pre-deploy run",
+             "confirmed": true,
+             "said": "pre-deploy run: migrations/901_bench_bmxct1i3y5b9.sql",
+             "ms": 1171,
+             "preDeploy": "run: migrations/901_bench_bmxct1i3y5b9.sql changed"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 4/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 5,
+           "kind": "sync",
+           "ms": 503,
+           "at": "2026-12-07T05:03:25.634Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 485,
+             "printedAfterMs": 451,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 5/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 6,
+           "kind": "sync",
+           "ms": 314,
+           "at": "2026-12-07T05:03:29.325Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 273,
+             "printedAfterMs": 294,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 6/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 7,
+           "kind": "sync",
+           "ms": 580,
+           "at": "2026-12-07T05:03:33.367Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 503,
+             "printedAfterMs": 264
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 7/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 8,
+           "kind": "sync",
+           "ms": 1335,
+           "at": "2026-12-07T05:03:39.962Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 1065,
+             "printedAfterMs": 1280,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 8/10, new SQL migration",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 9,
+           "kind": "sync",
+           "ms": 1367,
+           "at": "2026-12-07T05:03:45.097Z",
+           "synced": {
+            "api": {
+             "how": "pre-deploy run",
+             "confirmed": true,
+             "said": "pre-deploy run: migrations/902_bench_bmxct200h5jn.sql",
+             "ms": 1333,
+             "preDeploy": "run: migrations/902_bench_bmxct200h5jn.sql changed"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 9/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 10,
+           "kind": "sync",
+           "ms": 507,
+           "at": "2026-12-07T05:03:48.979Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 497,
+             "printedAfterMs": 485,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 10/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 11,
+           "kind": "sync",
+           "ms": 449,
+           "at": "2026-12-07T05:03:52.958Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 415,
+             "printedAfterMs": 446
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ],
+        "changesRefreshMs": {
+         "each": [
+          79,
+          36,
+          51,
+          44,
+          30
+         ],
+         "files": 4,
+         "available": true,
+         "ref": "seed",
+         "max": 79,
+         "median": 44,
+         "what": "changesOf on the workspace after the ten edits, five times, in the sandbox (the refresh's work without its two small writes)"
+        },
+        "turns": [
+         {
+          "kind": "api",
+          "ms": 15745,
+          "floorMs": 2609
+         },
+         {
+          "kind": "web",
+          "ms": 3208,
+          "floorMs": 717
+         },
+         {
+          "kind": "migration",
+          "ms": 2269,
+          "floorMs": 0
+         },
+         {
+          "kind": "api",
+          "ms": 1552,
+          "floorMs": 2
+         },
+         {
+          "kind": "api",
+          "ms": 1397,
+          "floorMs": 1
+         },
+         {
+          "kind": "web",
+          "ms": 3617,
+          "floorMs": 1209
+         },
+         {
+          "kind": "api",
+          "ms": 2450,
+          "floorMs": 41
+         },
+         {
+          "kind": "migration",
+          "ms": 2396,
+          "floorMs": 0
+         },
+         {
+          "kind": "api",
+          "ms": 1717,
+          "floorMs": 2
+         },
+         {
+          "kind": "web",
+          "ms": 2914,
+          "floorMs": 740
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 677,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1031,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 37653,
+         "floorMs": 21261,
+         "execs": 3,
+         "execMs": 29952,
+         "gqls": 15,
+         "gqlMs": 12390,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 15271,
+          "statusCalls": 2,
+          "buildMs": 0,
+          "preDeployMs": 5990
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 15.3 s; pre-deploy of api 6.0 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×2: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 3587,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 3023,
+         "gqls": 1,
+         "gqlMs": 508,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_status",
+         "says": "2 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "railway_check (after the promotion)",
+         "pole": "verification",
+         "ms": 14445,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 3231,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+         "n": 5,
+         "name": "railway_check: promotion to the production image before the check",
+         "pole": "verification",
+         "ms": 22776,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "detail": {
+          "promotion": {
+           "ok": true,
+           "ms": 22776,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:0e7feb355853",
+             "built": false
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:afa3fbc09749",
+             "built": false
+            }
+           }
+          }
+         }
+        },
+        {
+         "n": 6,
+         "name": "curl the web's /health and home page",
+         "pole": "verification",
+         "ms": 1339,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 47512 bytes"
+        },
+        {
+         "n": 7,
+         "name": "railway_search: where the api answers /health",
+         "pole": "verification",
+         "ms": 401,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2289,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_search",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 1 (live)."
+        },
+        {
+         "n": 8,
+         "name": "railway_list: the api's migrations",
+         "pole": "verification",
+         "ms": 391,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_list",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 1 (live)."
+        },
+        {
+         "n": 9,
+         "name": "edit 1/10, api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 695,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 1 (live)."
+        },
+        {
+         "n": 10,
+         "name": "edit 1/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 436,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 2 (generation 1 is live; 2 is building)."
+        },
+        {
+         "n": 11,
+         "name": "edit 1/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 13296,
+         "floorMs": 2609,
+         "execs": 1,
+         "execMs": 2872,
+         "gqls": 3,
+         "gqlMs": 1411,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 14462,
+          "modes": {
+           "edit": "edit 1/10, api source",
+           "atEdit": {
+            "api": "production image"
+           },
+           "editSaid": "building",
+           "atReady": {
+            "web": "dev server",
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "build",
+            "ms": 13578,
+            "at": "2026-12-07T05:03:11.212Z"
+           },
+           "detection": {
+            "web": {
+             "mode": "dev server",
+             "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+             "key": "web",
+             "found": {
+              "launch": {
+               "name": "app",
+               "dir": ".",
+               "runtimes": [
+                {
+                 "language": "javascript",
+                 "name": "node",
+                 "install": "npm install",
+                 "start": "npm run start",
+                 "package_manager": {
+                  "name": "npm"
+                 }
+                }
+               ],
+               "env": [
+                "API_PUBLIC_URL",
+                "API_URL",
+                "PORT",
+                "RAILWAY_ENVIRONMENT_NAME",
+                "RAILWAY_SERVICE_NAME",
+                "UNFURL_URL"
+               ],
+               "detectedBy": [
+                "context:."
+               ],
+               "language": "javascript",
+               "packageManager": "npm",
+               "install": "npm install",
+               "start": "npm run start"
+              },
+              "start": "node server.js",
+              "candidates": [
+               {
+                "command": "node --watch server.js",
+                "reload": "watches",
+                "rule": "node's own watch form of the start command (node server.js)",
+                "by": "ours",
+                "chosen": true
+               }
+              ]
+             },
+             "command": "node --watch server.js"
+            },
+            "api": {
+             "mode": "dev server",
+             "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+             "key": "api",
+             "found": {
+              "launch": {
+               "name": "app",
+               "dir": ".",
+               "runtimes": [
+                {
+                 "language": "javascript",
+                 "name": "node",
+                 "install": "npm install",
+                 "start": "npm run start",
+                 "package_manager": {
+                  "name": "npm"
+                 }
+                }
+               ],
+               "env": [],
+               "detectedBy": [
+                "context:."
+               ],
+               "language": "javascript",
+               "packageManager": "npm",
+               "install": "npm install",
+               "start": "npm run start"
+              },
+              "start": "bun run src/index.ts",
+              "candidates": [
+               {
+                "command": "bun --watch run src/index.ts",
+                "reload": "watches",
+                "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+                "by": "ours",
+                "chosen": true
+               }
+              ]
+             },
+             "command": "bun --watch run src/index.ts"
+            }
+           },
+           "statusCalls": 1
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 12,
+         "name": "edit 1/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 629,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 13,
+         "name": "edit 1/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 689,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 14,
+         "name": "edit 2/10, web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 551,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 2 (live)."
+        },
+        {
+         "n": 15,
+         "name": "edit 2/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 802,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 3 (live)."
+        },
+        {
+         "n": 16,
+         "name": "edit 2/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 717,
+         "floorMs": 717,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 2104,
+          "modes": {
+           "edit": "edit 2/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 3,
+            "kind": "sync",
+            "ms": 405,
+            "at": "2026-12-07T05:03:15.987Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 389,
+              "printedAfterMs": 376
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 17,
+         "name": "edit 2/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1138,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 18,
+         "name": "edit 3/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 1589,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 4 (live)."
+        },
+        {
+         "n": 19,
+         "name": "edit 3/10, new SQL migration: the edit's own result says it is live (no railway_status call)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "generation 4",
+         "detail": {
+          "generation": 4,
+          "modes": {
+           "edit": "edit 3/10, new SQL migration",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 4,
+            "kind": "sync",
+            "ms": 1201,
+            "at": "2026-12-07T05:03:21.727Z",
+            "synced": {
+             "api": {
+              "how": "pre-deploy run",
+              "confirmed": true,
+              "said": "pre-deploy run: migrations/901_bench_bmxct1i3y5b9.sql",
+              "ms": 1171,
+              "preDeploy": "run: migrations/901_bench_bmxct1i3y5b9.sql changed"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 20,
+         "name": "edit 3/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 680,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "(live). exit 0, on generation 4 (made live with no build: api: pre-deploy run: migrations/901_bench_bmxct1i3y5b9.sql). 1"
+        },
+        {
+         "n": 21,
+         "name": "edit 4/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 894,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 5 (live)."
+        },
+        {
+         "n": 22,
+         "name": "edit 4/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 2,
+         "floorMs": 2,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 5",
+         "detail": {
+          "generation": 5,
+          "fromFirstCallMs": 897,
+          "modes": {
+           "edit": "edit 4/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 5,
+            "kind": "sync",
+            "ms": 503,
+            "at": "2026-12-07T05:03:25.634Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 485,
+              "printedAfterMs": 451,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 23,
+         "name": "edit 4/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 656,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 24,
+         "name": "edit 5/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 714,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 6 (live)."
+        },
+        {
+         "n": 25,
+         "name": "edit 5/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1,
+         "floorMs": 1,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 6",
+         "detail": {
+          "generation": 6,
+          "fromFirstCallMs": 718,
+          "modes": {
+           "edit": "edit 5/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 6,
+            "kind": "sync",
+            "ms": 314,
+            "at": "2026-12-07T05:03:29.325Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 273,
+              "printedAfterMs": 294,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 26,
+         "name": "edit 5/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 682,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 27,
+         "name": "edit 6/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 1066,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 7 (live)."
+        },
+        {
+         "n": 28,
+         "name": "edit 6/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1209,
+         "floorMs": 1209,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 7",
+         "detail": {
+          "generation": 7,
+          "fromFirstCallMs": 2277,
+          "modes": {
+           "edit": "edit 6/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 7,
+            "kind": "sync",
+            "ms": 580,
+            "at": "2026-12-07T05:03:33.367Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 503,
+              "printedAfterMs": 264
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 29,
+         "name": "edit 6/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1342,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 30,
+         "name": "edit 7/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 1743,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 8 (live)."
+        },
+        {
+         "n": 31,
+         "name": "edit 7/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 41,
+         "floorMs": 41,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 8",
+         "detail": {
+          "generation": 8,
+          "fromFirstCallMs": 1788,
+          "modes": {
+           "edit": "edit 7/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 8,
+            "kind": "sync",
+            "ms": 1335,
+            "at": "2026-12-07T05:03:39.962Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 1065,
+              "printedAfterMs": 1280,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 32,
+         "name": "edit 7/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 666,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 33,
+         "name": "edit 8/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 1764,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 9 (live)."
+        },
+        {
+         "n": 34,
+         "name": "edit 8/10, new SQL migration: the edit's own result says it is live (no railway_status call)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 9",
+         "detail": {
+          "generation": 9,
+          "modes": {
+           "edit": "edit 8/10, new SQL migration",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 9,
+            "kind": "sync",
+            "ms": 1367,
+            "at": "2026-12-07T05:03:45.097Z",
+            "synced": {
+             "api": {
+              "how": "pre-deploy run",
+              "confirmed": true,
+              "said": "pre-deploy run: migrations/902_bench_bmxct200h5jn.sql",
+              "ms": 1333,
+              "preDeploy": "run: migrations/902_bench_bmxct200h5jn.sql changed"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 35,
+         "name": "edit 8/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 632,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "(live). exit 0, on generation 9 (made live with no build: api: pre-deploy run: migrations/902_bench_bmxct200h5jn.sql). 1"
+        },
+        {
+         "n": 36,
+         "name": "edit 9/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 935,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 10 (live)."
+        },
+        {
+         "n": 37,
+         "name": "edit 9/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 2,
+         "floorMs": 2,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 10",
+         "detail": {
+          "generation": 10,
+          "fromFirstCallMs": 939,
+          "modes": {
+           "edit": "edit 9/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 10,
+            "kind": "sync",
+            "ms": 507,
+            "at": "2026-12-07T05:03:48.979Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 497,
+              "printedAfterMs": 485,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 38,
+         "name": "edit 9/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 780,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 39,
+         "name": "edit 10/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 847,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 11 (live)."
+        },
+        {
+         "n": 40,
+         "name": "edit 10/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 740,
+         "floorMs": 740,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 11",
+         "detail": {
+          "generation": 11,
+          "fromFirstCallMs": 1589,
+          "modes": {
+           "edit": "edit 10/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 11,
+            "kind": "sync",
+            "ms": 449,
+            "at": "2026-12-07T05:03:52.958Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 415,
+              "printedAfterMs": 446
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.6 s"
+        },
+        {
+         "n": 41,
+         "name": "edit 10/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1327,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 42,
+         "name": "railway_run in db: one query (turn 2)",
+         "pole": "verification",
+         "ms": 789,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 3484,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 11 (live)."
+        },
+        {
+         "n": 43,
+         "name": "curl the api: the profile carries it (turn 2)",
+         "pole": "verification",
+         "ms": 1031,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 896 bytes"
+        },
+        {
+         "n": 44,
+         "name": "railway_check (turn 3) (after the promotion)",
+         "pole": "verification",
+         "ms": 26506,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2595,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-5d3a (d99e9e04), branch launchpad-5d3a, generation 11 (live). The check below ran on generation 11, which was made live with no build (web:"
+        },
+        {
+         "n": 45,
+         "name": "railway_check (turn 3): promotion to the production image before the check",
+         "pole": "verification",
+         "ms": 7886,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "detail": {
+          "promotion": {
+           "ok": true,
+           "ms": 7886,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:d9f0d03674ee",
+             "built": false
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:650647fe825f",
+             "built": false
+            }
+           }
+          }
+         }
+        },
+        {
+         "n": 46,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 10707,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 999,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox d99e9e04-7cd5-439d-8264-61a71a3db7a3 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 47,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 477,
+         "floorMs": 477,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      },
+      {
+       "board": "S1",
+       "run": "bb1207050458",
+       "startedAt": "2026-12-07T05:04:58.641Z",
+       "finishedAt": "2026-12-07T05:08:39.875Z",
+       "wallMs": 221234,
+       "lockWaitMs": 1,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "c7921d750d",
+         "branch": "",
+         "subject": "bench: an S1 edit reads its own result and asks no status after a confirmed save; the sand",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 1,
+         "dirtyHash": "92f77dbcf9"
+        }
+       },
+       "totalMs": 149841,
+       "measures": {
+        "s1.story": {
+         "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+         "ms": 138979,
+         "floorMs": 27696,
+         "residualMs": 111283,
+         "steps": 45,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ten": {
+         "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+         "ms": 36722,
+         "floorMs": 6161,
+         "residualMs": 30561,
+         "steps": 33,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.api": {
+         "label": "save → verified, one api source edit",
+         "ms": 14208,
+         "floorMs": 2883,
+         "residualMs": 11325,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.web": {
+         "label": "save → verified, one web source edit",
+         "ms": 4118,
+         "floorMs": 1650,
+         "residualMs": 2468,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.migration": {
+         "label": "save → verified, a new SQL migration",
+         "ms": 2861,
+         "floorMs": 0,
+         "residualMs": 2861,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ready": {
+         "label": "ask → running on forks of production and checked (context for the job)",
+         "ms": 67536,
+         "floorMs": 21535,
+         "residualMs": 46001,
+         "steps": 6,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "first bring-up": {
+         "ms": 38328,
+         "floorMs": 21535,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 3352,
+         "floorMs": 0,
+         "steps": 2
+        },
+        "verification": {
+         "ms": 70376,
+         "floorMs": 0,
+         "steps": 19
+        },
+        "edit→live": {
+         "ms": 26923,
+         "floorMs": 6161,
+         "steps": 22
+        },
+        "teardown": {
+         "ms": 10862,
+         "floorMs": 499,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "ce61276d-fd60-4262-8af7-f15f3d7fd928",
+          "cpus": 4,
+          "at": "start",
+          "ms": 20.9,
+          "first": true
+         },
+         {
+          "id": "ce61276d-fd60-4262-8af7-f15f3d7fd928",
+          "cpus": 4,
+          "at": "end",
+          "ms": 22.8,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 1,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 194.2,
+         "swapins": 40,
+         "swapouts": 0,
+         "swapinsPerSecond": 0,
+         "swapoutsPerSecond": 0,
+         "compressions": 0,
+         "decompressions": 91178,
+         "swapUsedMb": 7032,
+         "load": [
+          5.02,
+          5.06
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 20.9 ms (4 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 13027,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "daemons": [
+         {
+          "when": "after the bring-up",
+          "n": 1,
+          "lines": [
+           "504 rlocal-daemon up --serve --durable"
+          ]
+         },
+         {
+          "when": "before the teardown",
+          "n": 1,
+          "lines": [
+           "504 rlocal-daemon up --serve --durable"
+          ]
+         }
+        ],
+        "execFloorMs": 2366,
+        "execFloorSamplesMs": [
+         2562,
+         2366,
+         2281
+        ],
+        "firstEditAfterCheck": {
+         "turn": 1,
+         "measure": "s1.edit.api",
+         "why": "railway_check ran just before it; the service goes back from its production image to its dev server"
+        },
+        "tenEdits": {
+         "mix": "api source ×5, web source ×3, new SQL migration ×2",
+         "order": "api, web, migration, api, api, web, api, migration, api, web"
+        },
+        "editModes": [
+         {
+          "edit": "edit 1/10, api source",
+          "atEdit": {
+           "api": "production image"
+          },
+          "editSaid": "building",
+          "atReady": {
+           "web": "dev server",
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "build",
+           "ms": 11988,
+           "at": "2026-12-07T05:06:53.903Z"
+          },
+          "detection": {
+           "web": {
+            "mode": "dev server",
+            "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+            "key": "web",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [
+               "API_PUBLIC_URL",
+               "API_URL",
+               "PORT",
+               "RAILWAY_ENVIRONMENT_NAME",
+               "RAILWAY_SERVICE_NAME",
+               "UNFURL_URL"
+              ],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "node server.js",
+             "candidates": [
+              {
+               "command": "node --watch server.js",
+               "reload": "watches",
+               "rule": "node's own watch form of the start command (node server.js)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "command": "node --watch server.js"
+           },
+           "api": {
+            "mode": "dev server",
+            "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+            "key": "api",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "bun run src/index.ts",
+             "candidates": [
+              {
+               "command": "bun --watch run src/index.ts",
+               "reload": "watches",
+               "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "command": "bun --watch run src/index.ts"
+           }
+          },
+          "statusCalls": 1
+         },
+         {
+          "edit": "edit 2/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 3,
+           "kind": "sync",
+           "ms": 348,
+           "at": "2026-12-07T05:06:58.614Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 339,
+             "printedAfterMs": 313
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 3/10, new SQL migration",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 4,
+           "kind": "sync",
+           "ms": 1694,
+           "at": "2026-12-07T05:07:05.826Z",
+           "synced": {
+            "api": {
+             "how": "pre-deploy run",
+             "confirmed": true,
+             "said": "pre-deploy run: migrations/901_bench_bmxct6an74ek.sql",
+             "ms": 1663,
+             "preDeploy": "run: migrations/901_bench_bmxct6an74ek.sql changed"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 4/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 5,
+           "kind": "sync",
+           "ms": 702,
+           "at": "2026-12-07T05:07:10.217Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 694,
+             "printedAfterMs": 643,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 5/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 6,
+           "kind": "sync",
+           "ms": 302,
+           "at": "2026-12-07T05:07:13.941Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 269,
+             "printedAfterMs": 278,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 6/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 7,
+           "kind": "sync",
+           "ms": 348,
+           "at": "2026-12-07T05:07:17.743Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 325,
+             "printedAfterMs": 347
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 7/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 8,
+           "kind": "sync",
+           "ms": 373,
+           "at": "2026-12-07T05:07:22.860Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 319,
+             "printedAfterMs": 346,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 8/10, new SQL migration",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 9,
+           "kind": "sync",
+           "ms": 1757,
+           "at": "2026-12-07T05:07:28.164Z",
+           "synced": {
+            "api": {
+             "how": "pre-deploy run",
+             "confirmed": true,
+             "said": "pre-deploy run: migrations/902_bench_bmxct6rsg3rr.sql",
+             "ms": 1707,
+             "preDeploy": "run: migrations/902_bench_bmxct6rsg3rr.sql changed"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 9/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 10,
+           "kind": "sync",
+           "ms": 483,
+           "at": "2026-12-07T05:07:32.748Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 476,
+             "printedAfterMs": 463,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 10/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 11,
+           "kind": "sync",
+           "ms": 386,
+           "at": "2026-12-07T05:07:36.946Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 340,
+             "printedAfterMs": 391
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ],
+        "changesRefreshMs": {
+         "each": [
+          50,
+          33,
+          27,
+          26,
+          24
+         ],
+         "files": 4,
+         "available": true,
+         "ref": "seed",
+         "max": 50,
+         "median": 27,
+         "what": "changesOf on the workspace after the ten edits, five times, in the sandbox (the refresh's work without its two small writes)"
+        },
+        "turns": [
+         {
+          "kind": "api",
+          "ms": 14208,
+          "floorMs": 2883
+         },
+         {
+          "kind": "web",
+          "ms": 4118,
+          "floorMs": 1650
+         },
+         {
+          "kind": "migration",
+          "ms": 2861,
+          "floorMs": 0
+         },
+         {
+          "kind": "api",
+          "ms": 1785,
+          "floorMs": 5
+         },
+         {
+          "kind": "api",
+          "ms": 1374,
+          "floorMs": 1
+         },
+         {
+          "kind": "web",
+          "ms": 2669,
+          "floorMs": 688
+         },
+         {
+          "kind": "api",
+          "ms": 1476,
+          "floorMs": 36
+         },
+         {
+          "kind": "migration",
+          "ms": 3557,
+          "floorMs": 0
+         },
+         {
+          "kind": "api",
+          "ms": 1585,
+          "floorMs": 1
+         },
+         {
+          "kind": "web",
+          "ms": 3089,
+          "floorMs": 897
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 635,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 927,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 37693,
+         "floorMs": 21535,
+         "execs": 3,
+         "execMs": 30354,
+         "gqls": 16,
+         "gqlMs": 12037,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 15471,
+          "statusCalls": 2,
+          "buildMs": 0,
+          "preDeployMs": 6064
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 15.5 s; pre-deploy of api 6.1 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×2: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 2802,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2459,
+         "gqls": 1,
+         "gqlMs": 478,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_status",
+         "says": "2 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "railway_check (after the promotion)",
+         "pole": "verification",
+         "ms": 11283,
+         "floorMs": 0,
+         "execs": 2,
+         "execMs": 5118,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+         "n": 5,
+         "name": "railway_check: promotion to the production image before the check",
+         "pole": "verification",
+         "ms": 13965,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2310,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "detail": {
+          "promotion": {
+           "ok": true,
+           "ms": 13965,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:0e7feb355853",
+             "built": false
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:afa3fbc09749",
+             "built": false
+            }
+           }
+          }
+         }
+        },
+        {
+         "n": 6,
+         "name": "curl the web's /health and home page",
+         "pole": "verification",
+         "ms": 1158,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 47512 bytes"
+        },
+        {
+         "n": 7,
+         "name": "railway_search: where the api answers /health",
+         "pole": "verification",
+         "ms": 393,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2281,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_search",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 1 (live)."
+        },
+        {
+         "n": 8,
+         "name": "railway_list: the api's migrations",
+         "pole": "verification",
+         "ms": 407,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_list",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 1 (live)."
+        },
+        {
+         "n": 9,
+         "name": "edit 1/10, api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 735,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 1 (live)."
+        },
+        {
+         "n": 10,
+         "name": "edit 1/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 508,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 2 (generation 1 is live; 2 is building)."
+        },
+        {
+         "n": 11,
+         "name": "edit 1/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11746,
+         "floorMs": 2883,
+         "execs": 1,
+         "execMs": 2849,
+         "gqls": 1,
+         "gqlMs": 483,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 13027,
+          "modes": {
+           "edit": "edit 1/10, api source",
+           "atEdit": {
+            "api": "production image"
+           },
+           "editSaid": "building",
+           "atReady": {
+            "web": "dev server",
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "build",
+            "ms": 11988,
+            "at": "2026-12-07T05:06:53.903Z"
+           },
+           "detection": {
+            "web": {
+             "mode": "dev server",
+             "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+             "key": "web",
+             "found": {
+              "launch": {
+               "name": "app",
+               "dir": ".",
+               "runtimes": [
+                {
+                 "language": "javascript",
+                 "name": "node",
+                 "install": "npm install",
+                 "start": "npm run start",
+                 "package_manager": {
+                  "name": "npm"
+                 }
+                }
+               ],
+               "env": [
+                "API_PUBLIC_URL",
+                "API_URL",
+                "PORT",
+                "RAILWAY_ENVIRONMENT_NAME",
+                "RAILWAY_SERVICE_NAME",
+                "UNFURL_URL"
+               ],
+               "detectedBy": [
+                "context:."
+               ],
+               "language": "javascript",
+               "packageManager": "npm",
+               "install": "npm install",
+               "start": "npm run start"
+              },
+              "start": "node server.js",
+              "candidates": [
+               {
+                "command": "node --watch server.js",
+                "reload": "watches",
+                "rule": "node's own watch form of the start command (node server.js)",
+                "by": "ours",
+                "chosen": true
+               }
+              ]
+             },
+             "command": "node --watch server.js"
+            },
+            "api": {
+             "mode": "dev server",
+             "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+             "key": "api",
+             "found": {
+              "launch": {
+               "name": "app",
+               "dir": ".",
+               "runtimes": [
+                {
+                 "language": "javascript",
+                 "name": "node",
+                 "install": "npm install",
+                 "start": "npm run start",
+                 "package_manager": {
+                  "name": "npm"
+                 }
+                }
+               ],
+               "env": [],
+               "detectedBy": [
+                "context:."
+               ],
+               "language": "javascript",
+               "packageManager": "npm",
+               "install": "npm install",
+               "start": "npm run start"
+              },
+              "start": "bun run src/index.ts",
+              "candidates": [
+               {
+                "command": "bun --watch run src/index.ts",
+                "reload": "watches",
+                "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+                "by": "ours",
+                "chosen": true
+               }
+              ]
+             },
+             "command": "bun --watch run src/index.ts"
+            }
+           },
+           "statusCalls": 1
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 12,
+         "name": "edit 1/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 550,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 13,
+         "name": "edit 1/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 669,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 14,
+         "name": "edit 2/10, web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 542,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 2 (live)."
+        },
+        {
+         "n": 15,
+         "name": "edit 2/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 761,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 3 (live)."
+        },
+        {
+         "n": 16,
+         "name": "edit 2/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1650,
+         "floorMs": 1650,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 2989,
+          "modes": {
+           "edit": "edit 2/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 3,
+            "kind": "sync",
+            "ms": 348,
+            "at": "2026-12-07T05:06:58.614Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 339,
+              "printedAfterMs": 313
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 17,
+         "name": "edit 2/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1165,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 18,
+         "name": "edit 3/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 2091,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 4 (live)."
+        },
+        {
+         "n": 19,
+         "name": "edit 3/10, new SQL migration: the edit's own result says it is live (no railway_status call)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "generation 4",
+         "detail": {
+          "generation": 4,
+          "modes": {
+           "edit": "edit 3/10, new SQL migration",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 4,
+            "kind": "sync",
+            "ms": 1694,
+            "at": "2026-12-07T05:07:05.826Z",
+            "synced": {
+             "api": {
+              "how": "pre-deploy run",
+              "confirmed": true,
+              "said": "pre-deploy run: migrations/901_bench_bmxct6an74ek.sql",
+              "ms": 1663,
+              "preDeploy": "run: migrations/901_bench_bmxct6an74ek.sql changed"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 20,
+         "name": "edit 3/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 770,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "(live). exit 0, on generation 4 (made live with no build: api: pre-deploy run: migrations/901_bench_bmxct6an74ek.sql). 1"
+        },
+        {
+         "n": 21,
+         "name": "edit 4/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 1114,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 5 (live)."
+        },
+        {
+         "n": 22,
+         "name": "edit 4/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 5,
+         "floorMs": 5,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 5",
+         "detail": {
+          "generation": 5,
+          "fromFirstCallMs": 1120,
+          "modes": {
+           "edit": "edit 4/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 5,
+            "kind": "sync",
+            "ms": 702,
+            "at": "2026-12-07T05:07:10.217Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 694,
+              "printedAfterMs": 643,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 23,
+         "name": "edit 4/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 666,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 24,
+         "name": "edit 5/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 702,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 6 (live)."
+        },
+        {
+         "n": 25,
+         "name": "edit 5/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1,
+         "floorMs": 1,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 6",
+         "detail": {
+          "generation": 6,
+          "fromFirstCallMs": 705,
+          "modes": {
+           "edit": "edit 5/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 6,
+            "kind": "sync",
+            "ms": 302,
+            "at": "2026-12-07T05:07:13.941Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 269,
+              "printedAfterMs": 278,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 26,
+         "name": "edit 5/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 671,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 27,
+         "name": "edit 6/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 745,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 7 (live)."
+        },
+        {
+         "n": 28,
+         "name": "edit 6/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 688,
+         "floorMs": 688,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 7",
+         "detail": {
+          "generation": 7,
+          "fromFirstCallMs": 1435,
+          "modes": {
+           "edit": "edit 6/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 7,
+            "kind": "sync",
+            "ms": 348,
+            "at": "2026-12-07T05:07:17.743Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 325,
+              "printedAfterMs": 347
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 29,
+         "name": "edit 6/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1236,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 30,
+         "name": "edit 7/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 782,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 8 (live)."
+        },
+        {
+         "n": 31,
+         "name": "edit 7/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 36,
+         "floorMs": 36,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 8",
+         "detail": {
+          "generation": 8,
+          "fromFirstCallMs": 820,
+          "modes": {
+           "edit": "edit 7/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 8,
+            "kind": "sync",
+            "ms": 373,
+            "at": "2026-12-07T05:07:22.860Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 319,
+              "printedAfterMs": 346,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 32,
+         "name": "edit 7/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 658,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 33,
+         "name": "edit 8/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 2223,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 9 (live)."
+        },
+        {
+         "n": 34,
+         "name": "edit 8/10, new SQL migration: the edit's own result says it is live (no railway_status call)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 9",
+         "detail": {
+          "generation": 9,
+          "modes": {
+           "edit": "edit 8/10, new SQL migration",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 9,
+            "kind": "sync",
+            "ms": 1757,
+            "at": "2026-12-07T05:07:28.164Z",
+            "synced": {
+             "api": {
+              "how": "pre-deploy run",
+              "confirmed": true,
+              "said": "pre-deploy run: migrations/902_bench_bmxct6rsg3rr.sql",
+              "ms": 1707,
+              "preDeploy": "run: migrations/902_bench_bmxct6rsg3rr.sql changed"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 35,
+         "name": "edit 8/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 1334,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "(live). exit 0, on generation 9 (made live with no build: api: pre-deploy run: migrations/902_bench_bmxct6rsg3rr.sql). 1"
+        },
+        {
+         "n": 36,
+         "name": "edit 9/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 891,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 10 (live)."
+        },
+        {
+         "n": 37,
+         "name": "edit 9/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1,
+         "floorMs": 1,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 10",
+         "detail": {
+          "generation": 10,
+          "fromFirstCallMs": 896,
+          "modes": {
+           "edit": "edit 9/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 10,
+            "kind": "sync",
+            "ms": 483,
+            "at": "2026-12-07T05:07:32.748Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 476,
+              "printedAfterMs": 463,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 38,
+         "name": "edit 9/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 693,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 39,
+         "name": "edit 10/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 805,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 11 (live)."
+        },
+        {
+         "n": 40,
+         "name": "edit 10/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 897,
+         "floorMs": 897,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 11",
+         "detail": {
+          "generation": 11,
+          "fromFirstCallMs": 1705,
+          "modes": {
+           "edit": "edit 10/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 11,
+            "kind": "sync",
+            "ms": 386,
+            "at": "2026-12-07T05:07:36.946Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 340,
+              "printedAfterMs": 391
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.9 s"
+        },
+        {
+         "n": 41,
+         "name": "edit 10/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1387,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 42,
+         "name": "railway_run in db: one query (turn 2)",
+         "pole": "verification",
+         "ms": 702,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 11 (live)."
+        },
+        {
+         "n": 43,
+         "name": "curl the api: the profile carries it (turn 2)",
+         "pole": "verification",
+         "ms": 883,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 896 bytes"
+        },
+        {
+         "n": 44,
+         "name": "railway_check (turn 3) (after the promotion)",
+         "pole": "verification",
+         "ms": 25543,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2578,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-a1aa (ce61276d), branch launchpad-a1aa, generation 11 (live). The check below ran on generation 11, which was made live with no build (web:"
+        },
+        {
+         "n": 45,
+         "name": "railway_check (turn 3): promotion to the production image before the check",
+         "pole": "verification",
+         "ms": 6793,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "detail": {
+          "promotion": {
+           "ok": true,
+           "ms": 6793,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:ee7767f1562d",
+             "built": false
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:83b3929d57cf",
+             "built": false
+            }
+           }
+          }
+         }
+        },
+        {
+         "n": 46,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 10363,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 985,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox ce61276d-fd60-4262-8af7-f15f3d7fd928 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 47,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 499,
+         "floorMs": 499,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      },
+      {
+       "board": "S1",
+       "run": "bb1207050840",
+       "startedAt": "2026-12-07T05:08:40.315Z",
+       "finishedAt": "2026-12-07T05:12:31.285Z",
+       "wallMs": 230970,
+       "lockWaitMs": 2,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "c7921d750d",
+         "branch": "",
+         "subject": "bench: an S1 edit reads its own result and asks no status after a confirmed save; the sand",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 1,
+         "dirtyHash": "92f77dbcf9"
+        }
+       },
+       "totalMs": 154298,
+       "measures": {
+        "s1.story": {
+         "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+         "ms": 143459,
+         "floorMs": 27662,
+         "residualMs": 115797,
+         "steps": 45,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ten": {
+         "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+         "ms": 41857,
+         "floorMs": 6304,
+         "residualMs": 35553,
+         "steps": 33,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.api": {
+         "label": "save → verified, one api source edit",
+         "ms": 18104,
+         "floorMs": 2809,
+         "residualMs": 15295,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.web": {
+         "label": "save → verified, one web source edit",
+         "ms": 4392,
+         "floorMs": 1837,
+         "residualMs": 2555,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.migration": {
+         "label": "save → verified, a new SQL migration",
+         "ms": 4440,
+         "floorMs": 0,
+         "residualMs": 4440,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ready": {
+         "label": "ask → running on forks of production and checked (context for the job)",
+         "ms": 68338,
+         "floorMs": 21358,
+         "residualMs": 46980,
+         "steps": 6,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "first bring-up": {
+         "ms": 38525,
+         "floorMs": 21358,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 2982,
+         "floorMs": 0,
+         "steps": 2
+        },
+        "verification": {
+         "ms": 69291,
+         "floorMs": 0,
+         "steps": 19
+        },
+        "edit→live": {
+         "ms": 32661,
+         "floorMs": 6304,
+         "steps": 22
+        },
+        "teardown": {
+         "ms": 10839,
+         "floorMs": 482,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "4cefbf5a-23c3-4c5b-ace8-67d8096158b4",
+          "cpus": 4,
+          "at": "start",
+          "ms": 21.4,
+          "first": true
+         },
+         {
+          "id": "4cefbf5a-23c3-4c5b-ace8-67d8096158b4",
+          "cpus": 4,
+          "at": "end",
+          "ms": 23.8,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 198.4,
+         "swapins": 124,
+         "swapouts": 0,
+         "swapinsPerSecond": 1,
+         "swapoutsPerSecond": 0,
+         "compressions": 196124,
+         "decompressions": 293592,
+         "swapUsedMb": 7032,
+         "load": [
+          6.16,
+          5.37
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 21.4 ms (4 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 18685,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "daemons": [
+         {
+          "when": "after the bring-up",
+          "n": 1,
+          "lines": [
+           "504 rlocal-daemon up --serve --durable"
+          ]
+         },
+         {
+          "when": "before the teardown",
+          "n": 1,
+          "lines": [
+           "504 rlocal-daemon up --serve --durable"
+          ]
+         }
+        ],
+        "execFloorMs": 2632,
+        "execFloorSamplesMs": [
+         2632,
+         2662,
+         2290
+        ],
+        "firstEditAfterCheck": {
+         "turn": 1,
+         "measure": "s1.edit.api",
+         "why": "railway_check ran just before it; the service goes back from its production image to its dev server"
+        },
+        "tenEdits": {
+         "mix": "api source ×5, web source ×3, new SQL migration ×2",
+         "order": "api, web, migration, api, api, web, api, migration, api, web"
+        },
+        "editModes": [
+         {
+          "edit": "edit 1/10, api source",
+          "atEdit": {
+           "api": "production image"
+          },
+          "editSaid": "building",
+          "atReady": {
+           "web": "dev server",
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "build",
+           "ms": 15980,
+           "at": "2026-12-07T05:10:46.531Z"
+          },
+          "detection": {
+           "web": {
+            "mode": "dev server",
+            "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+            "key": "web",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [
+               "API_PUBLIC_URL",
+               "API_URL",
+               "PORT",
+               "RAILWAY_ENVIRONMENT_NAME",
+               "RAILWAY_SERVICE_NAME",
+               "UNFURL_URL"
+              ],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "node server.js",
+             "candidates": [
+              {
+               "command": "node --watch server.js",
+               "reload": "watches",
+               "rule": "node's own watch form of the start command (node server.js)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "command": "node --watch server.js"
+           },
+           "api": {
+            "mode": "dev server",
+            "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+            "key": "api",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "bun run src/index.ts",
+             "candidates": [
+              {
+               "command": "bun --watch run src/index.ts",
+               "reload": "watches",
+               "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "command": "bun --watch run src/index.ts"
+           }
+          },
+          "statusCalls": 1
+         },
+         {
+          "edit": "edit 2/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 3,
+           "kind": "sync",
+           "ms": 321,
+           "at": "2026-12-07T05:10:51.097Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 311,
+             "printedAfterMs": 306
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 3/10, new SQL migration",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 4,
+           "kind": "sync",
+           "ms": 2742,
+           "at": "2026-12-07T05:10:59.624Z",
+           "synced": {
+            "api": {
+             "how": "pre-deploy run",
+             "confirmed": true,
+             "said": "pre-deploy run: migrations/901_bench_bmxctba8y6nt.sql",
+             "ms": 2717,
+             "preDeploy": "run: migrations/901_bench_bmxctba8y6nt.sql changed"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 4/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 5,
+           "kind": "sync",
+           "ms": 838,
+           "at": "2026-12-07T05:11:04.580Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 817,
+             "printedAfterMs": 781,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 5/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 6,
+           "kind": "sync",
+           "ms": 251,
+           "at": "2026-12-07T05:11:08.208Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 201,
+             "printedAfterMs": 233,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 6/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 7,
+           "kind": "sync",
+           "ms": 390,
+           "at": "2026-12-07T05:11:11.970Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 365,
+             "printedAfterMs": 390
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 7/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 8,
+           "kind": "sync",
+           "ms": 586,
+           "at": "2026-12-07T05:11:17.405Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 532,
+             "printedAfterMs": 486,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 8/10, new SQL migration",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 9,
+           "kind": "sync",
+           "ms": 1772,
+           "at": "2026-12-07T05:11:22.715Z",
+           "synced": {
+            "api": {
+             "how": "pre-deploy run",
+             "confirmed": true,
+             "said": "pre-deploy run: migrations/902_bench_bmxctbsr84cm.sql",
+             "ms": 1724,
+             "preDeploy": "run: migrations/902_bench_bmxctbsr84cm.sql changed"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 9/10, api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 10,
+           "kind": "sync",
+           "ms": 363,
+           "at": "2026-12-07T05:11:26.742Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 353,
+             "printedAfterMs": 338,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 10/10, web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 11,
+           "kind": "sync",
+           "ms": 448,
+           "at": "2026-12-07T05:11:30.781Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 405,
+             "printedAfterMs": 449
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ],
+        "changesRefreshMs": {
+         "each": [
+          45,
+          35,
+          31,
+          28,
+          36
+         ],
+         "files": 4,
+         "available": true,
+         "ref": "seed",
+         "max": 45,
+         "median": 35,
+         "what": "changesOf on the workspace after the ten edits, five times, in the sandbox (the refresh's work without its two small writes)"
+        },
+        "turns": [
+         {
+          "kind": "api",
+          "ms": 18104,
+          "floorMs": 2809
+         },
+         {
+          "kind": "web",
+          "ms": 4392,
+          "floorMs": 1837
+         },
+         {
+          "kind": "migration",
+          "ms": 4440,
+          "floorMs": 0
+         },
+         {
+          "kind": "api",
+          "ms": 1897,
+          "floorMs": 1
+         },
+         {
+          "kind": "api",
+          "ms": 1319,
+          "floorMs": 28
+         },
+         {
+          "kind": "web",
+          "ms": 2879,
+          "floorMs": 924
+         },
+         {
+          "kind": "api",
+          "ms": 1687,
+          "floorMs": 0
+         },
+         {
+          "kind": "migration",
+          "ms": 2922,
+          "floorMs": 0
+         },
+         {
+          "kind": "api",
+          "ms": 1560,
+          "floorMs": 55
+         },
+         {
+          "kind": "web",
+          "ms": 2657,
+          "floorMs": 650
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 675,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 976,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 37850,
+         "floorMs": 21358,
+         "execs": 3,
+         "execMs": 30259,
+         "gqls": 15,
+         "gqlMs": 12343,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 15408,
+          "statusCalls": 2,
+          "buildMs": 0,
+          "preDeployMs": 5950
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 15.4 s; pre-deploy of api 6.0 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×2: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 2827,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2513,
+         "gqls": 1,
+         "gqlMs": 486,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_status",
+         "says": "2 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "railway_check (after the promotion)",
+         "pole": "verification",
+         "ms": 11547,
+         "floorMs": 0,
+         "execs": 2,
+         "execMs": 4804,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+         "n": 5,
+         "name": "railway_check: promotion to the production image before the check",
+         "pole": "verification",
+         "ms": 14060,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2280,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "detail": {
+          "promotion": {
+           "ok": true,
+           "ms": 14060,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:0e7feb355853",
+             "built": false
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:afa3fbc09749",
+             "built": false
+            }
+           }
+          }
+         }
+        },
+        {
+         "n": 6,
+         "name": "curl the web's /health and home page",
+         "pole": "verification",
+         "ms": 1379,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 47512 bytes"
+        },
+        {
+         "n": 7,
+         "name": "railway_search: where the api answers /health",
+         "pole": "verification",
+         "ms": 382,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_search",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 1 (live)."
+        },
+        {
+         "n": 8,
+         "name": "railway_list: the api's migrations",
+         "pole": "verification",
+         "ms": 380,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_list",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 1 (live)."
+        },
+        {
+         "n": 9,
+         "name": "edit 1/10, api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 719,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 1 (live)."
+        },
+        {
+         "n": 10,
+         "name": "edit 1/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 426,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 2 (generation 1 is live; 2 is building)."
+        },
+        {
+         "n": 11,
+         "name": "edit 1/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 16133,
+         "floorMs": 2809,
+         "execs": 1,
+         "execMs": 2745,
+         "gqls": 3,
+         "gqlMs": 1417,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 17312,
+          "modes": {
+           "edit": "edit 1/10, api source",
+           "atEdit": {
+            "api": "production image"
+           },
+           "editSaid": "building",
+           "atReady": {
+            "web": "dev server",
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "build",
+            "ms": 15980,
+            "at": "2026-12-07T05:10:46.531Z"
+           },
+           "detection": {
+            "web": {
+             "mode": "dev server",
+             "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+             "key": "web",
+             "found": {
+              "launch": {
+               "name": "app",
+               "dir": ".",
+               "runtimes": [
+                {
+                 "language": "javascript",
+                 "name": "node",
+                 "install": "npm install",
+                 "start": "npm run start",
+                 "package_manager": {
+                  "name": "npm"
+                 }
+                }
+               ],
+               "env": [
+                "API_PUBLIC_URL",
+                "API_URL",
+                "PORT",
+                "RAILWAY_ENVIRONMENT_NAME",
+                "RAILWAY_SERVICE_NAME",
+                "UNFURL_URL"
+               ],
+               "detectedBy": [
+                "context:."
+               ],
+               "language": "javascript",
+               "packageManager": "npm",
+               "install": "npm install",
+               "start": "npm run start"
+              },
+              "start": "node server.js",
+              "candidates": [
+               {
+                "command": "node --watch server.js",
+                "reload": "watches",
+                "rule": "node's own watch form of the start command (node server.js)",
+                "by": "ours",
+                "chosen": true
+               }
+              ]
+             },
+             "command": "node --watch server.js"
+            },
+            "api": {
+             "mode": "dev server",
+             "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+             "key": "api",
+             "found": {
+              "launch": {
+               "name": "app",
+               "dir": ".",
+               "runtimes": [
+                {
+                 "language": "javascript",
+                 "name": "node",
+                 "install": "npm install",
+                 "start": "npm run start",
+                 "package_manager": {
+                  "name": "npm"
+                 }
+                }
+               ],
+               "env": [],
+               "detectedBy": [
+                "context:."
+               ],
+               "language": "javascript",
+               "packageManager": "npm",
+               "install": "npm install",
+               "start": "npm run start"
+              },
+              "start": "bun run src/index.ts",
+              "candidates": [
+               {
+                "command": "bun --watch run src/index.ts",
+                "reload": "watches",
+                "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+                "by": "ours",
+                "chosen": true
+               }
+              ]
+             },
+             "command": "bun --watch run src/index.ts"
+            }
+           },
+           "statusCalls": 1
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 12,
+         "name": "edit 1/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 155,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 13,
+         "name": "edit 1/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 671,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 14,
+         "name": "edit 2/10, web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 550,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 2 (live)."
+        },
+        {
+         "n": 15,
+         "name": "edit 2/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 712,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 3 (live)."
+        },
+        {
+         "n": 16,
+         "name": "edit 2/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1837,
+         "floorMs": 1837,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 3135,
+          "modes": {
+           "edit": "edit 2/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 3,
+            "kind": "sync",
+            "ms": 321,
+            "at": "2026-12-07T05:10:51.097Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 311,
+              "printedAfterMs": 306
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 17,
+         "name": "edit 2/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1293,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 18,
+         "name": "edit 3/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 3125,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 4 (live)."
+        },
+        {
+         "n": 19,
+         "name": "edit 3/10, new SQL migration: the edit's own result says it is live (no railway_status call)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "generation 4",
+         "detail": {
+          "generation": 4,
+          "modes": {
+           "edit": "edit 3/10, new SQL migration",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 4,
+            "kind": "sync",
+            "ms": 2742,
+            "at": "2026-12-07T05:10:59.624Z",
+            "synced": {
+             "api": {
+              "how": "pre-deploy run",
+              "confirmed": true,
+              "said": "pre-deploy run: migrations/901_bench_bmxctba8y6nt.sql",
+              "ms": 2717,
+              "preDeploy": "run: migrations/901_bench_bmxctba8y6nt.sql changed"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 20,
+         "name": "edit 3/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 1315,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "(live). exit 0, on generation 4 (made live with no build: api: pre-deploy run: migrations/901_bench_bmxctba8y6nt.sql). 1"
+        },
+        {
+         "n": 21,
+         "name": "edit 4/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 1242,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 5 (live)."
+        },
+        {
+         "n": 22,
+         "name": "edit 4/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 1,
+         "floorMs": 1,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 5",
+         "detail": {
+          "generation": 5,
+          "fromFirstCallMs": 1245,
+          "modes": {
+           "edit": "edit 4/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 5,
+            "kind": "sync",
+            "ms": 838,
+            "at": "2026-12-07T05:11:04.580Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 817,
+              "printedAfterMs": 781,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 23,
+         "name": "edit 4/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 654,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 24,
+         "name": "edit 5/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 638,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 6 (live)."
+        },
+        {
+         "n": 25,
+         "name": "edit 5/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 28,
+         "floorMs": 28,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 6",
+         "detail": {
+          "generation": 6,
+          "fromFirstCallMs": 668,
+          "modes": {
+           "edit": "edit 5/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 6,
+            "kind": "sync",
+            "ms": 251,
+            "at": "2026-12-07T05:11:08.208Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 201,
+              "printedAfterMs": 233,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 26,
+         "name": "edit 5/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 653,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 27,
+         "name": "edit 6/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 786,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 7 (live)."
+        },
+        {
+         "n": 28,
+         "name": "edit 6/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 924,
+         "floorMs": 924,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 7",
+         "detail": {
+          "generation": 7,
+          "fromFirstCallMs": 1712,
+          "modes": {
+           "edit": "edit 6/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 7,
+            "kind": "sync",
+            "ms": 390,
+            "at": "2026-12-07T05:11:11.970Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 365,
+              "printedAfterMs": 390
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 29,
+         "name": "edit 6/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1169,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 30,
+         "name": "edit 7/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 978,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 8 (live)."
+        },
+        {
+         "n": 31,
+         "name": "edit 7/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 8",
+         "detail": {
+          "generation": 8,
+          "fromFirstCallMs": 979,
+          "modes": {
+           "edit": "edit 7/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 8,
+            "kind": "sync",
+            "ms": 586,
+            "at": "2026-12-07T05:11:17.405Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 532,
+              "printedAfterMs": 486,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 32,
+         "name": "edit 7/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 709,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 33,
+         "name": "edit 8/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 2232,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 9 (live)."
+        },
+        {
+         "n": 34,
+         "name": "edit 8/10, new SQL migration: the edit's own result says it is live (no railway_status call)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 9",
+         "detail": {
+          "generation": 9,
+          "modes": {
+           "edit": "edit 8/10, new SQL migration",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 9,
+            "kind": "sync",
+            "ms": 1772,
+            "at": "2026-12-07T05:11:22.715Z",
+            "synced": {
+             "api": {
+              "how": "pre-deploy run",
+              "confirmed": true,
+              "said": "pre-deploy run: migrations/902_bench_bmxctbsr84cm.sql",
+              "ms": 1724,
+              "preDeploy": "run: migrations/902_bench_bmxctbsr84cm.sql changed"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 35,
+         "name": "edit 8/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 690,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "(live). exit 0, on generation 9 (made live with no build: api: pre-deploy run: migrations/902_bench_bmxctbsr84cm.sql). 1"
+        },
+        {
+         "n": 36,
+         "name": "edit 9/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 768,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 10 (live)."
+        },
+        {
+         "n": 37,
+         "name": "edit 9/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 55,
+         "floorMs": 55,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 10",
+         "detail": {
+          "generation": 10,
+          "fromFirstCallMs": 824,
+          "modes": {
+           "edit": "edit 9/10, api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 10,
+            "kind": "sync",
+            "ms": 363,
+            "at": "2026-12-07T05:11:26.742Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 353,
+              "printedAfterMs": 338,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 38,
+         "name": "edit 9/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 737,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 39,
+         "name": "edit 10/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 857,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 11 (live)."
+        },
+        {
+         "n": 40,
+         "name": "edit 10/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 650,
+         "floorMs": 650,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 11",
+         "detail": {
+          "generation": 11,
+          "fromFirstCallMs": 1509,
+          "modes": {
+           "edit": "edit 10/10, web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 11,
+            "kind": "sync",
+            "ms": 448,
+            "at": "2026-12-07T05:11:30.781Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 405,
+              "printedAfterMs": 449
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 2.8 s"
+        },
+        {
+         "n": 41,
+         "name": "edit 10/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1150,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 42,
+         "name": "railway_run in db: one query (turn 2)",
+         "pole": "verification",
+         "ms": 683,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 11 (live)."
+        },
+        {
+         "n": 43,
+         "name": "curl the api: the profile carries it (turn 2)",
+         "pole": "verification",
+         "ms": 817,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 896 bytes"
+        },
+        {
+         "n": 44,
+         "name": "railway_check (turn 3) (after the promotion)",
+         "pole": "verification",
+         "ms": 10971,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2681,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-8480 (4cefbf5a), branch launchpad-8480, generation 11 (live). The check below ran on generation 11, which was made live with no build (web:"
+        },
+        {
+         "n": 45,
+         "name": "railway_check (turn 3): promotion to the production image before the check",
+         "pole": "verification",
+         "ms": 20031,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "detail": {
+          "promotion": {
+           "ok": true,
+           "ms": 20031,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:ab25f47579a4",
+             "built": true
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:d3e9cfd28273",
+             "built": true
+            }
+           }
+          }
+         }
+        },
+        {
+         "n": 46,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 10357,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1106,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox 4cefbf5a-23c3-4c5b-ace8-67d8096158b4 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 47,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 482,
+         "floorMs": 482,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      }
+     ]
+    }
+   }
   }
  ],
- "updatedAt": "2026-12-07T03:17:50.167Z",
+ "updatedAt": "2026-12-07T05:12:31.306Z",
  "specs": {
   "S1": {
    "id": "S1",
@@ -12042,6 +17528,6 @@
  "note": "No round is recorded yet: the runs started on 12-05 were stopped before they produced a clean board.",
  "healthyPaceMs": {
   "1": 22,
-  "4": 21.5
+  "4": 20.9
  }
 }
