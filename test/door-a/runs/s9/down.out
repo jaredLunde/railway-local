@@ -1,0 +1,18 @@
+{
+  "door base": "signalled",
+  "desktop": "signalled",
+  "sandboxes": {
+    "asked": [
+      "44f3bfd8-edff-402e-84f3-40bafa2e1309",
+      "31e54ade-6a47-404d-97ce-45588593be08",
+      "8502d02c-c68e-41a6-aec5-7011277d6700",
+      "ca7598be-2a0e-4ed2-9627-2079270a8b88",
+      "83c9c42a-3757-4ef1-b060-c3eb46224acf"
+    ],
+    "stillListed": [],
+    "capturesLeft": [
+      "auto-launchpad-101c9109-173cc421"
+    ]
+  },
+  "sshKeyDeleted": true
+}

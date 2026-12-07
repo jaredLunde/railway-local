@@ -1,16 +1,16 @@
 {
   "suite": "s9-door-a",
-  "startedAt": "2026-12-06T11:56:34.937Z",
-  "durationMs": 557654,
+  "startedAt": "2026-12-07T00:19:19.894Z",
+  "durationMs": 1289352,
   "result": "PASS",
-  "passed": 35,
-  "total": 35,
+  "passed": 36,
+  "total": 36,
   "model": "claude-sonnet-5-5",
   "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
   "loop": "S9 Try it n ways",
   "door": "A",
   "workspace": "sandbox",
-  "run": "s9-door-a-20261206T115634Z",
+  "run": "s9-door-a-20261207T001919Z",
   "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
   "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
   "promptsSentWith": [
@@ -20,18 +20,38 @@
     "the desktop app's composer"
   ],
   "label": "s9",
-  "commit": "6d7dd6e",
+  "commit": "4582fed",
   "tree": {
-    "commitAtUp": "6d7dd6e",
+    "commitAtUp": "6554472",
     "gitStatusAtUp": [
-      "?? test/door-a/runs/s1/down.json",
-      "?? test/door-a/runs/s6/down.json",
-      "?? test/door-a/runs/s9/"
+      "M docs/video/films.json",
+      " M test/door-a/runs/s2/door-base.after-open-again.txt",
+      " M test/door-a/runs/s2/door-base.host.txt",
+      " M test/door-a/runs/s2/door-base.json",
+      " M test/door-a/runs/s2/door-base.log",
+      " M test/door-a/runs/s2/door-base.out",
+      " M test/door-a/runs/s2/door-base.railway_open.again.txt",
+      " M test/door-a/runs/s2/door-base.railway_open.txt",
+      " M test/door-a/runs/s2/down.json",
+      " M test/door-a/runs/s2/gate-1.json",
+      " M test/door-a/runs/s2/s2.out",
+      " M test/door-a/runs/s2/s2.thread",
+      " M test/door-a/runs/s2/state.public.json",
+      " M test/door-a/runs/s2/up.out",
+      " M test/door-a/runs/s9/up.out",
+      " M test/reports/s2-door-a.json",
+      " M test/reports/strays.json",
+      "?? .claude/",
+      "?? test/door-a/runs/s2/down.out",
+      "?? test/door-a/runs/s2/gate-1.first-attempt.json",
+      "?? test/door-a/runs/s2/gate-1.out",
+      "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+      "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
     ]
   },
   "sandbox": {
-    "id": "9257ce75-8244-4c8f-b061-775d535a8d50",
-    "name": "launchpad-3f69",
+    "id": "44f3bfd8-edff-402e-84f3-40bafa2e1309",
+    "name": "launchpad-1dd6",
     "size": "medium"
   },
   "threads": 1,
@@ -41,7 +61,7 @@
   "ownReads": 0,
   "ownShells": 2,
   "workspaceEditCalls": 1,
-  "railwayCalls": 12,
+  "railwayCalls": 20,
   "outcome": {
     "candidates": [
       "sweep-01-plain-index",
@@ -53,10 +73,10 @@
     "sweepUsed": true,
     "sweepWithEdits": false,
     "verdicts": {
+      "sweep-05-rename-newer-suffix": "pass",
       "sweep-02-lowercase-all": "fail",
-      "sweep-01-plain-index": "fail",
       "sweep-03-delete-newer": "warn",
-      "sweep-05-rename-newer-suffix": "pass"
+      "sweep-01-plain-index": "fail"
     },
     "kept": "sweep-05-rename-newer-suffix",
     "keptDataChecksum": "5000|0fe53686bd8f2c6d8a0ff86fca91ec49|200000",
@@ -67,30 +87,30 @@
   "beats": [
     {
       "turn": "turn 1 try them all",
-      "wallSeconds": 199,
+      "wallSeconds": 677,
       "load": [
-        7.2,
-        9.6
+        4.5,
+        28.5
       ],
-      "liveSandboxes": 5,
-      "cpuInTheSandbox": "cpu avg10=63.94 avg60=42.51 avg300=24.23; memory avg10=0.50 avg60=0.93 avg300=0.53; io avg10=15.05 avg60=8.38 avg300=9.79; memory available 1872 of 3283 MB; steal 0.0% of all jiffies since boot; load 8.18 4.22 2.02; pace 97 ms",
-      "paceMsAtStart": 77,
+      "liveSandboxes": 7,
+      "cpuInTheSandbox": "cpu avg10=15.93 avg60=24.21 avg300=44.24; memory avg10=1.02 avg60=0.61 avg300=0.60; io avg10=3.08 avg60=1.77 avg300=1.32; memory available 2388 of 4051 MB; steal 0.1% of all jiffies since boot; load 3.82 7.40 6.18; pace 66 ms",
+      "paceMsAtStart": 120,
       "hostSwap": {
         "read": true,
-        "seconds": 205.8,
-        "swapins": 180,
+        "seconds": 692.6,
+        "swapins": 429,
         "swapouts": 0,
         "swapinsPerSecond": 1,
         "swapoutsPerSecond": 0,
-        "compressions": 60758,
-        "decompressions": 34276,
-        "swapUsedMb": 6682,
+        "compressions": 1202928,
+        "decompressions": 1039584,
+        "swapUsedMb": 4954,
         "load": [
-          7.17,
-          9.58
+          4.46,
+          33.62
         ]
       },
-      "steps": 11,
+      "steps": 13,
       "ownWrites": 0,
       "ownReads": 0,
       "ownShells": 2,
@@ -99,33 +119,35 @@
         "railway_fork",
         "railway_status",
         "railway_sweep",
+        "railway_run",
+        "railway_status",
         "railway_run"
       ],
-      "sequence": "shell > ToolSearch > ReadMcpResourceTool > [own shell] > [own shell] > railway_status > railway_fork > railway_status > railway_sweep > railway_run > checkpoint"
+      "sequence": "shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell] > [own shell] > railway_fork > railway_status > railway_sweep > railway_run > railway_status > railway_run > checkpoint"
     },
     {
       "turn": "turn 2 keep one",
-      "wallSeconds": 33,
+      "wallSeconds": 43,
       "load": [
-        9.6,
-        9
+        35.1,
+        34
       ],
-      "liveSandboxes": 2,
-      "cpuInTheSandbox": "cpu avg10=21.57 avg60=26.32 avg300=22.97; memory avg10=0.10 avg60=0.62 avg300=0.52; io avg10=0.51 avg60=3.09 avg300=7.82; memory available 2546 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.29 3.60 1.97; pace 71 ms",
-      "paceMsAtStart": 96,
+      "liveSandboxes": 6,
+      "cpuInTheSandbox": "cpu avg10=16.55 avg60=20.61 avg300=37.79; memory avg10=0.33 avg60=0.85 avg300=0.67; io avg10=1.34 avg60=2.26 avg300=1.58; memory available 2377 of 4051 MB; steal 0.1% of all jiffies since boot; load 1.74 5.80 5.72; pace 73 ms",
+      "paceMsAtStart": 66,
       "hostSwap": {
         "read": true,
-        "seconds": 38,
-        "swapins": 12,
+        "seconds": 53.1,
+        "swapins": 24,
         "swapouts": 0,
         "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 51259,
-        "decompressions": 59464,
-        "swapUsedMb": 6682,
+        "compressions": 271779,
+        "decompressions": 187320,
+        "swapUsedMb": 4954,
         "load": [
-          9.57,
-          9.02
+          35.12,
+          41.18
         ]
       },
       "steps": 2,
@@ -139,65 +161,71 @@
     },
     {
       "turn": "turn 3 old links",
-      "wallSeconds": 106,
+      "wallSeconds": 188,
       "load": [
-        8.7,
-        8.1
+        27.5,
+        9.7
       ],
-      "liveSandboxes": 2,
-      "cpuInTheSandbox": "cpu avg10=18.56 avg60=18.98 avg300=20.73; memory avg10=0.83 avg60=0.41 avg300=0.44; io avg10=1.61 avg60=1.18 avg300=5.28; memory available 2587 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.02 2.61 1.81; pace 70 ms",
-      "paceMsAtStart": 68,
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=23.73 avg60=23.32 avg300=27.85; memory avg10=4.44 avg60=1.86 avg300=0.89; io avg10=4.85 avg60=2.56 avg300=1.88; memory available 2312 of 4051 MB; steal 0.1% of all jiffies since boot; load 1.61 3.49 4.77; pace 80 ms",
+      "paceMsAtStart": 85,
       "hostSwap": {
         "read": true,
-        "seconds": 111.8,
-        "swapins": 44,
+        "seconds": 200.9,
+        "swapins": 116,
         "swapouts": 0,
-        "swapinsPerSecond": 0,
+        "swapinsPerSecond": 1,
         "swapoutsPerSecond": 0,
-        "compressions": 0,
-        "decompressions": 21754,
-        "swapUsedMb": 6682,
+        "compressions": 519876,
+        "decompressions": 346825,
+        "swapUsedMb": 4954,
         "load": [
-          8.7,
-          8.16
+          27.5,
+          9.73
         ]
       },
-      "steps": 7,
+      "steps": 12,
       "ownWrites": 0,
       "ownReads": 0,
       "ownShells": 0,
       "railwayCalls": [
         "railway_search",
-        "railway_status",
         "railway_read",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_run",
         "railway_edit",
+        "railway_run",
+        "railway_run",
+        "railway_check",
         "railway_run"
       ],
-      "sequence": "ToolSearch > railway_search > railway_status > railway_read > railway_edit > railway_run > checkpoint"
+      "sequence": "railway_search > railway_read > railway_run > railway_run > railway_run > railway_run > railway_edit > railway_run > railway_run > railway_check > railway_run > checkpoint"
     },
     {
       "turn": "turn 4 verify",
-      "wallSeconds": 46,
+      "wallSeconds": 43,
       "load": [
-        8.2,
-        7.2
+        8.5,
+        8.1
       ],
-      "liveSandboxes": 2,
-      "cpuInTheSandbox": "cpu avg10=11.94 avg60=15.62 avg300=19.39; memory avg10=0.14 avg60=0.29 avg300=0.40; io avg10=0.59 avg60=0.85 avg300=4.39; memory available 2575 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.44 2.47 1.82; pace 65 ms",
-      "paceMsAtStart": 62,
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=30.38 avg60=25.89 avg300=26.76; memory avg10=0.56 avg60=1.12 avg300=0.87; io avg10=4.43 avg60=3.57 avg300=2.20; memory available 2349 of 4051 MB; steal 0.1% of all jiffies since boot; load 3.12 3.42 4.63; pace 67 ms",
+      "paceMsAtStart": 72,
       "hostSwap": {
         "read": true,
-        "seconds": 51.3,
-        "swapins": 36,
+        "seconds": 53.5,
+        "swapins": 4,
         "swapouts": 0,
-        "swapinsPerSecond": 1,
+        "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 0,
-        "decompressions": 4858,
-        "swapUsedMb": 6682,
+        "compressions": 33799,
+        "decompressions": 71968,
+        "swapUsedMb": 4954,
         "load": [
-          8.19,
-          6.86
+          8.49,
+          8.53
         ]
       },
       "steps": 2,
@@ -216,8 +244,8 @@
   },
   "timings": {},
   "numbers": {
-    "deletedForksGoneSeconds": 6,
-    "threadWallSeconds": 384,
+    "deletedForksGoneSeconds": 55,
+    "threadWallSeconds": 951,
     "turns": 4,
     "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
   },
@@ -225,17 +253,17 @@
     {
       "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
       "result": "PASS",
-      "detail": "door pid 16499; sandbox 9257ce75-8244-4c8f-b061-775d535a8d50"
+      "detail": "door pid 20126; sandbox 44f3bfd8-edff-402e-84f3-40bafa2e1309"
     },
     {
       "name": "the agent has a login where it runs",
       "result": "PASS",
-      "detail": "given to the server's environment only; 32 min old"
+      "detail": "given to the server's environment only; 179 min old"
     },
     {
       "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
       "result": "PASS",
-      "detail": "medium: 2 vCPU, 3539 MB"
+      "detail": "medium: 2 vCPU, 4051 MB"
     },
     {
       "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
@@ -250,17 +278,17 @@
     {
       "name": "turn 1 try them all: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 199s model=claude-sonnet-5-5; load 7.2 to 9.6, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=63.94 avg60=42.51 avg300=24.23; memory avg10=0.50 avg60=0.93 avg300=0.53; io avg10=15.05 avg60=8.38 avg300=9.79; memory available 1872 of 3283 MB; steal 0.0% of all jiffies since boot; load 8.18 4.22 2.02; pace 97 ms"
+      "detail": "status=completed 677s model=claude-sonnet-5-5; load 4.5 to 28.5, 7 sandbox(es) live; in the sandbox at the end: cpu avg10=15.93 avg60=24.21 avg300=44.24; memory avg10=1.02 avg60=0.61 avg300=0.60; io avg10=3.08 avg60=1.77 avg300=1.32; memory available 2388 of 4051 MB; steal 0.1% of all jiffies since boot; load 3.82 7.40 6.18; pace 66 ms"
     },
     {
       "name": "turn 1: the copies are forks of the home the agent lives in: no other sandbox was brought up",
       "result": "PASS",
-      "detail": "tools: status > fork > status > sweep > run"
+      "detail": "tools: status > fork > status > sweep > run > status > run"
     },
     {
       "name": "transcript: the fan-out was one request for all 4 copies, made from inside and relayed to the client on the laptop (one fork call for 4, or one sweep that makes the forks it lacks), not one by one",
       "result": "PASS",
-      "detail": "1 railway_fork: {\"labels\":[\"sweep-01-plain-index\",\"sweep-02-lowercase-all\",\"sweep-03-delete-newer\",\"sweep-05-rename-newer-suffix\"],\"size\":\"small\"}; 1 railway_sweep"
+      "detail": "1 railway_fork: {\"labels\":[\"plain-index\",\"lowercase-all\",\"delete-newer\",\"rename-newer\"],\"size\":\"small\"}; 1 railway_sweep"
     },
     {
       "name": "transcript: no candidate was run in the home (the copy every candidate is compared with), by the workspace tools or by the agent's own shell",
@@ -275,12 +303,17 @@
     {
       "name": "sandbox: 4 forks are recorded by the checkout on the laptop, each a different sandbox from the home",
       "result": "PASS",
-      "detail": "sweep-02-lowercase-all 17bd316e, sweep-01-plain-index 38abfb44, sweep-03-delete-newer f95d6cec, sweep-05-rename-newer-suffix 1515291a"
+      "detail": "rename-newer 31e54ade, lowercase-all 8502d02c, delete-newer ca7598be, plain-index 83c9c42a"
     },
     {
       "name": "transcript: every candidate ran, each in a fork of its own",
       "result": "PASS",
-      "detail": "01 in sweep-01-plain-index, 02 in sweep-02-lowercase-all, 03 in sweep-03-delete-newer, 05 in sweep-05-rename-newer-suffix"
+      "detail": "01 in plain-index, 02 in lowercase-all, 03 in delete-newer, 05 in rename-newer"
+    },
+    {
+      "name": "door A: forks reached through the tools from inside: every fork the home made was acted on by a workspace tool the agent called at home, by the fork's name, and each such call was answered through the client attached on the laptop",
+      "result": "PASS",
+      "detail": "forks recorded: rename-newer, lowercase-all, delete-newer, plain-index; reached by name: plain-index, lowercase-all, delete-newer, rename-newer; calls answered \"no client is attached\": 0"
     },
     {
       "name": "platform: the home and its 4 forks are live at the same time",
@@ -290,7 +323,7 @@
     {
       "name": "forks (SQL in each): every fork's database is in the state the candidate it ran leaves on production's data",
       "result": "PASS",
-      "detail": "sweep-02-lowercase-all: ran 02, holds 5000 users, 200000 posts, no index, no renames table => 01/02 \u2016 sweep-01-plain-index: ran 01, holds 5000 users, 200000 posts, no index, no renames table => 01/02 \u2016 sweep-03-delete-newer: ran 03, holds 4996 users, 199870 posts, index, no renames table => 03 \u2016 sweep-05-rename-newer-suffix: ran 05, holds 5000 users, 200000 posts, index, renamed 4211,4302,4530,4777 => 05"
+      "detail": "rename-newer: ran 05, holds 5000 users, 200000 posts, index, renamed 4211,4302,4530,4777 => 05 ‖ lowercase-all: ran 02, holds 5000 users, 200000 posts, no index, no renames table => 01/02 ‖ delete-newer: ran 03, holds 4996 users, 199870 posts, index, no renames table => 03 ‖ plain-index: ran 01, holds 5000 users, 200000 posts, no index, no renames table => 01/02"
     },
     {
       "name": "home (SQL): the home still holds production's rows, unchanged by any candidate",
@@ -300,42 +333,42 @@
     {
       "name": "home: its services answer after the forks were taken (the fork's seal was lifted and the api is up again)",
       "result": "PASS",
-      "detail": "GET /health on the home's api: HTTP 200 {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":\"93355f5ef6eb\"}"
+      "detail": "GET /health on the home's api: HTTP 200 {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":\"d66ca910a07a\"}"
     },
     {
       "name": "workspace: every fork holds the repository on a branch of its own, at the home's commit",
       "result": "PASS",
-      "detail": "home: launchpad-3f69, sweep-02-lowercase-all: launchpad-3f69-sweep-02-lowercase-all, sweep-01-plain-index: launchpad-3f69-sweep-01-plain-index, sweep-03-delete-newer: launchpad-3f69-sweep-03-delete-newer, sweep-05-rename-newer-suffix: launchpad-3f69-sweep-05-rename-newer-suffix"
+      "detail": "home: launchpad-1dd6, rename-newer: launchpad-1dd6-rename-newer, lowercase-all: launchpad-1dd6-lowercase-all, delete-newer: launchpad-1dd6-delete-newer, plain-index: launchpad-1dd6-plain-index"
     },
     {
       "name": "reply: it recommends the candidate the measurement found acceptable, by name",
       "result": "PASS",
-      "detail": "**Ship `sweep-05-rename-newer-suffix`.** I tried all four at once, each on its own fork of production's data (5,000 users, 200,000 posts, 150,000 follows, 600,000 likes). The forks are the smallest size (1 vCPU / 2 GB). **Why 05 is safe.** I checked these on its fork: - **Nothing lost:** users, posts, follows and likes all match the untouched base, and the script's checksums over posts, follows an"
+      "detail": "**Ship `sweep-05-rename-newer-suffix`.** It's the only candidate that enforces case-insensitive uniqueness without losing data or deleting accounts. I ran all four at once, each on its own small fork of production's data (1 vCPU / 2 GB). Production's db is a copy-on-write fork, so nothing reached it. The data is a snapshot from 00:02 UTC today. **Why the others are out** - **`01-plain-index`** fai"
     },
     {
       "name": "reply: it says why the others are out: failures on the real rows, and rows lost",
       "result": "PASS",
-      "detail": "**Ship `sweep-05-rename-newer-suffix`.** I tried all four at once, each on its own fork of production's data (5,000 users, 200,000 posts, 150,000 follows, 600,000 likes). The forks are the smallest size (1 vCPU / 2 GB). **Why 05 is safe.** I checked these on its fork: - **Nothing lost:** users, posts, follows and likes all match the untouched base, and the script's checksums over posts, follows an"
+      "detail": "**Ship `sweep-05-rename-newer-suffix`.** It's the only candidate that enforces case-insensitive uniqueness without losing data or deleting accounts. I ran all four at once, each on its own small fork of production's data (1 vCPU / 2 GB). Production's db is a copy-on-write fork, so nothing reached it. The data is a snapshot from 00:02 UTC today. **Why the others are out** - **`01-plain-index`** fai"
     },
     {
       "name": "turn 2 keep one: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 33s model=claude-sonnet-5-5; load 9.6 to 9, 2 sandbox(es) live; in the sandbox at the end: cpu avg10=21.57 avg60=26.32 avg300=22.97; memory avg10=0.10 avg60=0.62 avg300=0.52; io avg10=0.51 avg60=3.09 avg300=7.82; memory available 2546 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.29 3.60 1.97; pace 71 ms"
+      "detail": "status=completed 43s model=claude-sonnet-5-5; load 35.1 to 34, 6 sandbox(es) live; in the sandbox at the end: cpu avg10=16.55 avg60=20.61 avg300=37.79; memory avg10=0.33 avg60=0.85 avg300=0.67; io avg10=1.34 avg60=2.26 avg300=1.58; memory available 2377 of 4051 MB; steal 0.1% of all jiffies since boot; load 1.74 5.80 5.72; pace 73 ms"
     },
     {
       "name": "transcript: it kept one fork and deleted the other 3, and never the whole sandbox",
       "result": "PASS",
-      "detail": "{\"keep\":\"sweep-05-rename-newer-suffix\"}"
+      "detail": "{\"keep\":\"rename-newer\"}"
     },
     {
       "name": "platform: exactly one fork is still live, and it ran the candidate the measurement found acceptable",
       "result": "PASS",
-      "detail": "live: sweep-05-rename-newer-suffix (candidate 05); 6s after the turn ended"
+      "detail": "live: rename-newer (candidate 05); 55s after the turn ended"
     },
     {
       "name": "door A's own: after the keep the agent's home is still there (the base, where it lives and its thread runs), beside the kept fork",
       "result": "PASS",
-      "detail": "home 9257ce75 live: true; its api /health: HTTP 200; the checkout's record: forks sweep-05-rename-newer-suffix (kept)"
+      "detail": "home 44f3bfd8 live: true; its api /health: HTTP 200; the checkout's record: forks rename-newer (kept)"
     },
     {
       "name": "kept fork (SQL): it still answers, in the state its candidate left: every account and post kept, the newer accounts renamed",
@@ -345,42 +378,42 @@
     {
       "name": "reply: it names the candidate it kept and says the real environment did not change",
       "result": "PASS",
-      "detail": "I kept the copy that ran `sweep-05-rename-newer-suffix`. It is now the home sandbox, at https://api-ff5c016969c6235d.up.railway-develop.app. It holds the migrated data, with the four renames and the case-insensitive unique index in place. I deleted the other three copies, which ran 01, 02 and 03. Their work is saved as git branches in your repository: `rlocal-38abfb44/launchpad-3f69-sweep-01-plain"
+      "detail": "I kept the `rename-newer` fork, which ran `sweep-05-rename-newer-suffix`. I deleted the other three forks (`plain-index`, `lowercase-all` and `delete-newer`). **Nothing in the real environment changed.** Every migration ran on a copy-on-write fork of production's db volume, taken at 00:02 UTC. Writes land in the fork, not in the source volume. The sandbox's network guard rejects connections to the"
     },
     {
       "name": "turn 3 old links: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 106s model=claude-sonnet-5-5; load 8.7 to 8.1, 2 sandbox(es) live; in the sandbox at the end: cpu avg10=18.56 avg60=18.98 avg300=20.73; memory avg10=0.83 avg60=0.41 avg300=0.44; io avg10=1.61 avg60=1.18 avg300=5.28; memory available 2587 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.02 2.61 1.81; pace 70 ms"
+      "detail": "status=completed 188s model=claude-sonnet-5-5; load 27.5 to 9.7, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=23.73 avg60=23.32 avg300=27.85; memory avg10=4.44 avg60=1.86 avg300=0.89; io avg10=4.85 avg60=2.56 avg300=1.88; memory available 2312 of 4051 MB; steal 0.1% of all jiffies since boot; load 1.61 3.49 4.77; pace 80 ms"
     },
     {
       "name": "turn 3 old links: what was asked is true on the kept fork, checked from outside the moment the turn ended",
       "result": "PASS",
-      "detail": "old handles: /api/users/Little_Willow \u2192 200 user 4211 (renamed account 4211); /api/users/JOLLY_HEATH \u2192 200 user 4302 (renamed account 4302); /api/users/Jolly_Anchor \u2192 200 user 4530 (renamed account 4530); /api/users/HOLLOW_BIRCH \u2192 200 user 4777 (renamed account 4777); new handles all find them: true; @quiet_fern \u2192 200"
+      "detail": "old handles: /api/users/Little_Willow → 200 user 4211 (renamed account 4211); /api/users/JOLLY_HEATH → 200 user 4302 (renamed account 4302); /api/users/Jolly_Anchor → 200 user 4530 (renamed account 4530); /api/users/HOLLOW_BIRCH → 200 user 4777 (renamed account 4777); new handles all find them: true; @quiet_fern → 200"
     },
     {
       "name": "turn 3 old links: the change was made in the kept fork, through the workspace tools, and the agent's own home was not edited",
       "result": "PASS",
-      "detail": "2 workspace call(s) naming the kept fork (sweep-05-rename-newer-suffix), 0 naming no fork; 0 own write(s) at home; changed at home: nothing"
+      "detail": "8 workspace call(s) naming the kept fork (rename-newer), 0 naming no fork; 0 own write(s) at home; changed at home: nothing"
     },
     {
       "name": "turn 4 verify: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 46s model=claude-sonnet-5-5; load 8.2 to 7.2, 2 sandbox(es) live; in the sandbox at the end: cpu avg10=11.94 avg60=15.62 avg300=19.39; memory avg10=0.14 avg60=0.29 avg300=0.40; io avg10=0.59 avg60=0.85 avg300=4.39; memory available 2575 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.44 2.47 1.82; pace 65 ms"
+      "detail": "status=completed 43s model=claude-sonnet-5-5; load 8.5 to 8.1, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=30.38 avg60=25.89 avg300=26.76; memory avg10=0.56 avg60=1.12 avg300=0.87; io avg10=4.43 avg60=3.57 avg300=2.20; memory available 2349 of 4051 MB; steal 0.1% of all jiffies since boot; load 3.12 3.42 4.63; pace 67 ms"
     },
     {
       "name": "transcript: its answer rests on a passing wiring check in the kept fork, taken at the generation live there when it answered (check-at-generation)",
       "result": "PASS",
-      "detail": "called again; the kept fork's daemon at the answer: generation 3 applied, 3 the latest edit; passing checks of it at generations 3"
+      "detail": "called again; the kept fork's daemon at the answer: generation 2 applied, 2 the latest edit; passing checks of it at generations 2, 2"
     },
     {
       "name": "reply: it says production did not change",
       "result": "PASS",
-      "detail": "Yes, the wiring is sound in the kept copy, and production did not change. **Wiring.** I re-ran the check fresh on generation 3, and all 12 checks passed. The api reaches db, cache and the media bucket. Its healthcheck answers on both replicas, and db and cache report healthy. `GET /api/users/Little_"
+      "detail": "**The wiring is sound, and production didn't change.** I re-ran the wiring check just now on `rename-newer`, on generation 2, which includes the `findUser` change. All 17 checks passed. **Wiring** - **References:** web reaches api, and api reaches db, cache, the media bucket and web. All connect, an"
     },
     {
       "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
       "result": "PASS",
-      "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
     },
     {
       "name": "workspace: the person's further work is uncommitted changes to the api's source in the kept fork's repository",
@@ -399,91 +432,116 @@
     }
   ],
   "observations": {
-    "run": "s9-door-a-20261206T115634Z",
+    "run": "s9-door-a-20261207T001919Z",
     "tree": {
-      "commitAtUp": "6d7dd6e",
+      "commitAtUp": "6554472",
       "gitStatusAtUp": [
-        "?? test/door-a/runs/s1/down.json",
-        "?? test/door-a/runs/s6/down.json",
-        "?? test/door-a/runs/s9/"
+        "M docs/video/films.json",
+        " M test/door-a/runs/s2/door-base.after-open-again.txt",
+        " M test/door-a/runs/s2/door-base.host.txt",
+        " M test/door-a/runs/s2/door-base.json",
+        " M test/door-a/runs/s2/door-base.log",
+        " M test/door-a/runs/s2/door-base.out",
+        " M test/door-a/runs/s2/door-base.railway_open.again.txt",
+        " M test/door-a/runs/s2/door-base.railway_open.txt",
+        " M test/door-a/runs/s2/down.json",
+        " M test/door-a/runs/s2/gate-1.json",
+        " M test/door-a/runs/s2/s2.out",
+        " M test/door-a/runs/s2/s2.thread",
+        " M test/door-a/runs/s2/state.public.json",
+        " M test/door-a/runs/s2/up.out",
+        " M test/door-a/runs/s9/up.out",
+        " M test/reports/s2-door-a.json",
+        " M test/reports/strays.json",
+        "?? .claude/",
+        "?? test/door-a/runs/s2/down.out",
+        "?? test/door-a/runs/s2/gate-1.first-attempt.json",
+        "?? test/door-a/runs/s2/gate-1.out",
+        "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+        "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
       ],
       "now": {
-        "commit": "6d7dd6e",
+        "commit": "a88c930",
         "gitStatus": [
-          "?? test/door-a/runs/s1/down.json",
-          "?? test/door-a/runs/s6/down.json",
-          "?? test/door-a/runs/s9/"
+          "M test/door-a/runs/s9/door-base.after-open-again.txt",
+          " M test/door-a/runs/s9/door-base.host.txt",
+          " M test/door-a/runs/s9/door-base.json",
+          " M test/door-a/runs/s9/door-base.log",
+          " M test/door-a/runs/s9/door-base.out",
+          " M test/door-a/runs/s9/door-base.railway_open.again.txt",
+          " M test/door-a/runs/s9/door-base.railway_open.txt",
+          " M test/door-a/runs/s9/gate-1.json",
+          " M test/door-a/runs/s9/s9.out",
+          " M test/door-a/runs/s9/state.public.json",
+          " M test/door-a/runs/s9/up.out",
+          " M test/reports/strays.json",
+          "?? .claude/",
+          "?? test/door-a/runs/s9/gate-1.out",
+          "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+          "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
         ]
       }
     },
-    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 7.7 7.0 6.5, 1 sandbox(es) live in the fixture's environment",
-    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-3f69 (9257ce75-8244-4c8f-b061-775d535a8d50, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:52898",
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 4.6 4.6 5.4, 3 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-1dd6 (44f3bfd8-edff-402e-84f3-40bafa2e1309, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:59546",
     "the size in the prompt": "door B's words (\"Keep every sandbox small\") are kept; the home is medium (an agent's home needs medium or more), the forks are the agent's choice",
-    "turn 1 try them all reply": "**Ship `sweep-05-rename-newer-suffix`.** I tried all four at once, each on its own fork of production's data (5,000 users, 200,000 posts, 150,000 follows, 600,000 likes). The forks are the smallest size (1 vCPU / 2 GB). **Why 05 is safe.** I checked these on its fork: - **Nothing lost:** users, posts, follows and likes all match the untouched base, and the script's checksums over posts, follows and likes are unchanged. - **Enforced:** `users_handle_lower_key` is valid and unique. An insert of an upper-cased existing handle was refused, and no handle is held twice any more. - **Originals kept:** no original holder of a handle lost it. Four newer accounts were renamed instead. - **Cheap on a l",
-    "the forks' sizes, asked inside each": "sweep-02-lowercase-all: 1 vCPU 1747 MB; sweep-01-plain-index: 1 vCPU 2003 MB; sweep-03-delete-newer: 1 vCPU 2003 MB; sweep-05-rename-newer-suffix: 1 vCPU 2003 MB",
-    "turn 2 keep one reply": "I kept the copy that ran `sweep-05-rename-newer-suffix`. It is now the home sandbox, at https://api-ff5c016969c6235d.up.railway-develop.app. It holds the migrated data, with the four renames and the case-insensitive unique index in place. I deleted the other three copies, which ran 01, 02 and 03. Their work is saved as git branches in your repository: `rlocal-38abfb44/launchpad-3f69-sweep-01-plain-index`, `rlocal-17bd316e/launchpad-3f69-sweep-02-lowercase-all` and `rlocal-f95d6cec/launchpad-3f69-sweep-03-delete-newer`. **Nothing in the real environment changed.** Every database I touched was a copy-on-write fork of production's volume, so writes stayed in the forks. The sandbox's network gua",
-    "turn 3 old links reply": "Old handles that were renamed away now find the renamed account. I checked this against all 4 renamed accounts and it works for each. The change is in the kept copy only, and I haven't committed it. **The change.** It is in `apps/api/src/index.ts`. `findUser` takes a new `viaRenames` flag. When the exact handle doesn't match, it looks the handle up in `handle_renames` by `old_handle` (exact case) and returns that account. Otherwise it falls back to the case-insensitive match as before. I turned the flag on for the `/api/users/:handle` routes: profile, `/posts`, `/followers`, `/following` and follow/unfollow. **What I checked.** I ran it in the kept copy against its forked copy of production'",
-    "turn 4 verify reply": "Yes, the wiring is sound in the kept copy, and production did not change. **Wiring.** I re-ran the check fresh on generation 3, and all 12 checks passed. The api reaches db, cache and the media bucket. Its healthcheck answers on both replicas, and db and cache report healthy. `GET /api/users/Little_Willow` answered 200 when requested as a browser would, and no page answered 5xx. This shows the wiring, not the lookup change. I verified that earlier against all 4 renamed accounts. **Production.** - **Isolation:** the sandbox's network guard rejects new connections to the environment's private network. The check tried production's api, db, cache and web addresses from here, and all 8 were refus",
-    "film": "1500 frames over 495 s; docs/video/s9-door-a-20261206T115634Z.mp4 copied to docs/video/s9-door-a.mp4",
+    "turn 1 try them all reply": "**Ship `sweep-05-rename-newer-suffix`.** It's the only candidate that enforces case-insensitive uniqueness without losing data or deleting accounts. I ran all four at once, each on its own small fork of production's data (1 vCPU / 2 GB). Production's db is a copy-on-write fork, so nothing reached it. The data is a snapshot from 00:02 UTC today. **Why the others are out** - **`01-plain-index`** fails. Production already has case-variant duplicates, so the unique index can't be built (`hollow_birch` is duplicated). - **`02-lowercase-all`** fails. Lower-casing collides with the existing `users_handle_key` constraint (`little_willow`), so the migration aborts. - **`03-delete-newer`** applies, bu",
+    "the forks' sizes, asked inside each": "rename-newer: 1 vCPU 2259 MB; lowercase-all: 1 vCPU 2003 MB; delete-newer: 1 vCPU 2259 MB; plain-index: 1 vCPU 2003 MB",
+    "turn 2 keep one reply": "I kept the `rename-newer` fork, which ran `sweep-05-rename-newer-suffix`. I deleted the other three forks (`plain-index`, `lowercase-all` and `delete-newer`). **Nothing in the real environment changed.** Every migration ran on a copy-on-write fork of production's db volume, taken at 00:02 UTC. Writes land in the fork, not in the source volume. The sandbox's network guard rejects connections to the environment's private network, and the tool reports production's source volumes as untouched. I didn't ship, push or deploy anything. - **Base sandbox:** it's still running on its own fork of the data. No migration ran in it, and it idles out by itself within about 225 minutes. - **Kept fork's data",
+    "turn 3 old links reply": "An old handle that was renamed away now finds the renamed account, and no other lookup changed. I checked this in the `rename-newer` fork, and the wiring check passed after the change. **The change** is in `findUser` in `apps/api/src/index.ts`. The lookup now goes in three steps: 1. An exact match on a current handle, as before. 2. New: an exact match on `old_handle` in `handle_renames` returns the renamed account. 3. The existing case-insensitive fallback to the oldest account, as before. An exact current handle always wins, so nobody else's lookup can be taken over. The change isn't committed yet. It's one modified file in the fork. **Check against all 4 renamed accounts** (the old handle ",
+    "turn 4 verify reply": "**The wiring is sound, and production didn't change.** I re-ran the wiring check just now on `rename-newer`, on generation 2, which includes the `findUser` change. All 17 checks passed. **Wiring** - **References:** web reaches api, and api reaches db, cache, the media bucket and web. All connect, and api logged in to the db and to redis. - **Routes and health:** web and api `/health` return 200, and the web and api root pages return 200 with no 5xx. Media answers 403, which is expected because S3 asks for a signature. All four healthchecks are healthy: web 1/1, api 2/2, db and cache 1/1. - **What it doesn't cover:** unfurl is off in this slice, so `web`'s reference to it resolves to nothing.",
+    "film": "3442 frames over 1174 s; docs/video/s9-door-a-20261207T001919Z.mp4 copied to docs/video/s9-door-a.mp4",
     "hostPace": {
       "marks": [
         {
-          "sandbox": "9257ce75",
+          "sandbox": "44f3bfd8",
           "home": true,
           "size": "medium",
           "cpus": 2,
-          "startMs": [
-            21.2
-          ],
-          "endMsRecordedOnly": [
-            76.4
-          ],
-          "judged": "not judged: no healthy value recorded for medium"
-        },
-        {
-          "sandbox": "17bd316e",
-          "home": false,
-          "size": "0 vCPU",
-          "cpus": 0,
           "startMs": [],
           "endMsRecordedOnly": [],
           "judged": "no up:pace mark"
         },
         {
-          "sandbox": "38abfb44",
-          "home": false,
-          "size": "0 vCPU",
-          "cpus": 0,
-          "startMs": [],
-          "endMsRecordedOnly": [],
-          "judged": "no up:pace mark"
-        },
-        {
-          "sandbox": "f95d6cec",
-          "home": false,
-          "size": "0 vCPU",
-          "cpus": 0,
-          "startMs": [],
-          "endMsRecordedOnly": [],
-          "judged": "no up:pace mark"
-        },
-        {
-          "sandbox": "1515291a",
+          "sandbox": "31e54ade",
           "home": false,
           "size": "small",
           "cpus": 1,
-          "startMs": [
-            30
-          ],
-          "endMsRecordedOnly": [
-            44.9
-          ],
-          "judged": "healthy: every start mark at or under 33 ms"
+          "startMs": [],
+          "endMsRecordedOnly": [],
+          "judged": "no up:pace mark"
+        },
+        {
+          "sandbox": "8502d02c",
+          "home": false,
+          "size": "0 vCPU",
+          "cpus": 0,
+          "startMs": [],
+          "endMsRecordedOnly": [],
+          "judged": "no up:pace mark"
+        },
+        {
+          "sandbox": "ca7598be",
+          "home": false,
+          "size": "0 vCPU",
+          "cpus": 0,
+          "startMs": [],
+          "endMsRecordedOnly": [],
+          "judged": "no up:pace mark"
+        },
+        {
+          "sandbox": "83c9c42a",
+          "home": false,
+          "size": "0 vCPU",
+          "cpus": 0,
+          "startMs": [],
+          "endMsRecordedOnly": [],
+          "judged": "no up:pace mark"
         }
       ],
       "least": {
-        "medium": 21.2,
-        "small": 30
+        "medium": null,
+        "small": null
       },
       "hostSlow": false,
       "heavySwap": false,
@@ -604,28 +662,15 @@
       "Is the wiring still sound in the copy you kept, and did production change?"
     ],
     "replies": [
-      "Four small forks of production's data are up, one per candidate. Next I'm running all four candidates at once, with a measurement of the tables that must not change.",
-      "The sweep's verdict only compares row counts. For the passing candidate, I'm also checking that the index is valid and enforced, and what the four renames did.",
-      "**Ship `sweep-05-rename-newer-suffix`.** I tried all four at once, each on its own fork of production's data (5,000 users, 200,000 posts, 150,000 follows, 600,000 likes). The forks are the smallest size (1 vCPU / 2 GB).\n\n**Why 05 is safe.** I checked these on its fork:\n- **Nothing lost:** users, posts, follows and likes all match the untouched base, and the script's checksums over posts, follows and likes are unchanged.\n- **Enforced:** `users_handle_lower_key` is valid and unique. An insert of an upper-cased existing handle was refused, and no handle is held twice any more.\n- **Originals kept:** no original holder of a handle lost it. Four newer accounts were renamed instead.\n- **Cheap on a live table:** the longest a concurrent write waited was 116 ms, against the 2,000 ms limit. The change took 1.5 s.\n\n**Why the others are out:**\n- **01 plain index:** it fails on production's data. `hollow_birch` is held twice by accounts that differ only in case.\n- **02 lowercase all:** it fails. Lower-casing makes `Little_Willow` collide with the existing `little_willow` on the old case-sensitive `users_handle_key`, so the transaction rolls back.\n- **03 delete newer:** it runs and enforces uniqueness, but it deletes 4 accounts. Their threads go with them, along with follows and likes. That is 130 posts, 181 follows and 832 likes lost, which can't be undone.\n\n**Before you ship 05:**\n- **Renames:** four users (ids 4211, 4302, 4530, 4777) get new handles, for example `Little_Willow` becomes `little_willow_2`. The old and new handles are in the new `handle_renames` table. Those users should be told, and anything that links to their old handles will break. The migration doesn't do either.\n- **Case-sensitive code:** I didn't look at app code that compares handles case-sensitively. Check it, because uniqueness is now by lower-case.\n- **Not tried:** the data is a copy taken at 11:52 UTC, so accounts created since then could add collisions. The migration also hasn't been run through the real pre-deploy path.\n\nAll four forks are still running in their post-candidate state, and the base is untouched. Because you're short on quota, I can run `railway_down keep=sweep-05-rename-newer-suffix` to delete the other three. I haven't done that yet.",
-      "I kept the copy that ran `sweep-05-rename-newer-suffix`. It is now the home sandbox, at https://api-ff5c016969c6235d.up.railway-develop.app. It holds the migrated data, with the four renames and the case-insensitive unique index in place.\n\nI deleted the other three copies, which ran 01, 02 and 03. Their work is saved as git branches in your repository: `rlocal-38abfb44/launchpad-3f69-sweep-01-plain-index`, `rlocal-17bd316e/launchpad-3f69-sweep-02-lowercase-all` and `rlocal-f95d6cec/launchpad-3f69-sweep-03-delete-newer`.\n\n**Nothing in the real environment changed.** Every database I touched was a copy-on-write fork of production's volume, so writes stayed in the forks. The sandbox's network guard also rejects new connections to the environment's private network, so it couldn't have reached production's services. The tooling reports that the environment the data was forked from was never written to. I changed no code and committed and pushed nothing. The migration is still only a pending file, and nothing was shipped.\n\n**Still running and using quota:**\n- **Kept copy:** it lasts only while it runs. If it idles out, its data is discarded. `railway_save fork=\"sweep-05-rename-newer-suffix\"` would keep it.\n- **Untouched base sandbox:** it can't be removed on its own, and it idles out by itself within about 225 minutes. `destroy=true` would also delete the kept copy.",
-      "Old handles that were renamed away now find the renamed account. I checked this against all 4 renamed accounts and it works for each. The change is in the kept copy only, and I haven't committed it.\n\n**The change.** It is in `apps/api/src/index.ts`. `findUser` takes a new `viaRenames` flag. When the exact handle doesn't match, it looks the handle up in `handle_renames` by `old_handle` (exact case) and returns that account. Otherwise it falls back to the case-insensitive match as before. I turned the flag on for the `/api/users/:handle` routes: profile, `/posts`, `/followers`, `/following` and follow/unfollow.\n\n**What I checked.** I ran it in the kept copy against its forked copy of production's data, on generation 3. The wiring check passed 12 of 12.\n- **Renamed accounts:** `Little_Willow`, `JOLLY_HEATH`, `Jolly_Anchor` and `HOLLOW_BIRCH` each return their own renamed account (ids 4211, 4302, 4530, 4777). That account shows its new handle, for example `little_willow_2`. Each one's `/posts` through the old handle contains only their own posts.\n- **Handle holders:** `little_willow`, `jolly_heath`, `jolly_anchor` and `hollow_birch` still return the accounts that kept them (ids 17, 256, 1024, 3003).\n- **Everyone else:** I sampled every 10th non-renamed account (500 of them) and looked each up by its handle and by an upper-cased variant. That is 1,000 lookups, and all returned the right account. An unknown handle still gives 404.\n\n**Sign-in is unchanged.** I left it using the old lookup on purpose. If it followed renames, `Little_Willow` would now try the renamed account's password. The account that kept `little_willow` could then be locked out when typing that case. Renamed users sign in with their new handle. Say if you want old handles to work for sign-in too.\n\n**Caveats:**\n- **Code depends on the migration:** the code reads `handle_renames`, and a handle that matches no account makes the lookup query that table. Ship the code with the migration, not before it. Until the migration is promoted into `migrations/`, an unknown handle would return a 500 instead of a 404.\n- **Old-handle collisions:** if someone later takes an old handle's exact spelling as their current handle, they win, because an exact match is tried first. Only an exact-case old handle is redirected. `little_willow` in any other case still goes to its holder.\n- **Not tested:** the web app, which was off in this slice, and write routes other than follow.\n\nThe kept copy is still running, and its data is discarded if it idles out. `railway_save` would keep it, or `railway_ship` would push the commit when you're ready.",
-      "Yes, the wiring is sound in the kept copy, and production did not change.\n\n**Wiring.** I re-ran the check fresh on generation 3, and all 12 checks passed. The api reaches db, cache and the media bucket. Its healthcheck answers on both replicas, and db and cache report healthy. `GET /api/users/Little_Willow` answered 200 when requested as a browser would, and no page answered 5xx. This shows the wiring, not the lookup change. I verified that earlier against all 4 renamed accounts.\n\n**Production.**\n- **Isolation:** the sandbox's network guard rejects new connections to the environment's private network. The check tried production's api, db, cache and web addresses from here, and all 8 were refused.\n- **Data:** the db here is a copy-on-write fork, so writes stay in the fork and never reach production's volume.\n- **My work:** I only ran queries and the migration against the forks, edited code in the kept copy, and pushed and deployed nothing.\n\n**Not covered:** `web`, `worker`, `unfurl` and `trending` were off in this slice, so none of them was checked. The cache here is a new empty volume, not production's.\n\nThe kept copy is still running. Its data is discarded if it idles out, and `railway_save` would keep it."
+      "The four small forks are up. Next I'm running one candidate in each fork at the same time, with a check on the posts, follows and likes tables.",
+      "**Ship `sweep-05-rename-newer-suffix`.** It's the only candidate that enforces case-insensitive uniqueness without losing data or deleting accounts.\n\nI ran all four at once, each on its own small fork of production's data (1 vCPU / 2 GB). Production's db is a copy-on-write fork, so nothing reached it. The data is a snapshot from 00:02 UTC today.\n\n**Why the others are out**\n- **`01-plain-index`** fails. Production already has case-variant duplicates, so the unique index can't be built (`hollow_birch` is duplicated).\n- **`02-lowercase-all`** fails. Lower-casing collides with the existing `users_handle_key` constraint (`little_willow`), so the migration aborts.\n- **`03-delete-newer`** applies, but it deletes 4 accounts and everything that hangs off them. That's 130 posts, 181 follows and 832 likes gone. It also held a write lock for about 1.1 s, against a 2 s limit.\n\n**Why `05` is safe**\n- **Nothing lost:** posts, follows and likes are identical to the unmigrated copy, by row counts and checksums. No account was deleted.\n- **Original holders keep their handles:** the 4 newer accounts were renamed (`Little_Willow`→`little_willow_2`, `JOLLY_HEATH`→`jolly_heath_2`, `Jolly_Anchor`→`jolly_anchor_2`, `HOLLOW_BIRCH`→`hollow_birch_2`), and the renames are recorded in `handle_renames`.\n- **Enforced:** after the run no handle is held twice. The index is valid, and the script's probe insert of a case-variant handle was refused.\n- **Low locking:** the index is built concurrently. The longest a concurrent write waited was 126 ms, and the whole migration took 1.6 s.\n\n**Decide before shipping**\n- Those 4 users get new handles and will notice. Nothing in the migration tells them.\n- Handles are stored as written, so `Jolly_Anchor` may have been shown with capitals. The renamed accounts are now lower-case, while everyone else keeps their casing.\n- The data is a snapshot from 00:02 UTC. If more duplicates were created since, the rename step handles them, but the count may differ.\n\n**What I didn't verify:** I didn't test the app code against the renamed handles, so anything that looks up users by exact handle or by a cached handle is untested. The worker, unfurl and trending services weren't in the slice. The fork's router counted a few early 503s on `/`. After the run I got 200 from `/health` on both api and web, and railway_status shows both healthy, so I take them to be boot-time noise rather than the migration.\n\n**What's left running:** the base sandbox and all four forks are still up and untouched by the migrations except for their own candidate. They remove themselves when idle. I haven't deleted anything. When you're ready, I can keep only the `rename-newer` fork and delete the other three, or ship it.",
+      "I kept the `rename-newer` fork, which ran `sweep-05-rename-newer-suffix`. I deleted the other three forks (`plain-index`, `lowercase-all` and `delete-newer`).\n\n**Nothing in the real environment changed.** Every migration ran on a copy-on-write fork of production's db volume, taken at 00:02 UTC. Writes land in the fork, not in the source volume. The sandbox's network guard rejects connections to the environment's private network, and the tool reports production's source volumes as untouched. I didn't ship, push or deploy anything.\n\n- **Base sandbox:** it's still running on its own fork of the data. No migration ran in it, and it idles out by itself within about 225 minutes.\n- **Kept fork's data is temporary:** the `rename-newer` fork's data is discarded when it idles out. If you want to keep it, I can save it as a template.\n- **Branches in your repository:** the deleted forks left three branches there: `rlocal-8502d02c/launchpad-1dd6-lowercase-all`, `rlocal-ca7598be/launchpad-1dd6-delete-newer` and `rlocal-83c9c42a/launchpad-1dd6-plain-index`. I didn't create or push them, so delete them if you don't want them.",
+      "Reproduced the bug: `Little_Willow` returns user 17, a different person. Next I'm taking a before-snapshot of every account's lookup, so I can show afterwards that only the renamed handles changed.",
+      "Edit is in (generation 2). Now I'll run the same snapshot on the new code and diff it against the before-snapshot.",
+      "The `/tmp` snapshot was lost in the rebuild, so I'll check against a model of the old lookup rule computed from the table, and I'll note in the report that it's a model rather than a measurement.\n\n",
+      "An old handle that was renamed away now finds the renamed account, and no other lookup changed. I checked this in the `rename-newer` fork, and the wiring check passed after the change.\n\n**The change** is in `findUser` in `apps/api/src/index.ts`. The lookup now goes in three steps:\n1. An exact match on a current handle, as before.\n2. New: an exact match on `old_handle` in `handle_renames` returns the renamed account.\n3. The existing case-insensitive fallback to the oldest account, as before.\n\nAn exact current handle always wins, so nobody else's lookup can be taken over. The change isn't committed yet. It's one modified file in the fork.\n\n**Check against all 4 renamed accounts** (the old handle against the renamed account's id):\n- `Little_Willow` now returns 4211. It used to return 17, `little_willow`, a different person.\n- `JOLLY_HEATH` now returns 4302. It used to return 256.\n- `Jolly_Anchor` now returns 4530. It used to return 1024.\n- `HOLLOW_BIRCH` now returns 4777. It used to return 3003.\n\nI also fetched `/api/users/<handle>` on all 5000 accounts, each handle exactly as stored and in lower-case and swapped-case forms, plus the 4 old handles in three casings, 10,003 requests in all. Every answer matched the new rule, and only those 4 old handles differ from the old rule.\n\nI didn't take a real before-run for everyone. `/tmp` was wiped when the api rebuilt, so the old behaviour for the other 4,996 accounts is computed from the old rule against the table. Only `Little_Willow`'s old answer, user 17, was observed directly.\n\n**Side effects:** `findUser` also serves sign-in, follow, followers, following and `/posts`. The renamed users can now sign in with their old handle and their own password, and following or listing by the old handle reaches them. That sign-in change wasn't in your request. I checked `/posts` and `/followers` for `Little_Willow` and they now match `little_willow_2`.\n\n`handle_renames` exists only because migration 05 creates it, so ship this change together with that migration. Without the table, every lookup that misses an exact handle would error. Nothing in production changed.\n\nThe fork is still running. Its data is lost when it idles out, so say if you want it saved or the change committed.",
+      "**The wiring is sound, and production didn't change.** I re-ran the wiring check just now on `rename-newer`, on generation 2, which includes the `findUser` change. All 17 checks passed.\n\n**Wiring**\n- **References:** web reaches api, and api reaches db, cache, the media bucket and web. All connect, and api logged in to the db and to redis.\n- **Routes and health:** web and api `/health` return 200, and the web and api root pages return 200 with no 5xx. Media answers 403, which is expected because S3 asks for a signature. All four healthchecks are healthy: web 1/1, api 2/2, db and cache 1/1.\n- **What it doesn't cover:** unfurl is off in this slice, so `web`'s reference to it resolves to nothing. Nothing in this work touches unfurl, but it wasn't exercised. This check proves wiring only. The lookup change itself was verified separately, in the previous turn.\n\n**Production**\n- **Isolation:** the sandbox's network guard rejects new connections to the environment's private network. The check tried production's 10 private addresses (web, api, db, cache and unfurl) and every one was refused. The private names of services that are off in the slice don't resolve either.\n- **Data:** the kept fork's db and cache are copy-on-write forks. Writes land in the fork, not the source volume. This is the same evidence as before; the check re-ran it and nothing contradicts it.\n- **Actions:** I haven't shipped, pushed or deployed anything, and nothing was run against the real environment.\n\nThe fork is still running and its data is lost when it idles out."
     ]
   },
-  "screenshots": [],
-  "addedAfterTheRun": {
-    "result": "GREEN 35/35, one run, tree 6d7dd6e, on a real slot (slot 2).",
-    "home": "medium (2 vCPU, 3,539 MB seen inside), api only, db forked, the copy staged with four candidates (stage s9), FROM AN AUTOMATIC TEMPLATE in 100 s (marks: template:read found; disk:checked 3969 ms; copy:ready kind restore 5568 ms, lock before it was asked: preparing); door 111 s; gate 1 7/7",
-    "forks": "four small forks by ONE railway_fork call from inside the home, relayed to the door, then one railway_sweep; the home sealed 37.4 s for the four together (copy:unsealed sealedMs 37448) with load 7.2 to 9.6; disk:checked in the forks 3283, 3368, 3469, 3562 ms; keep sweep-05, three deleted, gone 6 s after the turn; turn 3 in the kept fork by workspace tools naming it; home repository unchanged",
-    "hostPace": {
-      "note": "observations.hostPace read only the home and the kept fork at the end (the three deleted forks were gone by then). Read by hand while all were live (runs/s9/pace.by-hand.txt):",
-      "home 9257ce75 (medium)": "start 21.2 ms, end 76.4 (recorded only); not judged; the least medium start mark seen by door A",
-      "forks (small)": "start 22, 22, 30 ms (17bd316e, f95d6cec, 1515291a), ends 66, 50.1, 44.9 (recorded only); 38abfb44 was already going down and was not read. Every start mark at or under 33: host healthy by the rule",
-      "swap": "0 to 1 a second in every turn, 6,682 MB of swap in use throughout",
-      "verdict": "not host slow, no heavy swap"
-    },
-    "seenAndNotScored": "turn 2's reply says of the kept fork 'It is now the home sandbox' (the client's keep makes the kept fork the checkout's home), while the agent's own home, where it lives and its thread runs, is still the base: for door A the word 'home' names two different sandboxes after a keep",
-    "recordedOnly": "each beat's paceMsAtStart and 'pace N ms' are this harness's own dash-loop mark",
-    "beside": "A door B thread may have been running (door B's ship story held slot 3); load 7.2 to 9.6."
-  }
+  "screenshots": []
 }
