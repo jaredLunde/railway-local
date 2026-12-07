@@ -2742,6 +2742,9 @@ async function down(flags: Flags): Promise<void> {
   const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
   if (result.status !== 0) throw new Error(result.stderr.trim());
   feed.publish(loaded, { phase: "stopped", containers: [] });
+  // The last document is written: the refresher is stopped and waited for, so that nothing writes this project's
+  // state after `down` has returned (whoever removes the directory next would find it made again).
+  feed.stopRefresher(state.dir);
   if (flags.volumes) {
     // Also volumes of services that have since left the file.
     const left = spawnSync("docker", ["volume", "ls", "-q", "--filter", `label=com.docker.compose.project=${local.slug}`], { encoding: "utf8" });

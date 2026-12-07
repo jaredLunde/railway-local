@@ -1125,3 +1125,46 @@ test("the daemon makes the changes document again when a generation goes live wi
     core.close();
   }
 });
+
+test("rlocal down stops the status refresher and waits until it is gone: nothing writes the project's state after down returns; a pid that is not this stack's refresher is never signalled", async () => {
+  const { stopRefresher } = await import("../src/state-feed.ts");
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-refresher-")));
+  const stateDir = join(base, "project", ".railway", "local");
+  mkdirSync(stateDir, { recursive: true });
+  try {
+    // A process that does what the refresher did after a down: it writes machine.json (making its directory again)
+    // a moment later, unless it has been stopped. Its command line carries `--refresh <stateDir>`, as the refresher's does.
+    const script = `const fs = require("node:fs"); const dir = process.argv[2]; setTimeout(() => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(dir + "/machine.json", "{}"); }, 400); setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ["-e", script, "--", "--refresh", stateDir], { stdio: "ignore" });
+    const exited = new Promise<void>(resolve => child.once("exit", () => resolve()));
+    writeFileSync(join(stateDir, "feed.pid"), `${child.pid}\nstamp\n`);
+    assert.equal(stopRefresher(stateDir), true);
+    await exited;
+    assert.equal(existsSync(join(stateDir, "feed.pid")), false, "its pid file goes with it");
+    rmSync(join(base, "project"), { recursive: true, force: true });
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert.equal(existsSync(join(base, "project")), false, "nothing made the removed project again");
+    // A pid file that names some other live process (a copied disk, a reused pid): not signalled.
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(join(stateDir, "feed.pid"), `4242\nstamp\n`);
+    const signalled: string[] = [];
+    assert.equal(stopRefresher(stateDir, { alive: () => true, command: () => "node /somewhere/else.js --refresh /another/project/.railway/local slug", kill: (pid, signal) => void signalled.push(`${pid} ${signal}`) }), false);
+    assert.deepEqual(signalled, []);
+    assert.equal(existsSync(join(stateDir, "feed.pid")), true);
+    // None running, or no pid file: nothing to do.
+    assert.equal(stopRefresher(stateDir, { alive: () => false }), false);
+    rmSync(join(stateDir, "feed.pid"), { force: true });
+    assert.equal(stopRefresher(stateDir), false);
+    // One that ignores SIGTERM is killed after the wait.
+    writeFileSync(join(stateDir, "feed.pid"), `4343\nstamp\n`);
+    let gone = false;
+    assert.equal(stopRefresher(stateDir, { waitMs: 100, alive: () => !gone, command: () => `node state-feed.ts --refresh ${stateDir} slug`, kill: (pid, signal) => { signalled.push(`${pid} ${signal}`); if (signal === "SIGKILL") gone = true; } }), true);
+    assert.deepEqual(signalled, ["4343 SIGTERM", "4343 SIGKILL"]);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

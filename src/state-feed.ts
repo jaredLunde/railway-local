@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { existsSync, mkdirSync, readFileSync, renameSync, statfsSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1793,6 +1793,45 @@ function startRefresher(stateDir: string, slug: string): void {
     child.unref();
     if (child.pid) writeAtomic(join(stateDir, PID_FILE), `${child.pid}\n${stamp}\n`, 0o600);
   } catch {}
+}
+
+/**
+ * Stops the stack's status refresher and waits until it is gone (`rlocal down`). It is a process of its own that
+ * outlives the command that started it and writes `machine.json` and the state documents on every container event:
+ * left to notice by itself that the stack is gone, it wrote them once more after a `down --volumes` had returned
+ * (found live: into a project directory that had been removed meanwhile, which made the directory again). Only a
+ * process that is this stack's refresher is told to go: the pid file may be a copy's, or name a pid since reused.
+ * `command` reads a process's command line. Returns whether one was stopped.
+ */
+export function stopRefresher(stateDir: string, options: { waitMs?: number; command?: (pid: number) => string; kill?: (pid: number, signal: NodeJS.Signals) => void; alive?: (pid: number) => boolean } = {}): boolean {
+  const file = join(stateDir, PID_FILE);
+  const pid = parseInt(readText(file) ?? "", 10) || undefined;
+  const isAlive = options.alive ?? alive;
+  const command = options.command ?? (id => spawnSync("ps", ["-p", String(id), "-o", "command="], { encoding: "utf8" }).stdout ?? "");
+  const kill = options.kill ?? ((id, signal) => process.kill(id, signal));
+  let stopped = false;
+  if (pid && pid !== process.pid && isAlive(pid)) {
+    const said = command(pid);
+    if (said.includes("--refresh") && said.includes(stateDir)) {
+      try {
+        kill(pid, "SIGTERM");
+      } catch {}
+      const deadline = Date.now() + (options.waitMs ?? 3000);
+      while (isAlive(pid) && Date.now() < deadline) spawnSync("sleep", ["0.05"]);
+      if (isAlive(pid)) {
+        try {
+          kill(pid, "SIGKILL");
+        } catch {}
+        const last = Date.now() + 1000;
+        while (isAlive(pid) && Date.now() < last) spawnSync("sleep", ["0.05"]);
+      }
+      stopped = true;
+    }
+  }
+  try {
+    if (pid && (stopped || !isAlive(pid))) rmSync(file, { force: true });
+  } catch {}
+  return stopped;
 }
 
 /**
