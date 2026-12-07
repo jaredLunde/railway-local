@@ -12,8 +12,8 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts } from "./build.ts";
-import { annotateDev, classifyEdit, makeKeptMountPoints, modesOf, readDevState, readsAsBroken, syncEdit, updateDevState } from "./dev-mode.ts";
+import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage } from "./build.ts";
+import { annotateDev, classifyEdit, productionQuiet, makeKeptMountPoints, modesOf, readDevState, readsAsBroken, syncEdit, updateDevState } from "./dev-mode.ts";
 import type { SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
@@ -1037,6 +1037,28 @@ async function serve(flags: Flags): Promise<void> {
       for (const [name, failed] of devFailed) if (said[name]) said[name] = { ...said[name]!, failed };
       return said;
     },
+    // The production gate. A promotion is the daemon's own apply with every service on its image as built: the
+    // image is built when it is not of this tree (the daemon's own background build may have made it already),
+    // nothing is mounted, and the pre-deploy step runs, because each service's definition changed.
+    promote: async () => {
+      const began = Date.now();
+      const before = new Map(current.plan.services.filter(service => service.build).map(service => [service.name, builtImage(service, current.state)]));
+      const outcome = await building({ signal: new AbortController().signal }, { RLOCAL_MODE: "production" });
+      if (outcome.ok) devFailed.clear();
+      devStamp = -1;
+      const services = Object.fromEntries(current.plan.services.filter(service => service.build).map(service => [service.name, { image: service.image, built: !(before.get(service.name)?.current && before.get(service.name)?.image === service.image) }]));
+      return { ok: outcome.ok, ms: Date.now() - began, services, ...(outcome.service ? { service: outcome.service } : {}), ...(outcome.ok ? {} : { lines: outcome.lines ?? [] }) };
+    },
+    // The production image of the tree as it is, built and not started: each service in dev mode whose image is
+    // not of this tree. Never beside an apply (it waits for the queue and for the last prune), and stopped by the
+    // signal. On the build's own CPU weight: the build runs inside the Docker daemon's BuildKit, whose steps this
+    // process cannot weight, so what keeps it from costing a dev server its second is when it runs, not how.
+    productionBuild: async ({ signal }) => {
+      await queue;
+      await tidying;
+      return signal.aborted ? { ok: false, superseded: true } : buildProductionImages(devPlan(), current.state, signal);
+    },
+    productionQuiet: () => productionQuiet(process.env, machineFacts()?.cpus || 0),
     // A dev command given for a service, or dev mode forbidden for it: kept in rlocal's own record in the workspace
     // (it is on the disk, so a fork, a save and a resume carry it), then the service is started that way. Tried as
     // a found one is: a command that does not come up healthy falls back, and the answer says so.
@@ -1972,6 +1994,26 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   out();
   out(c.dim("  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop"));
   return loaded;
+}
+
+/**
+ * The daemon's own production build (src/workspace-server.ts `productionBuild`): the image of each service in dev
+ * mode whose image is not of the tree as it is, one service at a time, started on nothing. Stopped by the signal.
+ */
+async function buildProductionImages(plan: LocalPlan, state: Loaded["state"], signal: AbortSignal): Promise<{ ok: boolean; superseded?: boolean; built?: string[]; lines?: string[] }> {
+  const due = plan.services.filter(service => service.build && service.dev && !builtImage(service, state)?.current);
+  if (due.length === 0) return { ok: true, built: [] };
+  const railpack = due.some(service => service.build!.builder === "railpack") ? await ensureRailpack() : undefined;
+  const built: string[] = [];
+  for (const service of due) {
+    if (signal.aborted) return { ok: false, superseded: true, built };
+    const result = await buildService(service, state, railpack, { pinFrontend: true, abort: signal });
+    if (signal.aborted) return { ok: false, superseded: true, built };
+    if (!result.ok) return { ok: false, built, lines: [`the production image of ${service.name} did not build`, ...tail(result.log, 12).split("\n")] };
+    built.push(service.name);
+    mark("production:built", { service: service.name, ms: Math.round(result.ms) });
+  }
+  return { ok: true, built };
 }
 
 interface WatchResult {

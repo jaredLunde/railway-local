@@ -89,6 +89,8 @@ export interface ModeSaid {
   mode: ServiceMode;
   chosen: string;
   command?: string;
+  /** The image its containers are made from: in dev mode the one its source is mounted over, else the image it runs as built. */
+  image?: string;
   /** When a reload of the dev command was last seen after an edit; absent until one is. */
   reloadSeenAt?: string;
   /** Its dev server failed after an edit (it exited, or what it printed reads as an error): when, and its last lines. */
@@ -100,7 +102,7 @@ export function modesOf(plan: LocalPlan, state: DevState): Record<string, ModeSa
   for (const service of plan.services) {
     if (!service.mode || service.kind === "database") continue;
     const seen = state.seen?.[service.name];
-    said[service.name] = { mode: service.mode, chosen: service.modeChosen ?? "", ...(service.dev?.command ? { command: service.dev.command } : {}), ...(seen && seen.command === service.dev?.command ? { reloadSeenAt: seen.at } : {}) };
+    said[service.name] = { mode: service.mode, chosen: service.modeChosen ?? "", ...(service.dev?.command ? { command: service.dev.command } : {}), ...(service.build && service.image ? { image: service.image } : {}), ...(seen && seen.command === service.dev?.command ? { reloadSeenAt: seen.at } : {}) };
   }
   return said;
 }
@@ -326,4 +328,18 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
   );
   if (!outcome.ok) delete outcome.superseded;
   return outcome;
+}
+
+/**
+ * When the daemon builds the production image by itself: after edits have been quiet this long, on a machine with
+ * two CPUs or more. On one CPU a build in flight takes the dev server's reload with it (measured: docs/speed/loop.md),
+ * so there the image is built when a check or a seal asks for it. `RLOCAL_PRODUCTION_BUILD=background|check` says
+ * otherwise; `RLOCAL_PRODUCTION_QUIET_MS` the quiet period.
+ */
+export function productionQuiet(env: NodeJS.ProcessEnv, cpus: number): { ms: number; why: string } {
+  const quiet = Number(env.RLOCAL_PRODUCTION_QUIET_MS) > 0 ? Number(env.RLOCAL_PRODUCTION_QUIET_MS) : 10_000;
+  if (env.RLOCAL_PRODUCTION_BUILD === "check") return { ms: 0, why: "RLOCAL_PRODUCTION_BUILD=check: the production image is built when a check, a fork or a save asks for it" };
+  if (env.RLOCAL_PRODUCTION_BUILD === "background") return { ms: quiet, why: `RLOCAL_PRODUCTION_BUILD=background: built by itself once edits have been quiet for ${quiet / 1000} s` };
+  if (cpus >= 2) return { ms: quiet, why: `this machine has ${cpus} CPUs: built by itself once edits have been quiet for ${quiet / 1000} s` };
+  return { ms: 0, why: `this machine has ${cpus || "one"} CPU${cpus > 1 ? "s" : ""}: a build beside a dev server would slow its reloads, so the production image is built when a check, a fork or a save asks for it` };
 }
