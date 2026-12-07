@@ -2542,3 +2542,48 @@ other, then the restart and the health check. What did not work, all found in th
    record stays, is not found; both are in the daemon's start (src/cli.ts `serve`), and nothing here fixes them.
 4. npm's form is `--no-package-lock`, which resolves every dependency anew when there is a lockfile; the fixture's
    `web` has none, so that cost was not measured. pnpm's and yarn's forms have not been run at all.
+
+### The S1 board again: the edit confirms itself (round `r2612070454`)
+
+The same story, the same size (4 vCPU; "small" is 2 vCPU / 2 GB since `two-vcpu` and is not what the board runs
+on), three runs on slot 3, tree `c7921d7`, 2026-12-07 04:54 to 05:12 UTC, the bench's quiet file over each whole
+board. What changed since `r2612070305`: `railway_edit` / `railway_write` wait for their own generation and say how
+it went live, so the story's turn reads the edit's result and asks for a status only when the edit says a build
+started; detection is by `launch` (the record under `found.launch`), and both services still run rlocal's watch
+form (`bun --watch run src/index.ts`, `node --watch server.js`); a new migration no longer waits 5 s (its
+pre-deploy is run and said: "pre-deploy run"). The story also gained one `railway_search` and one `railway_list`
+before the first edit (in the story, in no edit's measure).
+
+| measure (seconds; run 1 / run 2 / run 3) | `r2612070305` | `r2612070454` |
+| --- | --- | --- |
+| ten edits in a row, each verified | 79.3 / 79.4 / 69.6 | 37.3 / 36.7 / 41.9 |
+| the first edit (api, the first after a check), save → verified | 13.2 / 19.5 / 11.7 | 15.7 / 14.2 / 18.1 |
+| the other nine edits together | 66.1 / 59.9 / 57.9 | 21.5 / 22.5 / 23.8 |
+| a later api edit, save → verified | 4.9 to 7.3 | 1.3 to 2.5 |
+| a later web edit, save → verified | 5.4 to 7.2 | 2.7 to 3.6 |
+| a new SQL migration, save → verified | 7.8 to 11.2 | 2.3 to 4.4 |
+| of the ten: `railway_status` calls, and their seconds | 10 a run; 41.3 / 39.7 / 37.3 | 1 a run (edit 1); 0.6 / 0.6 / 0.2 after the address had it |
+| of the ten: the read and edit calls (the edit call now holds the wait) | 5.8 / 5.5 / 5.8 | 12.0 / 11.9 / 13.1 |
+| of the ten: edit made → live on the address | 21.6 / 25.1 / 16.8 | 16.0 / 15.0 / 19.6 (edit 1 is 12 to 16 of it) |
+| of the ten: the verifying request or query | 10.5 / 9.2 / 9.6 | 8.6 / 9.2 / 9.0 |
+| ask → running on forks of production and checked | 73.2 / 68.2 / 66.1 | 80.5 / 67.5 / 68.3 |
+| the whole story | 184.1 / 178.8 / 169.0 | 154.7 / 139.0 / 143.5 |
+
+Per edit, all three runs alike: edit 1 found the api on its production image and its result said "building" (the
+one status call of the run follows it; the daemon's record: a build of 13.6 / 12.0 / 16.0 s); the other 27 edits
+said "live" in their own result and no status was asked: 21 source edits "reload seen" (web 321 to 580 ms, api 251
+to 1335 ms by the daemon's clock), 6 migrations "pre-deploy run" (1.2 to 2.7 s). The promotion before the first
+check: 22.8 / 14.0 / 14.1 s, nothing built; before the last check: 7.9 / 6.8 / 20.0 s, where runs 1 and 2 built
+nothing at that moment (the production images of the last generation were there already) and their check then took
+26.5 / 25.5 s, and run 3 built both and its check took 11.0 s. `pgrep -af rlocal-daemon` in the sandbox after the
+bring-up and before the teardown: one line each time, the same pid, in all three runs. The two search and list
+steps: 0.38 to 0.41 s each. The work of the changes refresh, in the sandbox after the ten edits: 24 to 51 ms, 79 ms
+once (4 vCPU; it runs in a process of its own).
+
+What is left in a turn that is not the first after a check (about 2.4 s): the edit call with its wait (about 0.8 s
+for a source edit, 2 s for a migration), the verifying request (0.7 s for the api, 1.2 s for the web page, 0.7 to
+1.3 s for the query) and up to 0.9 s more before a web edit shows on the public address after the daemon has said
+"reload seen" (an api edit shows at once). The first edit after a check is now 38 to 43% of the ten: ours, the
+switch back from the production image.
+
+Paces at each sandbox's own first start: 21.2 / 20.9 / 21.4 ms (4 vCPU). No run marked; all judged late.
