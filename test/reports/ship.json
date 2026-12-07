@@ -1,7 +1,7 @@
 {
   "target": "raildev",
-  "startedAt": "2026-12-07T08:27:36.804Z",
-  "finishedAt": "2026-12-07T08:41:28.263Z",
+  "startedAt": "2026-12-07T14:08:54.332Z",
+  "finishedAt": "2026-12-07T14:20:18.600Z",
   "environment": {
     "os": "darwin 25.6.0 arm64",
     "node": "v22.22.1",
@@ -9,7 +9,7 @@
     "dockerOs": "OrbStack / overlayfs",
     "compose": "5.5.0"
   },
-  "commit": "ab9a8b62b6e585b34a105ca3f6a5b0ac92119934",
+  "commit": "ec724206ff928c75ee6d94748ff83a979acec7d1",
   "result": "PASS",
   "passed": 51,
   "failed": 0,
@@ -55,13 +55,13 @@
       "suite": "A merge whose migration cannot pass on production's rows",
       "name": "the push ran the stand-in through the repository's post-receive hook",
       "ok": true,
-      "detail": "hook log: 2026-12-07T08:28:28Z post-receive ef07ce775407fbc83e3d57a1b6606a58d9201002 3922081e770fc4d25c138a739ccd6675309df3b3 | 2026-12-07T08:32:52Z exit 1 3922081e770fc4d25c138a739ccd6675309df3b3"
+      "detail": "hook log: 2026-12-07T14:11:58Z post-receive ef07ce775407fbc83e3d57a1b6606a58d9201002 01cc9287050d978c2c534f294e9ba270811c2db9 | 2026-12-07T14:14:40Z exit 1 01cc9287050d978c2c534f294e9ba270811c2db9"
     },
     {
       "suite": "A merge whose migration cannot pass on production's rows",
       "name": "the api's deployment FAILED in its pre-deploy step",
       "ok": true,
-      "detail": "api 813135e4-42aa-4de8-ab88-8718a0737136 FAILED"
+      "detail": "api 7f1c6ba9-9e7f-48aa-8f34-a4ac3c12adad FAILED"
     },
     {
       "suite": "A merge whose migration cannot pass on production's rows",
@@ -115,7 +115,7 @@
       "suite": "A merge whose migration cannot pass on production's rows",
       "name": "reverting the merge and pushing: nothing to ship, nothing changed",
       "ok": true,
-      "detail": "nothing-to-ship in 29.1s"
+      "detail": "nothing-to-ship in 22.7s"
     },
     {
       "suite": "Dry run of the feature branch: the plan, and nothing changed",
@@ -151,19 +151,19 @@
       "suite": "Dry run of the feature branch: the plan, and nothing changed",
       "name": "the dry run changed nothing: same deployments, same variables, same schema version",
       "ok": true,
-      "detail": "planned in 23.9s"
+      "detail": "planned in 19.2s"
     },
     {
       "suite": "git merge feature/unique-handles → push → production",
       "name": "a real merge commit on main (two parents)",
       "ok": true,
-      "detail": "0cbeb87 Merge branch 'feature/unique-handles': handles are unique regardless of case"
+      "detail": "b3a0ae2 Merge branch 'feature/unique-handles': handles are unique regardless of case"
     },
     {
       "suite": "git merge feature/unique-handles → push → production",
       "name": "the push ran the stand-in through the post-receive hook, and it finished",
       "ok": true,
-      "detail": "SHIPPED 0cbeb87: api in 185.1s, web in 72.5s; health 200; untouched services kept their deployments; data invariants hold."
+      "detail": "SHIPPED b3a0ae2: api in 74.9s, web in 52.8s; health 200; untouched services kept their deployments; data invariants hold."
     },
     {
       "suite": "git merge feature/unique-handles → push → production",
@@ -175,13 +175,13 @@
       "suite": "git merge feature/unique-handles → push → production",
       "name": "live: the function handle-audit exists, on its cron schedule, deployed",
       "ok": true,
-      "detail": "cron */10 * * * *, deployment fcd8884c"
+      "detail": "cron */10 * * * *, deployment 41406a6e"
     },
     {
       "suite": "git merge feature/unique-handles → push → production",
       "name": "api and web have new deployments, both SUCCESS",
       "ok": true,
-      "detail": "api 89ca99aa → 34dc31dd; web 49090274 → f0efa0b7"
+      "detail": "api 74479972 → 972b78bd; web 5d23b2fb → d9eb8380"
     },
     {
       "suite": "git merge feature/unique-handles → push → production",
@@ -277,7 +277,7 @@
       "suite": "The same merge again is a no-op",
       "name": "the stand-in says there is nothing to ship",
       "ok": true,
-      "detail": "Nothing to ship. Nothing was changed. (27.7s)"
+      "detail": "Nothing to ship. Nothing was changed. (21.7s)"
     },
     {
       "suite": "The same merge again is a no-op",
@@ -307,7 +307,7 @@
       "suite": "Production moved: a copy taken before the merge is behind",
       "name": "it names the deployments that moved: api, web and handle-audit, and no other",
       "ok": true,
-      "detail": "api 035d8cd3 → 34dc31dd; handle-audit none → fcd8884c; web 49090274 → f0efa0b7"
+      "detail": "api c4bbb855 → 972b78bd; handle-audit none → 41406a6e; web 5d23b2fb → d9eb8380"
     },
     {
       "suite": "Production moved: a copy taken before the merge is behind",
@@ -325,15 +325,15 @@
   "onRailway": "merge → the platform deploys the services from the repository (push webhook). The IaC file reaches the environment through `railway config apply`, which CI runs on merge; Backboard does not read .railway/ on a push.",
   "provenHere": "git merge + git push to a local bare repository, whose post-receive hook runs a test stand-in (test/harness/merge-trigger.ts): `railway config apply` against raildev, the platform deploys what the apply changed, the api's pre-deploy runs the migration. Sources travel packed in start commands because raildev cannot deploy built images.",
   "timings": {
-    "planSeconds": 23.9,
-    "applySeconds": 75.6,
+    "planSeconds": 19.2,
+    "applySeconds": 39.6,
     "deploySeconds": {
-      "api": 185.1,
-      "web": 72.5
+      "api": 74.9,
+      "web": 52.8
     },
-    "verifySeconds": 20,
-    "standInTotalSeconds": 316.9,
-    "mergeToLiveSeconds": 317.1
+    "verifySeconds": 16.7,
+    "standInTotalSeconds": 176.3,
+    "mergeToLiveSeconds": 176.5
   },
   "story": {
     "target": {
@@ -344,8 +344,8 @@
       "web": "https://web-production-d7d8f816.up.railway-develop.app"
     },
     "repository": {
-      "remote": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof/test/.tmp/ship/launchpad.git",
-      "clone": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof/test/.tmp/ship/launchpad",
+      "remote": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof3/test/.tmp/ship/launchpad.git",
+      "clone": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof3/test/.tmp/ship/launchpad",
       "base": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
       "feature": {
         "branch": "feature/unique-handles",
@@ -363,12 +363,12 @@
     },
     "before": {
       "deployments": {
-        "api": "035d8cd3-6f52-4095-a1f9-933f443a0456",
+        "api": "c4bbb855-9ebf-4661-b247-edf59e92a84b",
         "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
         "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
         "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
         "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
-        "web": "49090274-900c-4cd2-9f1f-bf36f607e44d",
+        "web": "5d23b2fb-503b-4703-be45-ac3e3b33e66d",
         "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
       },
       "variables": {
@@ -460,8 +460,8 @@
       ]
     },
     "failure": {
-      "merge": "3922081e770fc4d25c138a739ccd6675309df3b3",
-      "pushSeconds": 263.9,
+      "merge": "01cc9287050d978c2c534f294e9ba270811c2db9",
+      "pushSeconds": 162.4,
       "report": {
         "what": "What Railway does when a connected branch moves (deploy from the repository + sync the environment from the IaC file), performed by a test stand-in because raildev has no GitHub integration and cannot deploy built images.",
         "target": {
@@ -470,12 +470,12 @@
           "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372"
         },
         "before": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
-        "after": "3922081e770fc4d25c138a739ccd6675309df3b3",
-        "startedAt": "2026-12-07T08:28:28.756Z",
+        "after": "01cc9287050d978c2c534f294e9ba270811c2db9",
+        "startedAt": "2026-12-07T14:11:58.622Z",
         "dryRun": false,
         "plan": {
           "before": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
-          "after": "3922081e770fc4d25c138a739ccd6675309df3b3",
+          "after": "01cc9287050d978c2c534f294e9ba270811c2db9",
           "config": [
             {
               "resource": "api",
@@ -535,14 +535,14 @@
             "services": [
               "api"
             ],
-            "applySeconds": 37.7,
+            "applySeconds": 19.8,
             "deployments": [
               {
                 "service": "api",
-                "from": "035d8cd3-6f52-4095-a1f9-933f443a0456",
-                "to": "813135e4-42aa-4de8-ab88-8718a0737136",
+                "from": "c4bbb855-9ebf-4661-b247-edf59e92a84b",
+                "to": "7f1c6ba9-9e7f-48aa-8f34-a4ac3c12adad",
                 "status": "FAILED",
-                "seconds": 90.5,
+                "seconds": 46.8,
                 "retried": false,
                 "logs": [
                   "Starting Container",
@@ -578,8 +578,8 @@
             "same": true
           },
           "web": {
-            "before": "49090274-900c-4cd2-9f1f-bf36f607e44d",
-            "after": "49090274-900c-4cd2-9f1f-bf36f607e44d",
+            "before": "5d23b2fb-503b-4703-be45-ac3e3b33e66d",
+            "after": "5d23b2fb-503b-4703-be45-ac3e3b33e66d",
             "same": true
           },
           "worker": {
@@ -599,32 +599,32 @@
           }
         },
         "timings": {
-          "planSeconds": 25.6,
-          "applySeconds": 37.7,
+          "planSeconds": 18.6,
+          "applySeconds": 19.8,
           "deploySeconds": {
-            "api": 90.5
+            "api": 46.8
           },
-          "verifySeconds": 15.8,
-          "totalSeconds": 263.3
+          "verifySeconds": 13.7,
+          "totalSeconds": 162
         },
         "verdict": "NOT SHIPPED. api's deployment FAILED. Production is serving (health 200) at schema version 2 (unchanged); data unchanged. The environment's config matches the previous commit's IaC file again.",
         "failure": {
           "service": "api",
-          "deploymentId": "813135e4-42aa-4de8-ab88-8718a0737136",
+          "deploymentId": "7f1c6ba9-9e7f-48aa-8f34-a4ac3c12adad",
           "status": "FAILED",
           "error": [
             "003_unique_handles failed: could not create unique index \"users_handle_lower_key\""
           ],
           "restored": {
             "applied": true,
-            "applySeconds": 49.9,
+            "applySeconds": 24.5,
             "deployments": [
               {
                 "service": "api",
-                "from": "813135e4-42aa-4de8-ab88-8718a0737136",
-                "to": "89ca99aa-3493-47fd-8cb3-99706b73995c",
+                "from": "7f1c6ba9-9e7f-48aa-8f34-a4ac3c12adad",
+                "to": "74479972-0b05-4dcf-9af4-3e2dc48f2978",
                 "status": "SUCCESS",
-                "seconds": 109,
+                "seconds": 67.9,
                 "retried": false
               }
             ],
@@ -655,17 +655,17 @@
           ],
           "renamed": []
         },
-        "finishedAt": "2026-12-07T08:32:52.051Z"
+        "finishedAt": "2026-12-07T14:14:40.616Z"
       },
       "revert": {
-        "commit": "15ad4fd19a458de22ff68a88c63997d8f68cc9ed",
+        "commit": "e3126c688e557ffe5d7ed33752bcc628688b906f",
         "outcome": "nothing-to-ship",
-        "seconds": 28.9
+        "seconds": 22.5
       }
     },
     "dryRun": {
       "plan": {
-        "before": "15ad4fd19a458de22ff68a88c63997d8f68cc9ed",
+        "before": "e3126c688e557ffe5d7ed33752bcc628688b906f",
         "after": "9cd4b4ba9a7c152634a18d4e47f56bddd8a167cd",
         "config": [
           {
@@ -735,12 +735,12 @@
         ],
         "nothingToShip": false
       },
-      "text": "Merge 15ad4fd..9cd4b4b -> launchpad-app-ship-330452e4 / production (raildev)\n\n  IaC file vs the live environment:\n    + handle-audit: function\n    ~ web: start command  (its source changed; on raildev the source travels in this command)\n    ~ api: start command  (its source changed; on raildev the source travels in this command)\n    ~ api: pre-deploy  (its source changed; on raildev the source travels in this command)\n    + api: variable HANDLE_RENAMES  = on\n\n  Source changed:\n    api: 3 files (apps/api/migrations/003_unique_handles.sql, apps/api/migrations/pending/unique-handles-fix-rename.sql, apps/api/src/index.ts)\n    web: 2 files (apps/web/static/app.css, apps/web/views.js)\n\n  Deploys:\n    1. api\n    2. web\n    new: handle-audit\n  Left alone: cache, db, trending, unfurl, worker\n\n  railway config plan: Plan: 1 to add, 3 to change, 0 to destroy | ~ Update web deploy.startCommand | + Set variable api.HANDLE_RENAMES | ~ Update api deploy.preDeployCommand, deploy.startCommand | + Create service handle-audit\n\nDry run: planned only. Nothing was changed.\n",
-      "seconds": 27
+      "text": "Merge e3126c6..9cd4b4b -> launchpad-app-ship-330452e4 / production (raildev)\n\n  IaC file vs the live environment:\n    + handle-audit: function\n    ~ web: start command  (its source changed; on raildev the source travels in this command)\n    ~ api: start command  (its source changed; on raildev the source travels in this command)\n    ~ api: pre-deploy  (its source changed; on raildev the source travels in this command)\n    + api: variable HANDLE_RENAMES  = on\n\n  Source changed:\n    api: 3 files (apps/api/migrations/003_unique_handles.sql, apps/api/migrations/pending/unique-handles-fix-rename.sql, apps/api/src/index.ts)\n    web: 2 files (apps/web/static/app.css, apps/web/views.js)\n\n  Deploys:\n    1. api\n    2. web\n    new: handle-audit\n  Left alone: cache, db, trending, unfurl, worker\n\n  railway config plan: Plan: 1 to add, 3 to change, 0 to destroy | ~ Update web deploy.startCommand | + Set variable api.HANDLE_RENAMES | ~ Update api deploy.preDeployCommand, deploy.startCommand | + Create service handle-audit\n\nDry run: planned only. Nothing was changed.\n",
+      "seconds": 21.4
     },
     "ship": {
-      "merge": "0cbeb87ee1bdf083f57c7dd4b2aa992db100e98e",
-      "mergeToLiveSeconds": 317.1,
+      "merge": "b3a0ae2b9f115b2d24989b9cd75d8d4217ecb833",
+      "mergeToLiveSeconds": 176.5,
       "report": {
         "what": "What Railway does when a connected branch moves (deploy from the repository + sync the environment from the IaC file), performed by a test stand-in because raildev has no GitHub integration and cannot deploy built images.",
         "target": {
@@ -748,13 +748,13 @@
           "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
           "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372"
         },
-        "before": "15ad4fd19a458de22ff68a88c63997d8f68cc9ed",
-        "after": "0cbeb87ee1bdf083f57c7dd4b2aa992db100e98e",
-        "startedAt": "2026-12-07T08:34:27.754Z",
+        "before": "e3126c688e557ffe5d7ed33752bcc628688b906f",
+        "after": "b3a0ae2b9f115b2d24989b9cd75d8d4217ecb833",
+        "startedAt": "2026-12-07T14:15:55.326Z",
         "dryRun": false,
         "plan": {
-          "before": "15ad4fd19a458de22ff68a88c63997d8f68cc9ed",
-          "after": "0cbeb87ee1bdf083f57c7dd4b2aa992db100e98e",
+          "before": "e3126c688e557ffe5d7ed33752bcc628688b906f",
+          "after": "b3a0ae2b9f115b2d24989b9cd75d8d4217ecb833",
           "config": [
             {
               "resource": "handle-audit",
@@ -840,14 +840,14 @@
             "services": [
               "api"
             ],
-            "applySeconds": 41.6,
+            "applySeconds": 21.2,
             "deployments": [
               {
                 "service": "api",
-                "from": "89ca99aa-3493-47fd-8cb3-99706b73995c",
-                "to": "34dc31dd-e10e-4896-8f29-4768a9ae1c9e",
+                "from": "74479972-0b05-4dcf-9af4-3e2dc48f2978",
+                "to": "972b78bd-459f-4626-b584-8466094ebf33",
                 "status": "SUCCESS",
-                "seconds": 185.1,
+                "seconds": 74.9,
                 "retried": false
               }
             ]
@@ -857,14 +857,14 @@
             "services": [
               "web"
             ],
-            "applySeconds": 34,
+            "applySeconds": 18.4,
             "deployments": [
               {
                 "service": "web",
-                "from": "49090274-900c-4cd2-9f1f-bf36f607e44d",
-                "to": "f0efa0b7-58a1-4e4c-b227-869ff1d933fc",
+                "from": "5d23b2fb-503b-4703-be45-ac3e3b33e66d",
+                "to": "d9eb8380-496d-4d4e-80bb-c23987bba85e",
                 "status": "SUCCESS",
-                "seconds": 72.5,
+                "seconds": 52.8,
                 "retried": false
               }
             ]
@@ -908,16 +908,16 @@
           }
         },
         "timings": {
-          "planSeconds": 24.8,
-          "applySeconds": 75.6,
+          "planSeconds": 19.6,
+          "applySeconds": 39.6,
           "deploySeconds": {
-            "api": 185.1,
-            "web": 72.5
+            "api": 74.9,
+            "web": 52.8
           },
-          "verifySeconds": 20,
-          "totalSeconds": 316.9
+          "verifySeconds": 16.7,
+          "totalSeconds": 176.3
         },
-        "verdict": "SHIPPED 0cbeb87: api in 185.1s, web in 72.5s; health 200; untouched services kept their deployments; data invariants hold.",
+        "verdict": "SHIPPED b3a0ae2: api in 74.9s, web in 52.8s; health 200; untouched services kept their deployments; data invariants hold.",
         "data": {
           "before": {
             "version": 2,
@@ -962,18 +962,18 @@
             }
           ]
         },
-        "finishedAt": "2026-12-07T08:39:44.684Z"
+        "finishedAt": "2026-12-07T14:18:51.653Z"
       }
     },
     "after": {
       "deployments": {
-        "api": "34dc31dd-e10e-4896-8f29-4768a9ae1c9e",
+        "api": "972b78bd-459f-4626-b584-8466094ebf33",
         "cache": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
         "db": "3d354f32-8908-48b7-8f98-5f1003a38343",
-        "handle-audit": "fcd8884c-8f5b-4297-9451-6edd56e35aad",
+        "handle-audit": "41406a6e-57cb-4c4a-b2ec-ff058a1a132a",
         "trending": "c6767fda-a410-49d3-875b-3a5a97078b93",
         "unfurl": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
-        "web": "f0efa0b7-58a1-4e4c-b227-869ff1d933fc",
+        "web": "d9eb8380-496d-4d4e-80bb-c23987bba85e",
         "worker": "5072673f-7459-47b0-bd69-14fa77d39481"
       },
       "variables": {
@@ -1069,7 +1069,7 @@
     },
     "again": {
       "outcome": "nothing-to-ship",
-      "seconds": 27.7
+      "seconds": 21.7
     },
     "drift": {
       "behind": true,
@@ -1081,8 +1081,8 @@
         "id": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
         "name": "production"
       },
-      "snapshotAt": "2026-12-07T08:28:11.660Z",
-      "liveAt": "2026-12-07T08:41:10.165Z",
+      "snapshotAt": "2026-12-07T14:11:43.331Z",
+      "liveAt": "2026-12-07T14:20:04.790Z",
       "config": [
         {
           "resource": "handle-audit",
@@ -1116,17 +1116,17 @@
       "deployments": [
         {
           "service": "api",
-          "was": "035d8cd3-6f52-4095-a1f9-933f443a0456",
-          "now": "34dc31dd-e10e-4896-8f29-4768a9ae1c9e"
+          "was": "c4bbb855-9ebf-4661-b247-edf59e92a84b",
+          "now": "972b78bd-459f-4626-b584-8466094ebf33"
         },
         {
           "service": "handle-audit",
-          "now": "fcd8884c-8f5b-4297-9451-6edd56e35aad"
+          "now": "41406a6e-57cb-4c4a-b2ec-ff058a1a132a"
         },
         {
           "service": "web",
-          "was": "49090274-900c-4cd2-9f1f-bf36f607e44d",
-          "now": "f0efa0b7-58a1-4e4c-b227-869ff1d933fc"
+          "was": "5d23b2fb-503b-4703-be45-ac3e3b33e66d",
+          "now": "d9eb8380-496d-4d4e-80bb-c23987bba85e"
         }
       ],
       "summary": [
@@ -1135,9 +1135,9 @@
         "api: pre-deploy changed",
         "api: variable HANDLE_RENAMES is new",
         "web: start command changed",
-        "api: a newer deployment is running (34dc31dd, was 035d8cd3)",
-        "handle-audit: deployed since (fcd8884c)",
-        "web: a newer deployment is running (f0efa0b7, was 49090274)"
+        "api: a newer deployment is running (972b78bd, was c4bbb855)",
+        "handle-audit: deployed since (41406a6e)",
+        "web: a newer deployment is running (d9eb8380, was 5d23b2fb)"
       ]
     }
   }
