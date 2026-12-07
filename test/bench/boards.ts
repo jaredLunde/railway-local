@@ -683,9 +683,17 @@ const stateOf = (result: Result): string | undefined => /(?:^|\n|\. )[\w.-]+(?: 
 const SETTLED = (result: Result): boolean => stateOf(result) === "READY" || stateOf(result) === "FAILED";
 const isReady = (result: Result): boolean => stateOf(result) === "READY";
 
+const STATUS_UNREAD_MS = 3 * 60_000;
+const STATUS_UNCHANGED_MS = 5 * 60_000;
 /** How an agent waits: railway_status with wait_seconds, again and again. */
 async function statusUntil(what: string, minutes: number, input: Record<string, unknown>, done: (result: Result) => boolean): Promise<{ result: Result; at: number; calls: number; began: number }> {
   const began = Date.now();
+  // A wait holds the host's quiet file, so it never waits long on nothing (07:07Z on 12-07: half an hour for a READY this bench
+  // could not read). Two guards: a status with no state this bench can read for 3 minutes, and a status that says the same
+  // thing (numbers aside) for 5 minutes, both end the wait at once with what the status said.
+  let readAt = began;
+  let changedAt = began;
+  let said = "";
   for (let calls = 1; ; calls += 1) {
     let result: Result;
     try {
@@ -695,6 +703,12 @@ async function statusUntil(what: string, minutes: number, input: Record<string, 
     }
     track();
     if (done(result)) return { result, at: Date.now(), calls, began };
+    const now = Date.now();
+    if (stateOf(result)) readAt = now;
+    const saying = words(result).replace(/\d+(\.\d+)?/g, "#");
+    if (saying !== said) [said, changedAt] = [saying, now];
+    if (now - readAt > STATUS_UNREAD_MS) throw new Error(`${what}: no state could be read from the status for ${Math.round((now - readAt) / 60_000)} min (the bench's own fault if a state is there); last status: ${words(result).slice(0, 400)}`);
+    if (now - changedAt > STATUS_UNCHANGED_MS) throw new Error(`${what}: the status said the same thing for ${Math.round((now - changedAt) / 60_000)} min; last status: ${words(result).slice(0, 400)}`);
     if (Date.now() - began > minutes * 60_000) throw new Error(`${what} did not happen in ${minutes} min; last status: ${words(result).slice(0, 400)}`);
     if (result.isError) await sleep(5000);
     else if (Date.now() - began < calls * 700) await sleep(700);
