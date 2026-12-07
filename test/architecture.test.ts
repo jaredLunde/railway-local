@@ -294,38 +294,26 @@ test("the workspace switch is read in one place on each side: RLOCAL_WORKSPACE i
   assert.deepEqual(readers("RAILWAY_MCP_WORKSPACE"), ["mcp/remote.ts"]);
 });
 
-test("the follower is started from one place in src/cli.ts and nowhere else, and it is not reached on the default path: only with RLOCAL_WORKSPACE=0", async () => {
-  // The follower (src/watch.ts) is the old path's way for an edit to travel. Where it may still be started is pinned
-  // here: `rlocal up` on this machine, on the arm the workspace switch does not take. `rlocal sandbox up` starts
-  // none (its start was removed: a raildev sandbox holds the workspace and its daemon watches it) and stops one that
-  // an earlier version left.
-  const starters = [...SRC, ...MCP].filter(file => rel(file) !== "src/watch.ts" && /\bstartFollowing\(/.test(code(file))).map(rel);
-  assert.deepEqual(starters, ["src/cli.ts"]);
+test("no follower is started anywhere: the old path's way for an edit to travel is deleted, and `rlocal up --watch` is refused always", async () => {
+  // The follower (it was src/watch.ts run as a script, started by `rlocal up` and `rlocal sandbox up`) is deleted. What
+  // is pinned: nothing in src/ or mcp/ starts one or watches a tree to apply it; what is left in src/watch.ts only
+  // reads and stops a follower that older code left behind.
+  assert.deepEqual([...SRC, ...MCP].filter(file => /\bstartFollowing\b|\bfollowByDefault\b/.test(code(file))).map(rel), []);
+  const watch = code(join(ROOT, "src", "watch.ts"));
+  assert.doesNotMatch(watch, /\bspawn\(|fsWatch|process\.argv/, "src/watch.ts starts no process, watches nothing and is not a script");
   const cli = code(join(ROOT, "src", "cli.ts"));
-  const starts = [...cli.matchAll(/\bstartFollowing\(/g)].map(match => match.index!);
-  assert.equal(starts.length, 1, "a second place starts a follower: say here which arm it is on");
-  // Each start is the last arm of an if-chain; the arm the workspace path takes comes before it and starts nothing.
-  const chainBefore = (at: number, opens: string): string => {
-    const from = cli.lastIndexOf(opens, at);
-    assert.ok(from >= 0 && at - from < 1500, `the chain that guards the follower's start no longer opens with ${opens}`);
-    return cli.slice(from, at);
-  };
-  // `rlocal sandbox up`: the workspace path's arm stops a follower and nothing after it starts one.
+  assert.doesNotMatch(cli, /\bwatchFiles\b|\bfsWatch\(/, "the foreground watcher of `rlocal up --watch` is deleted");
+  // `rlocal sandbox up`: a follower left by an earlier version is stopped.
   assert.match(cli, /if \(workspacePath\(\)\) \{\n[^\n]*stopFollowing\([^\n]*\n      \}\n/, "sandbox up: a follower left by an earlier version is stopped");
-  // `rlocal up`: --watch (the foreground watcher, asked for by name), the workspace switch, --no-watch, then the follower.
-  const local = chainBefore(starts[0]!, "if (flags.watch) {");
-  assert.match(local, /\} else if \(workspaceSwitch\(\)\) \{[\s\S]*?stopFollowing\([\s\S]*?\} else if \(flags\.noWatch[^\n]*\{\n[\s\S]*?\} else \{\n[\s\S]*$/, "up: the follower's start comes after the workspace switch's arm, and that arm stops a follower");
-  // A raildev sandbox is always the workspace path, whatever the switch says: the sandbox client has no old path left
-  // (it refuses RLOCAL_WORKSPACE=0 in words).
+  // `rlocal up`: refused with --watch before anything is started; both arms after an apply stop a leftover follower.
+  assert.match(cli, /async function up\(flags: Flags\): Promise<void> \{\n  if \(flags\.watch\) throw new Error\(WATCH_REFUSED\);/);
+  assert.match(cli, /if \(workspaceSwitch\(\)\) \{[\s\S]{0,900}?stopFollowing\([\s\S]{0,1600}?\} else \{[\s\S]{0,500}?stopFollowing\(/);
+  // A raildev sandbox is always the workspace path, whatever the switch says.
   assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => backend\.target === "raildev";/);
-  // The switch itself, asked as each arm asks it.
   const { workspaceSwitch } = await import("../src/apply-client.ts");
-  assert.equal(workspaceSwitch({}), true, "the default path starts no follower");
-  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "1" }), true);
+  assert.equal(workspaceSwitch({}), true);
   assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "" }), true, "only 0 is the way back");
-  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "0" }), false, "the old path, with its follower, behind the escape until it is deleted");
-  // The watcher of `rlocal up --watch` is refused on the default path before anything is started.
-  assert.match(cli, /async function up\(flags: Flags\): Promise<void> \{\n  if \(flags\.watch && workspaceSwitch\(\)\) throw new Error\(WATCH_REFUSED\);/);
+  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "0" }), false, "the escape remains (the daemon then builds nothing by itself) and starts no follower");
 });
 
 // ---- the document itself ------------------------------------------------------------------

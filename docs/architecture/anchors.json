@@ -242,12 +242,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1951
+  1891
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1759
+  1699
  ],
  [
   "src/cli.ts",
@@ -257,7 +257,7 @@
  [
   "src/cli.ts",
   "async function serve(flags",
-  788
+  784
  ],
  [
   "src/cli.ts",
@@ -267,22 +267,17 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1821
+  1761
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1737
+  1677
  ],
  [
   "src/cli.ts",
   "function parse(argv",
   158
- ],
- [
-  "src/cli.ts",
-  "watching.startFollowing({ root: loaded.evaluated.root, ...(flags.file",
-  552
  ],
  [
   "src/compose.ts",
@@ -696,33 +691,18 @@
  ],
  [
   "src/watch.ts",
-  "= fsWatch(root",
-  772
- ],
- [
-  "src/watch.ts",
   "const STATE = (root",
-  87
+  73
  ],
  [
   "src/watch.ts",
   "export async function applyLock",
-  295
+  227
  ],
  [
   "src/watch.ts",
   "export function editInFlight",
-  280
- ],
- [
-  "src/watch.ts",
-  "export function startFollowing",
-  187
- ],
- [
-  "src/watch.ts",
-  "if (record!.forks?.length) stop(",
-  616
+  212
  ],
  [
   "src/workspace-server.ts",

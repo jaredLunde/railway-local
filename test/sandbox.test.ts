@@ -2244,7 +2244,7 @@ test("target railway has no workspace path: by default every sandbox command aim
   }
 });
 
-test("rlocal up --watch is refused on the default path before anything is started: the daemon is the one watcher; under the RLOCAL_WORKSPACE=0 escape it is not refused", () => {
+test("rlocal up --watch is refused before anything is started: the daemon is the one watcher, and the foreground watcher is deleted (under the RLOCAL_WORKSPACE=0 escape too)", () => {
   const empty = temp("rlocal-no-watch");
   try {
     const run = (args: string[], env: Record<string, string>) => {
@@ -2260,9 +2260,9 @@ test("rlocal up --watch is refused on the default path before anything is starte
       // Refused first: an empty directory has no project, and that is not what was said.
       assert.doesNotMatch(ran.said, /No \.railway\/railway\.ts found|RLOCAL_WORKSPACE/);
     }
-    // The old path, while it exists: the flag is its own again, and the command goes on (to Docker, or to "no project").
+    // Under the escape too: the watcher it used to start is deleted with the follower.
     const old = run(["up", "--watch"], { RLOCAL_WORKSPACE: "0" });
-    assert.ok(!old.said.includes("Nothing was started: rlocal up --watch"), old.said);
+    assert.ok(old.status !== 0 && old.said.includes(refusal), old.said);
     // The help no longer offers it.
     assert.doesNotMatch(run(["--help"], {}).said, /--watch follows in the foreground/);
   } finally {

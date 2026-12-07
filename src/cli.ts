@@ -518,7 +518,7 @@ function progress(plan: LocalPlan): (symbol: string, name: string, detail: strin
 const WATCH_REFUSED = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and builds and applies each edit as it is saved; a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
 
 async function up(flags: Flags): Promise<void> {
-  if (flags.watch && workspaceSwitch()) throw new Error(WATCH_REFUSED);
+  if (flags.watch) throw new Error(WATCH_REFUSED);
   requireDocker();
   if (flags.serve) return serve(flags);
   // In a sandbox, on the workspace path: a disk that is a copy is made ready before anything is applied to it.
@@ -535,22 +535,18 @@ async function up(flags: Flags): Promise<void> {
   // The next edit is applied by a process that is already running.
   ensureServer(flags, loaded);
   if (flags.reapply) return;
-  if (flags.watch) {
-    // Exactly one watcher per project: the foreground one replaces a background follower.
-    watching.stopFollowing(loaded.state.dir, undefined, "replaced by rlocal up --watch");
-    await watchFiles(flags, loaded);
-  } else if (workspaceSwitch()) {
+  if (workspaceSwitch()) {
     // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
     watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace");
     // `--no-watch` / RLOCAL_NO_WATCH ruled (decision dev-command-is-found-not-asked): on the workspace path the
     // daemon is what serves the workspace, and it always makes an edit live; there is no "none" to ask for. The flag
     // still means what it meant off this path (no follower of this machine's tree is left behind), and is said so.
     out(c.dim(`  The daemon is watching the workspace: an edit reaches each service as it is saved (a dev server reloads, or the service is restarted, or its image is rebuilt; rlocal status says which).${flags.noWatch ? " --no-watch does not change that: it only leaves no follower of this machine's tree behind." : ""}`));
-  } else if (flags.noWatch || !watching.followByDefault(loaded.evaluated.root)) {
-    watching.stopFollowing(loaded.state.dir, undefined, "rlocal up --no-watch");
   } else {
-    const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(flags.file ? { file: loaded.evaluated.file } : {}), environment: flags.environment, ...(flags.instance ? { instance: flags.instance } : {}), maxReplicas: flags.maxReplicas });
-    out(c.dim(`  ${started ? "Following" : "Still following"} the project: an edit to the IaC file or a service's source is applied as you save (rlocal status shows it; --no-watch for none).`));
+    // RLOCAL_WORKSPACE=0: the daemon builds nothing by itself, and the follower that used to apply each save is
+    // deleted (decision workspace-is-the-only-path). One left by older code is stopped; nothing follows this tree.
+    watching.stopFollowing(loaded.state.dir, undefined, "the follower is deleted: nothing follows this tree under RLOCAL_WORKSPACE=0");
+    out(c.dim("  Nothing follows this tree (RLOCAL_WORKSPACE=0): run rlocal up again to apply an edit, or leave the variable out and the daemon applies each save."));
   }
 }
 
@@ -1659,62 +1655,6 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
     return undefined;
   }
   return loaded;
-}
-
-// `up --watch`: when a file under a code service or `.railway/` changes, run
-// the same apply again. Images are tagged by content, so only the services
-// whose source or configuration changed are rebuilt and replaced.
-async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
-  let loaded = first;
-  let watchers: FSWatcher[] = [];
-  let pending: string | undefined;
-  let running = false;
-  let timer: NodeJS.Timeout | undefined;
-
-  const ignored = /(^|\/)(node_modules|\.git|\.railway\/local|__pycache__|\.venv|dist|\.next)(\/|$)|~$|\.swp$/;
-  const roots = (current: Loaded) => [...new Set([dirname(current.evaluated.file), ...current.plan.services.flatMap(service => (service.build ? [service.build.context] : []))])];
-  const subscribe = () => {
-    for (const watcher of watchers) watcher.close();
-    watchers = roots(loaded).map(root =>
-      fsWatch(root, { recursive: true }, (_event, file) => {
-        const path = join(root, String(file ?? ""));
-        if (ignored.test(relative(loaded.evaluated.root, path))) return;
-        pending = relative(process.cwd(), path);
-        clearTimeout(timer);
-        timer = setTimeout(run, 250);
-      }),
-    );
-  };
-  const run = async () => {
-    if (running || !pending) return;
-    running = true;
-    const file = pending;
-    pending = undefined;
-    out();
-    out(`${c.dim(new Date().toLocaleTimeString())}  ${c.bold(file)} changed`);
-    try {
-      const began = performance.now();
-      const next = await apply(flags, true);
-      stages.emit({ stage: "up-end", ok: Boolean(next), ms: Math.round(performance.now() - began) });
-      feed.phase(next ? "up" : "failed");
-      if (next) {
-        loaded = next;
-        subscribe();
-      }
-    } catch (error) {
-      out(`  ${sym.fail}  ${c.red(error instanceof Error ? error.message : String(error))}`);
-    }
-    process.exitCode = 0;
-    running = false;
-    if (pending) timer = setTimeout(run, 250);
-  };
-
-  subscribe();
-  out();
-  out(c.dim(`  Watching ${roots(loaded).map(root => relative(process.cwd(), root) || ".").join(", ")} for changes. Ctrl-C leaves everything running.`));
-  await new Promise<void>(resolve => process.once("SIGINT", resolve));
-  for (const watcher of watchers) watcher.close();
-  out();
 }
 
 let pluginsChecked = false;
