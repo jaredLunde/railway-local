@@ -1,0 +1,394 @@
+{
+ "suite": "architecture-claims",
+ "what": "An independent verifier's spot-check of factual claims in docs/ARCHITECTURE.md against the code at the recorded commit. Each check is one claim: the sentence, its line in the document, the code read, and a verdict. A claim that is false or only partly true is a failed check. Read only: nothing was run live, no test suite was run.",
+ "commit": "58da6bd1db4b43adf854e98391f29627610c7dd1",
+ "document": { "path": "docs/ARCHITECTURE.md", "lastCommit": "5c84081e1ab3ac4f7b2e93780aa1305248d14fb5", "unchangedInWorkingTree": true },
+ "verifier": "independent (did not write the document); src/ and mcp/ had no uncommitted change when read",
+ "startedAt": "2026-12-07T03:50:00Z",
+ "finishedAt": "2026-12-07T03:58:47Z",
+ "result": "FAIL",
+ "passed": 35,
+ "failed": 2,
+ "total": 37,
+ "counts": { "true": 35, "partly": 2, "false": 0, "authorSuggested": 10, "verifierChosen": 27 },
+ "checks": [
+  {
+   "name": "01 the project's tree is not in the bring-up exec",
+   "source": "author-suggested",
+   "docLine": 108,
+   "claim": "The project's tree is not in it (`src/sandbox.ts:1306`)",
+   "verifiedAt": "src/sandbox.ts:1302-1340",
+   "verdict": "true",
+   "ok": true,
+   "why": "The exec's syncs are stageSync of rlocal's own tree (TOOL_DIR) and a seed/inherit script with no part; the tar's parts are rlocal's files, local.env, seed.json and the snapshot, and the seed bundle goes by uploadFile (Files API)."
+  },
+  {
+   "name": "02 the CLI refuses target railway and RLOCAL_WORKSPACE=0 before any command",
+   "source": "author-suggested",
+   "docLine": 401,
+   "claim": "Target `railway`, and `RLOCAL_WORKSPACE=0`, are refused in words before any command runs (`src/sandbox.ts:612`); nothing falls back to sending a local tree.",
+   "verifiedAt": "src/sandbox.ts:612-618 (noWorkspaceRefusal); src/cli.ts:278-281, before loadForSandbox at :285 and useTarget; src/apply-client.ts:58",
+   "verdict": "true",
+   "ok": true,
+   "why": "`rlocal sandbox <any>` throws noWorkspaceRefusal(target) before the project is loaded or the target used, for RLOCAL_WORKSPACE=0 and for any target but raildev."
+  },
+  {
+   "name": "03 the MCP server refuses target railway the same way",
+   "source": "author-suggested",
+   "docLine": 1122,
+   "claim": "Refused: every `rlocal sandbox` command aimed there is refused in words before the project is read, and the MCP server refuses the same way (`src/sandbox.ts:612`, `backendRefusal` in `mcp/remote.ts`; ...)",
+   "verifiedAt": "mcp/remote.ts:57-65, :142-146 (connect), :262 (spawnJob), :1465-1467 (runCli), :480-702 (execIn in process); mcp/server.ts:1147; src/sandbox.ts:480-484; test/mcp/tools.test.ts:2661",
+   "verdict": "partly",
+   "ok": false,
+   "why": "backendRefusal returns undefined when the server is not in workspace mode (`if (!facts.workspace || facts.backend === \"raildev\") return undefined`, pinned by test/mcp/tools.test.ts:2661), so a server started with RAILWAY_MCP_WORKSPACE=0 and no RLOCAL_SANDBOX_TARGET=raildev is not refused by it: its connect() runs useTarget(\"railway\") and its in-process execIn spawns `railway sandbox exec` for a sandbox already in sandbox.json; only what it starts through bin/rlocal is refused there (by the CLI, under RLOCAL_WORKSPACE=0). True on the default path; not true of the `0` escape the document says still exists, so line 107's 'No sandbox is made or reached on the production platform' has the same hole for 'reached'."
+  },
+  {
+   "name": "04 the follower is started only by local `rlocal up` under RLOCAL_WORKSPACE=0",
+   "source": "author-suggested",
+   "docLine": 1041,
+   "claim": "the start in `rlocal sandbox up` (`src/cli.ts:324`) cannot be reached, because the client refuses `RLOCAL_WORKSPACE=0` (`src/sandbox.ts:612`). The follower is kept only for `rlocal up` on this machine with `RLOCAL_WORKSPACE=0` (`src/cli.ts:562`)",
+   "verifiedAt": "src/cli.ts:319-324, :548-563; src/sandbox.ts:606; grep startFollowing in src/ mcp/ bin/ (two call sites); test/architecture.test.ts:310-328",
+   "verdict": "true",
+   "ok": true,
+   "why": "startFollowing has two callers; :324 is the else of `if (workspacePath())`, which is true for raildev, the only target that passes the refusal at cli.ts:280; :562 is reached only when workspaceSwitch() is false (RLOCAL_WORKSPACE=0), --no-watch is absent and followByDefault holds."
+  },
+  {
+   "name": "05 forks are copies of the one sealed base, together, by default",
+   "source": "author-suggested",
+   "docLine": 433,
+   "claim": "every fork asked for is a copy of that one sealed base, asked for together under one hold ... (`src/sandbox.ts:2289`: the chain, in which forks two to n are copies of the first, only with `RLOCAL_FORKS_CHAIN=1`)",
+   "verifiedAt": "src/sandbox.ts:2284-2289 (forkOrder), :2989-2992, :3024, :3273-3274",
+   "verdict": "true",
+   "ok": true,
+   "why": "forkOrder returns \"chain\" only when RLOCAL_FORKS_CHAIN is \"1\"; otherwise every fork's source is source.id (`chain && !isFirst ? await firstRunning : source.id`)."
+  },
+  {
+   "name": "06 the seed is a git bundle with uncommitted work as one labelled commit",
+   "source": "author-suggested",
+   "docLine": 419,
+   "claim": "the seed of a sandbox's workspace, made on the user's machine as a git bundle (the history of their commit, then their uncommitted work as one commit labelled `rlocal: uncommitted at seed`, untracked secret-named files left out and named)",
+   "verifiedAt": "src/seed.ts:24, :67-75, :94-140",
+   "verdict": "true",
+   "ok": true,
+   "why": "makeSeed builds the uncommitted tree in an index of its own, makes one commit-tree on HEAD with the message UNCOMMITTED_AT_SEED, excludes secretUntracked and neverPart paths by literal pathspec, returns leftOut, and `git bundle create`s the two refs."
+  },
+  {
+   "name": "07 a check first puts the services on the production image",
+   "source": "author-suggested",
+   "docLine": 780,
+   "claim": "`railway_check`: the daemon puts every service on the production image of the generation (`src/workspace-server.ts:3096`), runs the rows, and records what passed (generation, commit, tree).",
+   "verifiedAt": "src/workspace-server.ts:3091-3121, :770-793 (promote)",
+   "verdict": "true",
+   "ok": true,
+   "why": "On `request.check` the run awaits this.promote(\"a check\") before options.check(); a failed promotion records a failed check without probing, and a pass stands only if no service is in dev mode and the tree did not move."
+  },
+  {
+   "name": "08 `sandbox destroy` exports first and says discard only on a verified export",
+   "source": "author-suggested",
+   "docLine": 862,
+   "claim": "`[client]` first exports each sandbox's work into the person's repository, and tells the platform `discard` only when that export is verified complete; otherwise the platform captures the disk before it tears the sandbox down (`src/sandbox.ts:4179`).",
+   "verifiedAt": "src/sandbox.ts:4173-4189 (destroyBox), :4318, :4336, :4369 (its three callers in sandboxDestroyHeld); src/export.ts:306-319; src/raildev.ts:412-415, :369",
+   "verdict": "true",
+   "ok": true,
+   "why": "Every destroy of the `sandbox destroy` command goes through destroyBox, which sends `discard: safe.verified`, and verified is true only when a second export after the daemon is closed finds the same generation and nothing new; the ledger-project arm sends no discard at all (src/raildev.ts:264). (Destroys outside this flow: check 11.)"
+  },
+  {
+   "name": "09 a destroyed sandbox stays listed as destroying until the platform no longer has it",
+   "source": "author-suggested",
+   "docLine": 866,
+   "claim": "moves each destroyed sandbox out of its record into the destroying list, which is closed only when the platform no longer has the sandbox (`src/sandbox.ts:4255`; I5).",
+   "verifiedAt": "src/sandbox.ts:4200-4273 (readDestroying, closeGone, noteDestroying, closeDestroyed), :4324-4325, :4338-4339, :4372-4373",
+   "verdict": "true",
+   "ok": true,
+   "why": "noteDestroying is called before the entry leaves the record on each arm; closeGone closes only on `true`, which closeDestroyed gives only for no such sandbox, a status DESTROYED/DELETED, or the platform's 'not found'; an error or the 8 s limit gives undefined and closes nothing. The ledger-project exception is as I5 states it."
+  },
+  {
+   "name": "10 treeDifference has no caller in src/ or mcp/",
+   "source": "author-suggested",
+   "docLine": 1044,
+   "claim": "`treeDifference` has no caller in `src/` or `mcp/`.",
+   "verifiedAt": "grep -rn treeDifference src mcp bin: one hit, its definition at src/sandbox.ts:987",
+   "verdict": "true",
+   "ok": true,
+   "why": "The only occurrence in src/, mcp/ and bin/ is the export itself."
+  },
+  {
+   "name": "11 `discard` is sent on a destroy only after a verified export",
+   "source": "verifier-chosen",
+   "docLine": 430,
+   "claim": "`discard` on a destroy only after `exportForDestroy` verified the work complete in the user's repository (`destroyBox` in `src/sandbox.ts`).",
+   "verifiedAt": "src/sandbox.ts:2747, :3140, :4188; src/raildev.ts:414",
+   "verdict": "partly",
+   "ok": false,
+   "why": "Two other destroys send `{ discard: true }` with no export at all: src/sandbox.ts:2747 (a sandbox started from a template or capture whose disk is 'not whole') and :3140 (a fork whose disk is not vouched). Both are copies on which nothing was started, so the work is still on the source or the save, but the sentence, E2's 'told `discard` only when that export is verified complete' (line 965) and the comment at src/raildev.ts:414 ('only ever sent once the sandbox's work is verified') are not true as written."
+  },
+  {
+   "name": "12 twelve tools at mcp/server.ts:126, seven more at :302",
+   "source": "verifier-chosen",
+   "docLine": 499,
+   "claim": "twelve tools, `railway_plan`, `railway_up`, `railway_status`, `railway_check`, `railway_show`, `railway_fork`, `railway_sweep`, `railway_save`, `railway_logs`, `railway_env`, `railway_run`, `railway_down` (`mcp/server.ts:126`)",
+   "verifiedAt": "mcp/server.ts:126-284 (TOOLS), :302-373 (WORKSPACE_TOOLS)",
+   "verdict": "true",
+   "ok": true,
+   "why": "TOOLS holds exactly those twelve names; WORKSPACE_TOOLS holds railway_read, _search, _list, _edit, _write, _open, _ship, as line 507-508 says."
+  },
+  {
+   "name": "13 I1: mutations only in src/raildev.ts, seven, behind a host allow-list on every request",
+   "source": "verifier-chosen",
+   "docLine": 947,
+   "claim": "`src/raildev.ts:50` (host allow-list, on every request), `src/environment.ts:249` ... (static: seven pinned mutations, one file, no mutation in the environment reader)",
+   "verifiedAt": "src/raildev.ts:50-55, :135-136 (gql), :191, :264, :270, :374, :415, :458, :489, :537; grep mutation in src/ and mcp/; test/architecture.test.ts:184-198",
+   "verdict": "true",
+   "ok": true,
+   "why": "gql() calls assertRaildev before its one fetch; the mutations in src/ are projectCreate, projectDelete, sandboxCreate, sandboxDestroy, sandboxCheckpointCreate, -Rename, -Delete (seven), all in src/raildev.ts; src/environment.ts and mcp/ hold none."
+  },
+  {
+   "name": "14 I4: the guard is installed before the router, builds and waves, and `up` throws if it cannot be",
+   "source": "verifier-chosen",
+   "docLine": 950,
+   "claim": "`src/cli.ts:1727`, before the router, pulls, builds and every wave; `up` throws if the guard cannot be installed.",
+   "verifiedAt": "src/cli.ts:1671 (apply), :1724-1727, :1745, :1833-1841; src/isolation.ts:234-257",
+   "verdict": "true",
+   "ok": true,
+   "why": "apply awaits ensureGuard at :1727, ahead of the router's start (:1745 on) and everything after; ensureGuard throws unless the table read back from the kernel is `on` (or the guard was switched off by name, which is reported as open)."
+  },
+  {
+   "name": "15 I9: serialize blanks known secrets in the feed; scrub in the MCP server",
+   "source": "verifier-chosen",
+   "docLine": 955,
+   "claim": "`src/state-feed.ts:671` (`serialize` blanks every known secret), `mcp/model.ts:1151` (`scrub`), `mcp/model.ts:1129`.",
+   "verifiedAt": "src/state-feed.ts:655-673; mcp/model.ts:1129, :1151",
+   "verdict": "true",
+   "ok": true,
+   "why": "serialize is at :671 and replaces every given secret in every string of the document; by design it leaves strings in identifier fields and under `refs` alone (IDENTIFIER_FIELDS), which the sentence does not say. scrub and maskUrlPasswords are at the cited lines."
+  },
+  {
+   "name": "16 the idle timer rlocal asks for is 120 minutes",
+   "source": "verifier-chosen",
+   "docLine": 871,
+   "claim": "With no call at all: the idle timer (120 minutes as rlocal asks) starts step 3.",
+   "verifiedAt": "src/cli.ts:239, :253; mcp/model.ts:55; src/raildev.ts:359",
+   "verdict": "true",
+   "ok": true,
+   "why": "SandboxFlags default idleMinutes is 120 and the MCP server passes --idle-minutes 120 unless told otherwise; it reaches sandboxCreate as idleTimeoutMinutes."
+  },
+  {
+   "name": "17 `rlocal up --watch` is refused unless RLOCAL_WORKSPACE=0",
+   "source": "verifier-chosen",
+   "docLine": 309,
+   "claim": "`rlocal up --watch` is refused without that `0`, `src/cli.ts:528`",
+   "verifiedAt": "src/cli.ts:528-531",
+   "verdict": "true",
+   "ok": true,
+   "why": "up() begins `if (flags.watch && workspaceSwitch()) throw new Error(WATCH_REFUSED)`, before requireDocker and anything else."
+  },
+  {
+   "name": "18 mcp/workspace.ts imports nothing from src/",
+   "source": "verifier-chosen",
+   "docLine": 511,
+   "claim": "`mcp/workspace.ts` imports nothing from `src/`.",
+   "verifiedAt": "mcp/workspace.ts:17-18 (its only imports: node:crypto, ./pages.ts)",
+   "verdict": "true",
+   "ok": true,
+   "why": "The file has two import statements and neither names src/."
+  },
+  {
+   "name": "19 the pinned imports from src/sandbox.ts, src/connection.ts, src/raildev.ts",
+   "source": "verifier-chosen",
+   "docLine": 609,
+   "claim": "`src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachById`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `useTarget`",
+   "verifiedAt": "test/architecture.test.ts:101-115; mcp/remote.ts:27, mcp/sandboxes.ts:11, mcp/server.ts:39 (the value imports)",
+   "verdict": "true",
+   "ok": true,
+   "why": "The test's pinned list for src/sandbox.ts is the same fifteen names, and the value imports found in mcp/ are all among them; the rows for src/connection.ts, src/apply-client.ts, src/raildev.ts, src/settle.ts and src/state-feed.ts match the test too."
+  },
+  {
+   "name": "20 a turn is work for two hours (turnMaxMs)",
+   "source": "verifier-chosen",
+   "docLine": 288,
+   "claim": "the bound is the host's entry's: `turnMaxMs` in `src/hosts.ts`, two hours since `dea8f64`",
+   "verifiedAt": "src/hosts.ts:45, :171, :758, :837, :863",
+   "verdict": "true",
+   "ok": true,
+   "why": "The listed host's entry has `turnMaxMs: 2 * 3600_000`, and a turn counts only while now - since is under it."
+  },
+  {
+   "name": "21 the production image is built by the daemon after 10 s of quiet on two CPUs or more",
+   "source": "verifier-chosen",
+   "docLine": 359,
+   "claim": "The production image of the current generation is built by the daemon itself once edits have been quiet (10 s) on a machine with two CPUs or more, and on one CPU only when it is asked for (`productionQuiet`).",
+   "verifiedAt": "src/dev-mode.ts:369-381; src/cli.ts:1110",
+   "verdict": "true",
+   "ok": true,
+   "why": "productionQuiet returns 10 000 ms when cpus >= 2 and 0 (built when a check or seal asks) otherwise, unless an environment variable says otherwise."
+  },
+  {
+   "name": "22 a start gone quiet: 120 s after the builds, 600 s during one",
+   "source": "verifier-chosen",
+   "docLine": 542,
+   "claim": "a start gone quiet (`quietOf`: nothing heard for 120 s after the builds, 600 s during one",
+   "verifiedAt": "mcp/remote.ts:805-806, :845, :875-886",
+   "verdict": "true",
+   "ok": true,
+   "why": "QUIET_AFTER_BUILD_S is 120 and QUIET_IN_BUILD_S is 600; quietStep picks by whether the job's step is `build`."
+  },
+  {
+   "name": "23 where exported work lands: the refs and the one-exporter lock",
+   "source": "verifier-chosen",
+   "docLine": 424,
+   "claim": "as refs with no remote (`refs/remotes/rlocal-<id8>/<branch>`, `refs/rlocal/<id8>/wip|old|seed`), one exporter per repository (`rlocal-export.lock` in its git directory).",
+   "verifiedAt": "src/export.ts:15-18, :73-81, :142, :176",
+   "verdict": "true",
+   "ok": true,
+   "why": "The ref names are built exactly so, and the lock file is `rlocal-export.lock` under `git rev-parse --absolute-git-dir`."
+  },
+  {
+   "name": "24 bin/rlocal asks the apply server first; exit 76 means none",
+   "source": "verifier-chosen",
+   "docLine": 685,
+   "claim": "`bin/rlocal` asks it; exit 76 means none",
+   "verifiedAt": "src/apply-client.ts:28 (NO_SERVER = 76); bin/rlocal:13-18",
+   "verdict": "true",
+   "ok": true,
+   "why": "bin/rlocal runs the apply client and falls through to the long way only when its status is 76."
+  },
+  {
+   "name": "25 T1b: two test files are in no list npm test runs",
+   "source": "verifier-chosen",
+   "docLine": 1106,
+   "claim": "Two test files are in no list `npm test` runs: `test/probe/helper.test.ts` and `test/probe/story.test.ts` (the files under `test/mcp/` are run through `test/mcp.test.ts`)",
+   "verifiedAt": "package.json:18; git ls-files 'test/**/*.test.ts'; test/mcp.test.ts:1665-1668",
+   "verdict": "true",
+   "ok": true,
+   "why": "Of the tracked *.test.ts files, six are not named in the script: the four under test/mcp/, which test/mcp.test.ts imports, and the two probe files."
+  },
+  {
+   "name": "26 closed in fb2dc6a: no changes document is shipped in for a sandbox",
+   "source": "verifier-chosen",
+   "docLine": 1039,
+   "claim": "**Changed**, closed in `fb2dc6a`: for a sandbox the function returns before it computes or sends anything (`src/state-feed.ts:1576`), and the `up` inside writes the document from the workspace's own repository (`src/state-feed.ts:1553`).",
+   "verifiedAt": "git show --stat fb2dc6a (src/state-feed.ts, 7 lines); src/state-feed.ts:1573-1576, :1553-1556; src/cli.ts:299, :333",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit exists, is an ancestor of HEAD and changes src/state-feed.ts; shipChanges returns undefined on its first line when workspacePath() holds, and publishChanges writes from git in the root it runs in."
+  },
+  {
+   "name": "27 closed in 1dea65d: a sweep candidate may carry edits",
+   "source": "verifier-chosen",
+   "docLine": 1045,
+   "claim": "**Gone**, closed in `1dea65d`: a candidate may carry edits, made in its own fork's workspace and built there (`mcp/server.ts:223`)",
+   "verifiedAt": "git show --stat 1dea65d (mcp/server.ts, mcp/fanout.ts, mcp/workspace.ts, test/mcp/tools.test.ts); mcp/server.ts:222-224",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit's message and files say it, and the tool's schema at :223-224 takes name -> { edits, command }."
+  },
+  {
+   "name": "28 closed in bb67f48: the record is kept as destroying",
+   "source": "verifier-chosen",
+   "docLine": 1087,
+   "claim": "Gone, closed in `bb67f48`: the record is kept as destroying until the platform no longer has the sandbox (`src/sandbox.ts:4255`; I5)",
+   "verifiedAt": "git show --stat bb67f48 (src/sandbox.ts +99, test/sandbox.test.ts +38); src/sandbox.ts:4255",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit exists, is an ancestor of HEAD, adds the destroying list and its unit test; the behaviour at HEAD is check 09."
+  },
+  {
+   "name": "29 closed in fce7023: the environment snapshot is kept in memory in a sandbox",
+   "source": "verifier-chosen",
+   "docLine": 1085,
+   "claim": "Gone, closed in `fce7023`: in a sandbox the snapshot is kept in memory, never on the disk (`src/sandbox.ts:1114`), so no fork or template carries it; this machine keeps what it handed, mode 0600 (`src/sandbox.ts:1132`).",
+   "verifiedAt": "git show --stat fce7023; src/sandbox.ts:1107-1116 (snapshotDirScript), :1132-1138 (writeHanded)",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit says so (R7) and at HEAD the snapshot directory is made only under /run or /dev/shm when `stat -f` says tmpfs, else the exec exits 45; writeHanded writes with mode 0o600."
+  },
+  {
+   "name": "30 closed in 4297846: three test files were added to npm test",
+   "source": "verifier-chosen",
+   "docLine": 1105,
+   "claim": "Gone for those three, closed in `4297846`. The list is still file by file",
+   "verifiedAt": "git show --stat 4297846 (package.json); package.json:18",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit changes package.json and says npm test now runs architecture, ship, launchpad-app and ledger tests; all three are in the script at HEAD, which still names each file."
+  },
+  {
+   "name": "31 closed in 70c1fe2: the tracker's repeated section names",
+   "source": "verifier-chosen",
+   "docLine": 1107,
+   "claim": "Gone, closed in `70c1fe2`: the three later sections were given a suffix",
+   "verifiedAt": "git show --stat 70c1fe2 (docs/ubersandbox-scope.md); docs/ubersandbox-scope.md:592, :761, :1277",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit renames them and the headings at HEAD read 'Review 2 fixes (Go), requests', 'H-use' and 'N4b'."
+  },
+  {
+   "name": "32 closed in f4d645a: the sandbox client's share of the old path is deleted",
+   "source": "verifier-chosen",
+   "docLine": 1037,
+   "claim": "**Gone**, closed in `f4d645a`. The workspace is a git repository in the sandbox, seeded once from a bundle (`src/seed.ts:24`); the project is not synced (`src/sandbox.ts:1306`)",
+   "verifiedAt": "git show --stat f4d645a (src/sandbox.ts, test/harness/sync.ts and internet.ts deleted); src/sandbox.ts:944, :1304-1308",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit exists, is an ancestor of HEAD and removes the project's sync from src/sandbox.ts; at HEAD stageSync is called only for rlocal's own tree."
+  },
+  {
+   "name": "33 closed in a2d9a94: the tools' share of the old path is deleted",
+   "source": "verifier-chosen",
+   "docLine": 1051,
+   "claim": "**Gone**, closed in `a2d9a94`: the instructions say the sandbox is the workspace; the old words file is deleted",
+   "verifiedAt": "git show --stat a2d9a94 (mcp/words-local-edit.ts and mcp/skill-local-edit/ deleted); ls mcp/; grep watch.ts mcp/*.ts (none)",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit deletes the words file and the old skill; neither exists at HEAD and nothing in mcp/ imports src/watch.ts, as line 599 also says."
+  },
+  {
+   "name": "34 closed in 884e9f9: every check of a sandbox is run by its daemon",
+   "source": "verifier-chosen",
+   "docLine": 1073,
+   "claim": "Gone, closed in `884e9f9`: every check of a sandbox is run by that sandbox's daemon (`mcp/server.ts:2723`), and this machine's file is only a copy of the daemon's record",
+   "verifiedAt": "git show --stat 884e9f9 (mcp/server.ts, mcp/changes.ts, mcp/workspace.ts, test/mcp/tools.test.ts); mcp/server.ts:2721-2726",
+   "verdict": "true",
+   "ok": true,
+   "why": "The commit removes the POST /verified call and the fallback that let this machine's file outrank the daemon; the code at :2723 states and does the same."
+  },
+  {
+   "name": "35 the platform does not isolate: a sandbox is created PRIVATE",
+   "source": "verifier-chosen",
+   "docLine": 656,
+   "claim": "The platform does **not** enforce it: the sandbox is created `PRIVATE` and sits on the environment's network (`src/raildev.ts:355`).",
+   "verifiedAt": "src/raildev.ts:342, :355-358",
+   "verdict": "true",
+   "ok": true,
+   "why": "sandboxCreateInput always sends networkIsolation: \"PRIVATE\" (the value is on :358; :355 is the first line of the comment that explains it)."
+  },
+  {
+   "name": "36 homeFit: a machine under 3,000 MB with a host registered",
+   "source": "verifier-chosen",
+   "docLine": 337,
+   "claim": "`homeFit` (a machine under 3,000 MB with a host registered, its size named from `/work/.rlocal/size.json` when that is there",
+   "verifiedAt": "src/build.ts:645, :693-696; src/cli.ts:1181; src/workspace-server.ts:2476",
+   "verdict": "true",
+   "ok": true,
+   "why": "SMALL_MACHINE_MB is 3000, homeFitWarning speaks only below it, and the daemon asks only while a host is registered."
+  },
+  {
+   "name": "37 railway_open judges the server by starting it: 20 s of silence, 60 s in all",
+   "source": "verifier-chosen",
+   "docLine": 580,
+   "claim": "started there once and answering `initialize` and `tools/list` (`probeSource`, bounded by 20 s of silence and 60 s in all)",
+   "verifiedAt": "mcp/open.ts:98-99",
+   "verdict": "true",
+   "ok": true,
+   "why": "PROBE_SILENCE_MS is 20 000 and PROBE_LIMIT_MS is 60 000."
+  }
+ ],
+ "alsoNoticed": [
+  "Line 108/722-725 lists what the bring-up's tar carries as rlocal's changed files, .railway/local.env and the snapshot; the code also puts seed.json in it (src/sandbox.ts:1332), which names this machine's hostname and the checkout's path. An omission, not counted as a check.",
+  "src/state-feed.ts:1548-1552: the comment above publishChanges still says the tree in a sandbox has no .git and that shipChanges' document is left as it is. The document is right and the code comment is stale.",
+  "test/architecture.test.ts:202: the test's title still says 'create, list, exec and destroy only'; its assertion (and the document) say create, exec and list.",
+  "src/raildev.ts:414: the comment says discard is 'only ever sent once the sandbox's work is verified'; see check 11.",
+  "Line 1041 gives the client's refusal of RLOCAL_WORKSPACE=0 as the reason cli.ts:324 is unreachable. The arm is unreachable whatever the switch says, because workspacePath() is `backend.target === \"raildev\"` and raildev is the only target that gets past the refusal; the conclusion holds, the stated reason is not the whole of it.",
+  "Cited line numbers checked land on the named code (sandbox.ts 232, 259, 612, 884, 944, 987, 1042, 1114, 1132, 1306, 2289, 4179, 4255; cli.ts 234, 324, 528, 562, 1727; raildev.ts 50, 342, 455). The exec spawns are at src/sandbox.ts:314 and :484 where the document cites :311 and :480 (the functions' own lines)."
+ ]
+}
