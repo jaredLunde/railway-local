@@ -1605,20 +1605,41 @@ export function refreshChanges(stateDir: string, now: Date = new Date()): number
   }
 }
 
-let refreshingChanges: NodeJS.Timeout | undefined;
+let refreshingChanges: { timer?: NodeJS.Timeout; running?: boolean; again?: boolean } | undefined;
 
 /**
- * refreshChanges a moment from now, once for any number of calls in that moment: called by the daemon when a
- * generation has gone live (after it has said so: never on an edit's way to live), so a burst of edits makes the
- * document once.
+ * refreshChanges a moment from now, once for any number of calls in that moment, in a process of its own: called by
+ * the daemon when a generation has gone live (after it has said so: never on an edit's way to live), so a burst of
+ * edits makes the document once and the daemon's event loop does none of the work. Measured in a 1 vCPU sandbox with
+ * four changed files: the git calls take 30 to 54 ms, 174 ms the first time, which is too long to hold a daemon that
+ * is answering edits. One child at a time; a call while one runs makes one more when it ends.
  */
 export function refreshChangesSoon(stateDir: string, delayMs = 250): void {
-  if (refreshingChanges) return;
-  refreshingChanges = setTimeout(() => {
-    refreshingChanges = undefined;
-    refreshChanges(stateDir);
+  const state = (refreshingChanges ??= {});
+  if (state.running) {
+    state.again = true;
+    return;
+  }
+  if (state.timer) return;
+  state.timer = setTimeout(() => {
+    state.timer = undefined;
+    try {
+      const child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), "--refresh-changes", stateDir], { stdio: "ignore" });
+      state.running = true;
+      const ended = () => {
+        if (!state.running) return;
+        state.running = false;
+        if (state.again) {
+          state.again = false;
+          refreshChangesSoon(stateDir, delayMs);
+        }
+      };
+      child.once("exit", ended);
+      child.once("error", ended);
+      child.unref();
+    } catch {}
   }, delayMs);
-  refreshingChanges.unref();
+  state.timer.unref();
 }
 
 /**
@@ -2034,4 +2055,8 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === "--refresh" && process.argv[3] && process.argv[4]) {
   void refresh(process.argv[3], process.argv[4]);
+}
+// The daemon's refresh of the changes document, in a process of its own (refreshChangesSoon).
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === "--refresh-changes" && process.argv[3]) {
+  refreshChanges(process.argv[3]);
 }

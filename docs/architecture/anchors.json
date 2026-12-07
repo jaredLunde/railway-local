@@ -662,7 +662,7 @@
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1635
+  1656
  ],
  [
   "src/state-feed.ts",
@@ -692,7 +692,7 @@
  [
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
-  1638
+  1659
  ],
  [
   "src/watch.ts",
