@@ -17,7 +17,7 @@
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -196,7 +196,21 @@ try {
   let status = await tool("railway_status", {});
   for (let again = 0; again < 6 && !/: READY/.test(status.text) && !/FAILED/.test(status.text); again += 1) status = await tool("railway_status", {});
   numbers.bringUpMs = Date.now() - upBegan;
-  if (!check("railway_status waits to READY", /: READY/.test(status.text), `${seconds(numbers.bringUpMs)} s: ${status.text.slice(0, 600)}`)) throw new Error("the sandbox did not come up");
+  if (!check("railway_status waits to READY", /: READY/.test(status.text), `${seconds(numbers.bringUpMs)} s: ${status.text.slice(0, 600)}`)) {
+    // Why, before anything is destroyed: the status in full, what runs inside, and (only into BESIDE_LIVE_EVIDENCE, a
+    // directory outside the repository, when it is set) the end of the tools' own job logs.
+    note("bring-up failed: railway_status in full", status.text.slice(0, 8000));
+    const jobs = join(copy.project, ".railway", "local", "mcp");
+    if (existsSync(jobs)) for (const name of readdirSync(jobs).filter(each => /\.(log|out|txt)$/.test(each))) if (process.env.BESIDE_LIVE_EVIDENCE) writeFileSync(join(process.env.BESIDE_LIVE_EVIDENCE, `bring-up-failed-${name}`), redact(readFileSync(join(jobs, name), "utf8")).slice(-40_000));
+    const broken = recordOf(copy.project);
+    if (broken?.id) {
+      const within = box(broken.id, broken.domains);
+      note("bring-up failed: containers", await within.containers().catch(error => String(error)));
+      note("bring-up failed: the daemon's state", await within.state().then(state => ({ generation: state.where?.generation, modes: state.modes, production: state.production, builds: state.builds, bringUpFailed: state.bringUpFailed, notReady: state.notReady, startFailed: state.startFailed }), error => String(error)));
+      note("bring-up failed: memory and load", (await within.sh("free -m | head -3; uptime; docker ps -a --format '{{.Names}} {{.Status}}' | head -30").catch(() => ({ output: "" }))).output.slice(0, 3000));
+    }
+    throw new Error("the sandbox did not come up");
+  }
   const saved = recordOf(copy.project)!;
   const base = box(saved.id, saved.domains);
   const machine = await base.sh("nproc; awk '/MemTotal/ {print $2}' /proc/meminfo");
