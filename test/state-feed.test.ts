@@ -1007,3 +1007,121 @@ test("the refresher publishes for what others write, never for its own writes (o
   for (const name of [EVENTS_FILE, "feed.json", "changes.json", "api.log"]) assert.equal(wakes(name), true, name);
   for (const name of ["state.json", "machine.json", "probes.json", "feed.pid", "state.json.tmp-123", "feed.json.tmp-9", "changes.json.tmp-9", "follow.json", "", "api.inputs.json"]) assert.equal(wakes(name), false, name);
 });
+
+test("the changes document after an edit in a sandbox's workspace: made again from the sandbox's own repository against the commit it was seeded from, never under a seal", async () => {
+  const { mkdirSync, readFileSync, writeFileSync, rmSync, statSync } = await import("node:fs");
+  const { publishChanges, refreshChanges, changesOf, CHANGES_FILE, FULL_CHANGES_FILE } = await import("../src/state-feed.ts");
+  const { spawnSync } = await import("node:child_process");
+  // As in a sandbox: the workspace is /work/<project>, its seed record beside it in /work/.rlocal/seed.json.
+  const work = scratchDir("rlocal-feed-changes-");
+  const root = join(work, "launchpad");
+  const dir = join(root, ".railway", "local");
+  mkdirSync(join(root, "apps", "api", "src"), { recursive: true });
+  mkdirSync(join(root, "apps", "web"), { recursive: true });
+  mkdirSync(join(dir, "workspace"), { recursive: true });
+  const git = (...args: string[]) => spawnSync("git", ["-C", root, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
+  writeFileSync(join(root, ".gitignore"), ".railway/local\n");
+  writeFileSync(join(root, "apps", "api", "src", "index.ts"), "export const answer = 41;\n");
+  writeFileSync(join(root, "apps", "web", "views.js"), "export const title = 'Launchpad';\n");
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "what the user had committed");
+  const seed = git("rev-parse", "HEAD").stdout.trim();
+  mkdirSync(join(work, ".rlocal"), { recursive: true });
+  writeFileSync(join(work, ".rlocal", "seed.json"), JSON.stringify({ head: seed }));
+  const plan = demoPlan();
+  const services = [
+    { ...plan.services[0]!, name: "api", key: "api", build: { context: join(root, "apps", "api"), tag: "t:1" } },
+    { ...plan.services[0]!, name: "web", key: "web", build: { context: join(root, "apps", "web"), tag: "t:2" } },
+  ];
+  const secret = "sk_live_51NotARealKeyButShapedLikeOne";
+  const source = { plan: { ...plan, root, services }, evaluated: { ...evaluated, root }, state: { dir, state: { secrets: { "api.SESSION_SECRET": secret } } }, compose: { ps: () => [] } };
+  const full = () => JSON.parse(readFileSync(join(dir, FULL_CHANGES_FILE), "utf8")) as ReturnType<typeof changesOf>;
+
+  // Before any `up` has published here there is nothing to make the document from: nothing is written.
+  assert.equal(refreshChanges(dir), undefined);
+  // The start's `up`: a clean workspace, no changed file.
+  publishChanges(source as never);
+  assert.equal(full().totalFiles, 0);
+  assert.equal(full().base?.ref, "seed");
+  // What it keeps for a later refresh holds no secret.
+  assert.ok(!readFileSync(join(dir, "changes-inputs.json"), "utf8").includes(secret));
+  assert.equal(statSync(join(dir, "changes-inputs.json")).mode & 0o077, 0);
+
+  // An edit made live with no build runs no `up`: the daemon's refresh makes the document again.
+  writeFileSync(join(root, "apps", "api", "src", "index.ts"), "export const answer = 42; // edited in the sandbox\n");
+  writeFileSync(join(root, "apps", "web", "views.js"), "export const title = 'Launchpad, edited';\n");
+  assert.equal(typeof refreshChanges(dir), "number");
+  let doc = full();
+  assert.deepEqual(doc.files.map(file => [file.path, file.status, file.services.join()]), [["apps/api/src/index.ts", "modified", "api"], ["apps/web/views.js", "modified", "web"]]);
+  assert.deepEqual(doc.services.map(service => [service.name, service.files]), [["api", 1], ["web", 1]]);
+  assert.ok(doc.files[0]!.patch?.includes("+export const answer = 42; // edited in the sandbox"), "the diff the panel's Changes tab reads");
+  const served = JSON.parse(readFileSync(join(dir, CHANGES_FILE), "utf8"));
+  assert.equal(served.redacted, true);
+  assert.ok(!JSON.stringify(served).includes("edited in the sandbox"), "the site serves the summary, never the diff");
+  // Asked again with nothing changed: nothing is written.
+  assert.equal(refreshChanges(dir), undefined);
+
+  // A commit made in the sandbox moves HEAD, not the base: what changed since the seed is still the change.
+  git("add", "-A");
+  git("commit", "-q", "-m", "committed in the sandbox");
+  writeFileSync(join(root, "apps", "api", "src", "extra.ts"), "export const extra = true;\n");
+  assert.equal(typeof refreshChanges(dir), "number");
+  doc = full();
+  assert.equal(doc.base?.commit, seed);
+  assert.deepEqual(doc.files.map(file => `${file.status} ${file.path}`), ["added apps/api/src/extra.ts", "modified apps/api/src/index.ts", "modified apps/web/views.js"]);
+
+  // Under a seal nothing is written (the refresher's rule), and the first refresh after it catches up.
+  for (const lock of ["sealing", "sealed"]) {
+    writeFileSync(join(dir, "workspace", "lock.json"), JSON.stringify({ lock }));
+    rmSync(join(root, "apps", "api", "src", "extra.ts"), { force: true });
+    const before = readFileSync(join(dir, FULL_CHANGES_FILE), "utf8");
+    assert.equal(refreshChanges(dir), undefined, lock);
+    assert.equal(readFileSync(join(dir, FULL_CHANGES_FILE), "utf8"), before, lock);
+  }
+  rmSync(join(dir, "workspace", "lock.json"));
+  assert.equal(typeof refreshChanges(dir), "number");
+  assert.equal(full().totalFiles, 2);
+
+  // With no seed record (a project on this machine) the base is HEAD, as before.
+  rmSync(join(work, ".rlocal"), { recursive: true });
+  assert.equal(typeof refreshChanges(dir), "number");
+  assert.equal(full().base?.ref, "HEAD");
+  assert.equal(full().totalFiles, 0);
+});
+
+test("the daemon makes the changes document again when a generation goes live with no build, a moment after it is live", async () => {
+  const { mkdirSync, readFileSync, writeFileSync, existsSync } = await import("node:fs");
+  const { FULL_CHANGES_FILE } = await import("../src/state-feed.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { spawnSync } = await import("node:child_process");
+  const work = scratchDir("rlocal-feed-daemon-");
+  const root = join(work, "launchpad");
+  const dir = join(root, ".railway", "local");
+  mkdirSync(join(root, "api", "src"), { recursive: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, ".gitignore"), ".railway/local\n");
+  writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 0;\n");
+  const git = (...args: string[]) => spawnSync("git", ["-C", root, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "one");
+  // What the start's `up` keeps for the refresh (publishChanges).
+  writeFileSync(join(dir, "changes-inputs.json"), JSON.stringify({ root, services: [{ name: "api", dir: join(root, "api") }] }));
+  const did: string[] = [];
+  // The daemon's state is `<project state>/workspace`, as src/cli.ts starts it.
+  const core = new WorkspaceCore({ root, stateDir: join(dir, "workspace"), quietMs: 20, build: async () => (did.push("build"), { ok: true }), syncEdit: () => (did.push("sync"), Promise.resolve({ ok: true, synced: {} })), services: () => ["api"] } as never).start();
+  try {
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 1; // through the daemon\n");
+    await core.barrier();
+    assert.ok(did.includes("sync") && !did.includes("build"), `made live with no build: ${did.join()}`);
+    // Not on the edit's way: the document is written a moment after the generation is live.
+    const by = Date.now() + 5000;
+    while (!existsSync(join(dir, FULL_CHANGES_FILE)) && Date.now() < by) await new Promise(resolve => setTimeout(resolve, 25));
+    const doc = JSON.parse(readFileSync(join(dir, FULL_CHANGES_FILE), "utf8")) as { files: Array<{ path: string; services: string[]; patch?: string }> };
+    assert.deepEqual(doc.files.map(file => [file.path, file.services.join()]), [["api/src/index.ts", "api"]]);
+    assert.ok(doc.files[0]!.patch?.includes("+export const v = 1; // through the daemon"));
+  } finally {
+    core.close();
+  }
+});

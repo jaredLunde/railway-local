@@ -893,7 +893,8 @@ export interface ChangesDocument {
   reason?: string;
   /** The project directory's name. Never its full path. */
   root: string;
-  base?: { ref: "HEAD"; commit: string; subject: string; branch?: string; committedAt?: string };
+  /** What the tree is compared with: git's HEAD, or ("seed") the commit a sandbox's workspace was seeded from, when one was named and the repository holds it. */
+  base?: { ref: "HEAD" | "seed"; commit: string; subject: string; branch?: string; committedAt?: string };
   files: ChangedFile[];
   totalFiles: number;
   capped: boolean;
@@ -911,6 +912,12 @@ export interface ChangesInputs {
   services: Array<{ name: string; dir?: string; function?: boolean }>;
   /** The IaC file, absolute or relative to `root`. */
   configFile?: string;
+  /**
+   * The commit to compare the working tree with instead of HEAD: in a sandbox, the commit its workspace was seeded
+   * from (the user's HEAD then), so what was uncommitted at the seed and what was committed in the sandbox since are
+   * both changes. Ignored when the repository does not hold it.
+   */
+  base?: string;
   /** Values to blank wherever they appear in a diff. */
   secrets?: string[];
   limits?: { files?: number; fileBytes?: number; totalBytes?: number };
@@ -936,14 +943,15 @@ export function servicesOfPath(path: string, services: Array<{ name: string; dir
   return owners;
 }
 
-/** The working tree under `root` against its git HEAD. Never throws. */
+/** The working tree under `root` against its git HEAD, or against `inputs.base` when the repository holds that commit. Never throws. */
 export function changesOf(inputs: ChangesInputs): ChangesDocument {
   const limits = { ...CHANGES_LIMITS, ...inputs.limits };
   const root = inputs.root;
   const empty = (reason: string): ChangesDocument => ({ version: 1, kind: "rlocal.changes", generatedAt: (inputs.now ?? new Date()).toISOString(), available: false, reason, root: basename(root), files: [], totalFiles: 0, capped: false, additions: 0, deletions: 0, services: [], config: false });
   try {
     if (!git(root, ["rev-parse", "--is-inside-work-tree"]).ok) return empty("This project is not a git checkout, so there is no commit to compare the working tree against.");
-    const head = git(root, ["log", "-1", "--format=%H%x00%s%x00%cI", "HEAD"]);
+    const against = inputs.base && /^[0-9a-f]{7,64}$/i.test(inputs.base) && git(root, ["cat-file", "-e", `${inputs.base}^{commit}`]).ok ? inputs.base : "HEAD";
+    const head = git(root, ["log", "-1", "--format=%H%x00%s%x00%cI", against]);
     if (!head.ok) return empty("This checkout has no commit yet, so there is nothing to compare the working tree against.");
     const [commit = "", subject = "", committedAt = ""] = head.out.trim().split("\0");
     const branch = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out.trim();
@@ -953,7 +961,7 @@ export function changesOf(inputs: ChangesInputs): ChangesDocument {
 
     // Tracked files that differ from HEAD (staged or not), renames followed.
     const files: ChangedFile[] = [];
-    const status = git(root, ["diff", "HEAD", "--relative", "-M", "--name-status", "-z", "--", "."]).out.split("\0");
+    const status = git(root, ["diff", against, "--relative", "-M", "--name-status", "-z", "--", "."]).out.split("\0");
     const kinds = new Map<string, { status: ChangedFile["status"]; prevPath?: string }>();
     for (let index = 0; index < status.length - 1; index += 1) {
       const letter = status[index]!;
@@ -966,7 +974,7 @@ export function changesOf(inputs: ChangesInputs): ChangesDocument {
         kinds.set(path, { status: letter === "A" ? "added" : letter === "D" ? "deleted" : "modified" });
       }
     }
-    const numstat = git(root, ["diff", "HEAD", "--relative", "-M", "--numstat", "-z", "--", "."]).out.split("\0");
+    const numstat = git(root, ["diff", against, "--relative", "-M", "--numstat", "-z", "--", "."]).out.split("\0");
     for (let index = 0; index < numstat.length; index += 1) {
       const match = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(numstat[index]!);
       if (!match) continue;
@@ -1010,7 +1018,7 @@ export function changesOf(inputs: ChangesInputs): ChangesDocument {
       }
       const tracked = kinds.has(file.path);
       let patch = tracked
-        ? git(root, ["diff", "HEAD", "--relative", "-M", "--no-color", "--no-ext-diff", "--unified=3", "--", file.path, ...(file.prevPath ? [file.prevPath] : [])]).out
+        ? git(root, ["diff", against, "--relative", "-M", "--no-color", "--no-ext-diff", "--unified=3", "--", file.path, ...(file.prevPath ? [file.prevPath] : [])]).out
         : untrackedPatch(root, file.path);
       for (const secret of secrets) patch = patch.replaceAll(secret, "•••");
       const bytes = Buffer.byteLength(patch);
@@ -1038,7 +1046,7 @@ export function changesOf(inputs: ChangesInputs): ChangesDocument {
       generatedAt: (inputs.now ?? new Date()).toISOString(),
       available: true,
       root: basename(root),
-      base: { ref: "HEAD", commit, subject: subject.slice(0, 200), ...(branch ? { branch } : {}), ...(committedAt ? { committedAt } : {}) },
+      base: { ref: against === "HEAD" ? "HEAD" : "seed", commit, subject: subject.slice(0, 200), ...(branch ? { branch } : {}), ...(committedAt ? { committedAt } : {}) },
       files: listed,
       totalFiles,
       capped: totalFiles > listed.length,
@@ -1545,18 +1553,72 @@ export function serveEarly(source: FeedSource & { rendered: { compose: { name: s
   });
 }
 
+/** Beside the state, never served: what a later refresh needs to make the changes document again without loading the project. */
+const CHANGES_INPUTS_FILE = "changes-inputs.json";
+
+/** The commit a sandbox's workspace was seeded from: the sandbox's own record beside the workspace (src/seed.ts). Undefined on a machine that is not one. */
+function seedHead(root: string): string | undefined {
+  const head = readJson<{ head?: unknown }>(join(dirname(root), ".rlocal", "seed.json"))?.head;
+  return typeof head === "string" && head ? head : undefined;
+}
+
 /**
  * Writes the changes document for a project that runs on this machine: the
- * working tree is here. Inside a sandbox the synced tree has no `.git`, and the
- * document that came with the sync (shipChanges) is left as it is.
+ * working tree is here. In a sandbox that is the workspace, the sandbox's own
+ * repository, compared with the commit it was seeded from. What the document
+ * was made from (never the secrets) is kept beside the state, so the daemon
+ * can make it again when an edit goes live (refreshChanges).
  */
 export function publishChanges(source: FeedSource & { evaluated: { root?: string; file?: string } }): void {
   try {
     const root = source.evaluated.root ?? source.plan.root;
     if (!git(root, ["rev-parse", "--is-inside-work-tree"]).ok) return;
-    const doc = changesOf(changesInputs(source, secretsOf(source.plan, source.state.state.secrets)));
-    writeChanges(source.state.dir, doc);
+    const { secrets, ...inputs } = changesInputs(source, secretsOf(source.plan, source.state.state.secrets));
+    const base = seedHead(root);
+    writeAtomic(join(source.state.dir, CHANGES_INPUTS_FILE), `${JSON.stringify(inputs)}\n`, 0o600);
+    writeChanges(source.state.dir, changesOf({ ...inputs, ...(base ? { base } : {}), ...(secrets ? { secrets } : {}) }));
   } catch {}
+}
+
+/**
+ * Makes the changes document again from the repository as it is now, for the daemon: an edit that goes live with no
+ * build runs no `up`, so nothing else would write it. From what the last `up` kept (the services' directories) and
+ * the feed's own secrets; nothing when no `up` has published here yet. Writes nothing under a seal (quietUnderSeal:
+ * asked before the work and again before the write), and nothing when the document would say what it says already.
+ * Returns the milliseconds it took when it wrote, undefined otherwise. Never throws.
+ */
+export function refreshChanges(stateDir: string, now: Date = new Date()): number | undefined {
+  try {
+    const began = Date.now();
+    const inputs = readJson<Omit<ChangesInputs, "secrets">>(join(stateDir, CHANGES_INPUTS_FILE));
+    if (!inputs?.root || !Array.isArray(inputs.services) || quietUnderSeal(stateDir)) return undefined;
+    const secrets = readJson<Private>(join(stateDir, PRIVATE_FILE))?.secrets ?? [];
+    const base = seedHead(inputs.root);
+    const doc = changesOf({ ...inputs, ...(base ? { base } : {}), secrets, now });
+    const { generatedAt: _was, ...before } = readJson<ChangesDocument>(join(stateDir, FULL_CHANGES_FILE)) ?? ({} as ChangesDocument);
+    const { generatedAt: _is, ...after } = doc;
+    if (JSON.stringify(before) === JSON.stringify(after) || quietUnderSeal(stateDir)) return undefined;
+    writeChanges(stateDir, doc);
+    return Date.now() - began;
+  } catch {
+    return undefined;
+  }
+}
+
+let refreshingChanges: NodeJS.Timeout | undefined;
+
+/**
+ * refreshChanges a moment from now, once for any number of calls in that moment: called by the daemon when a
+ * generation has gone live (after it has said so: never on an edit's way to live), so a burst of edits makes the
+ * document once.
+ */
+export function refreshChangesSoon(stateDir: string, delayMs = 250): void {
+  if (refreshingChanges) return;
+  refreshingChanges = setTimeout(() => {
+    refreshingChanges = undefined;
+    refreshChanges(stateDir);
+  }, delayMs);
+  refreshingChanges.unref();
 }
 
 /**
