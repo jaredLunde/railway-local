@@ -918,10 +918,11 @@
       "id": "B2",
       "section": "B",
       "statement": "Each job measured as the user story at realistic length, by real thread and by replay",
-      "evidence": "scoreboard columns; counts stated",
+      "evidence": "scoreboard columns; counts stated. Not met today for S4 and S6: neither has a real-thread harness (test/bench/threads.ts)",
       "checks": [
         {
           "kind": "scoreboard",
+          "note": "S4 and S6 fail here until a real-thread harness exists for them: test/bench/threads.ts runs threads for S1, S2, S3, S5, S7, S8 and S9 only, because the S4 and S6 harnesses (ship, review) drive no model. No decision excuses them; the row stays unverified until those two threads are built and run",
           "file": "test/reports/bench-boards-threads.json",
           "shape": "threads",
           "jobs": [
