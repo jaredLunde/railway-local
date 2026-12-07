@@ -922,12 +922,12 @@
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1648
+  1659
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1564
+  1575
  ],
  [
   "src/state-feed.ts",
@@ -937,7 +937,7 @@
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1467
+  1478
  ],
  [
   "src/state-feed.ts",
@@ -952,7 +952,7 @@
  [
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
-  1651
+  1662
  ],
  [
   "src/sync.ts",
