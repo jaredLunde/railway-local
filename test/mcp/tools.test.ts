@@ -3418,6 +3418,10 @@ test("a check is ONE exchange with the daemon: no /wait before it, the look and 
   assert.equal(probeTiming({ passed: 2, failed: 0, fromRecord: true, results: [{ ...row, ms: 5100 }] }, undefined), undefined, "an answer from the record ran no probe now");
   assert.equal(probeTiming({ passed: 2, failed: 0, results: [row] }, undefined), undefined, "a daemon from before this");
   assert.equal("timing" in full.ran.structured, false);
+  // A command in a service none of whose containers runs, with no failed generation on record: NOT RUN, in the daemon's own sentence.
+  const { describeRun } = await import("../../mcp/workspace.ts");
+  const alone = "Nothing was run: no container of api is running (launchpad-api-1 is exited, exit 1). Its containers are started by the next edit to the service's own files (its dev server does not answer, so they are restarted) or by the next apply (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.";
+  assert.equal(describeRun({ where, output: "", notRunning: { service: "api", said: alone } } as never).split("\n")[1], `NOT RUN: api is not running. ${alone}`);
   // Not asked for a look (a sandbox this checkout has no picture of): none is sent for.
   sent.length = 0;
   await server.daemonCheck(channel({ where, output: "", check: { passed: 3, failed: 0 } }) as never);
@@ -3555,7 +3559,7 @@ test("railway_plan says in one line when the sandbox's Railway file differs from
   // Only what changed is compared: the header (blob names, path prefixes) is not.
   assert.equal(hunksOf("diff --git a/railway.ts b/railway.ts\nindex 1..2 100644\n--- a/railway.ts\n+++ b/railway.ts\n@@ -1 +1 @@\n-a\n+b"), "@@ -1 +1 @@\n-a\n+b");
   assert.deepEqual([hunksOf(""), hunksOf(undefined)], ["", ""]);
-  // One request, the one the plan made before; the line goes right after the plan's own first line, and only when they differ.
+  // One request, the one the plan made before; the line goes right after the plan's own picture, and only when they differ.
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   const plan = source.slice(source.indexOf("async function sandboxPlan("), source.indexOf("async function sandboxUp("));
   assert.equal(plan.split("changesOf(").length - 1, 1);

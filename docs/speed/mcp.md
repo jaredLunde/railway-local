@@ -1044,13 +1044,35 @@ What the tools do with it:
   `X-Rlocal-Generation`). Anything else is asked again after the verdict, as before. `structuredContent.pagesAsked`
   says which. So the pages' 1.5 s overlap the probes on a second check; on the check after an edit they cannot,
   because the stack they must be asked of does not exist until the promotion ends.
-- Expected, not measured: `/wait` 0.4 to 0.5 s, the exec and `/git` 2.9 to 3.6 s off every check; the pages' 1.5 s
-  off a check with no promotion; a status from 2.8 to 3.6 s to one exchange plus the daemon's `docker ps` and
-  `docker inspect`.
 
-Open: whether the daemon's shell sees what an exec sees (`docker`, `nft` for the guard, `/data/*` mounts) is **read**,
-not live: the daemon runs Docker itself, but the guard's part of the look needs the same rights. The live run must
-compare the two pictures. If the guard reads differently, the look is not used for it and this is to be said.
+**Live** (`test/mcp/exchanges-live.ts`, report `test/reports/mcp-exchanges.json`, 38 of 38, 2026-12-07 07:17:53 to
+07:19:49Z): one large sandbox (4 vCPU / 7.7 GB, us-west1) brought up from this branch at `3dcae44`; main's server
+(`02d663a`) and this branch's ask it the same things turn about, each in a process of its own, four rounds, after a
+warm-up call each. The checks are `fresh: true` on a sandbox already on production (no promotion). The host was
+loaded by other runs; the exchange counts are what load cannot change.
+
+| Call | Exchanges with the daemon, and execs | Wall, four samples (ms) | Median |
+|---|---|---|---|
+| `railway_check`, before | `/wait`, `/run`, `/git` + 1 exec, every sample | 13700, 14582, 14183, 12729 | 14.2 s |
+| `railway_check`, after | `/run` + 0 exec, every sample | 8011, 9500, 8211, 8564 | 8.6 s |
+| `railway_status`, before | `/git`, `/state` twice + 1 exec, every sample | 4532, 4221, 4380, 4596 | 4.5 s |
+| `railway_status`, after | `/state` + 0 exec, every sample | 1926, 1413, 1558, 1444 | 1.6 s |
+
+- A repeat check lost about 5.6 s and a status about 3.0 s. All four checks after had their pages asked with the
+  check, standing by the daemon's word; all eight calls after were `lookedBy: daemon`.
+- Not measured: the check right after an edit (with a promotion), where the pages are asked after the verdict.
+- The two pictures are the same: the check's canvas by the daemon's look equals the exec's (eight containers and
+  their states, db on its fork, the guard `{ state: on, attached: [] }` on both), and the status's text is the same
+  word for word (28 lines, the guard's sentence included). The daemon's shell sees what an exec sees.
+- The probes, split by the daemon's stamps (23 rows, four checks; the whole check 6.6 to 8.2 s in the daemon): Health
+  ×4 in by 10 to 30 ms; Route ×4 by 47 to 140 ms; Reference ×13 by 2.3 to 5.7 s; Isolation ×2 by 5.7 to 6.8 s.
+  Isolation is last in every check and sets its length; the references are second. Nothing is optimised yet.
+- `/state` asked inside the sandbox with `look: "touch /tmp/ran-by-a-look"` answered `no look is named …: this
+  daemon takes containers. Nothing was run`, and the file was not there.
+- An earlier run the same morning (07:12 to 07:14Z) had a Backboard restart inside it; its round 2 is disturbed (a
+  check before made six execs, 18.5 s) and is not quoted. Its other samples agree with the table.
+- Found: a server's FIRST status after it starts falls back to the exec, because opening the connection takes longer
+  than the 4 s bound; the result then says the daemon did not answer in 4 s. True, and it reads like a fault. Open.
 
 ### railway_plan says when the sandbox's Railway file differs (decision `client-plans-from-the-checkouts-file`)
 
@@ -1060,4 +1082,6 @@ seeded from. This machine draws its own diff of the file against the same commit
 algorithm and context fixed so the user's git configuration does not change it) and the two are compared from the
 first hunk on (`fileDiffers`). Two working trees that differ from one commit in the same way hold the same file. The
 line is said only when they differ; nothing is said when it cannot be told (no base, a base this checkout does not
-have, a diff that was cut, no answer in the plan's 4 s). **Unit** (two real repositories), not live.
+have, a diff that was cut, no answer in the plan's 4 s). **Unit** (two real repositories) and **live** (the same run:
+not said with the same file on both sides; said, after the plan's picture, once a comment was appended to the file in
+the sandbox only).

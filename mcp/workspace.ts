@@ -205,7 +205,7 @@ export interface RunReply {
   buildFailed?: { generation: number; service: string; lines: string[] };
   /** The generation is failed and the command RAN, against what was running before the failed edit (`ranOn`). Never with `buildFailed`. */
   ranBesideFailure?: { generation: number; service?: string; lines?: string[]; said?: string };
-  /** With `buildFailed`: nothing ran because the service asked for is itself not running. The daemon's sentence, shown as given. */
+  /** Nothing ran because no container of the service asked for is running: beside `buildFailed` when a generation failed, alone when none did. The daemon's sentence, shown as given. */
   notRunning?: { service?: string; said?: string };
   check?: CheckSummary;
   /** What the sandbox's router answered on the generation that is live, when the daemon counts it (mcp/pages.ts `Seen`). */
@@ -1058,6 +1058,8 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
     const why = whyOf(reply.buildFailed.lines);
     return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service})${why ? `: ${why}` : ""}. ${reply.notRunning?.said ? `${reply.notRunning.said.trim()} Fix` : `There is no running code for it, so ${NOT_ON_IT}: fix`} the code with railway_edit and run this again.`, "This is the build failing, not your command:", ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
   }
+  // No failed generation on record, and still nothing ran: no container of the service is running. The daemon's own sentence says which, and what starts it.
+  if (reply.notRunning) return [...lines, `NOT RUN: ${reply.notRunning.service ?? "the service"} is not running. ${(reply.notRunning.said ?? "Nothing was run: none of its containers is running.").trim()}`].join("\n");
   if (reply.unknown) return [...lines, `NOT RUN: "${reply.unknown.name}" was started at ${reply.unknown.startedAt} and its outcome is not known (no session, no recorded result). It may have run in part. Look at what it changed before deciding; it runs again only with rerun="${reply.unknown.name}", and only when the person says so.`].join("\n");
   if (reply.running) return [...lines, `Still running as "${reply.running.name}" (since ${reply.running.since}); this call's time ran out, the command did not stop. Read it later: railway_run name="${reply.running.name}".`, tail(reply.output) || "(no output yet)"].join("\n");
   // The generation is failed and the command ran all the same, against what was running before it: the daemon's sentence first, with the first line of why.
@@ -1469,7 +1471,7 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   const settled = operations ? await settleEdit(operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
   const reply = settled?.whole ?? (await ask(undefined));
   if (reply.edit) noteEdit(seen, key, reply.edit);
-  const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
+  const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.notRunning || reply.unknown);
   const refusedEdit = reply.edit && !reply.edit.ok;
   // A request to the service's own loopback, made in its container, that did not get there (its image has no curl, or
   // nothing answers on that port there): the same request is made from the sandbox itself, at the service's in-VM
