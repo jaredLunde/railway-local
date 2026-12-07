@@ -634,15 +634,19 @@ async function notePaces(): Promise<void> {
   const ids = [now?.id, ...(now?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id) && !paceRead.has(id!));
   await Promise.all(
     ids.map(async id => {
-      const ran = await execIn(projectDir, boxOf(id), `nproc; grep '"phase":"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | head -n 40`, { timeoutMs: 30_000 }).catch(() => undefined);
+      const ran = await execIn(projectDir, boxOf(id), `nproc; grep '"phase":"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -n 40`, { timeoutMs: 30_000 }).catch(() => undefined);
       if (!ran) return;
       const cpus = Number(/^\s*(\d+)\s*$/m.exec(ran.output)?.[1] ?? 0);
       let first = true;
       for (const line of ran.output.split("\n")) {
         if (!line.startsWith("{")) continue;
         try {
-          const mark = JSON.parse(line) as { at?: string; ms?: number };
+          const mark = JSON.parse(line) as { at?: string; ms?: number; ts?: number };
           if (!Number.isFinite(Number(mark.ms))) continue;
+          // A sandbox started from a template carries the template's timing file: a mark from before this board
+          // began is the saved sandbox's, not this host's now (found on the dev-loop round: every run read the same
+          // 21.5 ms as its first start).
+          if (Number(mark.ts) < startedAt.getTime()) continue;
           host.paces.push({ id, cpus, at: String(mark.at ?? "?"), ms: Number(mark.ms), first: mark.at === "start" && first });
           if (mark.at === "start") first = false;
           paceRead.add(id);
