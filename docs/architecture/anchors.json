@@ -461,11 +461,6 @@
  ],
  [
   "src/plan.ts",
-  "(entry.secret || SECRET_NAME.test(name))",
-  733
- ],
- [
-  "src/plan.ts",
   "The words for a service a sandbox is attached to",
   148
  ],
@@ -473,6 +468,11 @@
   "src/plan.ts",
   "export function planDev",
   1079
+ ],
+ [
+  "src/plan.ts",
+  "masked = masked.replaceAll(candidate",
+  732
  ],
  [
   "src/preview-headers.ts",

@@ -109,7 +109,7 @@ What crosses each arrow:
 | rlocal → daemon in the sandbox | The public SDK (`railway`): one held exec stream per sandbox whose command is the daemon's relay, a request line in and a reply line out; a durable session, which is what keeps the sandbox alive; the Files API for the seed bundle in and the export bundles out | requests and the seed in; replies and the sandbox's work out | `src/connection.ts`, `src/seed.ts`, `src/export.ts` |
 | Backboard → platform | gRPC to the orchestrator | VM create/delete/checkpoint, volume fork/remove | `packages/backboard/src/gateways/orchestrator/factoryVms.ts`, `packages/backboard/src/gateways/orchestrator/router_legacy.ts` |
 | Platform → environment volume | RBS copy-on-write clone on the source's stacker | read of the source; a short filesystem freeze | `packages/backboard/src/controllers/volumeInstance/fork.ts`, `packages/stacker/controller/volume_rbs.go` |
-| MCP server → sandbox | HTTPS GET of the state feed on the sandbox's `canvas` domain | read only | `mcp/remote.ts:679` |
+| MCP server → sandbox | HTTPS GET of the state feed on the sandbox's `canvas` domain (the first domain the sandbox has, when it has no `canvas` one) | read only | `mcp/remote.ts:679` |
 | MCP server → sandbox | the full state document read from its file in the sandbox (`FULL_FEED_FILE`), in one exec through rlocal, only when a start is seen failing; no token is read | read only | `mcp/remote.ts` `fullFeedOf` |
 | Internet → sandbox | HTTPS at Railway's edge to the router's ports (8101 and up), one domain per public service plus `canvas` | requests in, responses out | `src/sandbox.ts:64`, `src/compose.ts:598` |
 | Panel → Backboard | GraphQL (`projectSandbox`, `sandboxPanelLineage`, `sandboxHeartbeat`, `generateShellToken`, invalidation subscription) | reads; heartbeat | `packages/frontend/src/components/sandbox-panel/useSandboxPanelData.ts` |
@@ -358,7 +358,7 @@ never do. "Runs" says where its processes execute.
     (`freezeWorkload`); if a store's command fails the whole workload is stopped cleanly instead and `/state` says so
     (`sealFellBack`). *A copy is made ready before anything is applied to it:* a seal writes the manifest with the
     sandbox's id, so a disk started elsewhere (a fork, a restore, a start from a named save) comes up `preparing`
-    and answers 503 to every workspace route but `/state`, `/ready`, `/alive`, `/keep`, `/host` and the upward relay until `/ready` has run (`/identity`, `/plan` and `/apply` are the daemon's own front, answered before the workspace's routes, and do not get that 503: the front itself refuses an apply only under a seal or a close, not on a `preparing` workspace); the client asks for it on each of those starts, and an `rlocal up`
+    and answers 503 to every workspace route but `/state`, `/ready`, `/alive`, `/keep`, `/host` and the upward relay until `/ready` has run (`/identity`, `/plan` and `/apply` are the daemon's own front, answered before the workspace's routes, and do not get that 503: of the workspace's states the front refuses an apply only under a seal or a close, not on a `preparing` workspace; it also answers 409 when rlocal's own code has changed under it or it is no longer the recorded daemon, and 412 to an apply with other arguments than its own); the client asks for it on each of those starts, and an `rlocal up`
     that finds `preparing` at step 0 asks for it itself (`upOnLock`, `src/apply-client.ts`; `readyBeforeUp`,
     `src/cli.ts`), waits on a procedure in hand, and refuses a `failed`, `sealed` or `closing` workspace in one
     line. An automatic template is not sealed, but its manifest names the sandbox it was saved from (the saver asks `/saved` before its last sync, and a daemon writes its own sandbox's id into a manifest it finds naming none), so it too comes up `preparing` and the client asks for the ready procedure. *A record on a copied disk names
@@ -408,7 +408,7 @@ never do. "Runs" says where its processes execute.
     contract a later daemon would serve unchanged.
 - **Never:** sends a mutation to an environment's API (`src/environment.ts` holds queries only);
   writes the Railway CLI's config (`src/link.ts` reads it); prints a value it takes for a secret without
-  `--show-values` (`rlocal plan`, `rlocal env`): one marked secret or generated, one whose name matches the secret-name pattern, one read from an environment that `looksSecret` takes for a credential by its name or its shape (`src/environment.ts:411`), and such a value inside another (`src/plan.ts:733`). A secret that none of those rules recognises is printed in full by `rlocal env` and `plan --json`, and `rlocal logs` passes the containers' own output through as it is; starts a container on a Railway private network without the guard, unless `RLOCAL_NETWORK_GUARD=off` says to, which it reports as `open`.
+  `--show-values` (`rlocal plan`, `rlocal env`): one marked secret or generated, one whose name matches the secret-name pattern, one read from an environment that `looksSecret` takes for a credential by its name or its shape (`src/environment.ts:411`), and such a value inside another (`src/plan.ts:732`; the marked and named rule is the line after it). A secret that none of those rules recognises is printed in full by `rlocal env` and `plan --json`, and `rlocal logs` passes the containers' own output through as it is; starts a container on a Railway private network without the guard, unless `RLOCAL_NETWORK_GUARD=off` says to, which it reports as `open`.
 - **Interface:** the CLI, `bin/rlocal` → `src/cli.ts` (`up --reapply` asks the project's daemon through `src/apply-client.ts` first): `up`, `plan`, `status`, `check`, `env`,
   `logs`, `run`, `down`, `link`, `unlink`, `drift`. Machine-readable forms: `--json` on plan,
   env, check, status, drift; `--events` (one JSON line per stage, `src/progress.ts`).
@@ -564,8 +564,8 @@ never do. "Runs" says where its processes execute.
   workspace-is-the-only-path): the
   workspace tools `railway_read`, `railway_search`, `railway_list`, `railway_edit`,
   `railway_write`, plus `railway_open` and `railway_ship`, and `railway_run` with `where`, `edits`, `dev`,
-  `check`, `once`, `rerun`. Each is one request to the workspace's daemon and one reply
-  (`mcp/workspace.ts`: the requests, the words, no transport). Finding where such a call goes does not
+  `check`, `once`, `rerun`. Each of the five file tools and `railway_run` is one request to the workspace's daemon and one reply
+  when nothing is refused (`mcp/workspace.ts`: the requests, the words, no transport); a replacement refused for old text not found, or found more than once, reads the file again and, for a whitespace-only match, sends the edit or the run again, up to eight rounds (`settleEdit`; M11), and a run whose request did not get there is made a second time (below). `railway_open` and `railway_ship` are not one request: each has its own entry below. Finding where such a call goes does not
   evaluate the Railway file each time: the last evaluation is kept in the server's memory and used again
   while the file found is the same file with the same size and modification time, and a changed file is
   evaluated again (`siteForChannel`, `mcp/remote.ts:96`; `9c7d34d`); every other caller evaluates as
@@ -579,7 +579,7 @@ never do. "Runs" says where its processes execute.
   in workspace mode starts that daemon building by itself. For a sandbox
   the channel is the held connection to its daemon, `connectionTo` (`src/connection.ts`, a
   pinned entry point; `mcp/sandboxes.ts` `channelOf`): one stream per sandbox per process, one
-  round trip per call. `mcp/` writes into the `where` of a sandbox's reply only what it holds and the daemon does not:
+  round trip per request. `mcp/` writes into the `where` of a sandbox's reply only what it holds and the daemon does not:
   the sandbox's id as the server holds it, the platform's name for the sandbox and the fork's label, and nothing else: the hash on
   an edit is the agent's argument, as in the hosted tools (W8; `2850922`). **The six here are stand-ins:**
   by decision production-home-3 the production home of read, search, list, edit, write and run
@@ -759,7 +759,7 @@ One owner per fact. "Learns" is how every other layer finds out.
 | How each service takes an edit: its mode, its dev command, what was tried | The daemon (3.3) | `.railway/local/dev.json` in the workspace's state directory, so a fork, a save and a resume carry it | `src/dev-mode.ts` | `/state` (`modes`, with `found` and `doing`); the `/dev` request |
 | The plan the daemon classifies edits against: the arguments of the last applied `up` | rlocal planner (the `up` that applied) | `.railway/local/applied-up.json`, mode 0600 (one per machine: a sandbox has its own) | `src/applied-plan.ts` (`writeAppliedPlan`), called by `up` in `src/cli.ts` only | the daemon reads it at its start and on `POST /plan` (3.3); `/state` (`plan`) |
 | That one daemon serves this workspace | The daemon (3.3) | `daemon.lock` in rlocal's state directory | `src/apply-client.ts` (`takeDaemonLock`, `dropDaemonLock`) | a second daemon reads it and exits naming the holder |
-| What the last check verified: generation, commit, tree | The daemon (3.3) | the daemon's record in the sandbox | `src/workspace-server.ts` (`writeVerified`), only when the daemon itself ran the check | `/git`; the MCP server keeps a copy in `.railway/local/mcp/verified-<id8>.json`, used only when the sandbox cannot be asked |
+| What the last check verified: generation, commit, tree | The daemon (3.3) | the daemon's record in the sandbox | `src/workspace-server.ts` (`writeVerified`): what passed, only when the daemon itself ran the check; and again after an apply or a seal, to drop the check's own answer and keep what was verified (`forgetCheck`) | `/git`; the MCP server keeps a copy in `.railway/local/mcp/verified-<id8>.json`, used only when the sandbox cannot be asked |
 | The sandbox's work, outside the sandbox | rlocal client (the exporter) | refs in the repository the sandbox was seeded from: `refs/remotes/rlocal-<id8>/<branch>`, `refs/rlocal/<id8>/…` | `src/export.ts` (the refs of a seed being made, also under `refs/rlocal/`, are `src/seed.ts`'s) | git; those refs are the only record of what was exported |
 | The plan inputs remembered between runs: slice, public domains, environment ids, frame origins, applied services | rlocal planner | `.railway/local/state.json` (one per machine: the checkout has one, the sandbox has its own) | `src/state.ts` | `rlocal plan --json`, the feed |
 | Generated secrets | rlocal planner, per machine | `.railway/local/state.json`, mode 0600; the sandbox's never leave it | `src/state.ts` | masked forms only |
@@ -859,7 +859,7 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
 
 ### 5.3 Edit → live → verified (S1, S3, S5)
 
-1. The agent edits a file in the sandbox: `[MCP]` `railway_edit` or `railway_write`, one `/edit`
+1. The agent edits a file in the sandbox: `[MCP]` `railway_edit` or `railway_write`, an `/edit`
    request to the daemon (an edit of a file that exists carries the hash the agent read, W8); or
    a command it runs there (`railway_run`); or, through door A, the host's own tools on the disk.
 2. `[runtime]` the daemon's watcher counts a generation for the change (`src/workspace.ts`) and
@@ -879,7 +879,7 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    the daemon's barrier until the generation they need is applied, or say that it failed to build
    (`src/workspace-server.ts:2065`). A failed generation does not refuse a command: `railway_run` runs
    where its service is running, against what ran before the failed edit, and the reply says so first
-   (`ranBesideFailure`). Refused only: a check, and a command in a service that is itself not running
+   (`ranBesideFailure`). After a failed generation, refused only: a check, and a command in a service that is itself not running
    (`notRunning`) (`src/workspace-server.ts:3308`; `dd6f5b7`, unit-tested in `test/workspace.test.ts`).
 5. `[MCP]` `railway_check`: the daemon starts the production image of the generation beside the
    dev servers (`src/workspace-server.ts:3345`), runs the rows on that set, and records what passed (generation, commit,
