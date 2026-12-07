@@ -18930,9 +18930,2222 @@
      ]
     }
    }
+  },
+  {
+   "id": "r2612070735",
+   "door": "B",
+   "startedAt": "2026-12-07T07:35:14.501Z",
+   "finishedAt": "2026-12-07T07:48:18.002Z",
+   "config": {
+    "only": [
+     "S2"
+    ],
+    "runs": 3
+   },
+   "note": "S2 through door B, the after-figure: src and mcp of main f97604d (beside; forks start in dev mode), bench 9ebca2e; against r2612070717",
+   "commitsAtStart": {
+    "railwayLocal": {
+     "head": "9ebca2e664",
+     "branch": "",
+     "subject": "bench: S2 keeps a fork's answer that is not 200 whole and asks the fork about itself at on",
+     "dirtyFiles": 0,
+     "dirtyHash": ""
+    },
+    "monorepo": {
+     "head": "6f6c85bcf0",
+     "branch": "jared/road-to-glory",
+     "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+     "dirtyFiles": 7,
+     "dirtyHash": "1498ca98cd"
+    }
+   },
+   "boards": {
+    "S2": {
+     "runs": [
+      {
+       "board": "S2",
+       "run": "bb1207073516",
+       "startedAt": "2026-12-07T07:35:16.673Z",
+       "finishedAt": "2026-12-07T07:38:20.579Z",
+       "wallMs": 183906,
+       "lockWaitMs": 2,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "9ebca2e664",
+         "branch": "",
+         "subject": "bench: S2 keeps a fork's answer that is not 200 whole and asks the fork about itself at on",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 7,
+         "dirtyHash": "1498ca98cd"
+        }
+       },
+       "totalMs": 139777,
+       "measures": {
+        "s2.story": {
+         "label": "the whole story: local try → sandbox → three forks → verdicts → one kept → one more edit on the survivor",
+         "ms": 126210,
+         "floorMs": 34465,
+         "residualMs": 91745,
+         "steps": 19,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.next": {
+         "label": "after keeping one: an edit, live in the surviving fork (railway_up fork=<label>)",
+         "ms": 2324,
+         "floorMs": 0,
+         "residualMs": 2324,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.job": {
+         "label": "ask (sandbox) → three verdicts → one fork kept",
+         "ms": 103354,
+         "floorMs": 34465,
+         "residualMs": 68889,
+         "steps": 10,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.forks": {
+         "label": "of which: three forks asked for → all three online",
+         "ms": 46648,
+         "floorMs": 11924,
+         "residualMs": 34724,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.local": {
+         "label": "the first turn: the same migration on this machine's empty database",
+         "ms": 20532,
+         "floorMs": 0,
+         "residualMs": 20532,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "local Docker": {
+         "ms": 20532,
+         "floorMs": 0,
+         "steps": 5
+        },
+        "first bring-up": {
+         "ms": 36352,
+         "floorMs": 20716,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 5827,
+         "floorMs": 0,
+         "steps": 2
+        },
+        "verification": {
+         "ms": 3996,
+         "floorMs": 0,
+         "steps": 3
+        },
+        "fork": {
+         "ms": 43533,
+         "floorMs": 11924,
+         "steps": 2
+        },
+        "sweep": {
+         "ms": 2829,
+         "floorMs": 1825,
+         "steps": 1
+        },
+        "teardown": {
+         "ms": 25055,
+         "floorMs": 1018,
+         "steps": 4
+        },
+        "edit→live": {
+         "ms": 1653,
+         "floorMs": 0,
+         "steps": 3
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "f538691f-f45a-46b0-b99e-863d9c930a2f",
+          "cpus": 4,
+          "at": "start",
+          "ms": 20.7,
+          "first": true
+         },
+         {
+          "id": "f538691f-f45a-46b0-b99e-863d9c930a2f",
+          "cpus": 4,
+          "at": "end",
+          "ms": 23.2,
+          "first": false
+         },
+         {
+          "id": "2aa917ba-0c4d-4e99-a192-996a467dae64",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.7,
+          "first": true
+         },
+         {
+          "id": "2aa917ba-0c4d-4e99-a192-996a467dae64",
+          "cpus": 2,
+          "at": "end",
+          "ms": 23.2,
+          "first": false
+         },
+         {
+          "id": "2aa917ba-0c4d-4e99-a192-996a467dae64",
+          "cpus": 2,
+          "at": "start",
+          "ms": 23.7,
+          "first": false
+         },
+         {
+          "id": "2aa917ba-0c4d-4e99-a192-996a467dae64",
+          "cpus": 2,
+          "at": "end",
+          "ms": 33.9,
+          "first": false
+         },
+         {
+          "id": "e664e2c5-a06a-4d4e-98e9-6a6d777be742",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.7,
+          "first": true
+         },
+         {
+          "id": "e664e2c5-a06a-4d4e-98e9-6a6d777be742",
+          "cpus": 2,
+          "at": "end",
+          "ms": 23.2,
+          "first": false
+         },
+         {
+          "id": "e664e2c5-a06a-4d4e-98e9-6a6d777be742",
+          "cpus": 2,
+          "at": "start",
+          "ms": 23.4,
+          "first": false
+         },
+         {
+          "id": "e664e2c5-a06a-4d4e-98e9-6a6d777be742",
+          "cpus": 2,
+          "at": "end",
+          "ms": 49.7,
+          "first": false
+         },
+         {
+          "id": "4684abc7-da7f-462d-8616-b2207257da21",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.7,
+          "first": true
+         },
+         {
+          "id": "4684abc7-da7f-462d-8616-b2207257da21",
+          "cpus": 2,
+          "at": "end",
+          "ms": 23.2,
+          "first": false
+         },
+         {
+          "id": "4684abc7-da7f-462d-8616-b2207257da21",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.8,
+          "first": false
+         },
+         {
+          "id": "4684abc7-da7f-462d-8616-b2207257da21",
+          "cpus": 2,
+          "at": "end",
+          "ms": 22.7,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 156.1,
+         "swapins": 314,
+         "swapouts": 0,
+         "swapinsPerSecond": 2,
+         "swapoutsPerSecond": 0,
+         "compressions": 105171,
+         "decompressions": 82979,
+         "swapUsedMb": 11677,
+         "load": [
+          7.1,
+          15.1
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 20.7 ms (4 vCPU), 20.7 ms (2 vCPU), 20.7 ms (2 vCPU), 20.7 ms (2 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 13220,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "execFloorMs": 2314,
+        "execFloorSamplesMs": [
+         2273,
+         2314,
+         2323
+        ],
+        "kept": "Kept rename. Home is now rename: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).",
+        "editModes": [
+         {
+          "edit": "api source edit in the surviving fork (fork=rename)",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "sync",
+           "ms": 508,
+           "at": "2026-12-07T07:37:58.014Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 486,
+             "printedAfterMs": 476,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ],
+        "survivorEdit": {
+         "fork": "rename",
+         "ok": true,
+         "liveMs": 1691,
+         "why": "the first edit in a fork after the comparison; forks start in dev mode once that is merged (until then the fork is on its production image, as after a check)"
+        }
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_status (local, nothing running)",
+         "pole": "local Docker",
+         "ms": 8004,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 533,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_status",
+         "says": "launchpad (instance b073516): STOPPED (nothing is running). all 8 resources."
+        },
+        {
+         "n": 2,
+         "name": "railway_plan (local)",
+         "pole": "local Docker",
+         "ms": 135,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad (instance b073516): PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+         "n": 3,
+         "name": "railway_up (local) → the start job is done (local Docker)",
+         "pole": "local Docker",
+         "ms": 10238,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 535,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad (instance b073516): READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 0,
+          "statusCalls": 1
+         }
+        },
+        {
+         "n": 4,
+         "name": "railway_run: the naive migration on an empty database",
+         "pole": "local Docker",
+         "ms": 255,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_run",
+         "says": "In local (this machine's directory), branch main, generation 1 (live)."
+        },
+        {
+         "n": 5,
+         "name": "railway_down (local)",
+         "pole": "local Docker",
+         "ms": 1900,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_down",
+         "says": "launchpad (instance b073516): stopped, 7 container(s) removed. Data volumes kept; railway_up finds them again."
+        },
+        {
+         "n": 6,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 605,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1078,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+         "n": 7,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 35747,
+         "floorMs": 20716,
+         "execs": 3,
+         "execMs": 28239,
+         "gqls": 13,
+         "gqlMs": 11183,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 14048,
+          "statusCalls": 2,
+          "buildMs": 0,
+          "preDeployMs": 6668
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 14.0 s; pre-deploy of api 6.7 s"
+        },
+        {
+         "n": 8,
+         "name": "railway_status ×2: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 2712,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2704,
+         "gqls": 1,
+         "gqlMs": 502,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_status",
+         "says": "2 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 9,
+         "name": "railway_run: the naive migration on production's rows (must fail)",
+         "pole": "verification",
+         "ms": 957,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2493,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-791b (f538691f), branch launchpad-791b, generation 1 (live)."
+        },
+        {
+         "n": 10,
+         "name": "railway_fork (3 labels)",
+         "pole": "fork",
+         "ms": 4201,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2726,
+         "gqls": 3,
+         "gqlMs": 1410,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "tool": "railway_fork",
+         "says": "Forking sandbox f538691f-f45a-46b0-b99e-863d9c930a2f 3 times at once in the background (lowercase, delete, rename), each small (2 vCPU / 2 GB): each fork is a f"
+        },
+        {
+         "n": 11,
+         "name": "3 forks online: copied, booted, the slice up in each",
+         "pole": "fork",
+         "ms": 39332,
+         "floorMs": 11924,
+         "execs": 5,
+         "execMs": 87351,
+         "gqls": 26,
+         "gqlMs": 30328,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "says": "3/3 ready",
+         "detail": {
+          "platformMs": 11924,
+          "busyRefusals": 0
+         },
+         "floor": "platform: first copy asked for → last fork RUNNING 11.9 s (one copy at a time)"
+        },
+        {
+         "n": 12,
+         "name": "railway_status ×2: the answer after the fork job was done",
+         "pole": "waiting for ready",
+         "ms": 3115,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 13,
+         "name": "railway_run fork=<label> ×3, at once: one fix in each fork",
+         "pole": "sweep",
+         "ms": 2829,
+         "floorMs": 1825,
+         "execs": 1,
+         "execMs": 3482,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_run",
+         "says": "lowercase: failed; delete: passed; rename: passed",
+         "floor": "the slowest candidate's own run (its duration_ms)"
+        },
+        {
+         "n": 14,
+         "name": "curl ×3, at once: users and posts on each fork (/api/status)",
+         "pole": "verification",
+         "ms": 2368,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, HTTP 200, HTTP 200"
+        },
+        {
+         "n": 15,
+         "name": "railway_down keep=rename (deletes the other two forks)",
+         "pole": "teardown",
+         "ms": 11488,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 4,
+         "gqlMs": 2412,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_down",
+         "says": "Kept rename. Home is now rename: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base)."
+        },
+        {
+         "n": 16,
+         "name": "api source edit in the surviving fork (fork=rename): railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 650,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-791b-rename (4684abc7), fork rename, branch launchpad-791b-rename, generation 1 (live)."
+        },
+        {
+         "n": 17,
+         "name": "api source edit in the surviving fork (fork=rename): railway_edit",
+         "pole": "edit→live",
+         "ms": 844,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-791b-rename (4684abc7), fork rename, branch launchpad-791b-rename, generation 2 (live)."
+        },
+        {
+         "n": 18,
+         "name": "api source edit in the surviving fork (fork=rename): edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 159,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 1691,
+          "modes": {
+           "edit": "api source edit in the surviving fork (fork=rename)",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "sync",
+            "ms": 508,
+            "at": "2026-12-07T07:37:58.014Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 486,
+              "printedAfterMs": 476,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         }
+        },
+        {
+         "n": 19,
+         "name": "api source edit in the surviving fork (fork=rename): curl the surviving fork's api: the new answer",
+         "pole": "verification",
+         "ms": 671,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 20,
+         "name": "PLATFORM: the two deleted forks are gone from the live list (checked after the story)",
+         "pole": "teardown",
+         "ms": 522,
+         "floorMs": 522,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        },
+        {
+         "n": 21,
+         "name": "railway_down destroy=true (2 sandbox(es))",
+         "pole": "teardown",
+         "ms": 12549,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 7,
+         "gqlMs": 3841,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox f538691f-f45a-46b0-b99e-863d9c930a2f deleted with its 1 fork(s). Its preview URLs no longer answer. The volume forks it held are deleted with"
+        },
+        {
+         "n": 22,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 496,
+         "floorMs": 496,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 4,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      },
+      {
+       "board": "S2",
+       "run": "bb1207073821",
+       "startedAt": "2026-12-07T07:38:21.122Z",
+       "finishedAt": "2026-12-07T07:41:36.142Z",
+       "wallMs": 195020,
+       "lockWaitMs": 1,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "9ebca2e664",
+         "branch": "",
+         "subject": "bench: S2 keeps a fork's answer that is not 200 whole and asks the fork about itself at on",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 7,
+         "dirtyHash": "1498ca98cd"
+        }
+       },
+       "totalMs": 148637,
+       "measures": {
+        "s2.story": {
+         "label": "the whole story: local try → sandbox → three forks → verdicts → one kept → one more edit on the survivor",
+         "ms": 135262,
+         "floorMs": 36676,
+         "residualMs": 98586,
+         "steps": 19,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.next": {
+         "label": "after keeping one: an edit, live in the surviving fork (railway_up fork=<label>)",
+         "ms": 3457,
+         "floorMs": 0,
+         "residualMs": 3457,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.job": {
+         "label": "ask (sandbox) → three verdicts → one fork kept",
+         "ms": 110327,
+         "floorMs": 36676,
+         "residualMs": 73651,
+         "steps": 10,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.forks": {
+         "label": "of which: three forks asked for → all three online",
+         "ms": 52122,
+         "floorMs": 13376,
+         "residualMs": 38746,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.local": {
+         "label": "the first turn: the same migration on this machine's empty database",
+         "ms": 21478,
+         "floorMs": 0,
+         "residualMs": 21478,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "local Docker": {
+         "ms": 21478,
+         "floorMs": 0,
+         "steps": 5
+        },
+        "first bring-up": {
+         "ms": 37778,
+         "floorMs": 20966,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 8273,
+         "floorMs": 0,
+         "steps": 2
+        },
+        "verification": {
+         "ms": 3800,
+         "floorMs": 0,
+         "steps": 3
+        },
+        "fork": {
+         "ms": 46584,
+         "floorMs": 13376,
+         "steps": 2
+        },
+        "sweep": {
+         "ms": 3882,
+         "floorMs": 2334,
+         "steps": 1
+        },
+        "teardown": {
+         "ms": 24257,
+         "floorMs": 1049,
+         "steps": 4
+        },
+        "edit→live": {
+         "ms": 2585,
+         "floorMs": 0,
+         "steps": 3
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "d81c8b91-7446-42d1-bf6c-ae1e426e2a47",
+          "cpus": 4,
+          "at": "start",
+          "ms": 20.6,
+          "first": true
+         },
+         {
+          "id": "d81c8b91-7446-42d1-bf6c-ae1e426e2a47",
+          "cpus": 4,
+          "at": "end",
+          "ms": 32.5,
+          "first": false
+         },
+         {
+          "id": "15d844fc-0b03-4e40-89c1-1fd291bfe13f",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.6,
+          "first": true
+         },
+         {
+          "id": "15d844fc-0b03-4e40-89c1-1fd291bfe13f",
+          "cpus": 2,
+          "at": "end",
+          "ms": 32.5,
+          "first": false
+         },
+         {
+          "id": "15d844fc-0b03-4e40-89c1-1fd291bfe13f",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.6,
+          "first": false
+         },
+         {
+          "id": "15d844fc-0b03-4e40-89c1-1fd291bfe13f",
+          "cpus": 2,
+          "at": "end",
+          "ms": 43.5,
+          "first": false
+         },
+         {
+          "id": "9676051e-c99e-4f63-857a-1c0984e3de6f",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.6,
+          "first": true
+         },
+         {
+          "id": "9676051e-c99e-4f63-857a-1c0984e3de6f",
+          "cpus": 2,
+          "at": "end",
+          "ms": 32.5,
+          "first": false
+         },
+         {
+          "id": "9676051e-c99e-4f63-857a-1c0984e3de6f",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.7,
+          "first": false
+         },
+         {
+          "id": "9676051e-c99e-4f63-857a-1c0984e3de6f",
+          "cpus": 2,
+          "at": "end",
+          "ms": 32,
+          "first": false
+         },
+         {
+          "id": "d134d52d-9488-42cc-bc1e-0ac67f551ef3",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.6,
+          "first": true
+         },
+         {
+          "id": "d134d52d-9488-42cc-bc1e-0ac67f551ef3",
+          "cpus": 2,
+          "at": "end",
+          "ms": 32.5,
+          "first": false
+         },
+         {
+          "id": "d134d52d-9488-42cc-bc1e-0ac67f551ef3",
+          "cpus": 2,
+          "at": "start",
+          "ms": 20.6,
+          "first": false
+         },
+         {
+          "id": "d134d52d-9488-42cc-bc1e-0ac67f551ef3",
+          "cpus": 2,
+          "at": "end",
+          "ms": 24.6,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 164.9,
+         "swapins": 172,
+         "swapouts": 0,
+         "swapinsPerSecond": 1,
+         "swapoutsPerSecond": 0,
+         "compressions": 0,
+         "decompressions": 51028,
+         "swapUsedMb": 11669,
+         "load": [
+          15.68,
+          10.88
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 20.6 ms (4 vCPU), 20.6 ms (2 vCPU), 20.6 ms (2 vCPU), 20.6 ms (2 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 15322,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "execFloorMs": 2342,
+        "execFloorSamplesMs": [
+         2342,
+         2309,
+         3061
+        ],
+        "kept": "Kept rename. Home is now rename: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).",
+        "editModes": [
+         {
+          "edit": "api source edit in the surviving fork (fork=rename)",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "sync",
+           "ms": 1361,
+           "at": "2026-12-07T07:41:14.018Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 1313,
+             "printedAfterMs": 1261,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ],
+        "survivorEdit": {
+         "fork": "rename",
+         "ok": true,
+         "liveMs": 2620,
+         "why": "the first edit in a fork after the comparison; forks start in dev mode once that is merged (until then the fork is on its production image, as after a check)"
+        }
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_status (local, nothing running)",
+         "pole": "local Docker",
+         "ms": 8247,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 833,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_status",
+         "says": "launchpad (instance b073821): STOPPED (nothing is running). all 8 resources."
+        },
+        {
+         "n": 2,
+         "name": "railway_plan (local)",
+         "pole": "local Docker",
+         "ms": 132,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad (instance b073821): PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+         "n": 3,
+         "name": "railway_up (local) → the start job is done (local Docker)",
+         "pole": "local Docker",
+         "ms": 10701,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 859,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad (instance b073821): READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 0,
+          "statusCalls": 1
+         }
+        },
+        {
+         "n": 4,
+         "name": "railway_run: the naive migration on an empty database",
+         "pole": "local Docker",
+         "ms": 398,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_run",
+         "says": "In local (this machine's directory), branch main, generation 1 (live)."
+        },
+        {
+         "n": 5,
+         "name": "railway_down (local)",
+         "pole": "local Docker",
+         "ms": 2000,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_down",
+         "says": "launchpad (instance b073821): stopped, 7 container(s) removed. Data volumes kept; railway_up finds them again."
+        },
+        {
+         "n": 6,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 979,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1816,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+         "n": 7,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 36799,
+         "floorMs": 20966,
+         "execs": 3,
+         "execMs": 29071,
+         "gqls": 14,
+         "gqlMs": 12617,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 14744,
+          "statusCalls": 2,
+          "buildMs": 0,
+          "preDeployMs": 6222
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 14.7 s; pre-deploy of api 6.2 s"
+        },
+        {
+         "n": 8,
+         "name": "railway_status ×2: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 2735,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2635,
+         "gqls": 1,
+         "gqlMs": 518,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_status",
+         "says": "2 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 9,
+         "name": "railway_run: the naive migration on production's rows (must fail)",
+         "pole": "verification",
+         "ms": 855,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2331,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-0196 (d81c8b91), branch launchpad-0196, generation 1 (live)."
+        },
+        {
+         "n": 10,
+         "name": "railway_fork (3 labels)",
+         "pole": "fork",
+         "ms": 4635,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2868,
+         "gqls": 3,
+         "gqlMs": 1706,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "tool": "railway_fork",
+         "says": "Forking sandbox d81c8b91-7446-42d1-bf6c-ae1e426e2a47 3 times at once in the background (lowercase, delete, rename), each small (2 vCPU / 2 GB): each fork is a f"
+        },
+        {
+         "n": 11,
+         "name": "3 forks online: copied, booted, the slice up in each",
+         "pole": "fork",
+         "ms": 41949,
+         "floorMs": 13376,
+         "execs": 5,
+         "execMs": 93893,
+         "gqls": 27,
+         "gqlMs": 34589,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "says": "3/3 ready",
+         "detail": {
+          "platformMs": 13376,
+          "busyRefusals": 0
+         },
+         "floor": "platform: first copy asked for → last fork RUNNING 13.4 s (one copy at a time)"
+        },
+        {
+         "n": 12,
+         "name": "railway_status ×3: the answer after the fork job was done",
+         "pole": "waiting for ready",
+         "ms": 5538,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2829,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 13,
+         "name": "railway_run fork=<label> ×3, at once: one fix in each fork",
+         "pole": "sweep",
+         "ms": 3882,
+         "floorMs": 2334,
+         "execs": 1,
+         "execMs": 2669,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_run",
+         "says": "lowercase: failed; delete: passed; rename: passed",
+         "floor": "the slowest candidate's own run (its duration_ms)"
+        },
+        {
+         "n": 14,
+         "name": "curl ×3, at once: users and posts on each fork (/api/status)",
+         "pole": "verification",
+         "ms": 2073,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, HTTP 200, HTTP 200"
+        },
+        {
+         "n": 15,
+         "name": "railway_down keep=rename (deletes the other two forks)",
+         "pole": "teardown",
+         "ms": 10882,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 4,
+         "gqlMs": 2280,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_down",
+         "says": "Kept rename. Home is now rename: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base)."
+        },
+        {
+         "n": 16,
+         "name": "api source edit in the surviving fork (fork=rename): railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 654,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-0196-rename (d134d52d), fork rename, branch launchpad-0196-rename, generation 1 (live)."
+        },
+        {
+         "n": 17,
+         "name": "api source edit in the surviving fork (fork=rename): railway_edit",
+         "pole": "edit→live",
+         "ms": 1884,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-0196-rename (d134d52d), fork rename, branch launchpad-0196-rename, generation 2 (live)."
+        },
+        {
+         "n": 18,
+         "name": "api source edit in the surviving fork (fork=rename): edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 47,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 2620,
+          "modes": {
+           "edit": "api source edit in the surviving fork (fork=rename)",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "sync",
+            "ms": 1361,
+            "at": "2026-12-07T07:41:14.018Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 1313,
+              "printedAfterMs": 1261,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         }
+        },
+        {
+         "n": 19,
+         "name": "api source edit in the surviving fork (fork=rename): curl the surviving fork's api: the new answer",
+         "pole": "verification",
+         "ms": 872,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 20,
+         "name": "PLATFORM: the two deleted forks are gone from the live list (checked after the story)",
+         "pole": "teardown",
+         "ms": 536,
+         "floorMs": 536,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        },
+        {
+         "n": 21,
+         "name": "railway_down destroy=true (2 sandbox(es))",
+         "pole": "teardown",
+         "ms": 12326,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 6,
+         "gqlMs": 3370,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox d81c8b91-7446-42d1-bf6c-ae1e426e2a47 deleted with its 1 fork(s). Its preview URLs no longer answer. The volume forks it held are deleted with"
+        },
+        {
+         "n": 22,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 513,
+         "floorMs": 513,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 4,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      },
+      {
+       "board": "S2",
+       "run": "bb1207074136",
+       "startedAt": "2026-12-07T07:41:36.548Z",
+       "finishedAt": "2026-12-07T07:48:17.986Z",
+       "wallMs": 401438,
+       "lockWaitMs": 2,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "9ebca2e664",
+         "branch": "",
+         "subject": "bench: S2 keeps a fork's answer that is not 200 whole and asks the fork about itself at on",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 7,
+         "dirtyHash": "1498ca98cd"
+        }
+       },
+       "totalMs": 152329,
+       "measures": {
+        "s2.story": {
+         "label": "the whole story: local try → sandbox → three forks → verdicts → one kept → one more edit on the survivor",
+         "ms": 138826,
+         "floorMs": 38502,
+         "residualMs": 100324,
+         "steps": 19,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.next": {
+         "label": "after keeping one: an edit, live in the surviving fork (railway_up fork=<label>)",
+         "ms": 2361,
+         "floorMs": 0,
+         "residualMs": 2361,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.job": {
+         "label": "ask (sandbox) → three verdicts → one fork kept",
+         "ms": 116847,
+         "floorMs": 38502,
+         "residualMs": 78345,
+         "steps": 10,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.forks": {
+         "label": "of which: three forks asked for → all three online",
+         "ms": 53664,
+         "floorMs": 11533,
+         "residualMs": 42131,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s2.local": {
+         "label": "the first turn: the same migration on this machine's empty database",
+         "ms": 19618,
+         "floorMs": 0,
+         "residualMs": 19618,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "local Docker": {
+         "ms": 19618,
+         "floorMs": 0,
+         "steps": 5
+        },
+        "first bring-up": {
+         "ms": 43376,
+         "floorMs": 24791,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 7668,
+         "floorMs": 0,
+         "steps": 2
+        },
+        "verification": {
+         "ms": 4422,
+         "floorMs": 0,
+         "steps": 3
+        },
+        "fork": {
+         "ms": 48232,
+         "floorMs": 11533,
+         "steps": 2
+        },
+        "sweep": {
+         "ms": 3108,
+         "floorMs": 2178,
+         "steps": 1
+        },
+        "teardown": {
+         "ms": 24217,
+         "floorMs": 1222,
+         "steps": 4
+        },
+        "edit→live": {
+         "ms": 1688,
+         "floorMs": 0,
+         "steps": 3
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "c19143c8-be54-4be0-8481-72ba6e85e975",
+          "cpus": 4,
+          "at": "start",
+          "ms": 21,
+          "first": true
+         },
+         {
+          "id": "c19143c8-be54-4be0-8481-72ba6e85e975",
+          "cpus": 4,
+          "at": "end",
+          "ms": 29.6,
+          "first": false
+         },
+         {
+          "id": "c65a5f20-022f-46fb-a638-8e414a4194a0",
+          "cpus": 2,
+          "at": "start",
+          "ms": 21,
+          "first": true
+         },
+         {
+          "id": "c65a5f20-022f-46fb-a638-8e414a4194a0",
+          "cpus": 2,
+          "at": "end",
+          "ms": 29.6,
+          "first": false
+         },
+         {
+          "id": "c65a5f20-022f-46fb-a638-8e414a4194a0",
+          "cpus": 2,
+          "at": "start",
+          "ms": 24.2,
+          "first": false
+         },
+         {
+          "id": "c65a5f20-022f-46fb-a638-8e414a4194a0",
+          "cpus": 2,
+          "at": "end",
+          "ms": 26.1,
+          "first": false
+         },
+         {
+          "id": "d90b2264-8910-4ec1-a0db-77b97f31dfb9",
+          "cpus": 2,
+          "at": "start",
+          "ms": 21,
+          "first": true
+         },
+         {
+          "id": "d90b2264-8910-4ec1-a0db-77b97f31dfb9",
+          "cpus": 2,
+          "at": "end",
+          "ms": 29.6,
+          "first": false
+         },
+         {
+          "id": "d90b2264-8910-4ec1-a0db-77b97f31dfb9",
+          "cpus": 2,
+          "at": "start",
+          "ms": 24,
+          "first": false
+         },
+         {
+          "id": "d90b2264-8910-4ec1-a0db-77b97f31dfb9",
+          "cpus": 2,
+          "at": "end",
+          "ms": 40.9,
+          "first": false
+         },
+         {
+          "id": "a68f6342-3ad6-4bef-a9ab-5bb174e0691f",
+          "cpus": 2,
+          "at": "start",
+          "ms": 21,
+          "first": true
+         },
+         {
+          "id": "a68f6342-3ad6-4bef-a9ab-5bb174e0691f",
+          "cpus": 2,
+          "at": "end",
+          "ms": 29.6,
+          "first": false
+         },
+         {
+          "id": "a68f6342-3ad6-4bef-a9ab-5bb174e0691f",
+          "cpus": 2,
+          "at": "start",
+          "ms": 24.7,
+          "first": false
+         },
+         {
+          "id": "a68f6342-3ad6-4bef-a9ab-5bb174e0691f",
+          "cpus": 2,
+          "at": "end",
+          "ms": 24.8,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 209327,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 168.1,
+         "swapins": 456,
+         "swapouts": 0,
+         "swapinsPerSecond": 3,
+         "swapoutsPerSecond": 0,
+         "compressions": 54350,
+         "decompressions": 70116,
+         "swapUsedMb": 11669,
+         "load": [
+          7.68,
+          7.4
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 21 ms (4 vCPU), 21 ms (2 vCPU), 21 ms (2 vCPU), 21 ms (2 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 10049,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "execFloorMs": 2326,
+        "execFloorSamplesMs": [
+         2326,
+         2368,
+         2289
+        ],
+        "kept": "Kept rename. Home is now rename: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).",
+        "editModes": [
+         {
+          "edit": "api source edit in the surviving fork (fork=rename)",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "sync",
+           "ms": 681,
+           "at": "2026-12-07T07:47:55.893Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 660,
+             "printedAfterMs": 623,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ],
+        "survivorEdit": {
+         "fork": "rename",
+         "ok": true,
+         "liveMs": 1723,
+         "why": "the first edit in a fork after the comparison; forks start in dev mode once that is merged (until then the fork is on its production image, as after a check)"
+        }
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_status (local, nothing running)",
+         "pole": "local Docker",
+         "ms": 7962,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 536,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_status",
+         "says": "launchpad (instance b074136): STOPPED (nothing is running). all 8 resources."
+        },
+        {
+         "n": 2,
+         "name": "railway_plan (local)",
+         "pole": "local Docker",
+         "ms": 142,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad (instance b074136): PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+         "n": 3,
+         "name": "railway_up (local) → the start job is done (local Docker)",
+         "pole": "local Docker",
+         "ms": 9466,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 527,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad (instance b074136): READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 0,
+          "statusCalls": 1
+         }
+        },
+        {
+         "n": 4,
+         "name": "railway_run: the naive migration on an empty database",
+         "pole": "local Docker",
+         "ms": 378,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_run",
+         "says": "In local (this machine's directory), branch main, generation 1 (live)."
+        },
+        {
+         "n": 5,
+         "name": "railway_down (local)",
+         "pole": "local Docker",
+         "ms": 1670,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.local",
+          "s2.story"
+         ],
+         "tool": "railway_down",
+         "says": "launchpad (instance b074136): stopped, 7 container(s) removed. Data volumes kept; railway_up finds them again."
+        },
+        {
+         "n": 6,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 572,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1013,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+        },
+        {
+         "n": 7,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 42804,
+         "floorMs": 24791,
+         "execs": 4,
+         "execMs": 38580,
+         "gqls": 16,
+         "gqlMs": 11705,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 14508,
+          "statusCalls": 3,
+          "buildMs": 0,
+          "preDeployMs": 10283
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 14.5 s; pre-deploy of api 10.3 s"
+        },
+        {
+         "n": 8,
+         "name": "railway_status ×3: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 2236,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2577,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_status",
+         "says": "3 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 9,
+         "name": "railway_run: the naive migration on production's rows (must fail)",
+         "pole": "verification",
+         "ms": 1626,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-c737 (c19143c8), branch launchpad-c737, generation 1 (live)."
+        },
+        {
+         "n": 10,
+         "name": "railway_fork (3 labels)",
+         "pole": "fork",
+         "ms": 4161,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2640,
+         "gqls": 3,
+         "gqlMs": 1441,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "tool": "railway_fork",
+         "says": "Forking sandbox c19143c8-be54-4be0-8481-72ba6e85e975 3 times at once in the background (lowercase, delete, rename), each small (2 vCPU / 2 GB): each fork is a f"
+        },
+        {
+         "n": 11,
+         "name": "3 forks online: copied, booted, the slice up in each",
+         "pole": "fork",
+         "ms": 44071,
+         "floorMs": 11533,
+         "execs": 5,
+         "execMs": 105316,
+         "gqls": 25,
+         "gqlMs": 30657,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "says": "3/3 ready",
+         "detail": {
+          "platformMs": 11533,
+          "busyRefusals": 0
+         },
+         "floor": "platform: first copy asked for → last fork RUNNING 11.5 s (one copy at a time)"
+        },
+        {
+         "n": 12,
+         "name": "railway_status ×3: the answer after the fork job was done",
+         "pole": "waiting for ready",
+         "ms": 5432,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2711,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job",
+          "s2.forks"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 13,
+         "name": "railway_run fork=<label> ×3, at once: one fix in each fork",
+         "pole": "sweep",
+         "ms": 3108,
+         "floorMs": 2178,
+         "execs": 1,
+         "execMs": 2536,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_run",
+         "says": "lowercase: failed; delete: passed; rename: passed",
+         "floor": "the slowest candidate's own run (its duration_ms)"
+        },
+        {
+         "n": 14,
+         "name": "curl ×3, at once: users and posts on each fork (/api/status)",
+         "pole": "verification",
+         "ms": 2123,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, HTTP 200, HTTP 200"
+        },
+        {
+         "n": 15,
+         "name": "railway_down keep=rename (deletes the other two forks)",
+         "pole": "teardown",
+         "ms": 10714,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 4,
+         "gqlMs": 2144,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.job"
+         ],
+         "tool": "railway_down",
+         "says": "Kept rename. Home is now rename: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base)."
+        },
+        {
+         "n": 16,
+         "name": "api source edit in the surviving fork (fork=rename): railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 654,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-c737-rename (d90b2264), fork rename, branch launchpad-c737-rename, generation 1 (live)."
+        },
+        {
+         "n": 17,
+         "name": "api source edit in the surviving fork (fork=rename): railway_edit",
+         "pole": "edit→live",
+         "ms": 1034,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-c737-rename (d90b2264), fork rename, branch launchpad-c737-rename, generation 2 (live)."
+        },
+        {
+         "n": 18,
+         "name": "api source edit in the surviving fork (fork=rename): edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 0,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 1723,
+          "modes": {
+           "edit": "api source edit in the surviving fork (fork=rename)",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "sync",
+            "ms": 681,
+            "at": "2026-12-07T07:47:55.893Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 660,
+              "printedAfterMs": 623,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         }
+        },
+        {
+         "n": 19,
+         "name": "api source edit in the surviving fork (fork=rename): curl the surviving fork's api: the new answer",
+         "pole": "verification",
+         "ms": 673,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s2.story",
+          "s2.next"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 20,
+         "name": "PLATFORM: the two deleted forks are gone from the live list (checked after the story)",
+         "pole": "teardown",
+         "ms": 501,
+         "floorMs": 501,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        },
+        {
+         "n": 21,
+         "name": "railway_down destroy=true (2 sandbox(es))",
+         "pole": "teardown",
+         "ms": 12281,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 6,
+         "gqlMs": 4970,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox c19143c8-be54-4be0-8481-72ba6e85e975 deleted with its 1 fork(s). Its preview URLs no longer answer. The volume forks it held are deleted with"
+        },
+        {
+         "n": 22,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 721,
+         "floorMs": 721,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 4,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      }
+     ]
+    }
+   }
   }
  ],
- "updatedAt": "2026-12-07T07:27:32.667Z",
+ "updatedAt": "2026-12-07T07:48:18.005Z",
  "specs": {
   "S1": {
    "id": "S1",
@@ -19195,7 +21408,7 @@
  "note": "No round is recorded yet: the runs started on 12-05 were stopped before they produced a clean board.",
  "healthyPaceMs": {
   "1": 22,
-  "2": 21.2,
-  "4": 20.9
+  "2": 20.6,
+  "4": 20.6
  }
 }
