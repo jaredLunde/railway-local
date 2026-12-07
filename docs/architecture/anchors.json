@@ -392,7 +392,7 @@
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2187
+  2196
  ],
  [
   "src/cli.ts",
@@ -402,12 +402,12 @@
  [
   "src/cli.ts",
   "if (probe.failing !== undefined && now - probe.failing >= DEAD_REFEREN",
-  2487
+  2496
  ],
  [
   "src/cli.ts",
   "part of a check: the daemon was not asked",
-  2745
+  2754
  ],
  [
   "src/cli.ts",
@@ -427,7 +427,7 @@
  [
   "src/compose.ts",
   "@feed path /_rlocal/*",
-  615
+  636
  ],
  [
   "src/compose.ts",
@@ -642,277 +642,277 @@
  [
   "src/sandbox.ts",
   "  environmentData?: true;",
-  149
+  150
  ],
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  2759
+  2760
  ],
  [
   "src/sandbox.ts",
   "// ---- one exec carries everything",
-  574
+  575
  ],
  [
   "src/sandbox.ts",
   "// The project is not synced",
-  1373
+  1374
  ],
  [
   "src/sandbox.ts",
   "The largest sandbox raildev places today",
-  65
+  66
  ],
  [
   "src/sandbox.ts",
   "async function adoptedCredentials",
-  1232
+  1233
  ],
  [
   "src/sandbox.ts",
   "async function bringUp",
-  1301
+  1302
  ],
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4342
+  4365
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4266
+  4289
  ],
  [
   "src/sandbox.ts",
   "async function stillThere",
-  1109
+  1110
  ],
  [
   "src/sandbox.ts",
   "be: a 2 GB fork costs",
-  69
+  70
  ],
  [
   "src/sandbox.ts",
   "const FIRST_PORT",
-  64
+  65
  ],
  [
   "src/sandbox.ts",
   "const FORK_WAIT_MS",
-  3000
+  3023
  ],
  [
   "src/sandbox.ts",
   "const TOOL_DIR =",
-  59
+  60
  ],
  [
   "src/sandbox.ts",
   "const TOOL_EXCLUDES",
-  1049
+  1050
  ],
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4472
+  4495
  ],
  [
   "src/sandbox.ts",
   "const own = \".railway/local.env\"",
-  916
+  917
  ],
  [
   "src/sandbox.ts",
   "const savedName =",
-  276
+  277
  ],
  [
   "src/sandbox.ts",
   "const sealedSave = !automatic",
-  3702
+  3725
  ],
  [
   "src/sandbox.ts",
   "const syncFile =",
-  951
+  952
  ],
  [
   "src/sandbox.ts",
   "const templatesFile",
-  3393
+  3416
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  3646
+  3669
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  2449
+  2450
  ],
  [
   "src/sandbox.ts",
   "export const HOME_LIVE",
-  1961
+  1962
  ],
  [
   "src/sandbox.ts",
   "export const PROJECT_EXCLUDES",
-  1051
+  1052
  ],
  [
   "src/sandbox.ts",
   "export const SANDBOX_SIZES",
-  73
+  74
  ],
  [
   "src/sandbox.ts",
   "export const forkOrder",
-  2360
+  2361
  ],
  [
   "src/sandbox.ts",
   "export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): b",
-  1890
+  1891
  ],
  [
   "src/sandbox.ts",
   "export const snapshotDirScript",
-  1181
+  1182
  ],
  [
   "src/sandbox.ts",
   "export const workspacePath = (): boolean => backend.target === \"raildev\";",
-  674
+  675
  ],
  [
   "src/sandbox.ts",
   "export function autoTemplateName(loaded: Pick<Loaded, \"evaluated\" | \"p",
-  1850
+  1851
  ],
  [
   "src/sandbox.ts",
   "export function chooseResume",
-  4028
+  4051
  ],
  [
   "src/sandbox.ts",
   "export function chooseStart",
-  1714
+  1715
  ],
  [
   "src/sandbox.ts",
   "export function execIn",
-  549
+  550
  ],
  [
   "src/sandbox.ts",
   "export function execStreaming",
-  380
+  381
  ],
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  2872
+  2873
  ],
  [
   "src/sandbox.ts",
   "export function loadForSandbox",
-  1091
+  1092
  ],
  [
   "src/sandbox.ts",
   "export function noRoomError(tried: { size: { cpu: number; memoryGB: nu",
-  104
+  105
  ],
  [
   "src/sandbox.ts",
   "export function noWorkspaceRefusal",
-  681
+  682
  ],
  [
   "src/sandbox.ts",
   "export function planInSandbox",
-  1071
+  1072
  ],
  [
   "src/sandbox.ts",
   "export function readEnvironmentFor",
-  1219
+  1220
  ],
  [
   "src/sandbox.ts",
   "export function smallerAfterNoRoom",
-  99
+  100
  ],
  [
   "src/sandbox.ts",
   "export function treeDifference",
-  1054
+  1055
  ],
  [
   "src/sandbox.ts",
   "export function workspaceOnStart",
-  1748
+  1749
  ],
  [
   "src/sandbox.ts",
   "export interface Saved extends Box",
-  173
+  174
  ],
  [
   "src/sandbox.ts",
   "export interface TemplateRecord",
-  198
+  199
  ],
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  3482
+  3505
  ],
  [
   "src/sandbox.ts",
   "function stageSync(",
-  1011
+  1012
  ],
  [
   "src/sandbox.ts",
   "function updateSaved",
-  328
+  329
  ],
  [
   "src/sandbox.ts",
   "function writeHanded",
-  1199
+  1200
  ],
  [
   "src/sandbox.ts",
   "if (credentials) recordCredentialNames",
-  1528
+  1529
  ],
  [
   "src/sandbox.ts",
   "parts.push({ name: \"local.env\"",
-  1394
+  1395
  ],
  [
   "src/sandbox.ts",
   "submodules are not carried into a sandbox yet",
-  1547
+  1548
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  3186
+  3209
  ],
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  2491
+  2492
  ],
  [
   "src/seed.ts",
@@ -922,12 +922,12 @@
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1645
+  1648
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1561
+  1564
  ],
  [
   "src/state-feed.ts",
@@ -937,7 +937,7 @@
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1464
+  1467
  ],
  [
   "src/state-feed.ts",
@@ -952,7 +952,7 @@
  [
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
-  1648
+  1651
  ],
  [
   "src/sync.ts",
