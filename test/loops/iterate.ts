@@ -214,6 +214,9 @@ async function main(): Promise<void> {
       try {
         const all = session!.steps();
         for (let index = stepSeenAt.length; index < all.length; index += 1) {
+          // A tool call's row is in the transcript before its result is: an edit waits for its reload, so its row can be read
+          // while it has no result yet. The newest step is taken once it has one (or once a later step exists).
+          if (index === all.length - 1 && all[index]!.kind === "tool" && (all[index]!.output === "" || all[index]!.output === '""')) break;
           stepSeenAt.push(at());
           const change = changeOf(all[index]!);
           if (!change) continue;
