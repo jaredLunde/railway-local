@@ -1114,3 +1114,54 @@ line is said only when they differ; nothing is said when it cannot be told (no b
 have, a diff that was cut, no answer in the plan's 4 s). **Unit** (two real repositories) and **live** (the same run:
 not said with the same file on both sides; said, after the plan's picture, once a comment was appended to the file in
 the sandbox only).
+
+## The freeze check of `c8c85ed` (2026-12-07)
+
+Run from a clean worktree at local main `c8c85ed`, no code changed during it. Every figure is **run** (measured in
+this check). One sample of each: the figures say what happened once, not a spread. Verdict: fit to freeze.
+
+### Unit
+
+| Tests | Pass | Fail | Red |
+|---|---|---|---|
+| 835 (the whole `npm test` list, 26 files) | 833 | 2 | only the two ledger tests ("docs/LEDGER.md is exactly what the generator writes", "no row is shown verified in docs/LEDGER.md") |
+
+### Local, a Railway file from scratch (fresh copy, no `.railway/local`, its own instance name)
+
+| Step | Figure |
+|---|---|
+| `rlocal up` | "Ready in 11.1s", 11.4 s wall, exit 0; no hang at the plan; three builds of 2.4 to 2.5 s (cached); every service healthy; dev servers found for web and api, worker restarts on an edit |
+| one edit to `apps/api/src/index.ts` | api printed "listening" again 358 ms after the write (a 100 ms poll is inside that); `GET /` 200 in 48 ms after |
+| `rlocal check` | 10.9 s wall, exit 0, 21 of 21 checks passed; the production set came up beside the dev servers, which were left running |
+| `rlocal down` | 7.1 s wall, exit 0; no container or network of the instance left (data volumes are kept by design) |
+
+The local `up` ran about 11 s (07:45:48 to 07:45:59Z) while another agent's quiet file was up: a mistake of this
+check, reported so that agent's samples in that window are marked disturbed. Nothing here was timed in that window
+except the `up` itself.
+
+### Sandbox through the MCP server (raildev, large, 4 vCPU, api slice, db forked; 07:41:43 to 07:45:38Z)
+
+| Step | Figure |
+|---|---|
+| time to ready | 40,376 ms (railway_up asked, to a railway_status that says READY) |
+| the server's first railway_status | `lookedBy: daemon`, no exec fallback line |
+| a new server process's first railway_status | 3,868 ms wall; `lookedBy: daemon`; one `/state` (2,801 ms, the stream's open of 585 ms inside it); 0 execs; inside the 10 s bound |
+| edit 1, 11.1 s after ready | "reload seen", confirmed; daemon 2,089 ms (api 1,977); `/edit` reply 2,557 ms; wall 2,559 ms; one exchange |
+| edit 2, 45.9 s after ready | "reload seen" (the reply's words mark it late); daemon 2,013 ms; reply 2,346 ms; wall 2,348 ms |
+| edit 3, 100.9 s after ready | "reload seen"; daemon 1,087 ms; reply 1,481 ms; wall 1,482 ms |
+| edit 4, 103.3 s after ready | "reload seen"; daemon 383 ms; reply 762 ms; wall 764 ms |
+| railway_check right after an edit | 22,124 ms wall; one exchange (`/run`, 21,217 ms), 0 execs; all 12 checks passed; promotion 14,185 ms (the production set coming up beside the dev servers); `checkMs` 5,978; probes: Reference ×3 904 to 1,179 ms, Route ×2 43 to 72 ms, Health ×3 4 ms, Isolation ×4 4,962 ms; `lookedBy: daemon`; pages asked after the check |
+| the same check again | 1,217 ms wall; one `/run` (1,052 ms); answered from the record, no promotion; `lookedBy: daemon`; pages asked with the check |
+| railway_status after | 1,346 ms wall; one `/state` (735 ms); 0 execs; `lookedBy: daemon`; READY |
+| railway_fork | the call returned in 3,599 ms; the fork was listed READY 40,207 ms later (its own "ready in 11.1s") |
+| the fork's first edit | "reload seen", confirmed, live (a dev-mode reload, not a build); daemon 405 ms (api 386); reply 781 ms; wall 782 ms |
+| daemons (`rlocal-daemon ` lines) | 1 after ready, 1 after the check, 1 in the base after the fork, 1 in the fork |
+| railway_down, destroy | 11,068 ms; base and fork destroyed by id, neither listed after |
+
+- The first edit after a bring-up took 2.6 s and was a reload. The 32.5 s and 8.6 s first edits seen in earlier runs
+  did not occur; one run does not show they are gone.
+- The api replicas' own stamped lines around edit 1 (sandbox clock; the edit was asked at 07:42:35.273Z by the
+  laptop's clock): replica 1 printed "listening on 8080" at 07:42:18.939 (its start) and 07:42:37.532 (the reload);
+  replica 2 at 07:42:19.400 and 07:42:37.474. Both answered `GET /` 200 at 07:42:29.01 and 07:42:39.296.
+- The check right after an edit is the figure not measured before: 22.1 s, of which 14.2 s is the production set
+  coming up and 6.0 s the probes. The repeat is 1.2 s.
