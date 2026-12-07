@@ -1,3 +1,5 @@
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -298,22 +300,15 @@ async function main(): Promise<void> {
     report.check("rlocal check passes on the tree build with the environment's credentials", check.status === 0 && Boolean(verdict) && verdict![1] === verdict![2], verdict?.[0] ?? oneLine(check.out.slice(-300)));
   });
 
-  await report.scenario("Following: with no Railway file, an edit saved after up goes live by itself", async () => {
-    // Every other scenario here runs rlocal with no follower. This one leaves it on, as a person's `rlocal up` does.
-    const up = rlocal(["up"], { env: { RLOCAL_NO_WATCH: "" } });
-    report.check("rlocal up (follower on) succeeds and says it is following", up.status === 0 && /Following the project|Still following the project/.test(up.out), `exit ${up.status}${up.status ? `: ${oneLine(up.out.slice(-300), 200)}` : ""}`);
-    const followFile = join(DIR, ".railway", "local", "follow.json");
-    const follower = (): { state?: string; applies?: number; watching?: string[]; stoppedBecause?: string; last?: { ok?: boolean; error?: string; ms?: number; what?: string } } => {
-      try {
-        return JSON.parse(readFileSync(followFile, "utf8"));
-      } catch {
-        return {};
-      }
-    };
-    const startBy = Date.now() + 20_000;
-    while (follower().state === "starting" && Date.now() < startBy) await new Promise(resolve => setTimeout(resolve, 200));
-    const started = follower();
-    report.check("the follower is watching the api's directory (it did not stop for want of a Railway file)", started.state === "watching" && (started.watching ?? []).includes("apps/api"), `state ${started.state}; watching ${(started.watching ?? []).join(", ")}${started.stoppedBecause ? `; stopped: ${started.stoppedBecause}` : ""}`);
+  await report.scenario("The workspace is watched: with no Railway file, an edit saved after up goes live by itself", async () => {
+    // The project directory is the workspace on this machine and the daemon `rlocal up` leaves behind watches it
+    // (RLOCAL_NO_WATCH changes nothing of that): a saved edit reaches the service with no command. There is no
+    // follower and no `rlocal up --watch` any more.
+    const up = rlocal(["up"]);
+    report.check("rlocal up succeeds and says its daemon is watching the workspace", up.status === 0 && /The daemon is watching the workspace/.test(up.out), `exit ${up.status}${up.status ? `: ${oneLine(up.out.slice(-300), 200)}` : ""}`);
+    const status = rlocal(["status"]);
+    const mode = status.out.split("\n").find(line => /^\s+api\s+(dev server|restarts on edit|production image)/.test(line));
+    report.check("rlocal status says how an edit reaches the api (it was not left out for want of a Railway file)", status.status === 0 && Boolean(mode), mode ? oneLine(mode, 160) : oneLine(status.out.slice(-300), 200));
     const json = planJson();
     const api = json?.plan.services.find(service => service.name === "api");
     const source = join(DIR, "apps", "api", "src", "index.ts");
@@ -321,24 +316,39 @@ async function main(): Promise<void> {
     const before = readFileSync(source, "utf8");
     const edited = before.replace("return json({ ok, ...checks, replica }", `return json({ ok, ...checks, replica, edit: "${value}" }`);
     report.check("the copy's api has the /health this scenario edits", edited !== before, "");
+    const eventsFile = join(DIR, ".railway", "local", "events.ndjson");
+    const events = (): Array<{ stage?: string; ts?: string; ok?: boolean; services?: string[]; synced?: Record<string, { how?: string; confirmed?: boolean; ms?: number }> }> => {
+      try {
+        return readFileSync(eventsFile, "utf8").split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
+      } catch {
+        return [];
+      }
+    };
+    const served = async (wanted: boolean, since: number, forMs: number): Promise<number> => {
+      while (Date.now() - since < forMs) {
+        const health = await httpRequest(json!.plan.router.port, api!.publicDomain!, "/health").catch(() => undefined);
+        if (health?.status === 200 && health.text.includes(value) === wanted) return Date.now() - since;
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+      return 0;
+    };
     const savedAt = Date.now();
     writeFileSync(source, edited);
-    let liveMs = 0;
-    while (!liveMs && Date.now() - savedAt < 90_000) {
-      const health = await httpRequest(json!.plan.router.port, api!.publicDomain!, "/health").catch(() => undefined);
-      if (health?.status === 200 && health.text.includes(value)) liveMs = Date.now() - savedAt;
-      else await new Promise(resolve => setTimeout(resolve, 150));
-    }
+    const liveMs = await served(true, savedAt, 120_000);
     timings.editLiveSeconds = Number((liveMs / 1000).toFixed(1));
-    report.check("HTTP: the saved edit is live on /health, with no command run", liveMs > 0, liveMs ? `after ${seconds(liveMs)}` : `not after 90 s; follower: ${JSON.stringify(follower().last ?? follower().stoppedBecause ?? follower().state)}`);
-    const settleBy = Date.now() + 15_000;
-    while (!(follower().applies ?? 0) && Date.now() < settleBy) await new Promise(resolve => setTimeout(resolve, 100));
-    const after = follower();
-    report.check("the follower records the apply: ok, api source", after.last?.ok === true && /api source/.test(after.last?.what ?? ""), JSON.stringify(after.last ?? {}).slice(0, 200));
-    // Leave the stack as the next scenarios expect it: the file as it was, applied, and no follower.
+    report.check("HTTP: the saved edit is live on /health, with no command run", liveMs > 0, liveMs ? `after ${seconds(liveMs)}` : `not after 120 s; last events: ${JSON.stringify(events().slice(-2)).slice(0, 300)}`);
+    // The daemon's own record: an edit made live with no build writes `edit-live` (which services, how each was
+    // confirmed); one that needed a build is an `up` of the daemon's, which ends `up-end` ok.
+    const recordBy = Date.now() + 15_000;
+    const recorded = () => events().filter(event => Date.parse(event.ts ?? "") >= savedAt - 1000 && ((event.stage === "edit-live" && (event.services ?? []).includes("api")) || (event.stage === "up-end" && event.ok === true))).at(-1);
+    while (!recorded() && Date.now() < recordBy) await new Promise(resolve => setTimeout(resolve, 200));
+    const record = recorded();
+    report.check("the daemon records it: the api made live by its dev server or a restart, or by a build that ended ok", Boolean(record), record ? (record.stage === "edit-live" ? `edit-live: api ${record.synced?.api?.how}${record.synced?.api?.confirmed ? "" : " (not confirmed)"}, ${record.synced?.api?.ms} ms` : "a build, up-end ok") : JSON.stringify(events().slice(-2)).slice(0, 300));
+    // Leave the stack as the next scenarios expect it: the file as it was, live again the same way.
+    const restoredAt = Date.now();
     writeFileSync(source, before);
-    const quiet = rlocal(["up"]);
-    report.check("the follower is stopped again for the scenarios that follow", quiet.status === 0 && follower().state === "stopped", `exit ${quiet.status}; follower ${follower().state}`);
+    const backMs = await served(false, restoredAt, 120_000);
+    report.check("the file put back is live again the same way, for the scenarios that follow", backMs > 0, backMs ? `after ${seconds(backMs)}` : "not after 120 s");
   });
 
   await report.scenario("A second run needs no flags at all", async () => {

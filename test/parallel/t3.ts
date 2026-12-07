@@ -1,10 +1,11 @@
 // Massively parallel verification, asked for in plain words in a real T3 Code thread.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/parallel/t3.ts
-//        [--n 8] [--model claude-haiku-4-5] [--size auto|default] [--max-threads 2] [--keep]
+//        [--n 12] [--model claude-haiku-4-5] [--size auto|default] [--max-threads 2] [--keep]
 //
-// --size auto (the default) leaves the sizes to the tools: the base at the tools' default, forks small when there are
-// more than four. --size default pins every sandbox to the platform's dev default (1 vCPU, 1.2 GB).
+// --n is 12 unless said: the ledger takes this report only with twelve forks (row B7). --size auto (the default)
+// leaves the sizes to the tools: the base at the tools' default, forks small (2 vCPU / 2 GB) when there are more than
+// four. --size default asks for no size at all, so every sandbox is whatever the platform makes by default.
 //
 // The thread sits on this machine (door B) in a copy of launchpad/ (the real app) that is its own git repository with
 // one commit, holding n candidate migrations (apps/api/migrations/pending/sweep-NN-*.sql). That copy is what the base
@@ -62,11 +63,13 @@ const option = (name: string, fallback: string): string => {
   return index === -1 ? fallback : (args[index + 1] ?? fallback);
 };
 const model = option("--model", "claude-haiku-4-5");
-const N = Number(option("--n", "8"));
+const N = Number(option("--n", "12"));
 const size = option("--size", "auto");
 const keep = args.includes("--keep");
 const MAX_THREADS_PER_RUN = Number(option("--max-threads", "2"));
 const startedAt = new Date();
+// The commit this run is of: the ledger takes a report only with the commit it ran on (test/ledger/lib.ts, report-green `commit`).
+const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 const RUN = `t3-${startedAt.toISOString().replace(/[-:.]/g, "").slice(0, 15)}`;
 const instance = `par${randomBytes(3).toString("hex")}`;
 // The same order sweep.ts uses when there are fewer forks than candidates.
@@ -277,6 +280,7 @@ async function main(): Promise<void> {
   const capacity = await stackerFacts();
   // Measured: a small fork running Postgres alone on this data costs its host about 0.7 GB (tracker O1); running the api
   // slice (api ×2, db, cache, router) about 1.4 GB (12 forks and a base took 19.8 GB in this harness's run 6). The base about 2.
+  // Measured when a small was 1 vCPU; a small is now 2 vCPU / 2 GB, so a fork may hold up to 2 GB: what it uses is what is counted here.
   const each = 1400;
   observations.stackerBefore = capacity;
   if (!check(`the stacker has room for a base and ${N} forks with 8 GB left for the other agents`, capacity.ok && capacity.memAvailableMB - 2048 - N * each >= 8192, `${capacity.memAvailableMB} MB available, load ${capacity.load1}, ${capacity.vms} VMs; a base at up to 2 GB and ${N} forks at up to ${each} MB each`)) return;
@@ -778,7 +782,7 @@ mkdirSync(REPORTS, { recursive: true });
 writeFileSync(
   join(REPORTS, "parallel-t3.json"),
   `${JSON.stringify(
-    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the dev default (1 vCPU / 1 GB)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", commit: COMMIT, run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the platform's default (no size asked for; see observations.sizes)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,

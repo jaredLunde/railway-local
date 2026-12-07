@@ -757,17 +757,17 @@
  [
   "test/parallel/mcp.ts",
   "prepareCopy(\"parallel-mcp\")",
-  120
+  121
  ],
  [
   "test/parallel/t3.ts",
   "cpSync(app, project",
-  290
+  294
  ],
  [
   "test/story/t3.ts",
   "cpSync(demo, project",
-  286
+  288
  ],
  [
   "test/t3/uber.ts",

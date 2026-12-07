@@ -336,6 +336,8 @@ async function main(): Promise<void> {
   const trace = join(temp, "mcp-trace.jsonl");
   mkdirSync(base);
   cpSync(join(REPO, "demo"), project, { recursive: true, filter: source => !relative(join(REPO, "demo"), source).startsWith(join(".railway", "local")) || relative(join(REPO, "demo"), source) === join(".railway", "local.env") });
+  // The file's preserve() value comes from .railway/local.env, which git ignores: a fresh checkout has none, so the copy is given its own.
+  if (!existsSync(join(project, ".railway", "local.env"))) writeFileSync(join(project, ".railway", "local.env"), "PAYMENTS_API_KEY=harness-payments-key\n");
   mkdirSync(join(project, ".claude"), { recursive: true });
   writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RLOCAL_INSTANCE: instance, RAILWAY_MCP_TRACE: trace } } } }, null, 2)}\n`);
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
@@ -366,6 +368,11 @@ async function main(): Promise<void> {
   if (!check("project is added over the CLI", added.status === 0, oneLine(added.stdout + added.stderr, 90))) return;
 
   // ---- a real thread, asked in plain words ----------------------------------
+  // A timed run that began since the lock was taken: nothing is started beside it.
+  for (let waited = 0; existsSync(QUIET_FILE); waited += 5) {
+    if (waited % 60 === 0) console.log(`      waiting: ${QUIET_FILE} exists (${waited} s)`);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
   const start = t3(base, project, "thread start", "--provider", provider, "--model", model, "--json", project, PROMPT);
   let threadId = "";
   try {

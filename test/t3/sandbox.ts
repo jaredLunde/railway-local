@@ -80,7 +80,7 @@ const withFork = !args.includes("--no-fork");
 const keep = args.includes("--keep");
 const startedAt = new Date();
 // One slot (the base and its two forks are one run's), and the lock a real T3 thread holds.
-const room = await enterLive(`test/t3/sandbox.ts: one T3 thread on ${model}; one sandbox${withFork ? " and two forks of it" : ""} in the ${withData ? "prod fixture's" : "run's own"} environment (the size is the agent's choice; 4 vCPU is expected)`, { lock: "thread" });
+const room = await enterLive(`test/t3/sandbox.ts: one T3 thread on ${model}; one sandbox${withFork ? " and two forks of it" : ""} in the ${withData ? "prod fixture's" : "run's own"} environment (the size is the agent's choice: large, 4 vCPU / 8 GB, when it names none; the forks take the base's size)`, { lock: "thread" });
 
 // The job, in a person's words: no tool names, no slices, no commands.
 const PROMPT_JOB = withData
@@ -564,7 +564,11 @@ async function main(): Promise<void> {
   const sh = (target: { id: string }, command: string, timeoutMs = 90_000) => execIn(project, { ...box, id: target.id }, command, { timeoutMs });
   const facts = await sh(box, `echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"`);
   const [, cpus = "0", memory = "0"] = /Linux (\d+) (\d+)/.exec(facts.output) ?? [];
-  check("sandbox: a Linux VM of the larger size raildev now allows (4 vCPU; the default is 1 vCPU / 1 GB)", Number(cpus) >= 4 && Number(memory) > 3000, `${cpus} vCPU, ${memory} MB of memory visible inside`);
+  // The size is the agent's to choose (mcp/server.ts: small 2 vCPU / 2 GB, medium 2 / 4, large 4 / 8; left out: large). What is
+  // checked is that the machine is the size that was asked for and that the record says what the machine reports; none is 1 vCPU.
+  const askedSize = typeof firstUp?.input?.size === "string" ? (firstUp.input.size as string) : "large";
+  const wanted = ({ small: { cpu: 2, mb: 1500 }, medium: { cpu: 2, mb: 3000 }, large: { cpu: 4, mb: 6000 } } as Record<string, { cpu: number; mb: number }>)[askedSize] ?? { cpu: 2, mb: 1500 };
+  check("sandbox: a Linux VM of the size that was asked for (large, 4 vCPU / 8 GB, when the agent names none; never 1 vCPU), and the record says what the machine reports", Number(cpus) === wanted.cpu && Number(memory) > wanted.mb && (saved!.size === undefined || saved!.size.cpu === Number(cpus)), `asked: ${typeof firstUp?.input?.size === "string" ? askedSize : "no size (large)"}; ${cpus} vCPU, ${memory} MB of memory visible inside; recorded ${saved!.size ? `${saved!.size.cpu} vCPU / ${saved!.size.memoryMb} MB` : "nothing"}`);
   const ps = await sh(box, `docker ps --format '{{.Names}} {{.State}} {{.Status}}'`);
   const running = ps.output.split("\n").filter(line => / running /.test(line));
   const healthy = (name: string) => running.filter(line => new RegExp(`^launchpad-${name}-\\d+ `).test(line) && /\(healthy\)/.test(line)).length;
@@ -613,7 +617,7 @@ async function main(): Promise<void> {
   check("bring-up frame: followed the sandbox from being created to running, by itself, through the host", live.sandboxStates.includes("creating") && live.upModes.includes("progress") && bring?.mode === "ready" && live.upRefreshes >= 3 && bring.source === "refresh", `sandbox states seen: ${live.sandboxStates.join(" > ")}; ${live.upRefreshes} self-refreshes; now ${bring?.mode}, "${oneLine(bring?.barState ?? "", 30)}"`);
   check("bring-up frame: the stages before the services were drawn (create, prepare, start)", [...live.sandboxSteps].some(text => /Create sandbox:active/.test(text)) && [...live.sandboxSteps].some(text => /Prepare sandbox:(active|done)/.test(text) && /Start slice:active/.test(text)), [...live.sandboxSteps].slice(-2).join("  ||  "));
   check("bring-up frame: the api was seen building inside before it read Online", [...live.rowStatuses].some(status => /^api (Building|Queued|Deploying|Running pre-deploy)/.test(status)) && bring?.rows.api?.status === "Online", [...live.rowStatuses].filter(status => status.startsWith("api ")).join(", "));
-  check("bring-up frame: it says it is a sandbox, with its id, size and region", bring?.sandbox?.id === saved!.id && /4 vCPU/.test(bring.sandbox.size) && bring.sandbox.region === saved!.region && bring.sandbox.state === "running", oneLine(bring?.sandbox?.text ?? "no sandbox strip", 120));
+  check("bring-up frame: it says it is a sandbox, with its id, size and region", bring?.sandbox?.id === saved!.id && bring.sandbox.size.startsWith(`${cpus} vCPU`) && bring.sandbox.region === saved!.region && bring.sandbox.state === "running", oneLine(bring?.sandbox?.text ?? "no sandbox strip", 120));
   check("bring-up frame: the api leads, with its whole HTTPS preview address and a copy button", bring?.rowOrder[0] === "api" && bring.rows.api?.lead === true && bring.rows.api.urlText === apiUrl && bring.copyButton?.shown === true, `first row ${bring?.rowOrder[0]}; ${bring?.rows.api?.urlText}`);
   check("bring-up frame: a link to the dashboard's panel for this sandbox", (bring?.sandbox?.panel ?? "") === `https://railway-develop.com/project/${projectId}/sandboxes/${saved!.id}/panel?environmentId=${environment}&tab=preview`, oneLine(bring?.sandbox?.panel ?? "none", 130));
   if (withData) check("bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown", Boolean(bring?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text) && /credentials/.test(text))) && /fork of the environment's db volume/.test(bring?.rows.db?.sub ?? ""), `${oneLine(bring?.sandbox?.volumes[0] ?? "", 110)}; row: ${bring?.rows.db?.sub}`);
@@ -649,7 +653,8 @@ async function main(): Promise<void> {
       const inWorkspace = await sh(box, `cd /work/launchpad* && grep -c '${marker}' apps/api/src/index.ts; git status --porcelain --untracked-files=all | head -8`);
       check("workspace: the marker is in the api's source in the sandbox, as a change in its repository", /^1\b/.test(inWorkspace.output.trim()) && /apps\/api\/src\/index\.ts/.test(inWorkspace.output), oneLine(inWorkspace.output, 160));
       // How the edit went live is the daemon's to say (a dev server, a restart on the mounted tree, or a production image): reported, not required.
-      const how = mine.map(step => step.output.match(/api: (dev server|restarts on edit|production image)[^\n]*/)?.[0] ?? step.output.match(/made live with no build[^\n]*/)?.[0]).find(Boolean);
+      // The words are the product's (mcp/workspace.ts describeModes and the edit's own confirmation).
+      const how = mine.map(step => step.output.match(/api (takes it in its dev server|is restarted on it|is rebuilt for it)[^\n]*/)?.[0] ?? step.output.match(/Generation \d+ is live in every service this edit touches[^\n]*/)?.[0] ?? step.output.match(/made live with no build[^\n]*/)?.[0]).find(Boolean);
       note("turn 2: how the tools said the api takes an edit", how ? oneLine(how, 220) : "no result of this turn said it");
       check("turn 2: the agent confirmed the new version itself, on the sandbox, and did not move to this machine", mine.some(step => (step.kind === "shell" && /curl\b.*up\.railway-develop\.app/.test(String(step.input)) && step.output.includes(marker)) || (step.tool === "railway_run" && step.output.includes(marker)) || step.tool === "railway_check") && !again.some(step => step.input?.target === "local"), oneLine(replies().at(-1) ?? "", 160));
       // The person looks the moment the agent says it is done; a change still going live is waited for, and said.
