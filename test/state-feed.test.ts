@@ -997,6 +997,9 @@ test("nothing but status is public: no log line, build output, check detail, var
   assert.ok(caddy.includes(`header Authorization "Bearer ${token}"`) && caddy.includes(`path ${FULL_FEED_PREFIX}/*`));
   assert.match(caddy, /root \* \/etc\/caddy\/site\n/);
   assert.match(caddy, /respond @fullRefused 401/);
+  // The preflight of a read that carries the token may be kept ten minutes: said on the preflight's answer, before it is answered.
+  assert.match(caddy, /@feedPreflight \{\n\t\tmethod OPTIONS\n\t\tpath \/_rlocal\/\*\n\t\}\n\theader @feedPreflight Access-Control-Max-Age "600"\n\trespond @feedPreflight 204\n/);
+  assert.equal(caddyfile(plan).match(/Access-Control-Max-Age/g)?.length, 1, "with no token too: one preflight rule, one max age");
   // The router's file is rendered with the token whichever came first, the render or the feed: a first up rendered
   // it before the feed began, and the full documents answered 401 to their own token (found live, a failed first up).
   const first = mkdtempSync(join(tmpdir(), "rlocal-first-up-"));
