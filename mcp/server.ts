@@ -1055,12 +1055,35 @@ function targetOf(input: SliceInput, options: Options, kind: { only?: boolean; s
 
 const where = (site: remote.Site, fork?: string): string => `${site.evaluated.project.name}${fork ? ` (fork ${fork})` : ""}`;
 
-/** What data the slice is really on: the line that decides what a passing check or a query proves. */
-function dataLine(canvas: Canvas): string {
+/**
+ * What data the slice is really on: the line that decides what a passing check or a query proves.
+ *
+ * A named volume is called NEW EMPTY only when it was looked for on this machine and is not there. One that exists
+ * holds whatever runs here have written (rows from earlier local runs, or nothing but this run's own): it is said to
+ * be this machine's own, not the environment's data, and not said to be empty (the same rule as `volumeWords`).
+ * When nobody looked, neither is claimed. In a sandbox (the line is used there only when the sandbox itself could
+ * not be asked what is mounted) the volume is the sandbox's own, not this machine's.
+ */
+export function dataLine(canvas: Pick<Canvas, "nodes" | "sandbox">): string {
   const stateful = canvas.nodes.filter(node => !node.off && node.volumes.length);
   if (stateful.length === 0) return "";
   const forked = stateful.filter(node => node.volumes.some(volume => volume.source === "fork"));
-  return `DATA: ${stateful.map(node => (node.volumes.some(volume => volume.source === "fork") ? `${node.name} = fork of ${node.volumes.find(volume => volume.source === "fork")!.forkOf ?? "a real volume"} (its real rows as of the moment the sandbox forks them; the sandbox's own DATA line says that time)` : node.volumes.some(volume => volume.source === "directory") ? `${node.name} = existing data in a mounted directory` : `${node.name} = NEW EMPTY volume (not the environment's data)`)).join("; ")}. A result on an empty volume says nothing about real data: say which it was.${forked.length ? ` A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=${forked[0]!.name} and its own client. The app's pages and API return one page at a time; the top of a page is not the top of the table.` : ""}`;
+  const whose = canvas.sandbox ? "the sandbox's own" : "this machine's own";
+  const runs = canvas.sandbox ? "runs there" : "runs here";
+  const local = (node: (typeof stateful)[number]): string => {
+    const named = node.volumes.filter(volume => volume.source === "volume");
+    if (named.some(volume => volume.exists === true)) return `${node.name} = ${whose} volume, kept between runs (not the environment's data: it holds only what ${runs} have written, and may not be empty)`;
+    if (named.length && named.every(volume => volume.exists === false)) return `${node.name} = NEW EMPTY volume (not the environment's data)`;
+    return `${node.name} = ${whose} volume (not the environment's data; whether it already holds rows from ${runs} was not looked at)`;
+  };
+  const said = stateful.map(node =>
+    node.volumes.some(volume => volume.source === "fork")
+      ? `${node.name} = fork of ${node.volumes.find(volume => volume.source === "fork")!.forkOf ?? "a real volume"} (its real rows as of the moment the sandbox forks them; the sandbox's own DATA line says that time)`
+      : node.volumes.some(volume => volume.source === "directory")
+        ? `${node.name} = existing data in a mounted directory`
+        : local(node),
+  );
+  return `DATA: ${said.join("; ")}. A result on a volume that is not the environment's data says nothing about real data: say which it was.${forked.length ? ` A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=${forked[0]!.name} and its own client. The app's pages and API return one page at a time; the top of a page is not the top of the table.` : ""}`;
 }
 
 /** In a sandbox the DATA line is what the sandbox itself said is mounted, when it could be asked; the plan's word otherwise. */

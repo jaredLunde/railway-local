@@ -384,8 +384,9 @@ export interface Baseline {
 
 /**
  * The project files changed on this machine since the baseline, when the workspace is a sandbox: the note says
- * which, that the sandbox did not see them, and how to bring them in. Empty when nothing changed. Nothing is ever
- * refused because of it. Pure.
+ * which, that the sandbox did not see them, and the two ways that exist to work on them there (a sandbox started
+ * from a commit that holds them, or the same edit made in the sandbox). No route imports a local change into a
+ * running sandbox, so none is promised. Empty when nothing changed. Nothing is ever refused because of it. Pure.
  */
 export function localChangeNote(before: Baseline | undefined, now: Baseline | undefined): string {
   if (!before || !now) return "";
@@ -393,7 +394,7 @@ export function localChangeNote(before: Baseline | undefined, now: Baseline | un
   const moved = before.head !== now.head;
   if (!changed.length && !moved) return "";
   const what = [changed.length ? `${changed.length} project file${changed.length === 1 ? "" : "s"} changed on this machine since this session attached (${changed.slice(0, 6).join(", ")}${changed.length > 6 ? ", …" : ""})` : "", moved ? `this checkout's HEAD moved (${before.head.slice(0, 8)} to ${now.head.slice(0, 8)})` : ""].filter(Boolean).join("; and ");
-  return `Note: ${what}. The sandbox is the workspace, so this result did not see ${changed.length ? "those changes" : "that"}: they are not in the sandbox. They can be brought in: import them into the sandbox, then merge there. Nothing was blocked.`;
+  return `Note: ${what}. The sandbox is the workspace, so this result did not see ${changed.length ? "those changes: they are" : "that: it is"} not in the sandbox. The sandbox was started from this checkout's commit, and nothing made on this machine since then reaches it. To work on ${changed.length ? "them in a sandbox: commit them and start a sandbox from this checkout, or make the same edit in the sandbox with railway_edit" : "it in a sandbox: start a sandbox from this checkout as it is now"}. Nothing was blocked.`;
 }
 
 // ---- the copy on this machine, when home is a sandbox (7.3): which of its files are now old ------------------------
