@@ -92,6 +92,24 @@ export function forkResources(named: SandboxSize | undefined, source: { requeste
   return known.cpu <= 1 ? { ...SANDBOX_SIZES.small } : known;
 }
 export type SandboxSize = keyof typeof SANDBOX_SIZES;
+/**
+ * What a create asks for next when the platform had no room for `asked`: the small size, once, when what was asked is larger than it.
+ * Never the platform's own default (1 vCPU / 1 GB): no sandbox of ours runs on 1 vCPU (decision smallest-sandbox-is-two-vcpu). Pure.
+ */
+export function smallerAfterNoRoom(asked: { cpu: number; memoryGB: number }): { cpu: number; memoryGB: number } | undefined {
+  const small = SANDBOX_SIZES.small;
+  return asked.cpu > small.cpu || asked.memoryGB > small.memoryGB ? { ...small } : undefined;
+}
+/** The error of a create that found no room at any size rlocal asks for: what the platform said to each, and what to do. Pure. */
+export function noRoomError(tried: { size: { cpu: number; memoryGB: number }; said: string }[]): string {
+  const words = tried.map(({ size, said }) => `${size.cpu} vCPU / ${size.memoryGB} GB: ${said.split("\n")[0]}`).join("; ");
+  return `No sandbox could be made at a size rlocal runs on (${words}). Nothing smaller was asked for: rlocal does not run on 1 vCPU. Free room first (rlocal sandbox list shows this checkout's sandboxes and forks; rlocal sandbox destroy removes one), or try again later. RLOCAL_SANDBOX_SIZE=default asks for the platform's own default size instead, by your choice: builds are slow on it and the production image is never built in the background.`;
+}
+/** The size words of a start's "running" line: what was asked for, or that the platform's default was asked for by name. Pure. */
+export function askedSizeWords(requested: { cpu: number; memoryGB: number } | undefined, env: NodeJS.ProcessEnv = process.env): string {
+  if (requested) return `${requested.cpu} vCPU / ${requested.memoryGB} GB`;
+  return env.RLOCAL_SANDBOX_SIZE === "default" ? "the platform's default size (RLOCAL_SANDBOX_SIZE=default; what it has is said once it answers)" : "size unknown";
+}
 export function toSandboxSize(value: unknown): SandboxSize | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value === "string" && value in SANDBOX_SIZES) return value as SandboxSize;
@@ -2546,7 +2564,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       const sized = toSandboxSize(flags.size);
       const size = sized ? { ...SANDBOX_SIZES[sized], region: RAILDEV_SIZE.region } : process.env.RLOCAL_SANDBOX_SIZE === "default" ? undefined : RAILDEV_SIZE;
       let asked: Box["requested"];
-      const create = async (withSize: boolean): Promise<SandboxFacts> => {
+      const create = async (want: { cpu: number; memoryGB: number } | undefined): Promise<SandboxFacts> => {
         if (saved?.ledger) markPending(saved.ledger, true);
         let made: SandboxFacts | undefined;
         try {
@@ -2554,10 +2572,10 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
           // That is its own word that nothing was created, so asking again is safe; an error with no answer is not retried.
           for (let attempt = 1; !made; attempt += 1) {
             try {
-              mark("create:request", { attempt, sized: withSize, from: template ? (template === named ? "template" : "automatic-template") : "nothing" });
-              made = await createSandbox({ ...requestFor(template), ...(withSize && size ? { resources: { cpu: size.cpu, memoryGB: size.memoryGB }, region: size.region } : {}) });
+              mark("create:request", { attempt, sized: Boolean(want), ...(want ? { cpu: want.cpu, memoryGB: want.memoryGB } : {}), from: template ? (template === named ? "template" : "automatic-template") : "nothing" });
+              made = await createSandbox({ ...requestFor(template), ...(want && size ? { resources: { cpu: want.cpu, memoryGB: want.memoryGB }, region: size.region } : {}) });
               mark("create:answered", { box: made.id, status: made.status, volumes: made.volumes.length, domains: made.domains.length });
-              asked = withSize && size ? { cpu: size.cpu, memoryGB: size.memoryGB } : undefined;
+              asked = want && size ? { cpu: want.cpu, memoryGB: want.memoryGB } : undefined;
             } catch (error) {
               if (template && template !== named && /^raildev GraphQL/.test(error instanceof Error ? error.message : "") && !/please try again/i.test(String(error))) {
                 // The platform's own word that it made nothing from the automatic template (gone, or it cannot be given these volumes): a cold start is always right.
@@ -2601,22 +2619,32 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       }
       try {
         try {
-          facts = await create(true);
+          facts = await create(size);
         } catch (first) {
           // A sandbox that fails to boot while the platform redeploys a stacker says nothing about room: ask for the size once more before settling for less.
           if (!size || !/ is FAILED\.|did not reach RUNNING/.test(String(first))) throw first;
           out(c.dim(`  the sandbox did not start (${String(first instanceof Error ? first.message : first).split("\n")[0]}); asking once more`));
           if (saved?.id) await destroySandbox(saved.id, environment).catch(() => {});
           await new Promise(resolve => setTimeout(resolve, 10_000));
-          facts = await create(true);
+          facts = await create(size);
         }
       } catch (error) {
         // "Please try again" is the platform being away, not a lack of room: a smaller sandbox would not have been made either.
         if (!size || /please try again|No template named/i.test(String(error))) throw error;
-        // The larger size is a dev-only allowance and needs a stacker with room: fall back to the plan's default.
-        out(`${sym.warn} ${c.dim(`a ${size.cpu} vCPU / ${size.memoryGB} GB sandbox was not available (${String(error instanceof Error ? error.message : error).split("\n")[0]}); using the default size`)}`);
+        // No room for the size asked: the small size once, and no further. The platform's default is 1 vCPU, which no sandbox of ours runs on
+        // (decision smallest-sandbox-is-two-vcpu); it is made only when asked for by name (RLOCAL_SANDBOX_SIZE=default, where `size` is undefined).
+        const said = String(error instanceof Error ? error.message : error).split("\n")[0]!;
+        const smaller = smallerAfterNoRoom(size);
         if (saved?.id) await destroySandbox(saved.id, environment).catch(() => {});
-        facts = await create(false);
+        if (!smaller) throw new Error(noRoomError([{ size, said }]), { cause: error });
+        out(`${sym.warn} ${c.dim(`a ${size.cpu} vCPU / ${size.memoryGB} GB sandbox was not available (${said}); asking for ${smaller.cpu} vCPU / ${smaller.memoryGB} GB`)}`);
+        try {
+          facts = await create(smaller);
+        } catch (second) {
+          if (/please try again|No template named/i.test(String(second))) throw second;
+          if (saved?.id) await destroySandbox(saved.id, environment).catch(() => {});
+          throw new Error(noRoomError([{ size, said }, { size: smaller, said: String(second instanceof Error ? second.message : second) }]), { cause: second });
+        }
       }
       info = facts;
       /** On the template's own copy of the data (a named template, or --template-data), not on fresh forks of the environment's. */
@@ -2685,7 +2713,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     };
     writeSaved(loaded, saved);
     // The size in this line is the one asked for; what the machine itself reports is recorded when its first exec answers.
-    const askedWords = saved.requested ? `${saved.requested.cpu} vCPU / ${saved.requested.memoryGB} GB` : "size unknown";
+    const askedWords = askedSizeWords(saved.requested);
     out(`${sym.ok} sandbox ${c.bold(info.id)} ${c.dim(`running in ${info.region ?? "?"} after ${duration(performance.now() - started)}, ${askedWords}, ${info.domains.length} domains published`)}`);
     for (const line of beganLines(began, restored, mounted)) out(line);
     // For the state feed inside (src/state-feed.ts, ORIGIN_FILE): how this machine began, and what each volume began as.
@@ -2728,6 +2756,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     before,
     onSize: size => {
       record.size = size;
+      // The platform's default size was asked for by name: the result says what was got.
+      if (!record.requested) out(c.dim(`  the sandbox has ${sizeWords(size)} (the size the platform gave; none was asked for)`));
     },
     onOutput: probes.watch,
     seed: seedMaking,

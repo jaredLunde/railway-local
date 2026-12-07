@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
+import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, noRoomError, packParts, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2327,4 +2327,43 @@ test("rlocal's record of a destroyed sandbox is closed only once the platform sa
   assert.match(source, /readSandbox\(entry\.id, entry\.environment\)\.then\(found => !found \|\| \/\^\(DESTROYED\|DELETED\)\$\/\.test\(found\.status\), error => \(\/not found\/i\.test\(String\(error\)\) \? true : undefined\)\)/);
   // rlocal's own project: closed on the project's deletion, in words.
   assert.ok(destroy.includes("Their records are closed on the project's deletion being acknowledged"));
+});
+
+test("no room for the size asked: the small size is asked for once, never the platform's 1 vCPU default; then the start fails with what the platform said", () => {
+  // The ladder: anything larger than small goes to small; small has nothing below it.
+  assert.deepEqual(smallerAfterNoRoom({ cpu: 4, memoryGB: 8 }), { cpu: 2, memoryGB: 2 });
+  assert.deepEqual(smallerAfterNoRoom(SANDBOX_SIZES.large), SANDBOX_SIZES.small);
+  assert.deepEqual(smallerAfterNoRoom(SANDBOX_SIZES.medium), SANDBOX_SIZES.small);
+  assert.equal(smallerAfterNoRoom(SANDBOX_SIZES.small), undefined);
+  // Followed to its end from every size: no step is under 2 vCPU, and it ends.
+  for (const start of Object.values(SANDBOX_SIZES)) {
+    let size: { cpu: number; memoryGB: number } | undefined = start;
+    for (let steps = 0; size; steps += 1) {
+      assert.ok(size.cpu >= 2, `${size.cpu} vCPU is asked for`);
+      assert.ok(steps < 3, "the ladder does not end");
+      size = smallerAfterNoRoom(size);
+    }
+  }
+  const error = noRoomError([
+    { size: { cpu: 4, memoryGB: 8 }, said: "raildev GraphQL (200): No stacker has capacity\n  at somewhere" },
+    { size: { cpu: 2, memoryGB: 2 }, said: "Sandbox abc is FAILED." },
+  ]);
+  assert.match(error, /4 vCPU \/ 8 GB: raildev GraphQL \(200\): No stacker has capacity; 2 vCPU \/ 2 GB: Sandbox abc is FAILED\./);
+  assert.doesNotMatch(error, /at somewhere/);
+  assert.match(error, /does not run on 1 vCPU/);
+  assert.match(error, /rlocal sandbox destroy/);
+  assert.match(error, /RLOCAL_SANDBOX_SIZE=default/);
+  // The code has no create left that asks for no size after a failure.
+  const source = readFileSync(join(import.meta.dirname, "..", "src", "sandbox.ts"), "utf8");
+  assert.doesNotMatch(source, /create\((false|undefined)\)/);
+  assert.doesNotMatch(source, /using the default size/);
+});
+
+test("the platform's default size is made only when asked for by name, and the start's line says so", () => {
+  assert.equal(askedSizeWords({ cpu: 2, memoryGB: 2 }, {}), "2 vCPU / 2 GB");
+  assert.equal(askedSizeWords({ cpu: 4, memoryGB: 8 }, { RLOCAL_SANDBOX_SIZE: "default" }), "4 vCPU / 8 GB");
+  assert.match(askedSizeWords(undefined, { RLOCAL_SANDBOX_SIZE: "default" }), /^the platform's default size \(RLOCAL_SANDBOX_SIZE=default/);
+  assert.equal(askedSizeWords(undefined, {}), "size unknown");
+  // The line the MCP reads keeps its shape: the size words hold no comma.
+  assert.doesNotMatch(askedSizeWords(undefined, { RLOCAL_SANDBOX_SIZE: "default" }), /,/);
 });
