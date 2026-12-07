@@ -1293,6 +1293,17 @@ async function editSurvivor(label: string, key: string): Promise<void> {
   const fork = recordOf(projectDir)?.forks?.find(entry => entry.label === label);
   begin(key);
   const value = nonce();
+  if (DOOR === "B") {
+    // Door B: the edit is made in the surviving fork's own workspace (railway_read once, then railway_edit, both
+    // with fork=<label>); nothing is brought up again. The same steps and records as an S1 edit (the mode the
+    // service was in, how the daemon says it went live), so a fork's first edit can be set beside the base's.
+    // No floor: the sandbox's events file read for one is the base's, and it does not describe the dev loop.
+    const url = `https://${domainOf(fork as never, "api")}/health`;
+    const did = await editInSandbox({ name: `api source edit in the surviving fork (fork=${label})`, write: () => {}, changes: [healthChange(value)], fork: label, statusInput: SANDBOX, live: { url, has: value }, floor: false, verifyName: "curl the surviving fork's api: the new answer", verify: async () => ((await publicGet(url)).body.includes(value) ? { ok: true, says: "the new /health body" } : { ok: false, says: "the OLD body" }) });
+    facts.survivorEdit = { fork: label, ok: did.ok, liveMs: did.liveMs, why: "the first edit in a fork after the comparison; forks start in dev mode once that is merged (until then the fork is on its production image, as after a check)" };
+    end(key);
+    return;
+  }
   setHealthNonce(value);
   const up = await bringUp({ ...SANDBOX, fork: label }, { pole: "edit→live", statusInput: { ...SANDBOX, fork: label }, as: `api source edit saved, railway_up fork=${label}`, minutes: 15 });
   if (!up.ready) up.up.ok = false;
