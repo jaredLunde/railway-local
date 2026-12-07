@@ -710,3 +710,72 @@ test("dev mode: /state's modes carry what the detection found: the facts, every 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("dev mode: one clock: a line Docker stamped 50 ms BEFORE the write (Docker Desktop's VM runs behind this machine) is the edit's evidence when it reaches the daemon after the write; what a restarted service prints is read from Docker's own start time", async () => {
+  const feeds = new Map<string, (line: string) => void>();
+  const starts: string[] = [];
+  const last = "2026-12-07T03:16:32.496813472Z";
+  const make = () =>
+    new OutputWatch(
+      (name, from, onLine) => {
+        starts.push(`${name} ${from}`);
+        feeds.set(name, onLine);
+        return () => void feeds.delete(name);
+      },
+      async () => undefined,
+      async () => last,
+    );
+  /** A time of this machine, as Docker would write it had its clock been `behind` ms behind. */
+  const stamped = (ms: number, behind: number) => new Date(ms - behind).toISOString().replace("Z", "000000Z");
+  const error = 'error: Expected ")" but found ";"';
+
+  // As it was (the stamp against this machine's clock): the error is taken as older than the edit, and never seen.
+  const byStamp = make();
+  const wrote = Date.now();
+  setTimeout(() => feeds.get("api")?.(`${stamped(Date.now(), 50)} ${error}`), 20);
+  assert.equal(await byStamp.since(["api"], wrote, { timeoutMs: RELOAD_QUIET_MS + 150, settleMs: 0 }), undefined);
+
+  // Armed from the last line Docker has, in Docker's own words; that line, given again, is not held.
+  const watch = make();
+  await watch.arm(["api"]);
+  assert.equal(starts.at(-1), `api ${last}`);
+  feeds.get("api")!(`${last} api 68df listening on 8080`);
+  // A line that reached the daemon before the write is not the write's, even stamped after it (a VM that runs ahead).
+  feeds.get("api")!(`${stamped(Date.now(), -5000)} warning: printed before the save`);
+  await new Promise(resolve => setTimeout(resolve, 15));
+  const written = Date.now();
+  setTimeout(() => feeds.get("api")?.(`${stamped(Date.now(), 50)} ${error}`), 20);
+  setTimeout(() => feeds.get("api")?.(`${stamped(Date.now(), 50)}     at /app/src/index.ts:514:110`), 21);
+  const seen = await watch.since(["api"], written, { timeoutMs: 3000, settleMs: 0, arrival: true });
+  assert.ok(seen !== undefined && seen >= written && seen <= Date.now(), "the answer is when the line arrived, on this machine's clock");
+  assert.deepEqual(watch.arrivedSince(["api"], written), [error, "    at /app/src/index.ts:514:110"]);
+  assert.equal(readsAsBroken(watch.arrivedSince(["api"], written)), true);
+  assert.equal(starts.length, 2, "armed once: the asking started no follower");
+  // Nothing arrived since a later write: no evidence, whatever the stamps say.
+  assert.equal(await watch.since(["api"], Date.now() + 1, { timeoutMs: 60, settleMs: 0, arrival: true }), undefined);
+
+  // A restart: followed from the time Docker started the container, before `arm` returns; and syncEdit reads what
+  // the service printed from the time the restart gives, not from one taken after it returned.
+  watch.forget(["api"]);
+  void watch.arm(["api"], "2026-12-07T03:17:48.107898959Z");
+  assert.equal(starts.at(-1), "api 2026-12-07T03:17:48.107898959Z");
+  const docker = fakeDocker({ reloadsAt: { api: undefined } });
+  const asked: number[] = [];
+  let up = false;
+  const outcome = await syncEdit(
+    [target("api", { reload: "none" })],
+    {
+      ...docker.deps,
+      healthy: async () => up,
+      restart: async () => ({ ok: true, at: 777 }),
+      broken: async (_names, since) => {
+        asked.push(since);
+        up = true;
+        return undefined;
+      },
+    },
+    { since: () => 1100 },
+  );
+  assert.equal(outcome.ok, true);
+  assert.deepEqual([...new Set(asked)], [777]);
+});

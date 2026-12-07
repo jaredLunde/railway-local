@@ -20,7 +20,7 @@ import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, addressesByName, linesSince, OutputWatch, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, addressesByName, OutputWatch, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from "./isolation.ts";
@@ -822,7 +822,7 @@ async function serve(flags: Flags): Promise<void> {
   let queue: Promise<void> = Promise.resolve();
   let busy = 0;
   /** Set below, with dev mode's own state: what was learned of the dev containers is forgotten after every apply. */
-  let forgetDevContainers: (() => void) | undefined;
+  let forgetDevContainers: ((output?: boolean) => void) | undefined;
   // The plan as last applied by this daemon: what the hold and the labels judge a change by. An apply that loads a
   // newer one (the definition was edited) puts it here.
   let current = first;
@@ -871,19 +871,58 @@ async function serve(flags: Flags): Promise<void> {
   const devContainers = new Map<string, string[]>();
   const devOutput = new OutputWatch();
   process.once("exit", () => devOutput.forget());
-  /** What was learned of the dev containers is of containers that may be others now. */
-  forgetDevContainers = (): void => {
+  /**
+   * What was learned of the dev containers is of containers that may be others now. `output` false keeps the
+   * followers of their output (after a sync that failed: the same containers, and the fix may be saved at once; a
+   * follower whose container is gone ends by itself).
+   */
+  forgetDevContainers = (output = true): void => {
     devAddresses.clear();
     devContainers.clear();
-    devOutput.forget();
+    if (output) devOutput.forget();
+    void armDev();
   };
+  /**
+   * The output of every dev-mode container is followed from now on, before any edit: what a dev server prints after
+   * a write is known by when it reaches this process, not by Docker's stamp against this machine's clock (two
+   * clocks on Docker Desktop; src/docker.ts `OutputWatch`). At the daemon's start, after every apply and after a
+   * failed sync; a restart arms its own containers.
+   */
+  const armDev = async (): Promise<boolean> => {
+    let every = true;
+    try {
+      const dev = devPlan().services.filter(service => service.dev && appliedKeys.has(service.key));
+      const running = dev.length ? (await containersAsync(slug)).filter(row => row.state === "running") : [];
+      for (const service of dev) {
+        const names = running.filter(row => row.service === service.key).map(row => row.name);
+        if (names.length === 0) every = false;
+        await devOutput.arm(names);
+      }
+    } catch {
+      every = false;
+    }
+    return every;
+  };
+  // A dev container that was replaced or restarted by someone else (a caller's own `rlocal up`, Docker's restart):
+  // its follower ends, and the one that took its place is followed, once it runs (asked a few times, then left to
+  // the next edit or apply).
+  let rearming: NodeJS.Timeout | undefined;
+  const rearm = (tries: number): void => {
+    clearTimeout(rearming);
+    rearming = setTimeout(() => void armDev().then(every => void (!every && tries > 1 && rearm(tries - 1))), 2000);
+    rearming.unref();
+  };
+  devOutput.onEnded = () => rearm(5);
   const syncDeps: SyncDeps = {
     // Listed once and kept until an apply, a restart or a failure: an edit that only reloads starts no process.
     containers: async key => {
       if (!devContainers.has(key)) devContainers.set(key, (await containersAsync(slug)).filter(row => row.service === key).map(row => row.name));
       return devContainers.get(key)!;
     },
-    outputSince: (names, sinceMs, options) => devOutput.since(names, sinceMs, options),
+    outputSince: async (names, sinceMs, options) => {
+      await devOutput.arm(names);
+      return devOutput.since(names, sinceMs, { ...options, arrival: true });
+    },
     healthy: async (key, names) => {
       // Asked from this process where the container's address can be reached (Linux): a connection, not a
       // `docker exec`. On one CPU each docker command is a tenth of a second or more, and a reload is under one.
@@ -910,7 +949,12 @@ async function serve(flags: Flags): Promise<void> {
       for (const name of names) devAddresses.delete(name);
       devOutput.forget(names);
       const ran = await docker(["restart", "-t", "3", ...names]);
-      return ran.status === 0 ? { ok: true } : { ok: false, detail: ran.stderr.trim().split("\n").pop() ?? "docker restart failed" };
+      if (ran.status !== 0) return { ok: false, detail: ran.stderr.trim().split("\n").pop() ?? "docker restart failed" };
+      // Followed from the moment Docker started each, in Docker's own words: all the new process prints, and nothing of the old one.
+      const started = (await docker(["inspect", "--format", "{{.State.StartedAt}}", ...names])).stdout.trim().split("\n");
+      const at = Date.now();
+      names.forEach((name, index) => void devOutput.arm([name], /^\d{4}-\d{2}-\d{2}T\S+Z$/.test(started[index] ?? "") ? started[index] : undefined));
+      return { ok: true, at };
     },
     preDeploy: async key => {
       const oneShot = `${key}-predeploy`;
@@ -922,11 +966,13 @@ async function serve(flags: Flags): Promise<void> {
     broken: async (names, sinceMs) => {
       const dead = (await runningFor(names)).find(row => !row.running);
       if (dead) return { why: "its container is not running", lines: stages.lastLines(dead.name, 12), exited: true };
-      return readsAsBroken(await linesSince(names, sinceMs)) ? { why: "what it printed since the edit reads as an error", lines: stages.lastLines(names[0]!, 12) } : undefined;
+      await devOutput.arm(names);
+      return readsAsBroken(devOutput.arrivedSince(names, sinceMs)) ? { why: "what it printed since the edit reads as an error", lines: stages.lastLines(names[0]!, 12) } : undefined;
     },
     now: () => Date.now(),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
   };
+  void armDev();
   /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
   const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
     if (!serverMode()) return undefined;
@@ -965,7 +1011,7 @@ async function serve(flags: Flags): Promise<void> {
         }
         for (const target of edit.targets) if (outcome.seen[target.name]) lastEvidence.set(target.key, outcome.seen[target.name]!);
         for (const name of Object.keys(outcome.synced)) devFailed.delete(name);
-        if (!outcome.ok) forgetDevContainers?.();
+        if (!outcome.ok) forgetDevContainers?.(false);
         if (!outcome.ok && outcome.service) devFailed.set(outcome.service, { at: new Date().toISOString(), lines: (outcome.lines ?? []).slice(-12) });
         mark("sync:end", { ok: outcome.ok, services: edit.targets.length, superseded: Boolean(outcome.superseded) });
         return { ok: outcome.ok, ...(outcome.superseded ? { superseded: true } : {}), ...(outcome.service ? { service: outcome.service } : {}), ...(outcome.lines ? { lines: outcome.lines } : {}), synced: outcome.synced };

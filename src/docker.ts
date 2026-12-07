@@ -1040,6 +1040,12 @@ export async function startupLine(name: string, run: DockerRun = docker): Promis
   return first && !requestLine(lineText(first)) ? lineShape(first) : undefined;
 }
 
+/** The stamp Docker wrote before a container's last log line, as Docker wrote it; undefined when it has logged nothing (or is not there). */
+export async function lastLogStamp(name: string, run: DockerRun = docker): Promise<string | undefined> {
+  const logged = await run(["logs", "--timestamps", "--tail", "1", name]);
+  return `${logged.stdout}\n${logged.stderr}`.split("\n").flatMap(line => /^(\d{4}-\d{2}-\d{2}T\S+Z) /.exec(line)?.[1] ?? []).sort().pop();
+}
+
 /** How long output that is not the startup line must have been quiet before it is taken as a reload that is over. */
 export const RELOAD_QUIET_MS = 250;
 
@@ -1053,38 +1059,90 @@ export const RELOAD_QUIET_MS = 250;
  * request's line, once it has been quiet for `RELOAD_QUIET_MS` (a watcher that says "restarting" before the new
  * process is up, or a server that swaps modules in place and says so). A request's line is never one.
  * A follower that ends (its container stopped or was replaced) is forgotten, and the next asking starts one anew.
+ *
+ * One clock. The time before a log line is Docker's, and Docker may run on another clock than this process (Docker
+ * Desktop's VM: measured 50 ms behind the host and wandering), while the time of a write is this machine's. So an
+ * edit's evidence is not found by comparing the two (`arrival`): a follower is ARMED from a point of the log that
+ * Docker itself names (the stamp of the container's last line, or the time Docker started it), holds only what
+ * came after that point, and a line is "after the write" when it reached this process after the write. Found live:
+ * bun printed a syntax error 20 ms after the save, stamped 52 ms before the file's own time; it was taken as older
+ * than the edit, and the broken save was known 377 s later, at the start bound.
  */
 export class OutputWatch {
-  private readonly followers = new Map<string, { stop: () => void; from: number; lines: Array<{ at: number; seen: number; shape: string }> }>();
+  private readonly followers = new Map<string, { stop: () => void; from: number; armed: boolean; lines: Array<{ at: number; seen: number; shape: string; text: string }> }>();
+  private readonly arming = new Map<string, Promise<void>>();
+  private readonly position: (name: string) => Promise<string | undefined>;
+  /** Told when a follower ended by itself (its container stopped or was replaced), not when it was forgotten: whoever arms followers arms the container that took its place. */
+  onEnded?: (name: string) => void;
   private readonly startups = new Map<string, Promise<string | undefined>>();
   private waiters: Array<() => void> = [];
   private readonly start: (name: string, since: string, onLine: (line: string) => void, onEnd?: () => void) => () => void;
   private readonly startup: (name: string) => Promise<string | undefined>;
 
-  constructor(start: (name: string, since: string, onLine: (line: string) => void, onEnd?: () => void) => () => void = followLogsSince, startup: (name: string) => Promise<string | undefined> = name => startupLine(name)) {
+  constructor(start: (name: string, since: string, onLine: (line: string) => void, onEnd?: () => void) => () => void = followLogsSince, startup: (name: string) => Promise<string | undefined> = name => startupLine(name), position: (name: string) => Promise<string | undefined> = name => lastLogStamp(name)) {
     this.start = start;
     this.startup = startup;
+    this.position = position;
   }
 
-  private follow(name: string, sinceMs: number): void {
+  /**
+   * Follows each container from a point of its log that Docker names, so that everything the follower holds came
+   * after that point, by Docker's clock alone: `from` (a time as Docker writes it, such as the container's
+   * StartedAt after a restart), or else the stamp of its last line now. One that is armed already is left alone.
+   * With `from` the follower is started before this returns: nothing it reads can arrive earlier than a time
+   * taken before the call.
+   */
+  async arm(names: string[], from?: string): Promise<void> {
+    await Promise.all(
+      names.map(name => {
+        if (from !== undefined) return void this.follow(name, 0, from);
+        if (this.followers.get(name)?.armed) return undefined;
+        let pending = this.arming.get(name);
+        if (!pending) {
+          pending = this.position(name)
+            .catch(() => undefined)
+            .then(stamp => {
+              // Forgotten meanwhile (its container was restarted or replaced): whoever forgot it arms it anew.
+              if (this.arming.get(name) !== pending) return;
+              this.arming.delete(name);
+              this.follow(name, 0, stamp ?? "0");
+            });
+          this.arming.set(name, pending);
+        }
+        return pending;
+      }),
+    );
+  }
+
+  /** What armed followers of these containers were sent at or after `sinceMs` (this process's clock), a request's lines left out: for reading whether an edit broke the service. */
+  arrivedSince(names: string[], sinceMs: number): string[] {
+    return names.flatMap(name => (this.followers.get(name)?.lines ?? []).filter(line => line.seen >= sinceMs).map(line => line.text));
+  }
+
+  private follow(name: string, sinceMs: number, armedFrom?: string): void {
     this.followers.get(name)?.stop();
-    const entry: { stop: () => void; from: number; lines: Array<{ at: number; seen: number; shape: string }> } = { stop: () => {}, from: sinceMs, lines: [] };
+    this.arming.delete(name);
+    const entry: { stop: () => void; from: number; armed: boolean; lines: Array<{ at: number; seen: number; shape: string; text: string }> } = { stop: () => {}, from: sinceMs, armed: armedFrom !== undefined, lines: [] };
     this.followers.set(name, entry);
     entry.stop = this.start(
       name,
-      (sinceMs / 1000).toFixed(3),
+      armedFrom ?? (sinceMs / 1000).toFixed(3),
       line => {
         const at = logLineTime(line);
         if (at === undefined) return;
+        // The line the position was read from: Docker gives it again, and it was there before.
+        if (armedFrom !== undefined && line.startsWith(`${armedFrom} `)) return;
         const shape = lineShape(line);
         if (!shape || requestLine(lineText(line))) return;
-        entry.lines.push({ at, seen: Date.now(), shape });
+        entry.lines.push({ at, seen: Date.now(), shape, text: line.replace(/^\S+ /, "").trimEnd() });
         if (entry.lines.length > 200) entry.lines.splice(0, 100);
         for (const waiter of this.waiters.splice(0)) waiter();
       },
       () => {
-        if (this.followers.get(name) === entry) this.followers.delete(name);
+        const own = this.followers.get(name) === entry;
+        if (own) this.followers.delete(name);
         for (const waiter of this.waiters.splice(0)) waiter();
+        if (own) this.onEnded?.(name);
       },
     );
   }
@@ -1093,8 +1151,13 @@ export class OutputWatch {
    * The time (Docker's, of the line) of the reload of every container named, once each has one after `sinceMs`
    * (see the class); with `settleMs`, the startup line too must have been quiet that long (edits close together:
    * it may be the edit before's). Undefined at `timeoutMs` or when aborted.
+   *
+   * With `arrival`, `sinceMs` is a time of this process's clock (a write's), the followers are armed ones, a
+   * line counts when it reached this process at or after it, and the answer is when the reload's line arrived: no
+   * time of Docker's is compared with one of this machine's (see the class).
    */
-  async since(names: string[], sinceMs: number, options: { timeoutMs: number; settleMs: number; signal?: AbortSignal }): Promise<number | undefined> {
+  async since(names: string[], sinceMs: number, options: { timeoutMs: number; settleMs: number; signal?: AbortSignal; arrival?: boolean }): Promise<number | undefined> {
+    const when = (line: { at: number; seen: number }): number => (options.arrival ? line.seen : line.at);
     const deadline = Date.now() + options.timeoutMs;
     // A container that is not running ends its follower at once: started twice at most in one asking, not in a loop.
     const started = new Map<string, number>();
@@ -1112,11 +1175,12 @@ export class OutputWatch {
       const reloads: number[] = [];
       for (const name of names) {
         const known = this.followers.get(name);
-        if ((!known || known.from > sinceMs) && (started.get(name) ?? 0) < 2) {
+        if (options.arrival ? !known?.armed && !this.arming.has(name) && (started.get(name) ?? 0) < 2 : (!known || known.from > sinceMs) && (started.get(name) ?? 0) < 2) {
           started.set(name, (started.get(name) ?? 0) + 1);
-          this.follow(name, sinceMs);
+          if (options.arrival) void this.arm([name]);
+          else this.follow(name, sinceMs);
         }
-        const lines = (this.followers.get(name)?.lines ?? []).filter(line => line.at >= sinceMs);
+        const lines = (this.followers.get(name)?.lines ?? []).filter(line => when(line) >= sinceMs);
         const last = lines[lines.length - 1];
         if (!last) continue;
         const again = startups.has(name) && startups.get(name) !== undefined ? [...lines].reverse().find(line => line.shape === startups.get(name)) : undefined;
@@ -1124,7 +1188,7 @@ export class OutputWatch {
         // together) everything must have gone quiet: the line may be the edit before's.
         const basis = again && !options.settleMs ? again : last;
         const quiet = again ? options.settleMs : Math.max(options.settleMs, RELOAD_QUIET_MS);
-        if (now - basis.seen >= quiet) reloads.push((again ?? last).at);
+        if (now - basis.seen >= quiet) reloads.push(when(again ?? last));
         else wake = Math.min(wake, quiet - (now - basis.seen));
       }
       if (reloads.length === names.length) return Math.max(...reloads);
@@ -1148,6 +1212,7 @@ export class OutputWatch {
     for (const name of names ?? [...this.followers.keys()]) {
       this.followers.get(name)?.stop();
       this.followers.delete(name);
+      this.arming.delete(name);
       this.startups.delete(name);
     }
   }

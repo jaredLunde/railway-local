@@ -203,14 +203,16 @@ export interface SyncDeps {
   /** The running containers of a service, by name. */
   containers(key: string): Promise<string[]>;
   /**
-   * Resolves with the time (epoch ms, the container's own log time) of the last output EVERY one of `names` wrote at
-   * or after `sinceMs`, once each has written and none has written for `settleMs`; or undefined when one has written
-   * nothing by `timeoutMs` or the signal is aborted.
+   * Resolves with the time (epoch ms) of the last output EVERY one of `names` wrote at or after `sinceMs`, once
+   * each has written and none has written for `settleMs`; or undefined when one has written nothing by `timeoutMs`
+   * or the signal is aborted. One clock: `sinceMs` and the answer are times of `now()`'s clock (when the output
+   * reached the daemon), never the stamp Docker wrote, which may be another machine's (src/docker.ts `OutputWatch`).
    */
   outputSince(names: string[], sinceMs: number, options: { timeoutMs: number; settleMs: number; signal?: AbortSignal }): Promise<number | undefined>;
   /** One asking: whether every container of the service passes its own health check now (for a service that has none: running, and for a second since it last started). */
   healthy(key: string, names: string[]): Promise<boolean>;
-  restart(names: string[]): Promise<{ ok: boolean; detail?: string }>;
+  /** `at`: a time of `now()`'s clock from which everything the restarted containers print is read (taken before their output is followed); without it, the time the restart returned. */
+  restart(names: string[]): Promise<{ ok: boolean; detail?: string; at?: number }>;
   /** Runs the service's pre-deploy command on the mounted tree, to its end. */
   preDeploy(key: string): Promise<{ ok: boolean; lines: string[] }>;
   lastLines(name: string): Promise<string[]>;
@@ -356,7 +358,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       }
       const restarted = await deps.restart(names);
       if (!restarted.ok) return fail(target.name, [`${target.name} could not be restarted${restarted.detail ? `: ${restarted.detail}` : ""}`]);
-      const restartedAt = deps.now();
+      const restartedAt = restarted.at ?? deps.now();
       const back = await untilHealthy(target.key, names, options.startMs?.(target.key) ?? 60_000, restartedAt);
       if (back !== true) return fail(target.name, back ? [`${target.name} failed after it was restarted on the edit: ${back.why}`, ...back.lines.slice(-12)] : [`${target.name} did not come back healthy after it was restarted on the edit`, ...(await deps.lastLines(names[0]!))]);
       done("restarted", true, target.reload === "watches" ? "its dev server was not healthy after the edit and no reload was seen, so its containers were restarted and are healthy" : "its containers were restarted on the edit and are healthy");
