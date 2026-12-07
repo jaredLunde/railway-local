@@ -186,6 +186,8 @@ export interface RunReply {
   check?: CheckSummary;
   /** What the sandbox's router answered on the generation that is live, when the daemon counts it (mcp/pages.ts `Seen`). */
   seen?: { generation: number; errors: Array<{ service?: string; method?: string; path: string; status: number; count: number; lastAt?: string; beforeLastPass?: boolean }> };
+  /** The last generation made live, and how (the daemon's dev loop). It is this run's only when its generation is `ranOn`. */
+  lastLive?: LastLive;
 }
 
 // ---- what the server remembers per workspace ---------------------------------------------------------------------
@@ -694,6 +696,15 @@ export function describeDev(dev: { modes?: Record<string, DevMode>; lastLive?: L
   return lines.join("\n");
 }
 
+/**
+ * What an edit made live with no build said of itself, per service, when `lastLive` is about `generation` (it is the
+ * LAST generation made live, not necessarily the one a reply is about). "" for a build, another generation, or none. Pure.
+ */
+export function liveSaid(lastLive: LastLive | undefined, generation: number | undefined): string {
+  if (!lastLive || lastLive.kind !== "sync" || generation === undefined || lastLive.generation !== generation) return "";
+  return Object.entries(lastLive.synced ?? {}).filter(([, row]) => row.said).map(([name, row]) => `${name}: ${row.said}`).join("; ");
+}
+
 /** What `dev` on railway_run asks of the daemon's /dev: a command, "image" (run the image as built) or "auto" (what rlocal finds). Pure. */
 export function devRequest(service: string, dev: string): { service: string; command?: string; forbid?: true; clear?: true } {
   const asked = dev.trim();
@@ -763,7 +774,7 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   if (reply.unknown) return [...lines, `NOT RUN: "${reply.unknown.name}" was started at ${reply.unknown.startedAt} and its outcome is not known (no session, no recorded result). It may have run in part. Look at what it changed before deciding; it runs again only with rerun="${reply.unknown.name}", and only when the person says so.`].join("\n");
   if (reply.running) return [...lines, `Still running as "${reply.running.name}" (since ${reply.running.since}); this call's time ran out, the command did not stop. Read it later: railway_run name="${reply.running.name}".`, tail(reply.output) || "(no output yet)"].join("\n");
   const head = reply.recorded ? `"${reply.recorded.name}" had already run (at ${reply.recorded.at}); it was not run again. Its recorded result: exit ${reply.exitCode}` : `exit ${reply.exitCode}`;
-  lines.push(`${head}, on generation ${reply.ranOn ?? reply.where.applied}${reply.edit?.ok ? ` (your edit made it; the build was waited for)` : ""}.${reply.changedTo ? ` The command changed files: the workspace is now at generation ${reply.changedTo}.` : ""}`);
+  lines.push(`${head}, on generation ${reply.ranOn ?? reply.where.applied}${reply.edit?.ok ? (liveSaid(reply.lastLive, reply.ranOn) ? ` (your edit made it; it was made live with no build: ${liveSaid(reply.lastLive, reply.ranOn)})` : ` (your edit made it; the build was waited for)`) : liveSaid(reply.lastLive, reply.ranOn) ? ` (made live with no build: ${liveSaid(reply.lastLive, reply.ranOn)})` : ""}.${reply.changedTo ? ` The command changed files: the workspace is now at generation ${reply.changedTo}.` : ""}`);
   lines.push(tail(reply.output) || "(no output)");
   if (reply.edit?.ok && reply.edit.after?.length) lines.push(describeAfter(reply.edit.after));
   // Counted by the sandbox's router, when its daemon reports it: a 5xx on the live generation is said with the result.

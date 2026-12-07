@@ -2859,3 +2859,24 @@ test("the dev loop in words: status says each service's mode and how it was chos
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a run on a generation made live with no build says what the dev loop said of it, and only when lastLive is about the generation the run was on", async () => {
+  const { describeRun, liveSaid } = await import("../../mcp/workspace.ts");
+  const lastLive = { generation: 7, kind: "sync", ms: 412, synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy" }, web: { how: "not confirmed", confirmed: false, said: "synced, reload not confirmed" } } };
+  assert.equal(liveSaid(lastLive, 7), "api: the dev server's own reload was seen in its output after the write, and it is healthy; web: synced, reload not confirmed");
+  assert.equal(liveSaid(lastLive, 8), "", "the last generation made live is not this one");
+  assert.equal(liveSaid({ ...lastLive, kind: "build" }, 7), "");
+  assert.equal(liveSaid(undefined, 7), "");
+  assert.equal(liveSaid(lastLive, undefined), "");
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 7, applied: 7 } as never;
+  const edit = { where, ok: true, generation: 7 };
+  const live = describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, edit, lastLive } as never);
+  assert.match(live, /exit 0, on generation 7 \(your edit made it; it was made live with no build: api: the dev server's own reload was seen/);
+  assert.doesNotMatch(live, /the build was waited for|verified/);
+  // Another generation's, or none: the words as they were.
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, edit, lastLive: { ...lastLive, generation: 6 } } as never), /\(your edit made it; the build was waited for\)/);
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, edit } as never), /\(your edit made it; the build was waited for\)/);
+  // A run with no edit of its own, on a generation an earlier edit made live.
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, lastLive } as never), /exit 0, on generation 7 \(made live with no build: api: /);
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7 } as never), /exit 0, on generation 7\.\n/);
+});

@@ -869,5 +869,6 @@ the daemon side is on its own branch, so every claim here is **unit**, against s
   check, logs and a sweep's row, in place of "failed to build".
 - `railway_run service=<name> dev=<command | "image" | "auto">` sets, forbids or clears a dev command: one `/dev`
   request, nothing run, no file written; a fall-back is said whole with the lines given.
-- Not done: the wait's answer after an edit made live with no build still describes no build (`/wait` and `/run`
-  do not carry `lastLive`; saying it would cost a `/state` request per run). Stage 2's `promotion` is not built on.
+- A run on a generation made live with no build says what the dev loop said of it (`lastLive.synced[name].said`,
+  from the `/run` reply itself, no added request), and only when `lastLive.generation` is the generation the run
+  was on. Not done: the check's and the logs' wait (`/wait`) does not say it. Stage 2's `promotion` is not built on.
