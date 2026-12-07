@@ -39,7 +39,7 @@ export interface Where {
   session?: false;
 }
 
-/** What putting the services on the production image took: in all, and per service the image it now runs and whether that image was built for it now. */
+/** What starting the production set beside the dev servers took: in all, and per service the production image it runs there and whether that image was built for it now. */
 export interface Promotion {
   ok: boolean;
   ms: number;
@@ -47,6 +47,17 @@ export interface Promotion {
   /** On failure: which service, and the end of what was printed. */
   service?: string;
   lines?: string[];
+  /** A newer edit arrived while the image was built or the set started: nothing was checked, and the check is asked again. */
+  superseded?: boolean;
+  /** The set that was started (src/beside.ts): its project, what it shares with the dev servers, where its router listens, what each step took. */
+  set?: Record<string, unknown>;
+}
+
+/** The production set as a check's record names it: its containers, and the dev project's store containers it shared, by service name. */
+export interface ProductionSet {
+  containers: string[];
+  stores: Record<string, string>;
+  images?: Record<string, string>;
 }
 
 export interface BuildOutcome {
@@ -266,6 +277,8 @@ interface VerifiedRecord {
   containers?: string[];
   /** The production image each service ran when the check passed, by service name: what `verified` is of. */
   images?: Record<string, string>;
+  /** The production set the check ran on, beside the dev servers: its containers, and the stores it shared with them. Absent: the project's own containers ran the production image. */
+  production?: { containers: string[]; stores: Record<string, string> };
   failed?: true;
   failures?: string[];
 }
@@ -309,7 +322,7 @@ export interface SealMarks {
 export type FreezeMs = { list: number; pauseApps?: number; durable?: number; pauseStores?: number };
 
 /** What a check answers: how many passed and failed, the failures as sentences, and each check's row. */
-export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> };
+export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }>; /** What was probed when it was the production set beside the dev servers: what it shared with them, what ran only for the check, where its router answers. */ production?: Record<string, unknown> };
 
 export interface RunRequest {
   command?: string;
@@ -352,11 +365,19 @@ export interface CoreOptions {
   /** What each service is running, by name: `dev server`, `restarts on edit` or `production image`, and how that was chosen. */
   modes?: () => Record<string, { key?: string; mode: string; chosen: string; command?: string; image?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
   /**
-   * The production gate (decision edits-reach-a-dev-server). Puts every service on the production image of the tree
-   * as it is, started as production starts it (its pre-deploy step included): a build when the image is not of this
-   * tree, then an apply with no source mounted. Asked before a check and before a seal, when a service is in dev mode.
+   * The production gate (decisions edits-reach-a-dev-server, checks-run-beside-the-dev-servers). Starts the
+   * production set of the tree as it is BESIDE the dev servers, which are not touched: a build when an image is
+   * not of this tree, then every service on its image as built, started as production starts it (its pre-deploy
+   * step included), in a project of its own on the same stores. Asked before a check, when a service is in dev
+   * mode and no set of this generation is up. `signal`: a newer edit arrived; it answers `superseded`.
    */
-  promote?: () => Promise<Promotion>;
+  promote?: (context: { signal: AbortSignal }) => Promise<Promotion>;
+  /**
+   * The production set, for the daemon's own keeping of it: `down` takes it down (a newer generation is live, a
+   * seal, a failed start); `now` is what a check's record names (undefined: none is up); `changed` says what, if
+   * anything, happened to it since a record was written (as `workloadChanged` does for the project's own).
+   */
+  beside?: { down: () => Promise<unknown>; now: () => Promise<ProductionSet | undefined>; changed: (sinceMs: number, recorded: { containers: string[]; stores: Record<string, string> }) => Promise<string | undefined> };
   /**
    * Builds the production image of the tree as it is and starts nothing: run by the daemon itself once edits have
    * been quiet for `productionQuietMs`, one at a time, and stopped (`signal`) by a newer edit.
@@ -373,7 +394,7 @@ export interface CoreOptions {
   /** Whether a service's container is running now, and why not when it is not. Asked only for a command in a service while a generation is failed. Undefined: not known, and the command is tried. */
   serviceRunning?: (service: string) => Promise<{ running: boolean; why?: string } | undefined>;
   /** Proves the wiring (`rlocal check`). */
-  check?: () => Promise<{ passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> }>;
+  check?: () => Promise<CheckAnswer>;
   /**
    * Whether a workload container has died, started or been restarted since `sinceMs`, or is not healthy now (what,
    * when so): a check recorded before that is not answered from its record. A daemon given none knows of no change.
@@ -732,7 +753,38 @@ export class WorkspaceCore {
   productionBuilds = 0;
   productionSuperseded = 0;
   private promoting: Promise<Promotion | undefined> | undefined;
+  private promoteAbort: AbortController | undefined;
   private lastPromotion: (Promotion & { at: string; generation: number; why: string }) | undefined;
+  /** The generation the production set that is up beside the dev servers is of. It never outlives it: see `endBeside`. */
+  private besideOf: { generation: number; at: string } | undefined;
+  private besideEnding: Promise<void> | undefined;
+  /** Sets taken down: because a newer generation went live, at a seal, or after a start that failed. */
+  besideEnded = 0;
+
+  /**
+   * Whether what a check of `generation` probes is the production image of that generation: no service is in dev
+   * mode (the project's own containers run it), or the production set is up beside the dev servers and is of it.
+   */
+  private onProduction(generation: number): boolean {
+    return this.devServices().length === 0 || this.besideOf?.generation === generation;
+  }
+
+  /**
+   * Takes the production set down. Asked when a newer generation has been made live (after the edit's own sync or
+   * build has ended: the edit never waits for this), at a seal (awaited there: Docker's state is not vouched for
+   * in a copy), and after a start that failed. One at a time, and a start waits for the last one.
+   */
+  private endBeside(): Promise<void> {
+    if (!this.options.beside) return Promise.resolve();
+    this.besideOf = undefined;
+    this.besideEnded += 1;
+    const down = this.options.beside.down;
+    const ending: Promise<void> = (this.besideEnding ?? Promise.resolve()).then(() => down()).then(() => undefined, () => undefined).finally(() => {
+      if (this.besideEnding === ending) this.besideEnding = undefined;
+    });
+    this.besideEnding = ending;
+    return ending;
+  }
 
   /** The services that run with their source mounted: what a promotion has to put on the production image. */
   private devServices(): string[] {
@@ -754,6 +806,8 @@ export class WorkspaceCore {
     clearTimeout(this.productionTimer);
     this.productionTimer = undefined;
     this.productionAbort?.abort();
+    // A check's own build or start of the production set is of a tree that is no longer the tree either.
+    this.promoteAbort?.abort();
   }
 
   private buildProduction(): void {
@@ -782,9 +836,13 @@ export class WorkspaceCore {
   }
 
   /**
-   * Before a check, a seal, and anything that writes `verified`: every service is put on the production image of
-   * the tree as it is. Nothing to do (undefined) when no service is in dev mode. A production build the daemon has
-   * in flight is of this very tree and is waited for, not stopped; the build in hand is waited for.
+   * Before a check, and so before anything that writes `verified`: the production set of the tree as it is is
+   * started beside the dev servers, which stay as they are (no mode changes, nothing of theirs is applied).
+   * Nothing to do (undefined) when no service is in dev mode, or when the set that is up is of this generation. A
+   * production build the daemon has in flight is of this very tree and is waited for, not stopped; the build or
+   * sync in hand is waited for. A newer edit while the image is built or the set started stops it (`superseded`):
+   * the tree it was of is no longer the tree, and whoever asked asks again. A start that fails or is superseded
+   * leaves no set up.
    */
   private promote(why: string): Promise<Promotion | undefined> {
     if (!this.options.promote || this.devServices().length === 0) return Promise.resolve(undefined);
@@ -794,11 +852,22 @@ export class WorkspaceCore {
       await this.productionRun;
       await this.until(() => !this.building, 15 * 60_000);
       const generation = await this.workspace.flush();
+      if (this.besideOf?.generation === generation) return undefined;
+      await this.besideEnding;
+      const abort = (this.promoteAbort = new AbortController());
       const began = Date.now();
-      const promoted = await this.options.promote!().catch((error): Promotion => ({ ok: false, ms: Date.now() - began, services: {}, lines: [error instanceof Error ? error.message : String(error)] }));
-      this.settle(generation, promoted.ok ? { ok: true } : { ok: false, ...(promoted.service ? { service: promoted.service } : {}), lines: [`the production image of generation ${generation} could not be built or started (${why} asked for it)`, ...(promoted.lines ?? [])] });
-      if (promoted.ok) this.production = { generation, at: new Date().toISOString() };
-      this.lastPromotion = { ...promoted, at: new Date().toISOString(), generation, why };
+      let promoted = await this.options.promote!({ signal: abort.signal }).catch((error): Promotion => ({ ok: false, ms: Date.now() - began, services: {}, lines: [error instanceof Error ? error.message : String(error)] }));
+      this.promoteAbort = undefined;
+      // An edit on the disk that the watcher has not counted yet is counted first: the set is of the tree as it was.
+      const now = await this.workspace.flush();
+      if (promoted.superseded || abort.signal.aborted || now !== generation) promoted = { ...promoted, ok: false, superseded: true, lines: [`superseded by an edit: generation ${now} arrived while the production image of generation ${generation} was being built or started. Ask again`] };
+      const at = new Date().toISOString();
+      if (promoted.ok) {
+        this.production = { generation, at };
+        this.besideOf = { generation, at };
+      } else void this.endBeside();
+      this.lastPromotion = { ...promoted, at, generation, why };
+      for (const waiter of this.waiters.splice(0)) waiter();
       return promoted;
     })().finally(() => (this.promoting = undefined));
     this.promoting = run;
@@ -822,6 +891,9 @@ export class WorkspaceCore {
         superseded: this.productionSuperseded,
         ...(this.productionFailed ? { failed: this.productionFailed } : {}),
         ...(this.lastPromotion ? { lastPromotion: this.lastPromotion } : {}),
+        // The production set that is up beside the dev servers, and the generation it is of (never another than `live`'s for longer than an edit's own sync).
+        ...(this.besideOf ? { set: { generation: this.besideOf.generation, at: this.besideOf.at, ...(this.lastPromotion?.generation === this.besideOf.generation ? (this.lastPromotion.set ?? {}) : {}) } } : {}),
+        ...(this.options.beside ? { setsEnded: this.besideEnded } : {}),
       },
     };
   }
@@ -1262,6 +1334,9 @@ export class WorkspaceCore {
     if (this.unnamed) this.nameManifest();
     // Whatever was applied, the stack a recorded check saw may not be the one that runs now: the next check is a real run.
     this.forgetCheck();
+    // The production set never outlives its generation: a newer one has been made live (or has failed), and the
+    // set is taken down now, after that edit's own sync or build has ended and without anybody waiting for it.
+    if (this.besideOf && generation > this.besideOf.generation) void this.endBeside();
     if (outcome.ok) {
       // What the router saw of the version before is not this version's: errors are counted since it went live.
       if (generation > this.applied) {
@@ -1638,11 +1713,15 @@ export class WorkspaceCore {
     this.sealWaitSince = undefined;
     if (!free) return reopen(`${stillInHand ?? "a request"} did not finish in ${Math.round(waitMs / 1000)} s: the seal was given up and the workspace is open`);
     did(`requests in flight and the build in hand${waitedFor ? ` (waited for: ${waitedFor})` : ""}`);
-    // What is copied or saved is the production image of this generation, running: never a dev server. A promotion
-    // that fails is said and the seal goes on: the copy then holds what this workspace holds, a generation that
-    // does not build, and its own start says so.
-    const promoted = await this.promote("a seal");
-    if (promoted) did(`the services put on the production image of this generation${promoted.ok ? "" : ` (FAILED: ${(promoted.lines ?? []).slice(-1)[0] ?? "no reason given"})`}`);
+    // A seal builds nothing and changes no mode: the copy starts on its dev servers, as this workspace runs, and a
+    // production image that is already built travels with the disk. The production set, if one is up beside the
+    // dev servers, is taken down first: Docker's state is not vouched for in a copy, and the stores it shares are
+    // about to be stopped or frozen. (So a check asked after the seal is a real run, not the record's.)
+    await this.promoting?.catch(() => undefined);
+    if (this.options.beside && (this.besideOf || this.besideEnding)) {
+      await this.endBeside();
+      did("the production set beside the dev servers taken down");
+    }
     await this.workspace.flush();
     did("flush");
     if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
@@ -2867,8 +2946,9 @@ export class WorkspaceCore {
   private async checkFromRecord(generation: number): Promise<(CheckAnswer & { fromRecord: true; verifiedAt: string }) | undefined> {
     const kept = this.verifiedRecord();
     if (!kept?.check || kept.failed || !this.ownRecord(kept) || kept.generation !== generation || this.applied !== generation) return undefined;
-    // A record answers only for the production image: a service in dev mode is live, never verified.
-    if (this.devServices().length) return undefined;
+    // A record answers only for the production image: a service in dev mode is live, never verified. So only
+    // while the production set the check ran on is still up beside the dev servers, and is of this generation.
+    if (!this.onProduction(generation)) return undefined;
     const facts = this.gitFacts() as { head: string; tree: string };
     if (!facts.head || facts.head !== kept.head || facts.tree !== kept.tree) return undefined;
     let written = 0;
@@ -2883,6 +2963,10 @@ export class WorkspaceCore {
     if (this.options.workload && !kept.containers) return undefined;
     try {
       if (this.options.workloadChanged && (await this.options.workloadChanged(written, kept.containers, this.probedSinceThaw()?.names))) return undefined;
+      // The production set is as the record names it: the same containers, none ended or started since, each well now.
+      if (this.besideOf && this.devServices().length) {
+        if (!kept.production || !this.options.beside || (await this.options.beside.changed(written, kept.production))) return undefined;
+      }
     } catch {
       return undefined;
     }
@@ -2958,10 +3042,12 @@ export class WorkspaceCore {
     try {
       containers = await this.options.workload?.();
     } catch {}
-    // What was verified is the production image each service ran: named, so that "verified" says of what.
+    // What was verified is the production image each service ran: named, so that "verified" says of what. And where:
+    // the production set beside the dev servers (its containers, the stores it shared), when that is what was probed.
+    const set = this.besideOf?.generation === generation ? await this.options.beside?.now().catch(() => undefined) : undefined;
     const modes = this.options.modes?.() ?? {};
-    const images = Object.fromEntries(Object.entries(modes).flatMap(([name, each]) => (each.image ? [[name, each.image]] : [])));
-    this.writeVerified({ ...base, check, ...(containers ? { containers } : {}), ...(Object.keys(images).length ? { images } : {}) });
+    const images = set?.images ?? Object.fromEntries(Object.entries(modes).flatMap(([name, each]) => (each.image ? [[name, each.image]] : [])));
+    this.writeVerified({ ...base, check, ...(containers ? { containers } : {}), ...(Object.keys(images).length ? { images } : {}), ...(set ? { production: { containers: set.containers, stores: set.stores } } : {}) });
   }
 
   /**
@@ -3181,15 +3267,15 @@ export class WorkspaceCore {
     let promotion: Promotion | undefined;
     if (request.check && this.options.check && !result?.running) {
       const at = await this.barrier(after);
-      // A check runs on the production image of this generation, started as production starts it: the services are
-      // put on it first, and what that took is said beside the check's answer.
+      // A check runs on the production image of this generation, started as production starts it: the production
+      // set is started beside the dev servers first, and what that took is said beside the check's answer.
       promotion = !at.buildFailed && !at.timedOut ? await this.promote("a check") : undefined;
       // Already verified at this generation and tree, and nothing was run by this request that could have changed
       // what a probe sees: the record answers. `again: true` asks for the probes all the same.
       const kept = !request.again && !request.command && !at.buildFailed && !at.timedOut ? await this.checkFromRecord(at.generation) : undefined;
       if (kept) check = kept;
       else if (promotion && !promotion.ok) {
-        check = { passed: 0, failed: 1, failures: [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: nothing was checked`, ...(promotion.lines ?? []).slice(-6)] };
+        check = { passed: 0, failed: 1, failures: promotion.superseded ? [...(promotion.lines ?? []), "nothing was checked"] : [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: nothing was checked`, ...(promotion.lines ?? []).slice(-6)] };
         await this.recordCheck(at.generation, check, false);
       } else {
         let ran: CheckAnswer;
@@ -3204,10 +3290,13 @@ export class WorkspaceCore {
         // The record is the LAST check's answer. A check that passed, on a tree nobody changed while it ran: that
         // commit and tree are what was verified. Any other real run withdraws what an earlier check proved: a
         // failure is recorded as one, and so is a pass that cannot stand (the build failed, or the tree moved).
-        // And only of the production image: a service that is in dev mode when the check ends (an edit arrived
-        // while it ran) was not checked as production runs it.
-        const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation && this.devServices().length === 0;
-        await this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed, the tree changed while it ran, or a service was running a dev server and not its production image: nothing is verified by it"] } : ran, stands);
+        // And only of the production image: what was probed must have been the production set of this very
+        // generation (or a project with no service in dev mode), still up when the check ends.
+        const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation && this.onProduction(at.generation);
+        await this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed, the tree changed while it ran (superseded by an edit: ask again), or what it probed was not the production set of this generation: nothing is verified by it"] } : ran, stands);
+        // A set a check failed on is not kept: the next check starts one afresh (a container of it that died is
+        // not what the next answer should be of).
+        if (!stands && this.besideOf) void this.endBeside();
       }
     }
     const seen = await this.seen();

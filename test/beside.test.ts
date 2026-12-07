@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -327,4 +327,22 @@ test("beside: joining the stores is check-then-connect: one already on the set's
   await besideDown(plan.slug, docker.deps);
   const none = await joinStores(plan.slug, rendered.stores, up.network, docker.deps);
   assert.equal(none.ok, false);
+});
+
+test("beside, in the CLI's own text: a promotion applies nothing; `down` takes the set (and its volumes) down before the project; a copied disk's set is removed with its containers; `rlocal check` asks the daemon and says what was probed", () => {
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  // The promotion: a build and the set's start, never the apply queue and never a mode.
+  const promote = cli.slice(cli.indexOf("    promote: async ({ signal }) => {"), cli.indexOf("    beside: {"));
+  assert.ok(promote.includes("buildProductionImages(") && promote.includes("besideUp("));
+  assert.equal(/building\(|RLOCAL_MODE|applyOnce\(/.test(promote), false, "a promotion is not an apply");
+  // `rlocal down`: the set first (its containers, network and volumes go whether or not --volumes was said), then the project.
+  const down = cli.slice(cli.indexOf("async function down(flags: Flags)"));
+  assert.ok(down.indexOf("await besideDown(local.slug") > 0 && down.indexOf("await besideDown(local.slug") < down.indexOf('compose.run(["down"'));
+  // Ready, step 1, on a copied disk: the set's containers go with the workload's.
+  const ready = cli.slice(cli.indexOf("    removeContainers: async () => {"));
+  assert.ok(ready.indexOf("await besideDown(slug") < ready.indexOf("first.compose.ps()"));
+  // The CLI's check is the daemon's when there is one, and says which containers were probed either way.
+  const checked = cli.slice(cli.indexOf("async function runCheck(flags: Flags)"));
+  assert.ok(checked.includes('requestServer(loaded.state.dir, "/run", { check: true })'));
+  assert.ok(checked.includes("Probed by the daemon: ") && checked.includes("Probed from here: ") && checked.includes("Nothing is verified by this"));
 });

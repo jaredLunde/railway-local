@@ -241,6 +241,15 @@ never do. "Runs" says where its processes execute.
   - Reading a live environment and comparing it with the file (`src/environment.ts`,
     `src/link.ts`, `src/drift.ts`).
   - `rlocal check`: proof of references, routes, health and isolation (`src/check.ts`).
+  - The production set: what a check verifies when services run their dev servers. A second
+    Compose project `<slug>-v`, rendered from the same plan (`renderBeside`, `src/compose.ts`):
+    every service on its image as built, on a network and a router of its own, with the dev
+    project's stores joined to that network under their private names. Started, joined, stopped
+    and described by `src/beside.ts`; the daemon decides when (`promote`, `endBeside`,
+    `src/workspace-server.ts`): started for a check, kept while its generation is live so a
+    repeated check answers from the record, taken down after the next edit's own sync and before
+    a seal. The dev servers are never stopped or changed for it. `rlocal check` with a daemon
+    asks the daemon, so the CLI and the tools verify the same thing.
   - The apply server: one detached `rlocal up --serve` process per running project, asked over
     a Unix socket to re-apply, so an edit does not start a new rlocal (`src/cli.ts:779`,
     `src/apply-client.ts:34`; `bin/rlocal` sends `up --reapply` to it first). **One daemon per
