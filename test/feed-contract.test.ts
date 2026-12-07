@@ -25,11 +25,12 @@ import { scratchDir } from "./temp.ts";
 const MONOREPO = process.env.LADDER_MONOREPO ?? process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");
 const PANEL = join(MONOREPO, "packages", "frontend", "src", "components", "sandbox-panel");
 
-/** The panel's fixture, wherever under the panel's directory it is kept (it may be moved beside the tests). */
+/** The panel's fixture, wherever under the panel's directory it is kept: among the components as it was, or beside the tests. */
+const FIXTURE_NAMES = ["feedFixture.ts", "feedDocument.ts"];
 function findFixture(directory: string, depth = 0): string | undefined {
   if (!existsSync(directory) || depth > 3) return undefined;
   const entries = readdirSync(directory, { withFileTypes: true });
-  const here = entries.find(entry => entry.isFile() && entry.name === "feedFixture.ts");
+  const here = entries.find(entry => entry.isFile() && FIXTURE_NAMES.includes(entry.name));
   if (here) return join(directory, here.name);
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name === "node_modules") continue;
@@ -75,7 +76,10 @@ test("departures: an absent field, a value of another kind and a missing named m
 
 const fixtureFile = findFixture(PANEL);
 
-test("the panel's feed fixture is a document rlocal writes: every field it has, rlocal writes, with a value of the same kind (the demo project, only api chosen)", { skip: fixtureFile ? false : `the monorepo's panel is not at ${PANEL}: nothing to hold the feed to` }, async () => {
+// Skipped only when the panel is not there at all. A panel with no fixture this test can find is a failure: the
+// contract would otherwise stop being held the day the file is renamed.
+test("the panel's feed fixture is a document rlocal writes: every field it has, rlocal writes, with a value of the same kind (the demo project, only api chosen)", { skip: existsSync(PANEL) ? false : `the monorepo's panel is not at ${PANEL}: nothing to hold the feed to` }, async () => {
+  assert.ok(fixtureFile, `the panel is at ${PANEL} and no fixture named ${FIXTURE_NAMES.join(" or ")} is under it: name the file here`);
   const { demoFeedDocument } = (await import(fixtureFile!)) as { demoFeedDocument: () => Record<string, unknown> };
   const fixture = demoFeedDocument();
 
