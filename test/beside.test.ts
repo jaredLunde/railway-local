@@ -8,7 +8,7 @@ import type { BesideDeps } from "../src/beside.ts";
 import { besidePlan, besideProject, render, renderBeside } from "../src/compose.ts";
 import type { Container } from "../src/docker.ts";
 import { evaluate } from "../src/evaluate.ts";
-import { CRON_KEY, ROUTER_KEY, STORAGE_KEY, planLocal } from "../src/plan.ts";
+import { CRON_KEY, ROUTER_KEY, STORAGE_KEY, deadReferences, offReferenceMessage, planLocal } from "../src/plan.ts";
 import type { LocalPlan } from "../src/plan.ts";
 
 // Offline: no Docker, no network. Verification beside the dev servers (decision checks-run-beside-the-dev-servers):
@@ -31,9 +31,9 @@ test("beside: a fork starts on its dev servers; only a said mode, no workspace p
 
 // ---- the render ----
 
-function demoPlan(): LocalPlan {
+function demoPlan(slice?: { only?: string[]; without?: string[] }): LocalPlan {
   const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
-  return planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 80, hostPort: (_key, internal) => internal, secret: key => `secret-for-${key}`, overrides: {}, resolveRepo: repo => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+  return planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 80, hostPort: (_key, internal) => internal, secret: key => `secret-for-${key}`, overrides: {}, resolveRepo: repo => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2, ...(slice ? { slice } : {}) });
 }
 
 test("beside: the production set is a second project <slug>-v with the same keys, variables and private names, and no store, host port, mount, scheduler or restart policy", () => {
@@ -149,7 +149,7 @@ interface Fake {
   clock: { now: number };
 }
 
-function fake(plan: LocalPlan, options: { failOn?: RegExp; exits?: string; noStore?: string; abortAt?: { on: RegExp; abort: AbortController } } = {}): Fake {
+function fake(plan: LocalPlan, options: { failOn?: RegExp; exits?: string; noStore?: string; unhealthy?: string; abortAt?: { on: RegExp; abort: AbortController } } = {}): Fake {
   const project = besideProject(plan.slug);
   const state: Fake = { deps: undefined as never, asked: [], files: {}, containers: { [plan.slug]: [], [project]: [] }, attached: [], network: false, clock: { now: 1_000_000 } };
   const row = (id: string, service: string, name: string, more: Partial<Container> = {}): Container => ({ id, service, name, state: "running", health: "", exitCode: 0, root: plan.root, ...more });
@@ -190,7 +190,7 @@ function fake(plan: LocalPlan, options: { failOn?: RegExp; exits?: string; noSto
     rows: async which => state.containers[which] ?? [],
     write: (path, text) => void (state.files[path] = text),
     read: path => state.files[path],
-    ownCheck: async name => (state.asked.push(`own check ${name}`), true),
+    ownCheck: async name => (state.asked.push(`own check ${name}`), !(options.unhealthy && name.includes(`-${options.unhealthy}-`))),
     lastLines: async name => [`last line of ${name}`],
     now: () => state.clock.now,
     sleep: async ms => void (state.clock.now += ms),
@@ -251,6 +251,40 @@ test("beside: a store that is not running, a pre-deploy step that fails, a servi
   assert.equal(step.files["predeploy.json"], undefined, "a step that failed is not recorded as run");
   const exits = await besideUp(plan, rendered, fake(plan, { exits: "web" }).deps);
   assert.deepEqual([exits.ok, exits.service, exits.lines], [false, "web", ["web exited on its production image (code 3)", `last line of ${plan.slug}-v-web-1`]]);
+});
+
+test("beside: a store that is off in this slice is not a store of the set: the set comes up without it, as the dev project did, and nothing is called lost", async () => {
+  // `--only api --without db`: the api references db, and db is off in this slice.
+  const plan = demoPlan({ only: ["api"], without: ["db"] });
+  assert.equal(plan.offRefs.some(reference => reference.service === "api" && reference.target === "db"), true);
+  const rendered = renderBeside(plan, "/state", {});
+  assert.equal(rendered.stores.some(store => store.key === "db"), false, "db is not shared: the dev project does not run it");
+  const docker = fake(plan);
+  assert.equal(docker.containers[plan.slug]!.some(row => row.service === "db"), false, "and no db container runs beside the dev servers");
+  const up = await besideUp(plan, rendered, docker.deps);
+  assert.deepEqual([up.ok, up.lines, Object.keys(up.stores).includes("db")], [true, undefined, false]);
+  assert.equal(docker.asked.some(asked => /lost|no store to share/.test(asked)), false);
+  // The dead reference by name, in the plan's own sentence: what a start that fails for it says as the likely cause.
+  const dead = plan.offRefs.find(reference => reference.service === "api" && reference.target === "db")!;
+  assert.equal(deadReferences(plan, "api").includes(offReferenceMessage("api", "db", dead.variables)), true);
+  assert.deepEqual(deadReferences({ offRefs: [{ ...dead, attached: true }] }, "api"), [], "one attached for real resolves: it is not a dead reference");
+  assert.deepEqual(deadReferences(plan, "cache"), []);
+  // A store that IS in the slice and is not running is still the failure it was.
+  const whole = demoPlan({ only: ["api"] });
+  const lost = await besideUp(whole, renderBeside(whole, "/state", {}), fake(whole, { noStore: "db" }).deps);
+  assert.deepEqual([lost.ok, lost.service, lost.notHealthy], [false, "db", undefined]);
+});
+
+test("beside: a service that does not come up healthy in time is said as that, and the set is left up and described so that the rest of it can be checked", async () => {
+  const plan = demoPlan({ only: ["api"], without: ["db"] });
+  const docker = fake(plan, { unhealthy: "api" });
+  const up = await besideUp(plan, renderBeside(plan, "/state", {}), docker.deps, { startMs: 3000 });
+  assert.deepEqual([up.ok, up.notHealthy, up.service, up.superseded], [false, "api", "api", undefined]);
+  assert.match(up.lines![0]!, /^api did not come up healthy on its production image in 3 s$/);
+  // Still there, and what a check needs of it is known: its containers and where its router answers.
+  assert.equal(docker.asked.some(asked => asked.startsWith("docker rm")), false, "nothing of the set was removed");
+  assert.equal(up.containers.length > 0 && up.containers.length === docker.containers[`${plan.slug}-v`]!.length, true);
+  assert.deepEqual(up.ports, { 80: 32801 });
 });
 
 test("beside: a newer edit while the set is being started takes it down and answers superseded", async () => {
@@ -345,4 +379,64 @@ test("beside, in the CLI's own text: a promotion applies nothing; `down` takes t
   const checked = cli.slice(cli.indexOf("async function runCheck(flags: Flags)"));
   assert.ok(checked.includes('requestServer(loaded.state.dir, "/run", { check: true })'));
   assert.ok(checked.includes("Probed by the daemon: ") && checked.includes("Probed from here: ") && checked.includes("Nothing is verified by this"));
+});
+
+test("beside, in the CLI's own text: a start that fails says the plan's warnings with the failure, hands its plan to the daemon all the same, and does not wait a second time behind a dead reference; a plan handed over ends the set; a set whose plan holds a dead reference waits 30 s for health", () => {
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  const failed = cli.slice(cli.indexOf("  if (!outcome.ok) {\n    // What the plan warned of"), cli.indexOf("  if (rendered.cron.length"));
+  assert.match(failed, /for \(const note of plan\.warnings\) out\(/, "the warnings are printed with the failure");
+  assert.match(failed, /writeAppliedPlan\(state\.dir, planOptions\(flags\)\);[\s\S]*requestServer\(state\.dir, "\/plan", \{\}\)/, "the daemon is handed the plan whose containers now run");
+  assert.match(failed, /return undefined;/);
+  const fallback = cli.slice(cli.indexOf("    for (let tries = 0; !outcome.ok && outcome.key"), cli.indexOf("    // A dev command that came up healthy is proven"));
+  assert.match(fallback, /const dead = deadReferences\(plan, service\.name\);\s*if \(dead\.length && \/healthcheck failed\/\.test\(outcome\.reason \?\? ""\)\) \{[\s\S]*?break;/, "a service with a dead reference is not started a second time for the same wait");
+  assert.equal(fallback.indexOf("deadReferences(plan, service.name)") < fallback.indexOf("recordRejected("), true, "and its dev command is not recorded as rejected for it");
+  const handed = cli.slice(cli.indexOf('request.url === "/plan"'), cli.indexOf("const handed = handOver(take, queue)"));
+  assert.match(handed, /core\.planChanged\(\);/);
+  const promote = cli.slice(cli.indexOf("    promote: async ({ signal }) => {"), cli.indexOf("    beside: {"));
+  assert.match(promote, /deadReferences\(plan, service\.name\)\.length\) \? Math\.min\(budget, DEAD_REFERENCE_START_MS\) : budget/);
+  assert.match(cli, /const DEAD_REFERENCE_START_MS = 30_000;/);
+  assert.match(promote, /besideNow = up\.ok \|\| \(up\.notHealthy && !up\.superseded\) \?/, "a set with a service that is not healthy is kept for the check");
+});
+
+test("a dead reference cuts a start short only once the health request has ANSWERED and failed for 30 s: a refusal, a silence or the check run in the container does not start the clock", async () => {
+  const { httpProbe, directProbe, failingSince } = await import("../src/probe.ts");
+  const { createServer } = await import("node:http");
+  const { createServer: createTcp } = await import("node:net");
+  const failing = createServer((_request, response) => { response.statusCode = 500; response.end("no db"); });
+  const fine = createServer((_request, response) => response.end("ok"));
+  const silent = createTcp(() => undefined);
+  const listen = (server: { listen(port: number, host: string, done: () => void): unknown; address(): unknown }) => new Promise<number>(resolve => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+  const [failingPort, finePort, silentPort] = await Promise.all([listen(failing), listen(fine), listen(silent)]);
+  try {
+    const asked = async (port: number, timeoutMs?: number) => {
+      let answered = false;
+      const answer = await httpProbe("127.0.0.1", port, "/health", timeoutMs, () => { answered = true; });
+      return { answer, answered };
+    };
+    assert.deepEqual(await asked(failingPort), { answer: "not-yet", answered: true }, "a 500 is an answer, and not a success");
+    assert.deepEqual(await asked(finePort), { answer: "healthy", answered: false });
+    assert.deepEqual(await asked(silentPort, 200), { answer: "not-yet", answered: false }, "a listener that says nothing has not answered");
+    silent.close();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    let viaDirect = false;
+    assert.equal(await directProbe({ host: "127.0.0.1", env: { PORT: String(failingPort) }, path: "/health" }, () => { viaDirect = true; })!(), "not-yet");
+    assert.equal(viaDirect, true, "the follower's own asking carries the same word");
+  } finally {
+    failing.close();
+    fine.close();
+    silent.close();
+  }
+  // The clock: starts at the first answered failure, runs while they go on, and is ended by a refusal or a success.
+  assert.equal(failingSince(undefined, { direct: true, answer: "not-yet", answered: true }, 1000), 1000);
+  assert.equal(failingSince(1000, { direct: true, answer: "not-yet", answered: true }, 9000), 1000);
+  assert.equal(failingSince(1000, { direct: true, answer: "not-yet", answered: false }, 9000), undefined, "nothing answered: a slow starter is not failed early");
+  assert.equal(failingSince(1000, { direct: true, answer: "unreachable", answered: false }, 9000), undefined);
+  assert.equal(failingSince(1000, { direct: true, answer: "healthy", answered: false }, 9000), undefined);
+  // The check run in the container cannot tell the two apart: it neither starts the clock nor ends it.
+  assert.equal(failingSince(undefined, { direct: false, answer: "not-yet", answered: false }, 9000), undefined);
+  assert.equal(failingSince(1000, { direct: false, answer: "not-yet", answered: false }, 9000), 1000);
+  assert.equal(failingSince(1000, { direct: false, answer: "healthy", answered: false }, 9000), undefined);
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.match(cli, /if \(probe\.failing !== undefined && now - probe\.failing >= DEAD_REFERENCE_START_MS\) \{\s*const dead = deadReferences\(plan, service!\.name\);\s*if \(dead\.length\) return fail\(key, row, `healthcheck failed: it answered, and not with success, for [^`]*the likely cause is a reference that does not resolve here: \$\{dead\.join\("; "\)\}`\);/, "the wait fails such a service by the plan's own sentence");
+  assert.match(cli, /const failing = failingSince\(probe\.failing, \{ direct: !inside, answer, answered \}, Date\.now\(\)\);/);
 });

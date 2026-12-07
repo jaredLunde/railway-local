@@ -27,13 +27,13 @@ import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, co
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from "./isolation.ts";
-import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
+import { DIRECT_GIVE_UP_MS, directProbe, failingSince } from "./probe.ts";
 import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
 import { DaemonPlan, handOver, planOptions, readAppliedPlan, writeAppliedPlan } from "./applied-plan.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
-import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
+import { CRON_KEY, ROUTER_KEY, STORAGE_KEY, deadReferences } from "./plan.ts";
 import type { ImageFacts, LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
 import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, noWorkspaceRefusal, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
@@ -1205,10 +1205,15 @@ async function serve(flags: Flags): Promise<void> {
       const services = Object.fromEntries(plan.services.filter(service => service.build).map(service => [service.name, { image: imageOf(service)!, built: !before.get(service.name) }]));
       if (!built.ok) return { ok: false, ms: Date.now() - began, services, ...(built.superseded ? { superseded: true } : {}), lines: built.lines ?? [] };
       const rendered = renderBeside(plan, stateDir, undefined, imageOf);
-      const up = await besideUp(plan, rendered, besideDeps(stateDir, slug), { signal, startMs: Math.max(...plan.services.map(service => stages.startBudget(service, { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000), 60_000) });
+      // How long the set may take to come up healthy: the longest start budget of its services. Where a service
+      // references one that is off in this slice, a service that needs it never will be: 30 s, then it is said as
+      // not healthy and the rest is checked beside it (the whole budget, five minutes and more, was waited before).
+      const budget = Math.max(...plan.services.map(service => stages.startBudget(service, { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000), 60_000);
+      const startMs = plan.services.some(service => deadReferences(plan, service.name).length) ? Math.min(budget, DEAD_REFERENCE_START_MS) : budget;
+      const up = await besideUp(plan, rendered, besideDeps(stateDir, slug), { signal, startMs });
       mark("beside:up", { ok: up.ok, ms: up.ms, superseded: Boolean(up.superseded) });
-      besideNow = up.ok ? { up, stores: rendered.stores, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
-      return { ok: up.ok, ms: Date.now() - began, services, ...(up.superseded ? { superseded: true } : {}), ...(up.service ? { service: up.service } : {}), ...(up.ok ? {} : { lines: up.lines ?? [] }), set: { project: up.project, shared: Object.fromEntries(Object.entries(up.stores).map(([name, store]) => [name, store.container])), ...(besideNow ? { routes: besideNow.routes } : {}), preDeploy: up.preDeploy, onlyForTheCheck: Object.keys(up.consumers), notRun: up.cron, freshVolumes: up.freshVolumes, steps: up.steps } };
+      besideNow = up.ok || (up.notHealthy && !up.superseded) ? { up, stores: rendered.stores, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
+      return { ok: up.ok, ms: Date.now() - began, services, ...(up.superseded ? { superseded: true } : {}), ...(up.service ? { service: up.service } : {}), ...(up.notHealthy && !up.superseded ? { notHealthy: up.notHealthy } : {}), ...(up.ok ? {} : { lines: up.lines ?? [] }), set: { project: up.project, shared: Object.fromEntries(Object.entries(up.stores).map(([name, store]) => [name, store.container])), ...(besideNow ? { routes: besideNow.routes } : {}), preDeploy: up.preDeploy, onlyForTheCheck: Object.keys(up.consumers), notRun: up.cron, freshVolumes: up.freshVolumes, steps: up.steps } };
     },
     beside: {
       down: async () => {
@@ -1408,17 +1413,18 @@ async function serve(flags: Flags): Promise<void> {
     // change to the definition itself rebuilds every service, for which contexts it gives is not known until it is
     // evaluated (src/watch.ts `rebuiltBy`).
     rebuilds: paths => watching.rebuiltBy(paths, { iac: definitionDir() ?? ".", contexts: watching.contextsOf(first.evaluated.root, current.plan.services), all: current.plan.router.routes.map(route => route.upstream) }),
-    check: async () => {
+    check: async asked => {
       // With the production set up beside the dev servers, it is what is probed: its containers and network, its
       // router's loopback ports, and the stores it shares (joined again first if one's container is another now).
-      const set = besideNow;
+      // Asked for some groups only (a set that could not be started): what is running is probed, for those groups.
+      const set = asked?.groups ? undefined : besideNow;
       const deps = besideDeps(stateDir, slug);
       if (set) {
         const joined = await joinStores(slug, set.stores, set.up.network, deps);
         if (!joined.ok) return { passed: 0, failed: 1, failures: [`the production set lost a store it shares with the dev servers: ${joined.lines.join("; ")}`] };
         set.up.stores = joined.stores;
       }
-      const results = await check(await load(flags), set ? { on: await besideCheckOn(slug, set.up, deps) } : {});
+      const results = await check(await load(flags), set ? { on: await besideCheckOn(slug, set.up, deps) } : asked?.groups ? { groups: asked.groups as Array<CheckResult["group"]> } : {});
       // A service that only consumes ran beside the dev one for the probes only: ended before anything is recorded.
       if (set) set.consumersRan ??= (await endConsumers(set.up, deps)).ran;
       const production = set ? { production: { project: set.up.project, said: besideSaid(set.up, set.consumersRan), routes: set.routes } } : {};
@@ -1452,6 +1458,8 @@ async function serve(flags: Flags): Promise<void> {
         if (loaded.plan.slug === slug) current = loaded;
         devStamp = -1;
         forgetDevContainers?.();
+        // A production set that is up is of the plan before (its slice, its stores): the next check starts one of this plan.
+        core.planChanged();
       };
       const handed = handOver(take, queue);
       queue = handed.queue;
@@ -1780,6 +1788,9 @@ const composeSaid = (output: string): string => output.trim().split("\n").filter
 
 let fitWarning: string | undefined;
 
+/** How long a production set waits to be healthy when its plan holds a reference that does not resolve (a service off in this slice); and for how long a bring-up lets such a service answer its health request with a failure before the start is called failed. */
+const DEAD_REFERENCE_START_MS = 30_000;
+
 /** What an apply ends with when it was abandoned, during its builds, for a newer generation: nothing was replaced. */
 const SUPERSEDED_EXIT = 77;
 class Superseded extends Error {}
@@ -2079,6 +2090,14 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       const service = plan.services.find(candidate => candidate.key === outcome.key);
       const command = service?.dev?.command;
       if (!service || !command) break;
+      // A service that does not come up healthy and references a service that is off in this slice: the reference is
+      // the likely cause, and the start command on the same variables would wait the same time over again for the
+      // same answer (found live: 857 s, two waits of the health check's whole budget). Said, and not tried twice.
+      const dead = deadReferences(plan, service.name);
+      if (dead.length && /healthcheck failed/.test(outcome.reason ?? "")) {
+        if (!/does not resolve here/.test(outcome.reason ?? "")) line(sym.warn, service.name, c.red(`not healthy, and the likely cause is a reference that does not resolve here: ${dead.join("; ")}. Its dev command was not given up for it`));
+        break;
+      }
       const why = `dev command \`${command}\` did not answer${service.port ? ` on port ${service.port}` : ""} (${outcome.reason ?? "it did not come up"}); restarting on edit instead`;
       // What was seen of it, for whoever chooses the next one (/state modes.<service>.found): whether it had exited and with what, and its last lines.
       const now = await compose.psAsync();
@@ -2113,7 +2132,19 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     events.close();
     await created;
   }
-  if (!outcome.ok) return undefined;
+  if (!outcome.ok) {
+    // What the plan warned of is said with the failure, not only after a start that worked: a reference to a service
+    // that is off in this slice is the likely reason a service does not come up healthy.
+    if (!quiet) for (const note of plan.warnings) out(`  ${sym.warn}  ${c.bold(note.subject)}  ${note.message}`);
+    // The containers that run now are of THIS plan (its slice), whatever became of their health: the daemon goes by
+    // it from here, as after a start that worked. Otherwise its checks and syncs are of a plan nothing runs any more
+    // (found live: a store left out of the slice was "lost" to a check of the slice before).
+    if (!flags.serve && !served && !flags.reapply) {
+      writeAppliedPlan(state.dir, planOptions(flags));
+      if (await waitForServer(state.dir, 2000).catch(() => false)) await requestServer(state.dir, "/plan", {}).catch(() => undefined);
+    }
+    return undefined;
+  }
   if (rendered.cron.length && !(flags.reapply && rendered.cron.every(key => existing.some(row => row.service === key) && changes.find(change => change.service === key)?.kind === "same"))) {
     const created = compose.run(["create", ...rendered.cron]);
     if (created.status !== 0) {
@@ -2282,7 +2313,7 @@ async function follow(
     nudge();
   });
   // Our own asking of a new container's healthcheck: id -> where it stands.
-  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number; since?: number; execAt?: number; noDirect?: boolean }>();
+  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number; since?: number; execAt?: number; noDirect?: boolean; failing?: number }>();
   // Asked from this process where the container's address can be reached (Linux, where Docker's networks are this
   // machine's own): a connection, not a `docker exec` (src/probe.ts). RLOCAL_PROBE=exec is the old asking.
   const direct = process.platform === "linux" && process.env.RLOCAL_PROBE !== "exec";
@@ -2445,6 +2476,19 @@ async function follow(
             const probe = probes.get(row.id) ?? { passed: false, asking: false, nextAt: now, delay: PROBE_FIRST_MS, asked: 0 };
             probes.set(row.id, probe);
             if (probe.passed) continue;
+            // A service whose plan holds a reference that does not resolve here (a service off in this slice), and
+            // whose health request has been answered, and not with success, for 30 s without a break: the start
+            // has failed, and the reference is the likely cause. Decided by the coordinator, 2026-12-07
+            // (docs/decisions.md, set-follows-the-slice). Which case applies: (a) a health PATH asked from this
+            // process at the container's address (Linux) tells "answered and failed" from "nothing answers", and
+            // only that is cut short; a service that has not answered at all keeps its whole budget. (b) Any other
+            // check (no path, a store's, a container whose address is not reached from here, RLOCAL_PROBE=exec) is
+            // run in the container, exits 1 for both and says nothing: it keeps the ordinary budget, and the
+            // reference is said as the likely cause when Docker calls it unhealthy.
+            if (probe.failing !== undefined && now - probe.failing >= DEAD_REFERENCE_START_MS) {
+              const dead = deadReferences(plan, service!.name);
+              if (dead.length) return fail(key, row, `healthcheck failed: it answered, and not with success, for ${Math.round(DEAD_REFERENCE_START_MS / 1000)} s; the likely cause is a reference that does not resolve here: ${dead.join("; ")}`);
+            }
             if (!probe.asking && now >= probe.nextAt) {
               probe.since ??= now;
               // The container's address, asked of Docker once for every new container that has none yet.
@@ -2460,7 +2504,8 @@ async function follow(
                 }
                 continue;
               }
-              const ask = direct && !probe.noDirect ? directProbe({ host: addresses.get(row.id) ?? "", ...(service!.engine ? { engine: service!.engine } : {}), env: Object.fromEntries(Object.entries(service!.env).map(([name, entry]) => [name, entry.value])), ...(service!.healthcheck!.path ? { path: service!.healthcheck!.path } : {}) }) : undefined;
+              let answered = false;
+              const ask = direct && !probe.noDirect ? directProbe({ host: addresses.get(row.id) ?? "", ...(service!.engine ? { engine: service!.engine } : {}), env: Object.fromEntries(Object.entries(service!.env).map(([name, entry]) => [name, entry.value])), ...(service!.healthcheck!.path ? { path: service!.healthcheck!.path } : {}) }, () => { answered = true; }) : undefined;
               // The check in the container: where there is no asking of our own; and once every few seconds beside
               // it, for a service that answers its own check and not this one (it listens on 127.0.0.1 only).
               const inside = !ask || (now - probe.since >= DIRECT_GIVE_UP_MS && now - (probe.execAt ?? probe.since) >= DIRECT_GIVE_UP_MS);
@@ -2470,6 +2515,9 @@ async function follow(
               void (inside ? execOk(row.name, ["/bin/sh", "-c", test]).then(ok => (ok ? "healthy" : "not-yet") as ProbeAnswer) : ask!()).then(answer => {
                 probe.asking = false;
                 if (answer === "unreachable") probe.noDirect = true;
+                const failing = failingSince(probe.failing, { direct: !inside, answer, answered }, Date.now());
+                if (failing === undefined) delete probe.failing;
+                else probe.failing = failing;
                 const ok = answer === "healthy";
                 probe.passed = ok;
                 if (ok) mark("up:probe-passed", { service: key, how: inside ? "exec" : "direct" });

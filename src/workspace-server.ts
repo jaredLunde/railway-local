@@ -50,6 +50,12 @@ export interface Promotion {
   lines?: string[];
   /** A newer edit arrived while the image was built or the set started: nothing was checked, and the check is asked again. */
   superseded?: boolean;
+  /**
+   * The set was started and this service did not come up healthy on its production image. The set is left up for the
+   * check that asked: everything else is still probed (isolation, references, the other services), and the service's
+   * own rows say what it answers. The check fails, and the set is taken down when it ends.
+   */
+  notHealthy?: string;
   /** The set that was started (src/beside.ts): its project, what it shares with the dev servers, where its router listens, what each step took. */
   set?: Record<string, unknown>;
 }
@@ -450,7 +456,7 @@ export interface CoreOptions {
    */
   serviceRunning?: (service: string) => Promise<{ running: boolean; container?: string; why?: string } | undefined>;
   /** Proves the wiring (`rlocal check`). */
-  check?: () => Promise<CheckAnswer>;
+  check?: (asked?: { groups?: string[] }) => Promise<CheckAnswer>;
   /**
    * Whether a workload container has died, started or been restarted since `sinceMs`, or is not healthy now (what,
    * when so): a check recorded before that is not answered from its record. A daemon given none knows of no change.
@@ -842,6 +848,18 @@ export class WorkspaceCore {
     return ending;
   }
 
+  /**
+   * The plan this daemon goes by is another (an `up` applied another slice or other options and handed it over): a
+   * production set that is up is of the plan before, with that plan's stores, so it is taken down, and the next check
+   * starts one of the plan in force. Its generation may be the same: nothing else would end it.
+   */
+  planChanged(): void {
+    this.recordOfPlanBefore = true;
+    if (this.besideOf || this.besideEnding) void this.endBeside();
+  }
+  /** The last check's record is of the plan before the one in force: it answers no check until a check has run on this plan. */
+  private recordOfPlanBefore = false;
+
   /** The services that run with their source mounted: what a promotion has to put on the production image. */
   private devServices(): string[] {
     const modes = this.options.modes?.() ?? {};
@@ -921,7 +939,8 @@ export class WorkspaceCore {
       if (promoted.ok) {
         this.production = { generation, at };
         this.besideOf = { generation, at };
-      } else void this.endBeside();
+      } else if (!promoted.notHealthy || promoted.superseded) void this.endBeside();
+      // (A set with a service that is not healthy is left for the check that asked, which takes it down: `run`.)
       this.lastPromotion = { ...promoted, at, generation, why };
       for (const waiter of this.waiters.splice(0)) waiter();
       return promoted;
@@ -3012,7 +3031,7 @@ export class WorkspaceCore {
    */
   private async checkFromRecord(generation: number): Promise<(CheckAnswer & { fromRecord: true; verifiedAt: string }) | undefined> {
     const kept = this.verifiedRecord();
-    if (!kept?.check || kept.failed || !this.ownRecord(kept) || kept.generation !== generation || this.applied !== generation) return undefined;
+    if (!kept?.check || kept.failed || this.recordOfPlanBefore || !this.ownRecord(kept) || kept.generation !== generation || this.applied !== generation) return undefined;
     // A record answers only for the production image: a service in dev mode is live, never verified. So only
     // while the production set the check ran on is still up beside the dev servers, and is of this generation.
     if (!this.onProduction(generation)) return undefined;
@@ -3099,6 +3118,7 @@ export class WorkspaceCore {
 
   /** The last check's answer, whichever it was: a pass is what was verified; a failure withdraws any pass before it. */
   private async recordCheck(generation: number, check: CheckAnswer, passed: boolean): Promise<void> {
+    this.recordOfPlanBefore = false;
     const facts = this.gitFacts() as { head: string; tree: string; uncommitted: Array<{ path: string }> };
     if (!facts.head) return void rmSync(this.verifiedFile(), { force: true });
     const base = { sandbox: this.options.sandbox?.id ?? "", generation, head: facts.head, tree: facts.tree, clean: facts.uncommitted.length === 0, uncommitted: facts.uncommitted.map(entry => entry.path), at: new Date().toISOString() };
@@ -3347,8 +3367,16 @@ export class WorkspaceCore {
       // what a probe sees: the record answers. `again: true` asks for the probes all the same.
       const kept = !request.again && !request.command && !at.buildFailed && !at.timedOut ? await this.checkFromRecord(at.generation) : undefined;
       if (kept) check = kept;
-      else if (promotion && !promotion.ok) {
-        check = { passed: 0, failed: 1, failures: promotion.superseded ? [...(promotion.lines ?? []), "nothing was checked"] : [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: nothing was checked`, ...(promotion.lines ?? []).slice(-6)] };
+      else if (promotion && !promotion.ok && !(promotion.notHealthy && !promotion.superseded)) {
+        // A set that could not be started (its pre-deploy exits, as with a store left out of the slice) has nothing
+        // of its own to probe. What does not depend on it is asked all the same, of what is running: in a sandbox,
+        // that the environment cannot be reached, with each reference the slice leaves dead. The check fails either way.
+        const beside = promotion.superseded ? undefined : await this.options.check({ groups: ["Isolation"] }).catch(() => undefined);
+        const rows = beside?.results ?? [];
+        const said = [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: ${rows.length ? "its services were not checked (isolation was, on what is running)" : "nothing was checked"}`, ...(promotion.lines ?? []).slice(-6)];
+        check = promotion.superseded
+          ? { passed: 0, failed: 1, failures: [...(promotion.lines ?? []), "nothing was checked"] }
+          : { passed: rows.filter(row => row.ok).length, failed: 1 + (beside?.failed ?? 0), failures: [...said, ...(beside?.failures ?? [])], ...(rows.length ? { results: [...said.map(detail => ({ group: "Health", ok: false, subject: "production", what: "start", target: "the production set", detail })), ...rows] } : {}) };
         await this.recordCheck(at.generation, check, false);
       } else {
         let ran: CheckAnswer;
@@ -3357,7 +3385,14 @@ export class WorkspaceCore {
           const began = Date.now();
           ran = await this.options.check();
           checkMs = Date.now() - began;
+          // The set came up with a service that is not healthy: the rest was probed all the same, the check fails
+          // whatever the rows say, and its first failure is that sentence.
+          if (promotion?.notHealthy) {
+            const said = `${promotion.notHealthy} did not come up healthy on its production image: the rest of the production set was checked beside it${(promotion.lines ?? []).length ? ` (${(promotion.lines ?? [])[0]})` : ""}`;
+            ran = { ...ran, failed: Math.max(1, ran.failed), failures: [said, ...(ran.failures ?? [])] };
+          }
         } catch (error) {
+          if (promotion?.notHealthy) void this.endBeside();
           // A check that could not be run is the last check all the same: no earlier pass stands behind it.
           await this.recordCheck(at.generation, { passed: 0, failed: 1, failures: [`the check could not be run (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)})`] }, false);
           throw error;
@@ -3372,7 +3407,7 @@ export class WorkspaceCore {
         await this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed, the tree changed while it ran (superseded by an edit: ask again), or what it probed was not the production set of this generation: nothing is verified by it"] } : ran, stands);
         // A set a check failed on is not kept: the next check starts one afresh (a container of it that died is
         // not what the next answer should be of).
-        if (!stands && this.besideOf) void this.endBeside();
+        if (!stands && (this.besideOf || promotion?.notHealthy)) void this.endBeside();
       }
     }
     const seen = await this.seen();

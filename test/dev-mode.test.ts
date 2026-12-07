@@ -662,7 +662,7 @@ test("the daemon's /dev: asked with no service it says the modes; a daemon given
 
 // ---- the production gate: dev mode is live, never verified ----
 
-async function gated(options: { promoteFails?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
+async function gated(options: { promoteFails?: boolean; isolation?: boolean; promoteNotHealthy?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-gate-")));
   const root = join(base, "repo");
@@ -694,6 +694,8 @@ async function gated(options: { promoteFails?: boolean; promoteMs?: number; chec
       if (signal.aborted) return { ok: false, ms: 5, services: {}, superseded: true };
       if (options.promoteFails) return { ok: false, ms: 5, services: {}, service: "api", lines: ["error: build failed"] };
       set.up = set.starts += 1;
+      // Started, and one service is not healthy: the set stays up for the check that asked.
+      if (options.promoteNotHealthy) return { ok: false, ms: 5, services: { api: { image: "rlocal/p-api:prod1", built: true } }, service: "api", notHealthy: "api", lines: ["api did not come up healthy on its production image in 300 s"] };
       return { ok: true, ms: 5, services: { api: { image: `rlocal/p-api:prod${set.up}`, built: true } }, set: { project: "p-v", shared: { db: "p-db-1" } } };
     },
     beside: {
@@ -710,7 +712,12 @@ async function gated(options: { promoteFails?: boolean; promoteMs?: number; chec
     productionQuiet: () => ({ ms: options.quietMs ?? 0, why: "a test" }),
     stopServices: async () => (did.push("stop"), { ok: true }),
     startServices: async () => ({ ok: true }),
-    check: async () => {
+    check: async asked => {
+      // Asked for isolation alone (a set that could not be started): no service is probed.
+      if (asked?.groups) {
+        did.push(`asked for ${asked.groups.join(",")} alone`);
+        return options.isolation ? { passed: 1, failed: 0, results: [{ group: "Isolation", ok: true, subject: "api", what: "DATABASE_URL", target: "db.railway.internal", detail: "api references db, which is off in this slice" }] } : { passed: 0, failed: 0, results: [] };
+      }
       did.push(`check on ${set.up ? "the production set" : "the dev servers"}`);
       if (options.checkMs) await sleep(options.checkMs);
       return { passed: 1, failed: 0, results: [], ...(set.up ? { production: { project: "p-v", said: ["db: shared with the dev servers"] } } : {}) };
@@ -721,6 +728,51 @@ async function gated(options: { promoteFails?: boolean; promoteMs?: number; chec
 
 type Gate = { verified?: { generation: number; images?: Record<string, string>; production?: { containers: string[]; stores: Record<string, string> } }; lastCheckFailed?: { failures?: string[] }; production: { generation?: number; live: number; building?: number; byItself: boolean; builds: number; superseded: number; setsEnded?: number; set?: { generation: number; project?: string; shared?: Record<string, string> }; lastPromotion?: { ok: boolean; why: string; superseded?: boolean } } };
 const edit = (root: string, value: number) => writeFileSync(join(root, "api", "src", "index.ts"), `export const v = ${value};\n`);
+
+test("the production gate: a set whose service is not healthy is still checked (isolation and references are reported beside it), the check fails with that sentence first, nothing is verified, and the set is taken down", async () => {
+  const { root, core, did, set } = await gated({ promoteNotHealthy: true });
+  try {
+    edit(root, 1);
+    await core.barrier();
+    const reply = (await core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number; failures?: string[]; production?: unknown }; promotion?: { ok: boolean; notHealthy?: string } };
+    assert.deepEqual([reply.promotion?.ok, reply.promotion?.notHealthy], [false, "api"]);
+    assert.equal(did.includes("check on the production set"), true, "the check's probes ran on the set that is up");
+    assert.equal(reply.check.passed, 1, "and what they found is reported, not dropped");
+    assert.equal(reply.check.failed, 1);
+    assert.match(reply.check.failures![0]!, /^api did not come up healthy on its production image: the rest of the production set was checked beside it/);
+    const state = core.state() as Gate;
+    assert.equal(state.verified, undefined, "nothing is verified by it");
+    assert.match(state.lastCheckFailed?.failures?.[0] ?? "", /did not come up healthy/);
+    for (let tries = 0; set.up && tries < 100; tries += 1) await sleep(10);
+    assert.equal(set.up, 0, "the set is taken down when the check ends");
+  } finally {
+    core.close();
+  }
+});
+
+test("the production gate: when the plan this daemon goes by changes (another slice was applied), the set of the plan before is taken down and the next check starts one, at the same generation", async () => {
+  const { root, core, did, set } = await gated();
+  try {
+    edit(root, 1);
+    await core.barrier();
+    await core.handle("/run", { check: true });
+    assert.equal(set.up, 1);
+    core.planChanged();
+    for (let tries = 0; set.up && tries < 100; tries += 1) await sleep(10);
+    assert.equal(set.up, 0, "the set of the plan before is gone");
+    const promotions = did.filter(each => each === "promote").length;
+    const again = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true } };
+    assert.equal(again.check.fromRecord, undefined, "the record of the plan before does not answer for this one");
+    assert.equal(did.filter(each => each === "promote").length, promotions + 1, "a new set was started");
+    // With no set up, a changed plan ends nothing.
+    const bare = await gated();
+    bare.core.planChanged();
+    assert.equal(bare.did.includes("set down"), false);
+    bare.core.close();
+  } finally {
+    core.close();
+  }
+});
 
 test("the production gate: a check changes no mode: the production set is started beside the dev servers, the check probes it, and verified names it", async () => {
   const { root, core, did, set, mode } = await gated();
@@ -783,9 +835,26 @@ test("the production gate: a start that fails verifies nothing and leaves no set
     assert.deepEqual(reply.check.failures, ["the production image of this generation could not be built or started (api): nothing was checked", "error: build failed"]);
     assert.equal(failing.did.some(step => step.startsWith("check")), false, "no probe ran");
     await sleep(10);
-    assert.equal(failing.did.at(-1), "set down", "what was left of the set that failed is taken down");
+    // (The isolation group, asked alone after the failed start, probes no service: the test after this one.)
+    assert.equal(failing.did.filter(step => !step.startsWith("asked for")).at(-1), "set down", "what was left of the set that failed is taken down");
     const state = failing.core.state() as Gate;
     assert.deepEqual([state.verified, Boolean(state.lastCheckFailed), state.production.set], [undefined, true, undefined]);
+  } finally {
+    failing.core.close();
+  }
+});
+
+test("the production gate: a set that could not be started still says what does not depend on it: the isolation rows of what is running, after the failing start rows; the check fails and nothing is verified", async () => {
+  const failing = await gated({ promoteFails: true, isolation: true });
+  try {
+    await failing.core.barrier();
+    const reply = (await failing.core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number; failures: string[]; results: Array<{ group: string; ok: boolean; subject: string; target: string; detail: string }> } };
+    assert.deepEqual([reply.check.passed, reply.check.failed], [1, 1]);
+    assert.equal(reply.check.failures[0], "the production image of this generation could not be built or started (api): its services were not checked (isolation was, on what is running)");
+    assert.deepEqual(reply.check.results.map(row => [row.group, row.ok, row.subject, row.target]), [["Health", false, "production", "the production set"], ["Health", false, "production", "the production set"], ["Isolation", true, "api", "db.railway.internal"]]);
+    assert.deepEqual(failing.did.filter(step => /check|alone/.test(step)), ["asked for Isolation alone"], "no service was probed on a dev server");
+    const state = failing.core.state() as Gate;
+    assert.deepEqual([state.verified, Boolean(state.lastCheckFailed)], [undefined, true]);
   } finally {
     failing.core.close();
   }

@@ -155,6 +155,11 @@ export function offReferenceMessage(service: string, target: string, variables: 
   return `${service} references ${target} (${variables.join(", ")}), which is off in this slice: add ${target} to the slice or it will not resolve. It never reaches the environment's real ${target}.`;
 }
 
+/** The references of `service` that do not resolve in this slice (their target is off, and not attached for real), each as the plan's own sentence. Pure. */
+export function deadReferences(plan: { offRefs: Array<{ service: string; target: string; variables: string[]; attached?: boolean }> }, service: string): string[] {
+  return plan.offRefs.filter(reference => reference.service === service && !reference.attached).map(reference => offReferenceMessage(reference.service, reference.target, reference.variables));
+}
+
 export interface Note {
   subject: string;
   message: string;
