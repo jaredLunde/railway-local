@@ -20,6 +20,23 @@ import { join } from "node:path";
 const HOLD = "/tmp/raildev-hold";
 
 /** The commit a run was made on (the checkout's HEAD), for its report: the ledger believes no report that records none. */
+/**
+ * Asked in a sandbox after a bring-up (shake-out of 2026-12-07: a start from a template was found running an image not
+ * built from the checkout's code, with a check passing on it): for every running container, its image and when that
+ * image was created against when the container started; and for each service with code, whether the source file in
+ * the container is the one in the sandbox's workspace. Prints lines; reads only.
+ */
+export const IMAGE_PROVENANCE = `cd /work/launchpad* 2>/dev/null; echo "now $(date -u +%FT%TZ) head $(git rev-parse --short HEAD 2>/dev/null) dirty $(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; for c in $(docker ps --format '{{.Names}}'); do i=$(docker inspect -f '{{.Image}}' "$c"); echo "container $c image $(docker inspect -f '{{.Config.Image}}' "$c") imageCreated $(docker inspect -f '{{.Created}}' "$i" | cut -c1-19)Z started $(docker inspect -f '{{.State.StartedAt}}' "$c" | cut -c1-19)Z"; done; for pair in api:src/index.ts web:views.js web:server.js web:index.html web:src/index.ts hello:src/index.ts hello:index.ts worker:src/index.ts; do s=\${pair%%:*}; f=\${pair#*:}; [ -f "apps/$s/$f" ] || continue; w=$(sha256sum < "apps/$s/$f" | cut -c1-12); for c in $(docker ps --format '{{.Names}}' | grep -E -- "-$s-[0-9]+$"); do h=$(docker exec "$c" sh -c "cat /app/$f 2>/dev/null || cat $f 2>/dev/null" | sha256sum | cut -c1-12); echo "code $c $f container=$h workspace=$w $([ "$h" = "$w" ] && echo SAME || echo DIFFERENT)"; done; done`;
+
+/** The lines of IMAGE_PROVENANCE as a record for a report, with the verdict on each image against the run's start. */
+export function provenanceOf(output: string, runStartedAt: Date, template: string | undefined): { template: string; containers: string[]; code: string[]; builtBeforeTheRun: string[]; differentCode: string[] } {
+  const lines = output.split("\n").map(line => line.trim()).filter(Boolean);
+  const containers = lines.filter(line => line.startsWith("container "));
+  const code = lines.filter(line => line.startsWith("code "));
+  const builtBeforeTheRun = containers.filter(line => / image rlocal\//.test(line) && Date.parse(/imageCreated (\S+)/.exec(line)?.[1] ?? "") < runStartedAt.getTime()).map(line => line.split(" ")[1]!);
+  return { template: template ?? "none: not started from a template", containers, code, builtBeforeTheRun, differentCode: code.filter(line => / DIFFERENT$/.test(line)) };
+}
+
 export const repoCommit = (repo: string): string => spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 
 /**

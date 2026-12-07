@@ -47,7 +47,7 @@ import { join, relative } from "node:path";
 import { cleanup, createProject, destroySandbox, liveSandboxes, mintToken, raildevGql, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
-import { demoPackagesMissing, enterLive, repoCommit } from "../harness/live.ts";
+import { IMAGE_PROVENANCE, demoPackagesMissing, enterLive, provenanceOf, repoCommit } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
 
 const HERE = import.meta.dirname;
@@ -606,6 +606,10 @@ async function main(): Promise<void> {
   // 2026-12-07 alike). Why about 2 GB go between the two is not known (docs/speed/sandbox.md). The bound is on the
   // second, as measured (large above 5500 MB; an earlier 6000 was sized from the nominal 8 GB and was never true),
   // and the report keeps both so the gap stays visible.
+  // Shake-out: was each service's running image built from this run's code? (Recorded, not asserted.)
+  const provenance = provenanceOf((await sh(box, IMAGE_PROVENANCE, 120_000).catch(() => ({ output: "" }))).output, startedAt, saved!.template);
+  observations.imageProvenance = provenance;
+  console.log(`INFO  base: started from template: ${provenance.template}; images created before this run began: ${provenance.builtBeforeTheRun.join(", ") || "none"}; code differing from the workspace: ${provenance.differentCode.join(" | ") || "none"}\n${[...provenance.containers, ...provenance.code].map(line => `        ${line}`).join("\n")}`);
   observations.memory = { asked: askedSize, vcpu: Number(cpus), firstExecMb: saved!.size?.memoryMb ?? null, memTotalAfterBringUpMb: Number(memory) };
   // The up's own line for each forked volume, as the MCP server's job log has it (names only, never a value), and
   // what the record holds: which of the two says the credentials were taken over settles why a status does not
@@ -760,15 +764,20 @@ async function main(): Promise<void> {
       const twoForksAsked = Number(asked?.count) === 2 || (asked?.count === undefined && Array.isArray(asked?.labels) && asked.labels.length === 2);
       check("turn 3: the agent called railway_fork for two forks", forkCalls.length === 1 && twoForksAsked && Boolean(forkCalls[0]!.app), forkCalls.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_fork call");
       const lastStatus = mine.filter(step => step.tool === "railway_status").at(-1);
-      // T3 keeps a long tool result cut short, so the second fork's line may be missing from the stored transcript:
-      // the model's own reply can only name both addresses if the status result gave it both.
+      // Both fork lines must be in the status result itself (ruling 2026-12-07: the old allowance, one stored line and
+      // a reply naming both addresses, is gone; on fb849eb both lines were in what T3 stored).
       // A fork's line carries the address of the service that leads its slice (web's when the slice has web), so
       // any service's address counts; each must be its own. The trace keeps no result text, so this is T3's stored copy.
       const forkLines = [...(lastStatus?.output ?? "").matchAll(/\S+\s+READY\s+(https:\/\/[a-z0-9-]+-[0-9a-f]+\.up\.railway-develop\.app)/g)].map(match => match[1]!);
       const listed = new Set(forkLines).size;
       const told = (record()?.forks ?? []).filter(fork => Object.values(fork.domains).some(domain => (replies().at(-1) ?? "").includes(String(domain).split("@")[0]!))).length;
-      check("turn 3: railway_status told the model both forks are READY, each with its own address", /Forks of sandbox [0-9a-f-]{36}: 2\./.test(lastStatus?.output ?? "") && (listed === 2 || (listed >= 1 && told === 2)), `${listed} fork line(s) in the stored status result (T3 stores long results cut short); the reply names ${told} of 2 fork addresses`);
+      check("turn 3: railway_status told the model both forks are READY, each with its own address", /Forks of sandbox [0-9a-f-]{36}: 2\./.test(lastStatus?.output ?? "") && listed === 2, `${listed} fork line(s), each at its own address, in the status result as T3 stored it; the reply names ${told} of 2 fork addresses`);
       const forks = record()?.forks ?? [];
+      // Shake-out: the same record of images and code on each fork (recorded, not asserted).
+      const forkProvenance: Record<string, ReturnType<typeof provenanceOf>> = {};
+      for (const fork of forks) forkProvenance[fork.label] = provenanceOf((await sh(fork, IMAGE_PROVENANCE, 120_000).catch(() => ({ output: "" }))).output, startedAt, record()?.template);
+      observations.imageProvenanceForks = forkProvenance;
+      for (const [label, each] of Object.entries(forkProvenance)) console.log(`INFO  fork ${label}: images created before this run began: ${each.builtBeforeTheRun.join(", ") || "none"}; code differing from the workspace: ${each.differentCode.join(" | ") || "none"}; ${each.containers.length} container(s), ${each.code.length} file(s) compared`);
       if (forks.length < 2) {
         const dir = join(project, ".railway", "local", "mcp");
         for (const name of existsSync(dir) ? readdirSync(dir).filter(name => /^sandbox-fork-.*\.log$/.test(name)) : []) note(`fork job ${name}`, oneLine(readFileSync(join(dir, name), "utf8").slice(-900), 900));

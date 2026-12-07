@@ -262,6 +262,12 @@ async function main(): Promise<void> {
   const rows2 = rowsOf(checked2.output).filter(row => row.group === "Isolation");
   const dead = rows2.find(row => row.subject === "api" && /^db\.railway\.internal/.test(row.target));
   run.check("without db: rlocal check reports every isolation check passed, and names the dead reference (api → db, off in this slice)", rows2.length >= 4 && rows2.every(row => row.ok) && Boolean(dead) && /api references db, which is off in this slice: add it or it will not resolve/.test(dead!.detail) && rows2.some(row => /private names/.test(row.what) && /no such host: .*db\.railway\.internal/.test(row.detail)), run.oneLine(rows2.map(row => `${row.ok ? "ok" : "FAIL"} ${row.subject} ${row.what} → ${row.target} (${row.detail})`).join(" | "), 700));
+  // Third code round (2026-12-07): a start whose service references a store left out of the slice is cut short once
+  // its health request has answered and failed for 30 s, and says which reference is dead; the check then reports the
+  // api's health as failed (it cannot be healthy without its database) beside the Isolation rows, not instead of them.
+  const failedHealth = rowsOf(checked2.output).filter(row => row.group === "Health" && !row.ok);
+  run.check("without db: the bring-up fails fast (not after the whole health budget) and names the dead reference api → db", without.status !== 0 && without.seconds < 300 && /api references db\b/.test(without.output.replace(/\s+/g, " ")), `exit ${without.status} in ${without.seconds}s; ${run.oneLine(without.output.replace(/\s+/g, " ").match(/[^.|]*api references db[^.]*\./)?.[0] ?? "the bring-up's output does not say that the api references db", 300)}`);
+  run.check("without db: rlocal check gives a failing Health row for the api and names the reference api → db as dead", failedHealth.some(row => row.subject === "api") && Boolean(dead), `${run.oneLine(failedHealth.map(row => `FAIL ${row.subject} ${row.what} → ${row.target} (${row.detail})`).join(" | ") || "no failing Health row", 400)}; ${dead ? `${dead.subject} → ${dead.target} (${run.oneLine(dead.detail, 160)})` : "no Isolation row for api → db.railway.internal"}`);
 }
 
 const room = await enterLive(`test/harness/isolation.ts: network isolation, no model; one ${SIZE} sandbox, no forks`);
