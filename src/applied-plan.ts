@@ -115,3 +115,23 @@ export class DaemonPlan<F extends Options, L> {
     return this.take("up");
   }
 }
+
+/**
+ * How the daemon takes a plan an `up` hands over: at once, and once more after whatever its queue holds. Never from
+ * behind the queue: the `up` that asks still holds the apply lock, and an apply of the daemon's own, ahead in the
+ * queue, is waiting for that lock, so an answer from behind it never comes and the `up` never ends (found live). The
+ * second take is for an apply of the daemon's that was under way: it puts its own plan back when it ends.
+ * `answered` is what the `up` waits for; `queue` is the daemon's queue from here.
+ */
+export function handOver(take: () => Promise<void>, queue: Promise<void>): { answered: Promise<void>; queue: Promise<void> } {
+  const answered = take();
+  return {
+    answered,
+    queue: queue.then(() =>
+      answered.then(
+        () => take().catch(() => undefined),
+        () => undefined,
+      ),
+    ),
+  };
+}

@@ -27,7 +27,7 @@ import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from
 import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
 import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
-import { DaemonPlan, planOptions, readAppliedPlan, writeAppliedPlan } from "./applied-plan.ts";
+import { DaemonPlan, handOver, planOptions, readAppliedPlan, writeAppliedPlan } from "./applied-plan.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
@@ -1388,24 +1388,32 @@ async function serve(flags: Flags): Promise<void> {
       response.writeHead(200, { "content-type": "application/json" });
       return void response.end(JSON.stringify({ pid: process.pid, stamp, sandbox: process.env.RAILWAY_SANDBOX_ID ?? "", startedAt }));
     }
-    // An `up` has applied a plan: this daemon's is replaced by it (after any apply of its own that is under way), so
-    // that an edit is classified against what runs. Said in /state (`plan`).
+    // An `up` has applied a plan: this daemon's is replaced by it, so that an edit is classified against what runs.
+    // Said in /state (`plan`). Answered at once, never from behind the queue: the `up` that asks still holds the apply
+    // lock, which an apply of this daemon's own, ahead in the queue, is waiting for (found live: the up never ended).
+    // An apply of this daemon's that was under way puts its own plan back when it ends, so the plan is taken once
+    // more after whatever the queue holds (src/applied-plan.ts `handOver`).
     if (request.method === "POST" && request.url === "/plan") {
       request.resume();
-      queue = queue.then(async () => {
-        try {
-          const loaded = await appliedPlan.adopt();
-          flags = appliedPlan.flags;
-          if (loaded.plan.slug === slug) current = loaded;
-          devStamp = -1;
-          forgetDevContainers?.();
+      const take = async (): Promise<void> => {
+        const loaded = await appliedPlan.adopt();
+        flags = appliedPlan.flags;
+        if (loaded.plan.slug === slug) current = loaded;
+        devStamp = -1;
+        forgetDevContainers?.();
+      };
+      const handed = handOver(take, queue);
+      queue = handed.queue;
+      void handed.answered.then(
+        () => {
           response.writeHead(200, { "content-type": "application/json" });
           response.end(JSON.stringify({ ok: true, plan: appliedPlan.inUse ?? null }));
-        } catch (error) {
+        },
+        error => {
           response.writeHead(500, { "content-type": "application/json" });
           response.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
-        }
-      });
+        },
+      );
       return;
     }
     // A workspace route, or a relay attaching (src/workspace-server.ts).

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { APPLIED_PLAN_FILE, DaemonPlan, planOptions, readAppliedPlan, withAppliedPlan, writeAppliedPlan } from "../src/applied-plan.ts";
+import { APPLIED_PLAN_FILE, DaemonPlan, handOver, planOptions, readAppliedPlan, withAppliedPlan, writeAppliedPlan } from "../src/applied-plan.ts";
 import type { Options } from "../src/load.ts";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
@@ -1216,4 +1216,33 @@ test("the daemon's plan follows up: a daemon started after an up that planned di
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+test("the daemon's plan follows up: the plan is taken at once, not from behind the daemon's queue, where an apply of its own waits for the lock the asking up still holds (the up would never end); and once more after that apply", async () => {
+  // The `up` holds the apply lock until it ends, and it does not end before the daemon has answered /plan.
+  let releaseLock = (): void => {};
+  const lock = new Promise<void>(resolve => (releaseLock = resolve));
+  const order: string[] = [];
+  // The daemon's queue: an apply of its own, which waits for that lock.
+  const queue = Promise.resolve().then(async () => {
+    order.push("daemon's apply waits for the lock");
+    await lock;
+    order.push("daemon's apply ran");
+  });
+  const take = async (): Promise<void> => void order.push("plan taken");
+  const handed = handOver(take, queue);
+  const answered = await Promise.race([handed.answered.then(() => true), sleep(500).then(() => false)]);
+  assert.equal(answered, true, "the up is answered while the daemon's apply still waits for the up's lock");
+  assert.deepEqual(order, ["plan taken", "daemon's apply waits for the lock"]);
+  // The up ends and lets the lock go: the daemon's apply runs, and the plan is taken again after it.
+  releaseLock();
+  await handed.queue;
+  assert.deepEqual(order, ["plan taken", "daemon's apply waits for the lock", "daemon's apply ran", "plan taken"]);
+
+  // A plan that does not load is said to the up and leaves the queue working.
+  const failing = handOver(async () => {
+    throw new Error("does not load");
+  }, Promise.resolve());
+  await assert.rejects(failing.answered, /does not load/);
+  await failing.queue;
 });
