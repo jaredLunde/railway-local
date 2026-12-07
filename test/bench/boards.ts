@@ -763,6 +763,23 @@ async function publicGet(url: string, seconds = 20): Promise<{ status: number; b
   return { status: got.status, body: got.body, ms: Date.now() - began };
 }
 
+/** One GET kept whole: the status, the response's head (status line and headers) and its body. Never asked twice. */
+function wholeGet(url: string, seconds = 20): Promise<{ status: number; head: string; body: string; ms: number }> {
+  const began = Date.now();
+  return new Promise(resolve => {
+    const child = spawn("curl", ["-s", "-i", "-m", String(seconds), "-w", "\n%{http_code}", url], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.on("data", chunk => (out += chunk));
+    child.on("close", () => {
+      const cut = out.lastIndexOf("\n");
+      const text = cut >= 0 ? out.slice(0, cut) : "";
+      const split = text.search(/\r?\n\r?\n/);
+      resolve({ status: Number(out.slice(cut + 1)) || 0, head: split >= 0 ? text.slice(0, split) : text, body: split >= 0 ? text.slice(split).trim() : "", ms: Date.now() - began });
+    });
+    child.on("error", () => resolve({ status: 0, head: "", body: "", ms: Date.now() - began }));
+  });
+}
+
 // ---- bring-up: railway_up, then railway_status until it settles -------------------------------------------------------
 
 interface BringUp {
@@ -1467,8 +1484,26 @@ async function S2(): Promise<void> {
   setFloor(three, own, `the slowest candidate's own run (its duration_ms)`);
   const saved = recordOf(projectDir)!;
   const countsBegan = Date.now();
-  const counts = await Promise.all(labels.map(label => publicGet(`https://${domainOf(saved.forks?.find(fork => fork.label === label) as never, "api")}/api/status`)));
+  const forkOf = (label: string) => saved.forks?.find(fork => fork.label === label);
+  const counts = await Promise.all(labels.map(label => wholeGet(`https://${domainOf(forkOf(label) as never, "api")}/api/status`)));
   record("curl ×3, at once: users and posts on each fork (/api/status)", "verification", Date.now() - countsBegan, { tool: "curl", ok: counts.every(got => got.status === 200), says: counts.map(got => `HTTP ${got.status}`).join(", ") });
+  // An answer that is not 200 is a result, never asked again in silence: what came back is kept whole, and the fork is asked at once
+  // what it says of itself (its status through the daemon, its containers, the same request to its own router), so the sandbox's
+  // router can be told from the platform's edge.
+  const refused = labels.map((label, index) => ({ label, got: counts[index]! })).filter(each => each.got.status !== 200);
+  if (refused.length) {
+    facts.forkNot200 = await Promise.all(refused.map(async ({ label, got }) => {
+      const fork = forkOf(label);
+      const host = fork ? domainOf(fork as never, "api") : "";
+      const asked = Date.now();
+      const [status, inside] = await Promise.all([
+        call("railway_status", { ...SANDBOX, fork: label }).catch(error => ({ content: [{ text: String(error) }], isError: true }) as Result),
+        fork?.id ? execIn(projectDir, boxOf(fork.id), `docker ps -a --format '{{.Names}} | {{.Status}}' | head -20; echo ---; curl -s -i --max-time 10 -H 'Host: ${host}' http://127.0.0.1:80/api/status | head -c 1200`, { timeoutMs: 40_000 }).catch(error => ({ output: `not read: ${String(error).slice(0, 200)}` })) : Promise.resolve({ output: "no fork recorded" }),
+      ]);
+      return { label, fork: fork?.id, status: got.status, ms: got.ms, head: got.head.slice(0, 1500), body: got.body.slice(0, 1500), askedAfterMs: asked - countsBegan, forkStatus: words(status).slice(0, 1500), forkState: status.structuredContent?.state, forkModes: status.structuredContent?.modes, inside: inside.output.slice(0, 2500) };
+    }));
+    note(`FINDING: ${refused.map(each => `${each.label} answered HTTP ${each.got.status} in ${each.got.ms} ms`).join("; ")} on /api/status right after the fixes; what came back and what the fork said of itself are in facts.forkNot200`);
+  }
 
   // Turn 4: keep the one that renamed, delete the other two.
   const others = (saved.forks ?? []).filter(fork => fork.label !== "rename").map(fork => fork.id);
