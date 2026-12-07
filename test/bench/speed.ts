@@ -26,6 +26,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 process.env.T3_RECORD = "0";
+// The workspace model, said explicitly in both switches (as test/bench/boards.ts does), before any module of the product is loaded.
+Object.assign(process.env, { RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" });
 process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
 
 const argv = process.argv.slice(2);

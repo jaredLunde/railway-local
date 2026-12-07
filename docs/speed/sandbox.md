@@ -1779,3 +1779,31 @@ agents ran untimed legs in other slots through it. Evidence: the scratchpad's `e
   (`/health`: 000; the other three 200). The fork had ended ready and its mark was clean. Unexplained, and not chased: the evidence is kept
   (`evidence/run-34-P`: the fork's own evidence file, the pass's marks, the report).
 
+
+## Run 35 (F): the cold pass and door B on one base, on main after the flip (2026-12-07 00:04Z, `6554472`)
+
+One base, four small forks asked from a terminal (`again`), then four asked through door B (`doorb`: one
+`railway_status`, then `railway_fork` at once). 32 of 32 checks; 9 sandboxes destroyed by id; the fixture unchanged.
+
+- **The fast path of `55c8b4f` was taken in a full run.** The server's trace:
+  `fork.beforeStart {siteMs 81, connectMs 0, room "beside the job's start", roomMs 0, earlierForksMs 0, spawnMs 2,
+  totalMs 83}`. From the tool call to the job's process starting: 0.3 s, against 2.6 and 3.2 s in run 34.
+- Lent: one `stream:borrowed`, no `stream:not-lent`, the lender's count 0 to 5, no relay started by the job; one
+  `railway_status` attached the relay (7.2 s).
+
+| | again (terminal) | doorb (door B) |
+|---|---|---|
+| the command, s | 111.4 | 101.6 |
+| ours | 14.0 | 12.4 |
+| platform | 66.2 | 38.0 |
+| workload | 30.9 | 50.8 |
+| the base sealed, s | 47.1 | 17.8 |
+| paces at an up's start, ms | 22.1, 22.4, 22.6, 22.5 | 27.9, 22.4, 32.8, 21.8 |
+
+- **The two totals are not quoted as a ratio.** Both passes are under the pace line (door B's 32.8 ms barely), but
+  the platform's part and the workload's differ between them by far more than ours does (66.2 against 38.0 s;
+  30.9 against 50.8 s). What the run shows is the path taken, not seconds saved as the person waits.
+- The quiet file was this run's throughout both timed commands (the first waited 8 s for another agent's).
+- The first live run after `fb2dc6a` (`sandbox up` on the workspace path ships no changes document made from the
+  tree on this machine); nothing in the run depended on it.
+- Evidence: `evidence/run-35-F` (the run's output).
