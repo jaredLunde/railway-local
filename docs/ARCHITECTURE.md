@@ -298,7 +298,7 @@ never do. "Runs" says where its processes execute.
     copied disk carried that can act or hold by itself (the hold, the host's registration, the pids of runs in
     flight on the source, the source's session pid file) and, for each host in the host list, that host's carried identity
     and its leave to continue turns in flight (a host whose server already runs on the copy is left as it is and said `unsettled`), then marks the disk with this sandbox's id. The host list is `src/hosts.ts`: the owner of a copy's carried host identity and its mark, and the
-    place in `src/` that names a host, with one exception: `HOME_LIVE` (`src/sandbox.ts:1961`) names the home's live-written paths by their own names (`.t3`, `.claude`, `.claude.json`, `.cache`), for the save's manifest, which lists them as checked at start. **Every copy gets a
+    place in `src/` that holds what a host is and how its state is settled. A host's files are named by their own names in two other places: `HOME_LIVE` (`src/sandbox.ts:1961`) names the home's live-written paths (`.t3`, `.claude`, `.claude.json`, `.cache`), for the save's manifest, which lists them as checked at start; and the project's own `.claude` and `.mcp.json` are left out of what is sent by name (`neverPart`, `src/sync.ts:39`; `PROJECT_EXCLUDES`, `src/sandbox.ts:1051`). **Every copy gets a
     new host identity, a resume included, unless the host's server was already running on the copy when it was first settled** (decision copy-identity): the step never needs to know which kind of
     copy the disk is, and `continues` in a resumed copy's record is a fact that decides nothing. **Built**
     (`a0b30df` and `dea8f64`, read in the code and unit-tested in `test/workspace.test.ts`; no live run is
@@ -358,7 +358,7 @@ never do. "Runs" says where its processes execute.
     (`freezeWorkload`); if a store's command fails the whole workload is stopped cleanly instead and `/state` says so
     (`sealFellBack`). *A copy is made ready before anything is applied to it:* a seal writes the manifest with the
     sandbox's id, so a disk started elsewhere (a fork, a restore, a start from a named save) comes up `preparing`
-    and answers 503 to every route but `/state`, `/ready`, `/alive`, `/keep`, `/host` and the upward relay until `/ready` has run; the client asks for it on each of those starts, and an `rlocal up`
+    and answers 503 to every workspace route but `/state`, `/ready`, `/alive`, `/keep`, `/host` and the upward relay until `/ready` has run (`/identity`, `/plan` and `/apply` are the daemon's own front, answered before the workspace's routes, and do not get that 503: the front refuses an apply only under a seal or a close, so an apply asked at `/apply` of a `preparing` workspace is carried out); the client asks for it on each of those starts, and an `rlocal up`
     that finds `preparing` at step 0 asks for it itself (`upOnLock`, `src/apply-client.ts`; `readyBeforeUp`,
     `src/cli.ts`), waits on a procedure in hand, and refuses a `failed`, `sealed` or `closing` workspace in one
     line. An automatic template is not sealed, but its manifest names the sandbox it was saved from (the saver asks `/saved` before its last sync, and a daemon writes its own sandbox's id into a manifest that names none at its first start), so it too comes up `preparing` and the client asks for the ready procedure. *A record on a copied disk names
@@ -399,7 +399,7 @@ never do. "Runs" says where its processes execute.
     and stops a production build in flight, which is of a tree that is no longer the tree
     (`supersedeProduction`, `src/workspace-server.ts:861`; `6d28fea`). Before a check, when a service is in dev mode and the set that is up is not of this generation, the daemon starts the production image of the services BESIDE the dev servers, as the
     production set; the stores are not in it (the dev project's own store containers are joined to its network) and a cron job is created there and never run (`promote` in `src/workspace-server.ts`; 2, the production set): what is verified
-    is the production image, never a dev server, and no dev server is stopped for it. A seal (a fork,
+    is the production image, never a dev server, and no dev server is stopped for it. The dev servers are untouched but not unaffected: while the production set is up, a shared store is on both networks and resolves a service's private name to the production container, and the set's pre-deploy commands and consumers run on the shared data (`besideSaid`, `src/beside.ts`; a check's result says so). A seal (a fork,
     a named save) builds and starts nothing: it takes the production set down, so that what is copied
     or saved holds the dev project alone. Unit-tested
     (`test/dev-mode.test.ts`, `test/dev-command.test.ts`); the live figures are in `docs/speed/loop.md`.
@@ -407,8 +407,8 @@ never do. "Runs" says where its processes execute.
     already has as a program is to be called, not ported, and the daemon's requests and `/state` are the
     contract a later daemon would serve unchanged.
 - **Never:** sends a mutation to an environment's API (`src/environment.ts` holds queries only);
-  writes the Railway CLI's config (`src/link.ts` reads it); prints a secret value without
-  `--show-values`; starts a container on a Railway private network without the guard, unless `RLOCAL_NETWORK_GUARD=off` says to, which it reports as `open`.
+  writes the Railway CLI's config (`src/link.ts` reads it); prints a value it takes for a secret without
+  `--show-values` (`rlocal plan`, `rlocal env`): one marked secret or generated, one whose name matches the secret-name pattern, one read from an environment that `looksSecret` takes for a credential by its name or its shape (`src/environment.ts:411`), and such a value inside another (`src/plan.ts:733`). A secret that none of those rules recognises is printed in full by `rlocal env` and `plan --json`, and `rlocal logs` passes the containers' own output through as it is; starts a container on a Railway private network without the guard, unless `RLOCAL_NETWORK_GUARD=off` says to, which it reports as `open`.
 - **Interface:** the CLI, `bin/rlocal` → `src/cli.ts` (`up --reapply` asks the project's daemon through `src/apply-client.ts` first): `up`, `plan`, `status`, `check`, `env`,
   `logs`, `run`, `down`, `link`, `unlink`, `drift`. Machine-readable forms: `--json` on plan,
   env, check, status, drift; `--events` (one JSON line per stage, `src/progress.ts`).
@@ -444,8 +444,8 @@ never do. "Runs" says where its processes execute.
   - **Sizes** (decision smallest-sandbox-is-two-vcpu; `src/sandbox.ts:73`; `2bf3f13`): small is
     2 vCPU / 2 GB, medium 2 vCPU / 4 GB, large 4 vCPU / 8 GB. No size is 1 vCPU. A size is named by its
     memory (under 3 GB is a small), and a sandbox that was made at 1 vCPU is still named a small.
-    A start (`rlocal sandbox up`) whose create the platform refuses at a named size larger than
-    the small one asks once for the small size and no further (`smallerAfterNoRoom`,
+    A start (`rlocal sandbox up`) whose create the platform refuses at any size rlocal asks for that is larger than
+    the small one (the 4 vCPU / 8 GB it asks for when no size is named included) asks once for the small size and no further (`smallerAfterNoRoom`,
     `src/sandbox.ts:99`, which has that one caller). The trigger is not a detected lack of room:
     it is any failure of the create but "please try again" or "No template named", after one
     more try at the same size, 10 s later, when the machine failed to boot. If the small size
@@ -589,7 +589,7 @@ never do. "Runs" says where its processes execute.
     among the environment's live sandboxes (`liveSandboxes`: the platform's `Sandbox.name`,
     lineage by `sourceSandboxId`), not in this checkout's record. Where a sandbox this checkout did
     not start keeps its workspace is read from that sandbox's own seed record (`attachById`: the id is already held, so the platform's list is not asked again);
-    this checkout's own `/work/<project>` is used only when that record cannot be read or does not arrive within 8 s (`LOCATE_MS`). `sandbox=` on `railway_logs`, `railway_env` and
+    this checkout's own `/work/<project>` is used only when that record cannot be read or does not arrive within 8 s (`LOCATE_MS`), or within 3 s when sandboxes are listed inside another answer (`LISTING_LOCATE_MS`, `mcp/server.ts`). `sandbox=` on `railway_logs`, `railway_env` and
     `railway_show` reaches any of them (`railway_env` by one exec; `railway_logs` by one `/wait` to its
     daemon and then one exec; `railway_show` by its daemon's `/state` and `/git`); on `railway_save`
     and `railway_down` it names this checkout's base or one of its forks, and on `railway_sweep`
@@ -1234,7 +1234,7 @@ Status, not narrative. Each is the owner's to decide.
 | Two agent surfaces | Decided for the six workspace tools: their production home is Backboard's hosted MCP server, and `railway-dev`'s six are stand-ins (decision production-home-3; 3.2). Undecided for everything else `railway-dev` offers (B1). |
 | Hosted workspace tools | A prototype behind a flag (3.2), on the branch with the held stream as default, the hash required on an edit (W8) and the counted session's start. Fifteen live checks passed once on raildev; four things not proven (a drop in the middle of an edit and of a run, a run over 90 s, the idle close; 3.2). No test of W25 on Backboard's side; the daemon's half (a reply kept by request id, a resent id not carried out twice) is unit-tested in `test/workspace.test.ts`. Not measured in production. |
 | The hash on an edit | The agent's in both homes (W8), with no hash in a stale refusal: built in the daemon, `railway-dev` and the hosted tools; run live through the hosted tools once (3.2). The daemon's refusals for old text not found, or found more than once, still carry the file's hash as data (`currentHash`, `src/workspace.ts`), which `railway-dev` drops from its result (`quiet`, `mcp/workspace.ts`). The refusal's one sentence is built by the daemon (`refused.message`) and printed as given by `railway-dev`; not read in the hosted tools. |
-| Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3). Built, with no live run recorded here: `railway_open` starts the session; a turn as work for two hours; no-session on every reply; the daemon's notice to a client whose stream is open (`dea8f64`). Door A's stages for these are in the harness (`659963d`), their results not yet in a file this document reads. |
+| Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3). Built, with no live run recorded here: `railway_open` starts the session; a turn as work for two hours; no-session on every reply that carries `where` (3.3); the daemon's notice to a client whose stream is open (`dea8f64`). Door A's stages for these are in the harness (`659963d`), their results not yet in a file this document reads. |
 | A host's server on a copy | Decided (copy-settle-2): one settle step at the daemon's start, first in ready and from the login profile; claimed per host, with three cases not claimed (3.3). Built at the daemon's start and first in ready (`a0b30df`) and as the first line of the login files (`5527531`); a failed settle fails the copy (`dea8f64`); every copy gets a new host identity, a resume included (copy-identity). Run live nowhere. Whether T3's launcher passes the login profile before its server starts: unknown, being established by a run. A hazard until the design's W24 legs pass. |
 | Work in progress on disk when this was first written | Landed. What this row listed as uncommitted in this repository (the one-exec bring-up, the apply server, templates saved without data, automatic templates, container events in place of polling, the MCP server reading the feed) is committed and described above. In the monorepo, read at `6f6c85bcf0` on the monorepo branch this work is on: `packages/backboard/src/controllers/sandboxes/exec.ts` and `packages/backboard/src/gateways/tcpProxy/ws.ts` show no uncommitted change, and `includeVolumes` is in `packages/backboard/src/graphql/v2/schema/sandbox.ts`. |
 | Workspace model | Built, and the only path a sandbox has (decisions workspace-is-the-only-path, no-workspace-means-refused). Done: the flip, and the deletion of the sandbox client's share (`f4d645a`) and the tools' share (`a2d9a94`) of the old path. Done since: the follower is deleted (`5c67da4`) and so is the switch back, the `0` escapes (`738ec49`). Left of that decision, listed in section 10: `shipChanges` (still called by `rlocal sandbox up`; it returns before it sends anything for a sandbox), `treeDifference` (no caller), `editInFlight` and the reading and stopping of a leftover follower in `src/watch.ts`, and the unit tests that pin them. |
@@ -1256,7 +1256,7 @@ Status, not narrative. Each is the owner's to decide.
 | **Automatic template** | A template rlocal saves itself after a verified bring-up, without data, to skip the builds next time. |
 | **Follower** | The detached process (`src/watch.ts`) that re-applied on every save of a tree on the user's machine. Not used for a sandbox. Deleted: nothing starts one. Of a follower, `src/watch.ts` only reads the record of one that older code left behind and stops it; the file also keeps the apply lock, the marks an apply prints and which services a path rebuilds. |
 | **Feed** | The state document and the changes document. The router serves a public summary of each at `/_rlocal/state.json` and `/_rlocal/changes.json`, and the full form of each at `/_rlocal/full/state.json` and `/_rlocal/full/changes.json` only to a request that carries the stack's token. |
-| **Guard** | The nftables table `inet rlocal_guard` in the sandbox VM that rejects new connections to the environment's private network, except DNS (port 53) to the machine's own resolver there. |
+| **Guard** | The nftables table `inet rlocal_guard` in the sandbox VM that rejects new connections to the environment's private network, except DNS (port 53) to the machine's own resolvers there and every address of a service named by `--attach-private-network` (next entry). |
 | **Attach** | The explicit exception to the guard for named real services (`--attach-private-network`). |
 | **Sweep** | Running one candidate per fork (a command, with edits before it when the candidate has them) and reading the n verdicts side by side. |
 | **Workspace** | The tree the work happens in and that is built and run. In a sandbox: the project's git repository at `/work/<slug>` there. On the local target: the project's directory on the person's machine. |
