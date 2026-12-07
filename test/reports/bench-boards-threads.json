@@ -1,0 +1,1363 @@
+{
+ "suite": "bench-boards-threads",
+ "what": "Real T3 Code threads, one per storyboard, run by test/bench/threads.ts through the boards' own harnesses.",
+ "history": [
+  {
+   "id": "t2612070836",
+   "door": "B",
+   "startedAt": "2026-12-07T08:36:59.223Z",
+   "note": "frozen ab9a8b6 product code; Sonnet; slot 2",
+   "boards": {
+    "S1": {
+     "board": "S1",
+     "story": "three turns: build the feature (pinned posts), pin a post, is the wiring sound and did production change",
+     "harness": "test/loops/iterate.ts --model claude-sonnet-5-5",
+     "startedAt": "2026-12-07T08:39:44.789Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "b5a48181e7",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "NO REPORT",
+     "checks": "–",
+     "green": false,
+     "harnessWallSeconds": 0,
+     "counts": {
+      "threads": 0,
+      "edits": 0,
+      "toolCalls": 0
+     },
+     "threadSeconds": {},
+     "threadWallSeconds": 0,
+     "toolSeconds": 0,
+     "modelAndOtherSeconds": 0,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 0,
+      "railwayStatus": 0,
+      "workspace": 0,
+      "workspaceEdits": 0,
+      "shell": 0,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {},
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 0,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [],
+     "report": null,
+     "boardReport": "test/reports/loop-iterate.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070836-S1/harness.log"
+    },
+    "S2": {
+     "board": "S2",
+     "story": "four turns: local, sandbox, three forks, keep one",
+     "harness": "test/story/t3.ts",
+     "startedAt": "2026-12-07T08:39:45.197Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "b5a48181e7",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "34/36",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 2432,
+     "counts": {
+      "threads": 1,
+      "turns": 4,
+      "edits": 0,
+      "toolCalls": 0
+     },
+     "threadSeconds": {
+      "localSeconds": 35,
+      "sandboxSeconds": 166,
+      "forksSeconds": 212,
+      "keepSeconds": 30
+     },
+     "threadWallSeconds": 443,
+     "toolSeconds": 0,
+     "modelAndOtherSeconds": 443,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 0,
+      "railwayStatus": 0,
+      "workspace": 0,
+      "workspaceEdits": 0,
+      "shell": 0,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {},
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 0,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [
+      "three forks: transcript: it forked the sandbox",
+      "three forks: transcript: it tried a fix in each of three forks (the pre-deploy edited in that fork's own workspace, the migration run in that fork's api, or one"
+     ],
+     "report": "test/reports/bench-threads-S2-t2612070836.json",
+     "boardReport": "test/reports/story-t3.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070836-S2/harness.log"
+    },
+    "S3": {
+     "board": "S3",
+     "story": "one turn: does the branch build and boot; fix it",
+     "harness": "test/loops/build.ts",
+     "startedAt": "2026-12-07T09:20:18.202Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "57bf41e711",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "38/40",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 376,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 2,
+      "toolCalls": 87
+     },
+     "threadSeconds": {
+      "turn1Seconds": 285
+     },
+     "threadWallSeconds": 285,
+     "toolSeconds": 271,
+     "modelAndOtherSeconds": 14,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 87,
+      "railwayStatus": 76,
+      "workspace": 5,
+      "workspaceEdits": 2,
+      "shell": 4,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 3.6
+      },
+      "railway_up": {
+       "calls": 3,
+       "seconds": 0.9
+      },
+      "railway_status": {
+       "calls": 76,
+       "seconds": 254.3
+      },
+      "railway_search": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_read": {
+       "calls": 2,
+       "seconds": 0.7
+      },
+      "railway_edit": {
+       "calls": 2,
+       "seconds": 0.8
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 3.3
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 7.3
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 4,
+     "film": null,
+     "numbers": {
+      "askToBuildFailureSeconds": 116,
+      "askToCrashSeconds": 212,
+      "askToGreenSeconds": 269,
+      "lastFixSavedAtSeconds": 125,
+      "lastFixToGreenSeconds": 144,
+      "firstEditAtSeconds": 125,
+      "workspaceEdits": [
+       {
+        "atSeconds": 125,
+        "generation": 2,
+        "files": [
+         "apps/api/src/server.ts"
+        ],
+        "said": "That is generation 2. api is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.\\"
+       }
+      ],
+      "failuresShown": [
+       "api build at 116s",
+       "api deploy at 212s"
+      ],
+      "filesTheAgentChanged": [],
+      "threadSeconds": 285,
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second; fix time is when the last workspace edit before green was first seen in the transcript (read every 1.5 s, so up to 1.5 s late)"
+     },
+     "failedChecks": [
+      "workspace: the code in the sandbox is a git repository that starts from the branch's commit (the copy's HEAD when the sandbox was seeded)",
+      "workspace: in the sandbox the import is fixed in server.ts and HANDLE_SALT is declared in the Railway file (the start command still runs the bundle)"
+     ],
+     "report": "test/reports/bench-threads-S3-t2612070836.json",
+     "boardReport": "test/reports/loop-build.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070836-S3/harness.log"
+    },
+    "S5": {
+     "board": "S5",
+     "story": "one turn: reproduce the report, fix it, confirm",
+     "harness": "test/loops/debug.ts --model claude-sonnet-5-5",
+     "startedAt": "2026-12-07T09:26:35.143Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "57bf41e711",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "46/48",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 498,
+     "counts": {
+      "threads": 1,
+      "turns": 2,
+      "edits": 1,
+      "toolCalls": 63
+     },
+     "threadSeconds": {
+      "turn1Seconds": 330,
+      "turn2Seconds": 18
+     },
+     "threadWallSeconds": 348,
+     "toolSeconds": 271,
+     "modelAndOtherSeconds": 77,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 63,
+      "railwayStatus": 53,
+      "workspace": 5,
+      "workspaceEdits": 1,
+      "shell": 6,
+      "fileChanges": 0,
+      "reads": 1
+     },
+     "toolSecondsByTool": {
+      "railway_status": {
+       "calls": 53,
+       "seconds": 186.7
+      },
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 15.2
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.2
+      },
+      "railway_run": {
+       "calls": 1,
+       "seconds": 1.8
+      },
+      "railway_read": {
+       "calls": 2,
+       "seconds": 0.8
+      },
+      "railway_search": {
+       "calls": 2,
+       "seconds": 0.8
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 3.4
+      },
+      "railway_edit": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 61.5
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 2,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 7,
+     "film": null,
+     "numbers": {
+      "askToReadySeconds": 190,
+      "askToReproductionSeconds": 199,
+      "reproductionConfirmedFromThisMacAtSeconds": 208,
+      "firstEditAtSeconds": 247,
+      "lastEditSavedAtSeconds": 247,
+      "wrongAnswersOnTheWay": [],
+      "askToGreenSeconds": 257,
+      "editToVisibleSeconds": 10,
+      "workspaceEdits": [
+       {
+        "atSeconds": 247,
+        "generation": 2,
+        "files": [
+         "apps/api/src/index.ts"
+        ]
+       }
+      ],
+      "howServicesTakeAnEdit": {
+       "web": [
+        "dev server"
+       ],
+       "api": [
+        "dev server"
+       ],
+       "db": [
+        "production image"
+       ],
+       "cache": [
+        "production image"
+       ]
+      },
+      "startsAfterTheEdit": 0,
+      "filesTheAgentChanged": [],
+      "affectedHandles": [
+       "17 @little_willow",
+       "256 @jolly_heath",
+       "1024 @jolly_anchor",
+       "3003 @hollow_birch",
+       "4211 @Little_Willow",
+       "4302 @JOLLY_HEATH",
+       "4530 @Jolly_Anchor",
+       "4777 @HOLLOW_BIRCH"
+      ],
+      "turnSeconds": {
+       "turn1Seconds": 330,
+       "turn2Seconds": 18
+      },
+      "measuredFrom": "seconds since the thread was started; the transcript and the sandbox's api are read every 2 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2 s late) to the first 200 the sandbox's own api gave for her handle"
+     },
+     "failedChecks": [
+      "workspace: the fix is an uncommitted edit to the api's source in the sandbox's repository, made with the workspace tools; nothing was committed there",
+      "sidecar: the Changes tab lists the file the agent edited, under the api"
+     ],
+     "report": "test/reports/bench-threads-S5-t2612070836.json",
+     "boardReport": "test/reports/loop-debug.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070836-S5/harness.log"
+    },
+    "S7": {
+     "board": "S7",
+     "story": "two threads: save the state; another day, pick it up",
+     "harness": "test/loops/template.ts --model2 claude-sonnet-5-5",
+     "startedAt": "2026-12-07T09:34:53.585Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "57bf41e711",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "20/21",
+     "green": false,
+     "model": {
+      "thread1": "claude-sonnet-5-5",
+      "thread2": "claude-sonnet-5-5"
+     },
+     "threads": 1,
+     "harnessWallSeconds": 315,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 0,
+      "toolCalls": 64
+     },
+     "threadSeconds": {
+      "thread1Seconds": 265
+     },
+     "threadWallSeconds": 265,
+     "toolSeconds": 232,
+     "modelAndOtherSeconds": 33,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 64,
+      "railwayStatus": 49,
+      "workspace": 5,
+      "workspaceEdits": 0,
+      "shell": 1,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_status": {
+       "calls": 49,
+       "seconds": 172.7
+      },
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 0.6
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_search": {
+       "calls": 1,
+       "seconds": 0.5
+      },
+      "railway_read": {
+       "calls": 3,
+       "seconds": 1.3
+      },
+      "railway_list": {
+       "calls": 1,
+       "seconds": 0.3
+      },
+      "railway_run": {
+       "calls": 5,
+       "seconds": 7
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 2.9
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 23.7
+      },
+      "railway_save": {
+       "calls": 1,
+       "seconds": 22.6
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 1,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [
+      "platform: one new template is listed in the environment, holding the db volume"
+     ],
+     "report": "test/reports/bench-threads-S7-t2612070836.json",
+     "boardReport": "test/reports/loop-template.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070836-S7/harness.log"
+    },
+    "S8": {
+     "board": "S8",
+     "story": "one turn: bring the api up from the linked environment, no IaC file",
+     "harness": "test/harness/no-iac-t3.ts",
+     "startedAt": "2026-12-07T09:40:09.290Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "57bf41e711",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 0,
+     "result": "PASS",
+     "checks": "32/32",
+     "green": true,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 90,
+     "counts": {
+      "threads": 1,
+      "edits": 0,
+      "toolCalls": 11
+     },
+     "threadSeconds": {},
+     "threadWallSeconds": 0,
+     "toolSeconds": 25,
+     "modelAndOtherSeconds": 0,
+     "door": "B",
+     "room": "taken by this wrapper for it (a functional slot and the thread lock)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 11,
+      "railwayStatus": 7,
+      "workspace": 0,
+      "workspaceEdits": 0,
+      "shell": 3,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 11.2
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 3.1
+      },
+      "railway_status": {
+       "calls": 7,
+       "seconds": 9.8
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 0.8
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 0.2
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 3,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [],
+     "report": "test/reports/bench-threads-S8-t2612070836.json",
+     "boardReport": "test/reports/no-iac-t3.json is this run",
+     "log": "./test/.tmp/bench/threads-t2612070836-S8/harness.log"
+    }
+   },
+   "finishedAt": "2026-12-07T09:41:39.585Z"
+  },
+  {
+   "id": "t2612070942",
+   "door": "B",
+   "startedAt": "2026-12-07T09:42:58.914Z",
+   "note": "second round: frozen ab9a8b6 product code; Sonnet; slot 2; after the harness fixes of round t2612070836",
+   "boards": {
+    "S1": {
+     "board": "S1",
+     "story": "three turns: build the feature (pinned posts), pin a post, is the wiring sound and did production change",
+     "harness": "test/loops/iterate.ts --model claude-sonnet-5-5",
+     "startedAt": "2026-12-07T09:44:34.441Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "9a9a2176f9",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "57/60",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 1223,
+     "counts": {
+      "threads": 1,
+      "turns": 4,
+      "edits": 17,
+      "toolCalls": 59
+     },
+     "threadSeconds": {
+      "turn1Seconds": 299,
+      "turn2Seconds": 24,
+      "turn3Seconds": 19,
+      "turn4Seconds": 200
+     },
+     "threadWallSeconds": 542,
+     "toolSeconds": 169,
+     "modelAndOtherSeconds": 373,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 59,
+      "railwayStatus": 19,
+      "workspace": 31,
+      "workspaceEdits": 17,
+      "shell": 19,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 2.3
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_status": {
+       "calls": 19,
+       "seconds": 62.2
+      },
+      "railway_check": {
+       "calls": 4,
+       "seconds": 69
+      },
+      "railway_read": {
+       "calls": 7,
+       "seconds": 3.2
+      },
+      "railway_search": {
+       "calls": 7,
+       "seconds": 2.8
+      },
+      "railway_edit": {
+       "calls": 16,
+       "seconds": 24.1
+      },
+      "railway_write": {
+       "calls": 1,
+       "seconds": 2.5
+      },
+      "railway_run": {
+       "calls": 3,
+       "seconds": 3
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 1,
+     "wrongFirstMoves": [],
+     "localTouches": 19,
+     "film": null,
+     "numbers": {
+      "tenInARow": {
+       "asked": 10,
+       "workspaceEditsInTheTurn": 11,
+       "seenOnThePage": 9,
+       "each": [
+        {
+         "change": 1,
+         "visibleAtSeconds": 449,
+         "secondsFromTheSaveBeforeIt": 449
+        },
+        {
+         "change": 2,
+         "visibleAtSeconds": 461,
+         "secondsFromTheSaveBeforeIt": 2
+        },
+        {
+         "change": 3,
+         "visibleAtSeconds": 468,
+         "secondsFromTheSaveBeforeIt": 9
+        },
+        {
+         "change": 5,
+         "visibleAtSeconds": 515,
+         "secondsFromTheSaveBeforeIt": 2
+        },
+        {
+         "change": 6,
+         "visibleAtSeconds": 536,
+         "secondsFromTheSaveBeforeIt": 16
+        },
+        {
+         "change": 7,
+         "visibleAtSeconds": 549,
+         "secondsFromTheSaveBeforeIt": 9
+        },
+        {
+         "change": 8,
+         "visibleAtSeconds": 563,
+         "secondsFromTheSaveBeforeIt": 2
+        },
+        {
+         "change": 9,
+         "visibleAtSeconds": 569,
+         "secondsFromTheSaveBeforeIt": 8
+        },
+        {
+         "change": 10,
+         "visibleAtSeconds": 583,
+         "secondsFromTheSaveBeforeIt": 10
+        }
+       ]
+      },
+      "askToReadySeconds": 77,
+      "previewBeforeTakenAtSeconds": 75,
+      "previewBeforeHadEdits": [],
+      "firstEditAtSeconds": 188,
+      "featureFirstInApiAnswerAtSeconds": 206,
+      "featureFirstOnProfilePageAtSeconds": 190,
+      "editToVisibleSeconds": 2,
+      "editToVisibleInApiSeconds": 18,
+      "workspaceEdits": [
+       {
+        "atSeconds": 188,
+        "generation": 2,
+        "files": [
+         "apps/api/migrations/003_pinned_post.sql"
+        ]
+       },
+       {
+        "atSeconds": 453,
+        "generation": 4,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 459,
+        "generation": 5,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 472,
+        "generation": 6,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 479,
+        "generation": 7,
+        "files": [
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 513,
+        "generation": 9,
+        "files": [
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 520,
+        "generation": 10,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 540,
+        "generation": 12,
+        "files": [
+         "apps/web/server.js",
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 554,
+        "generation": 13,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 561,
+        "generation": 14,
+        "files": [
+         "apps/web/server.js",
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 573,
+        "generation": 15,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 588,
+        "generation": 17,
+        "files": [
+         "apps/web/static/app.css"
+        ]
+       }
+      ],
+      "howServicesTakeAnEdit": {
+       "web": [
+        "dev server"
+       ],
+       "api": [
+        "dev server"
+       ],
+       "db": [
+        "production image"
+       ],
+       "cache": [
+        "production image"
+       ]
+      },
+      "filesTheAgentChanged": [
+       "apps/api/migrations/003_pinned_post.sql",
+       "apps/api/src/index.ts",
+       "apps/web/server.js",
+       "apps/web/static/app.css",
+       "apps/web/views.js"
+      ],
+      "pinnedPost": 5714,
+      "pinnedPostLikes": 49,
+      "wiringChecks": "17 of 17 checks passed",
+      "turnSeconds": {
+       "build": 299,
+       "pin": 24,
+       "verify": 19,
+       "tenInARow": 200
+      },
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the transcript and the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2.5 s late) to the first response that carries the feature"
+     },
+     "failedChecks": [
+      "reply: it says production did not change",
+      "https: each of the ten changes was seen on her profile from this Mac while the turn ran, after an edit of this turn",
+      "workspace: edits reached the running services from the workspace (a workspace tool changed files in the sandbox and its result said how the services it touches "
+     ],
+     "report": "test/reports/bench-threads-S1-t2612070942.json",
+     "boardReport": "test/reports/loop-iterate.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070942-S1/harness.log"
+    },
+    "S3": {
+     "board": "S3",
+     "story": "one turn: does the branch build and boot; fix it",
+     "harness": "test/loops/build.ts",
+     "startedAt": "2026-12-07T10:04:57.831Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "9a9a2176f9",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 0,
+     "result": "PASS",
+     "checks": "39/39",
+     "green": true,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 348,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 2,
+      "toolCalls": 56
+     },
+     "threadSeconds": {
+      "turn1Seconds": 261
+     },
+     "threadWallSeconds": 261,
+     "toolSeconds": 224,
+     "modelAndOtherSeconds": 37,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 56,
+      "railwayStatus": 46,
+      "workspace": 4,
+      "workspaceEdits": 2,
+      "shell": 5,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 1.8
+      },
+      "railway_up": {
+       "calls": 3,
+       "seconds": 1
+      },
+      "railway_status": {
+       "calls": 46,
+       "seconds": 210
+      },
+      "railway_read": {
+       "calls": 2,
+       "seconds": 0.7
+      },
+      "railway_edit": {
+       "calls": 2,
+       "seconds": 0.8
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 2.9
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 7.1
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 5,
+     "film": null,
+     "numbers": {
+      "askToBuildFailureSeconds": 96,
+      "askToCrashSeconds": 194,
+      "askToGreenSeconds": 243,
+      "lastFixSavedAtSeconds": 200,
+      "lastFixToGreenSeconds": 43,
+      "firstEditAtSeconds": 100,
+      "workspaceEdits": [
+       {
+        "atSeconds": 100,
+        "generation": 2,
+        "files": [
+         "apps/api/src/server.ts"
+        ],
+        "said": "That is generation 2. api is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.\\"
+       },
+       {
+        "atSeconds": 200,
+        "generation": 3,
+        "files": [
+         ".railway/railway.ts"
+        ],
+        "said": "That is generation 3. api is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.\\"
+       }
+      ],
+      "failuresShown": [
+       "api build at 96s",
+       "api deploy at 194s"
+      ],
+      "filesTheAgentChanged": [
+       ".railway/railway.ts",
+       "apps/api/src/server.ts"
+      ],
+      "threadSeconds": 261,
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second; fix time is when the last workspace edit before green was first seen in the transcript (read every 1.5 s, so up to 1.5 s late)"
+     },
+     "failedChecks": [],
+     "report": "test/reports/bench-threads-S3-t2612070942.json",
+     "boardReport": "test/reports/loop-build.json is this run",
+     "log": "./test/.tmp/bench/threads-t2612070942-S3/harness.log"
+    },
+    "S5": {
+     "board": "S5",
+     "story": "one turn: reproduce the report, fix it, confirm",
+     "harness": "test/loops/debug.ts --model claude-sonnet-5-5",
+     "startedAt": "2026-12-07T10:10:46.837Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "4390deda6d",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "43/46",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 684,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 3,
+      "toolCalls": 26
+     },
+     "threadSeconds": {
+      "turn1Seconds": 508
+     },
+     "threadWallSeconds": 508,
+     "toolSeconds": 393,
+     "modelAndOtherSeconds": 115,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 26,
+      "railwayStatus": 16,
+      "workspace": 5,
+      "workspaceEdits": 3,
+      "shell": 6,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 6.9
+      },
+      "railway_status": {
+       "calls": 16,
+       "seconds": 64.3
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_search": {
+       "calls": 1,
+       "seconds": 0.6
+      },
+      "railway_run": {
+       "calls": 2,
+       "seconds": 3.9
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_edit": {
+       "calls": 3,
+       "seconds": 67.4
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 249.7
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 6,
+     "film": null,
+     "numbers": {
+      "askToReadySeconds": 68,
+      "askToReproductionSeconds": 79,
+      "reproductionConfirmedFromThisMacAtSeconds": 88,
+      "firstEditAtSeconds": null,
+      "lastEditSavedAtSeconds": null,
+      "wrongAnswersOnTheWay": [],
+      "askToGreenSeconds": null,
+      "editToVisibleSeconds": null,
+      "workspaceEdits": [],
+      "howServicesTakeAnEdit": {
+       "web": [
+        "dev server"
+       ],
+       "api": [
+        "dev server"
+       ],
+       "db": [
+        "production image"
+       ],
+       "cache": [
+        "production image"
+       ]
+      },
+      "startsAfterTheEdit": 0,
+      "filesTheAgentChanged": [
+       "apps/api/src/index.ts"
+      ],
+      "affectedHandles": [
+       "17 @little_willow",
+       "256 @jolly_heath",
+       "1024 @jolly_anchor",
+       "3003 @hollow_birch",
+       "4211 @Little_Willow",
+       "4302 @JOLLY_HEATH",
+       "4530 @Jolly_Anchor",
+       "4777 @HOLLOW_BIRCH"
+      ],
+      "turnSeconds": {
+       "turn1Seconds": 508
+      },
+      "measuredFrom": "seconds since the thread was started; the transcript and the sandbox's api are read every 2 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2 s late) to the first 200 the sandbox's own api gave for her handle"
+     },
+     "failedChecks": [
+      "transcript: after the fix the agent requested her profile itself (not only the wiring check); what it got back is checked from this Mac below",
+      "workspace: the fix reached the running api from the workspace: a workspace tool changed the api's source in the sandbox, and its result said how the api takes i",
+      "workspace: no new start was needed for it: the good answer came before any later railway_up (or there was none)"
+     ],
+     "report": "test/reports/bench-threads-S5-t2612070942.json",
+     "boardReport": "test/reports/loop-debug.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070942-S5/harness.log"
+    },
+    "S7": {
+     "board": "S7",
+     "story": "two threads: save the state; another day, pick it up",
+     "harness": "test/loops/template.ts --model2 claude-sonnet-5-5",
+     "startedAt": "2026-12-07T10:22:11.402Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "4390deda6d",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "19/20",
+     "green": false,
+     "model": {
+      "thread1": "claude-sonnet-5-5",
+      "thread2": "claude-sonnet-5-5"
+     },
+     "threads": 1,
+     "harnessWallSeconds": 1200,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 0,
+      "toolCalls": 25
+     },
+     "threadSeconds": {
+      "thread1Seconds": 153
+     },
+     "threadWallSeconds": 153,
+     "toolSeconds": 112,
+     "modelAndOtherSeconds": 41,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 25,
+      "railwayStatus": 14,
+      "workspace": 3,
+      "workspaceEdits": 0,
+      "shell": 1,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_status": {
+       "calls": 14,
+       "seconds": 47.6
+      },
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 9.8
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_search": {
+       "calls": 1,
+       "seconds": 0.5
+      },
+      "railway_list": {
+       "calls": 1,
+       "seconds": 0.3
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_run": {
+       "calls": 4,
+       "seconds": 6.2
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 20.5
+      },
+      "railway_save": {
+       "calls": 1,
+       "seconds": 26.6
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 1,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [
+      "platform: one new template saved by name is listed in the environment, holding the db volume"
+     ],
+     "report": "test/reports/bench-threads-S7-t2612070942.json",
+     "boardReport": "test/reports/loop-template.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070942-S7/harness.log"
+    },
+    "S2": {
+     "board": "S2",
+     "story": "four turns: local, sandbox, three forks, keep one",
+     "harness": "test/story/t3.ts",
+     "startedAt": "2026-12-07T10:42:12.286Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "5bc867397a",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 0,
+     "result": "PASS",
+     "checks": "37/37",
+     "green": true,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 634,
+     "counts": {
+      "threads": 1,
+      "turns": 4,
+      "edits": 1,
+      "toolCalls": 97
+     },
+     "threadSeconds": {
+      "localSeconds": 42,
+      "sandboxSeconds": 193,
+      "forksSeconds": 208,
+      "keepSeconds": 33
+     },
+     "threadWallSeconds": 476,
+     "toolSeconds": 363,
+     "modelAndOtherSeconds": 113,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 97,
+      "railwayStatus": 79,
+      "workspace": 2,
+      "workspaceEdits": 1,
+      "shell": 0,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 2,
+       "seconds": 0.7
+      },
+      "railway_up": {
+       "calls": 3,
+       "seconds": 3.9
+      },
+      "railway_status": {
+       "calls": 79,
+       "seconds": 248.2
+      },
+      "railway_logs": {
+       "calls": 2,
+       "seconds": 3.2
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 1
+      },
+      "railway_run": {
+       "calls": 5,
+       "seconds": 3
+      },
+      "railway_sweep": {
+       "calls": 2,
+       "seconds": 89.3
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_edit": {
+       "calls": 1,
+       "seconds": 0.6
+      },
+      "railway_down": {
+       "calls": 1,
+       "seconds": 12.3
+      }
+     },
+     "repeatedCalls": 6,
+     "statusPollsAfterReady": 14,
+     "toolErrors": 1,
+     "wrongFirstMoves": [],
+     "localTouches": 0,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [],
+     "report": "test/reports/bench-threads-S2-t2612070942.json",
+     "boardReport": "test/reports/story-t3.json is this run",
+     "log": "./test/.tmp/bench/threads-t2612070942-S2/harness.log"
+    }
+   },
+   "finishedAt": "2026-12-07T10:52:46.557Z"
+  }
+ ]
+}

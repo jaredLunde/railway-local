@@ -305,7 +305,7 @@ async function main(): Promise<void> {
   mkdirSync(join(project, ".claude"), { recursive: true });
   writeFileSync(
     join(project, ".mcp.json"),
-    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fixture.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fixture.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
+    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RAILWAY_MCP_TRACE: join(temp, "mcp-trace.jsonl"), RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fixture.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fixture.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
   );
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", "Read(.railway/local.env)", "Bash(cat .railway/local.env:*)", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
 
@@ -488,7 +488,6 @@ async function main(): Promise<void> {
   const forked = await turn("forks", PROMPTS.forks, 40, false);
   if (!check("the turn completed", forked.settled && shown?.thread?.status === "completed", `status=${shown?.thread?.status} ${forked.seconds}s`)) return;
   const forkCalls = forked.calls.filter(call => call.tool === "railway_fork");
-  check("transcript: it forked the sandbox", forkCalls.length > 0, forkCalls.map(call => JSON.stringify(call.input)).join(" ") || "no railway_fork");
   const forkUps = forked.calls.filter(call => call.tool === "railway_up" && call.input?.fork);
   const forkRuns = forked.calls.filter(call => call.tool === "railway_run" && call.input?.fork && /--pending\s/.test(String(call.input?.command ?? "")));
   // A fork is a workspace of its own: the pre-deploy edit the person described is made IN the fork, with the workspace
@@ -496,7 +495,12 @@ async function main(): Promise<void> {
   const forkEdits = forked.calls.filter(call => /^railway_(edit|write)$/.test(call.tool) && call.input?.fork && /--pending\s/.test(JSON.stringify(call.input ?? "")));
   // railway_sweep runs one candidate per fork in one call. Its result names the fork each candidate ran in, one line each
   // ("  WARN  <candidate>  fork <label>  …"); a line that says ERROR is a candidate that did not run, and does not count.
-  const sweptForks = forked.calls.filter(call => call.tool === "railway_sweep").flatMap(call => [...call.output.matchAll(/^\s+(?:PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
+  // A tool result reaches the transcript as JSON text (the result's summary inside a string), so its line breaks are the
+  // two characters backslash-n: they are read as line breaks before the lines are looked for.
+  const lines = (output: string): string => output.replaceAll("\\n", "\n").replaceAll('\\"', '"');
+  const sweptForks = forked.calls.filter(call => call.tool === "railway_sweep").flatMap(call => [...lines(call.output).matchAll(/^\s+(?:PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
+  // The sandbox is forked by railway_fork, or by railway_sweep, which makes the forks it lacks itself (one per candidate) in the same call.
+  check("transcript: it forked the sandbox (railway_fork, or a railway_sweep that ran its candidates in forks it made)", forkCalls.length > 0 || sweptForks.length > 0, forkCalls.map(call => JSON.stringify(call.input)).join(" ") || (sweptForks.length ? `railway_sweep: ${[...new Set(sweptForks.map(row => row.fork))].join(", ")}` : "no railway_fork, and no railway_sweep result naming a fork"));
   const triedIn = new Set([...[...forkEdits, ...forkRuns].map(call => String(call.input.fork)), ...sweptForks.map(row => row.fork)]);
   check("transcript: it tried a fix in each of three forks (the pre-deploy edited in that fork's own workspace, the migration run in that fork's api, or one railway_sweep that ran a candidate in each)", triedIn.size >= 3, `railway_edit or railway_write: ${forkEdits.map(call => call.input.fork).join(", ") || "none"}; railway_run: ${forkRuns.map(call => call.input.fork).join(", ") || "none"}; railway_sweep: ${sweptForks.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "none"}; railway_up naming a fork (starts or restarts it; it carries no code from this machine): ${forkUps.map(call => call.input.fork).join(", ") || "none"}`);
   record = readRecord();
@@ -574,6 +578,18 @@ async function tidy(): Promise<void> {
     check("every sandbox the thread created (the base and its forks) is destroyed, by id", outcomes.every(outcome => outcome.gone), `${mine.length} sandbox(es): ${mine.map(id => id.slice(0, 8)).join(", ") || "none were created"}`);
     if (project && !skipLocal) spawnSync(join(REPO, "bin", "rlocal"), ["down", "--volumes", "--instance", instance], { cwd: project, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" }, timeout: 120_000 });
     if (ENV) {
+      // This run has its own instance, so its bring-up saved an automatic template under a slug nobody else will ever
+      // start from: it is deleted, by its exact name, so the fixture's environment does not collect one a run.
+      try {
+        const { listTemplates, deleteTemplate } = await import("../../src/raildev.ts");
+        const own = (name: string): boolean => name.startsWith(`auto-launchpad-${instance}-`);
+        const saved = (await listTemplates(ENV)).filter((entry: { name: string }) => own(entry.name));
+        for (const entry of saved) await deleteTemplate(ENV, entry.name).catch(() => false);
+        const left = (await listTemplates(ENV)).filter((entry: { name: string }) => own(entry.name));
+        check("the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name", left.length === 0, `${saved.map((entry: { name: string }) => entry.name).join(", ") || "none was saved"}${left.length ? `; STILL THERE: ${left.map((entry: { name: string }) => entry.name).join(", ")}` : ""}`);
+      } catch (error) {
+        check("the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name", false, String(error).split("\n")[0]!.slice(0, 300));
+      }
       const source = fixtureScript("verify-source-unchanged");
       check("the fixture is untouched: its source data is unchanged after cleanup", source.status === 0 && source.json?.unchanged === true, `exit ${source.status}`);
     }
@@ -601,7 +617,7 @@ mkdirSync(join(REPO, "test", "reports"), { recursive: true });
 writeFileSync(
   REPORT,
   `${JSON.stringify(
-    { suite: "story-t3", level: "t3", commit: COMMIT, workspace: "sandbox", firstBeat: skipLocal ? "skipped (--skip-local)" : "on this machine, in the copy's own directory, before the sandbox exists", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "story-t3", level: "t3", commit: COMMIT, workspace: "sandbox", start: "cold by design: this run has its own instance name, so it never starts from an earlier run's automatic template; its bring-up seconds are a first start's, not a second start's", firstBeat: skipLocal ? "skipped (--skip-local)" : "on this machine, in the copy's own directory, before the sandbox exists", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,

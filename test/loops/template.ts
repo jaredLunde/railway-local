@@ -60,6 +60,12 @@ let staged: Stage | undefined;
 let session: Session | undefined;
 const created: string[] = [];
 let templatesBefore: Set<string> | undefined;
+// A template a thread of this run saved by name: new since the run began, and neither rlocal's automatic template for built
+// images (auto-<slug>-…, shared by every run of the same code) nor the platform's capture of a sandbox being destroyed
+// (teardown.<sandbox id>). Both kinds appear in this environment while a run is going, from other runs as well as this
+// one, so this run neither counts them as its own nor deletes them. (Seen 2026-12-07: another run's teardown capture
+// landed during thread 1; the old "anything new" rule counted it as a second save and then deleted it.)
+const savedByAThread = (entry: { name: string }): boolean => !templatesBefore!.has(entry.name) && !entry.name.startsWith("auto-") && !entry.name.startsWith("teardown.");
 
 /** The MCP server's trace: when the first railway_up of a thread was called, and when a railway_status first said ready after it. */
 function bringUpSeconds(trace: any[], from: number): { upAt: number; readyAt: number; seconds: number | null } {
@@ -167,9 +173,11 @@ async function main(): Promise<void> {
 
   // From outside: the platform has it, and what the sandbox held when it was saved.
   const afterOne = await listTemplates(facts.environmentId);
-  const made = afterOne.filter(entry => !templatesBefore!.has(entry.name));
+  // What a thread saved by name. The bring-up's own automatic template (auto-<slug>-…, saved by rlocal for its built images, with no data) is not one the thread saved.
+  const made = afterOne.filter(savedByAThread);
+  run.note("automatic templates and teardown captures that appeared meanwhile (not the thread's; left alone)", afterOne.filter(entry => !templatesBefore!.has(entry.name) && !savedByAThread(entry)).map(entry => entry.name).join(", ") || "none");
   const template = made.find(entry => entry.name === name) ?? made[0];
-  if (!run.check("platform: one new template is listed in the environment, holding the db volume", made.length === 1 && template?.volumeMountPaths.join() === "/data/db", made.map(entry => `${entry.name} [${entry.volumeMountPaths.join(",")}] saved ${entry.createdAt}`).join("; ") || "none")) return;
+  if (!run.check("platform: one new template saved by name is listed in the environment, holding the db volume", made.length === 1 && template?.volumeMountPaths.join() === "/data/db", made.map(entry => `${entry.name} [${entry.volumeMountPaths.join(",")}] saved ${entry.createdAt}`).join("; ") || "none")) return;
   const first = recordOf(project);
   if (first?.id) created.push(first.id);
   const trace1 = session.trace();
@@ -292,7 +300,7 @@ async function main(): Promise<void> {
 let crashed: string | undefined;
 // Told to stop (SIGINT, SIGTERM): the sandboxes the threads created are destroyed, and the templates they saved deleted, before the process leaves.
 room.onStop = async () => {
-  if (staged && templatesBefore && !run.keep) for (const entry of (await listTemplates(staged.facts.environmentId).catch(() => [])).filter(candidate => !templatesBefore!.has(candidate.name))) await deleteTemplate(staged.facts.environmentId, entry.name).catch(() => {});
+  if (staged && templatesBefore && !run.keep) for (const entry of (await listTemplates(staged.facts.environmentId).catch(() => [])).filter(savedByAThread)) await deleteTemplate(staged.facts.environmentId, entry.name).catch(() => {});
   await cleanup(run, staged, session, created);
 };
 try {
@@ -303,9 +311,9 @@ try {
 } finally {
   if (staged && templatesBefore && !run.keep) {
     const now = await listTemplates(staged.facts.environmentId).catch(() => []);
-    for (const entry of now.filter(candidate => !templatesBefore!.has(candidate.name))) await deleteTemplate(staged.facts.environmentId, entry.name).catch(() => {});
+    for (const entry of now.filter(savedByAThread)) await deleteTemplate(staged.facts.environmentId, entry.name).catch(() => {});
     const left = await listTemplates(staged.facts.environmentId).catch(() => undefined);
-    run.check("cleanup: every template the threads saved is deleted", left !== undefined && left.every(entry => templatesBefore!.has(entry.name)), left ? `${now.length - left.length} deleted; ${left.length} left that were there before` : "could not list");
+    run.check("cleanup: every template the threads saved is deleted", left !== undefined && !left.some(savedByAThread), left ? `${now.filter(savedByAThread).map(entry => entry.name).join(", ") || "none"} deleted by name; ${left.length} others left alone` : "could not list");
   }
   await cleanup(run, staged, session, created);
   room.release();

@@ -34,6 +34,10 @@ const SERVER = join(REPO, "mcp", "server.ts");
 const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
 // Not "railway": the owner's user-level server (`railway mcp`, production) has that name.
 export const SERVER_NAME = "railway-dev";
+// No instance name: a sandbox board starts as a person's checkout does, so a second start finds the checkout's automatic
+// template (coordinator ruling, 2026-12-07). The copy's IaC file names its project "launchpad", which is also the name of
+// a Compose project the owner runs on this machine: these loops ask for a sandbox and never start anything locally; the
+// one board that runs on local Docker (test/harness/no-iac-t3.ts) has its own instance and refuses any other slug.
 // An earlier thread overwrote the owner's Railway CLI login. No rule here names an MCP tool: T3 refuses every
 // app-to-server call while any deny rule could cover one, which stops the views refreshing.
 const KEEP_OFF_THE_CLI = ["Bash(railway:*)", "Bash(mise x railway:*)", "Bash(npx railway:*)", "Edit(~/.railway/**)", "Write(~/.railway/**)", "Read(~/.railway/**)"];
@@ -72,6 +76,10 @@ export function option(name: string, fallback: string): string {
 }
 
 export function newRun(suite: string): Run {
+  // Which code runs, read when the run starts (a report committed while a later run is in flight moves HEAD): this checkout's
+  // commit, in full as the ledger reads it (test/ledger/lib.ts report-green `commit`), and whether src/, mcp/ and bin/ here are exactly that commit's.
+  const rev = (...args: string[]) => spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" }).stdout.trim();
+  const ranOn = { commit: rev("rev-parse", "HEAD"), head: rev("rev-parse", "HEAD"), productIsThatCommit: rev("status", "--porcelain", "--", "src", "mcp", "bin") === "", productLastChangedIn: rev("log", "-1", "--format=%h", "--", "src", "mcp", "bin") };
   const run: Run = {
     suite,
     model: option("--model", "claude-sonnet-5-5"),
@@ -104,12 +112,7 @@ export function newRun(suite: string): Run {
       const failed = run.checks.filter(entry => !entry.ok);
       const durationMs = Date.now() - run.startedAt.getTime();
       const result = failed.length === 0 && !crashed ? "PASS" : "FAIL";
-      // Which code ran: the commit the run is quoted for (LOOP_COMMIT, else this checkout's HEAD), and whether src/, mcp/ and bin/ here are exactly that commit's.
-      const rev = (...args: string[]) => spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" });
-      // Full, as the ledger reads it (test/ledger/lib.ts report-green `commit`: HEAD or an ancestor of it).
-      const commit = rev("rev-parse", process.env.LOOP_COMMIT ?? "HEAD").stdout.trim();
-      const drift = rev("status", "--porcelain", "--", "src", "mcp", "bin").stdout.trim() + rev("diff", "--name-only", commit, "--", "src", "mcp", "bin").stdout.trim();
-      const code = { head: rev("rev-parse", "HEAD").stdout.trim(), productIsThatCommit: commit !== "" && drift === "" };
+      const { commit, ...code } = ranOn;
       mkdirSync(REPORTS, { recursive: true });
       const report = join(REPORTS, `${suite}.json`);
       writeFileSync(
@@ -291,7 +294,11 @@ export interface FrameState {
   evidence: Array<{ group: string; ok: boolean; text: string }>;
   /** `verdict` is pass or fail; `verdictText` the header's title sentence; `verdictSub` the sandbox row; `tally` the header's figure ("9 of 9 checks passed"). */
   verdict: string; verdictText: string; verdictSub: string; tally: string;
-  /** Evidence rows drawn taller than four lines of text: a column squeezed until its text stands one letter per line. */
+  /**
+   * Evidence rows squeezed into a column: drawn taller than four lines (110 px) AND with fewer than 24 characters to each
+   * 20 px line. Height alone is not it: a long sentence wraps past four lines at the frame's full width (seen 2026-12-07,
+   * the isolation row that lists ten private addresses, 113 px), and that is a row laid out as a row.
+   */
   tallEvidence: string[];
 }
 // The reader of test/t3/sandbox.ts (commit c07275e), for the views as mcp/app/canvas.html draws them now: `.r[data-row]`
@@ -331,7 +338,7 @@ const FRAME_READ = `(() => {
     innerWidth: window.innerWidth, innerHeight: window.innerHeight, inter: d.inter || "", barState: text(document.querySelector("[data-bar-state]")), clipped,
     sandbox, rows, rowOrder, failure, evidence: evidence.map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: text(entry) })),
     verdict: data(verdict, "verdict"), verdictText: (barTitle && barTitle.getAttribute("title")) || text(barTitle), verdictSub: verdict ? text(box) : "", tally: verdict ? text(document.querySelector("[data-bar-state]")) : "",
-    tallEvidence: evidence.filter(entry => entry.getBoundingClientRect().height > 110).map(entry => Math.round(entry.getBoundingClientRect().height) + "px: " + text(entry).slice(0, 90)),
+    tallEvidence: evidence.map(entry => ({ height: entry.getBoundingClientRect().height, said: text(entry) })).filter(entry => entry.height > 110 && entry.said.length / (entry.height / 20) < 24).map(entry => Math.round(entry.height) + "px for " + entry.said.length + " characters: " + entry.said.slice(0, 90)),
   };
   closeAgain();
   return read;
@@ -592,6 +599,25 @@ export async function openSession(run: Run, copy: Copy): Promise<Session | undef
     close,
   };
   return session;
+}
+
+/**
+ * A railway_check whose result is an error or says a page failed, kept whole, with the same pages asked from this Mac at
+ * that moment (curl, 20 s each, one after the other): what the report needs to tell a page that was down from one that
+ * was only slow or unreachable to the asker. Undefined for any other step. (Seen 2026-12-07, S5: "A PAGE A PERSON WOULD
+ * OPEN FAILS: …/ did not answer" on a check whose own trace said 17 of 17 passed; the transcript line was cut at 130
+ * characters and the run's files were gone.)
+ */
+export async function checkFailureOf(run: Run, step: Step, atSeconds: number): Promise<{ atSeconds: number; input: string; text: string; askedFromThisMac: Array<{ url: string; status: number; tls: string; ms: number; bytes: number }> } | undefined> {
+  if (step.tool !== "railway_check" || !/^"?Error\b|A PAGE A PERSON WOULD OPEN FAILS|did not answer|NO ANSWER/.test(step.output)) return undefined;
+  const urls = [...new Set([...step.output.matchAll(/https:\/\/[A-Za-z0-9.-]+\.up\.railway-develop\.app[^\s;"'\\)]*/g)].map(match => match[0]))].slice(0, 8);
+  const askedFromThisMac: Array<{ url: string; status: number; tls: string; ms: number; bytes: number }> = [];
+  for (const url of urls) {
+    const began = Date.now();
+    const got = await httpsGetAsync(url, 20);
+    askedFromThisMac.push({ url, status: got.status, tls: got.tls, ms: Date.now() - began, bytes: got.body.length });
+  }
+  return { atSeconds, input: run.oneLine(inputText(step), 600), text: run.redact(step.output).slice(0, 12_000), askedFromThisMac };
 }
 
 /** The thread's last reply names nothing a railway tool did: a thread that gave up before touching a tool (seen: the owner's unrelated `railway` server shows as failed). */

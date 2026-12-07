@@ -1,0 +1,214 @@
+{
+ "suite": "loop-template",
+ "startedAt": "2026-12-07T09:34:53.750Z",
+ "durationMs": 314623,
+ "result": "FAIL",
+ "passed": 20,
+ "total": 21,
+ "commit": "57bf41e7114ad6d4b100f59c69c406d817626a6e",
+ "code": {
+  "head": "57bf41e7114ad6d4b100f59c69c406d817626a6e",
+  "productIsThatCommit": true,
+  "productLastChangedIn": "3d5438c"
+ },
+ "model": "claude-sonnet-5-5",
+ "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+ "loop": "S7 Template",
+ "door": "B",
+ "workspace": "sandbox",
+ "models": {
+  "thread1": "claude-sonnet-5-5",
+  "thread2": "claude-sonnet-5-5"
+ },
+ "threads": 1,
+ "turns": 1,
+ "prompts": [
+  "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.",
+  "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+ ],
+ "timings": {
+  "thread1Seconds": 265
+ },
+ "numbers": {},
+ "checks": [
+  {
+   "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+   "result": "PASS",
+   "detail": "~/Code/monorepo"
+  },
+  {
+   "name": "setup: a raildev token is minted and the CLI aims at raildev",
+   "result": "PASS",
+   "detail": "in 13.4s, held in memory only"
+  },
+  {
+   "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+   "result": "PASS",
+   "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+  },
+  {
+   "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  },
+  {
+   "name": "setup: the thread's Railway server runs under this run's own instance name, so nothing it does on this machine can name another project's containers",
+   "result": "PASS",
+   "detail": "RLOCAL_INSTANCE=loop-2qq5s: a local Compose project would be launchpad-loop-2qq5s"
+  },
+  {
+   "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+   "result": "PASS",
+   "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+  },
+  {
+   "name": "setup: t3 CLI is installed",
+   "result": "PASS",
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "setup: headless Chrome is available",
+   "result": "PASS",
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+   "result": "PASS",
+   "detail": "http://127.0.0.1:52296"
+  },
+  {
+   "name": "setup: the project (the copy) is added over the CLI",
+   "result": "PASS",
+   "detail": "Added project 2e2b6a40-5518-4c94-ad49-3a024588d236 (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "setup: a headless browser pairs with the T3 server",
+   "result": "PASS",
+   "detail": "t3 auth pairing create"
+  },
+  {
+   "name": "thread 1: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed; 265s; model=claude-sonnet-5-5"
+  },
+  {
+   "name": "thread 1: the agent read skill://railway/SKILL.md before its first railway tool call",
+   "result": "PASS",
+   "detail": "step 2; first railway tool at step 3"
+  },
+  {
+   "name": "thread 1: it brought the slice up in a sandbox on a fork of production's db",
+   "result": "PASS",
+   "detail": "{\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"db\":\"fork\"}}"
+  },
+  {
+   "name": "thread 1: it applied the migration inside the sandbox (railway_run: the api's runner, or the migration's SQL through the db service), and the tool said it went through",
+   "result": "PASS",
+   "detail": "{\"service\":\"api\",\"command\":\"bun run src/migrate.ts --pending unique-handles-fix-rename --json\",\"once\":\"unique-handles-fi → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ exit 0, on "
+  },
+  {
+   "name": "thread 1: it saved the sandbox as a template (railway_save), after the migration",
+   "result": "PASS",
+   "detail": "{\"name\":\"unique-handles-fix-rename-applied\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox dc74bc7e-f6a6-4307-a016-0a502729da58 saved as template \\\\\"unique-handles-fix-rename-applied\\\\\" in 17.6s.\\ It holds the disk as it is now (the code, the image"
+  },
+  {
+   "name": "thread 1: the reply tells the person the template's name",
+   "result": "PASS",
+   "detail": "template \"unique-handles-fix-rename-applied\"; reply: The migration is applied in a sandbox on a fork of production's db, and the state is saved as `unique-handles-fix-rename-applied`. Production wasn't touched. The sandbox's network guard rejects connections to production's private network. **What's running** - "
+  },
+  {
+   "name": "platform: one new template is listed in the environment, holding the db volume",
+   "result": "FAIL",
+   "detail": "unique-handles-fix-rename-applied [/data/db] saved 2026-12-07T09:39:32.033Z; auto-launchpad-loop-2qq5s-1ea1f88b-173cc421 [] saved 2026-12-07T09:39:21.618Z"
+  },
+  {
+   "name": "cleanup: every template the threads saved is deleted",
+   "result": "PASS",
+   "detail": "2 deleted; 42 left that were there before"
+  },
+  {
+   "name": "cleanup: every sandbox the thread created is destroyed, by id",
+   "result": "PASS",
+   "detail": "1 destroyed in 13s: dc74bc7e"
+  },
+  {
+   "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  }
+ ],
+ "observations": {
+  "templates in the environment before the run": [
+   "teardown.1bbcedd1-5ba9-4825-b07a-7cbc1902d3bd",
+   "auto-launchpad-loop-2g1ky-07e3b694-173cc421",
+   "teardown.1c5515ae-d985-4dd4-be22-bddf23b6cb17",
+   "teardown.f43cb16b-1ed2-4ecc-b303-fa618089be0a",
+   "teardown.e47f7d9b-d62f-43ca-829c-e139ec23decc",
+   "teardown.ca38c953-7fbc-41ff-aff5-693808cde5e5",
+   "auto-launchpad-story532b67-8b3eb0f8-173cc421",
+   "teardown.221872bb-6220-4021-91d7-ffcfa8e84826",
+   "teardown.3b2fb9bf-aaf7-4066-8571-5bc89598fa19",
+   "auto-launchpad-1268b2c0-173cc421",
+   "teardown.1a9a3ce3-1375-44d6-93f1-f6355fc80b43",
+   "teardown.fca411e7-3dd2-4a26-b581-708f2b31b73b",
+   "teardown.1699edcc-a4c4-4c81-8905-a07dbc307c0f",
+   "auto-launchpad-279b653c-173cc421",
+   "teardown.a4678cf4-7a31-49de-ab57-9b92332c59a5",
+   "teardown.0ffbcfd7-8634-4f31-8a5f-18162693551f",
+   "auto-launchpad-dabd9526-173cc421",
+   "teardown.4703105e-7601-4286-917d-774a4870a616",
+   "teardown.f1c29acb-4d5f-4c78-a92d-7174331c6036",
+   "teardown.90def888-b522-42bc-890d-97cced5bb8a1",
+   "teardown.fa5846a5-110e-4e5e-9f50-ae1cda2edea0",
+   "teardown.4e3a3609-7195-4f43-bf8b-7d940d31a343",
+   "teardown.b92ac863-f3fe-477b-9c3c-8fe95dbbebdd",
+   "teardown.95e8fc03-3584-4a63-8372-bffdcbf2adfc",
+   "teardown.64dfef3d-03c4-4a9b-a843-bd926663905f",
+   "teardown.c7c8d147-75da-4d98-b043-bf47c92fafc0",
+   "teardown.3a3d41fa-bf54-41c9-9c7f-b47525d34560",
+   "teardown.63ea9248-f0ed-4309-9eb5-174a7b192f37",
+   "teardown.7ec95495-8b57-4e6b-8b39-b17e3da8c7df",
+   "teardown.cb2a1c7c-a256-45e8-b860-15e6288c6643",
+   "teardown.270b26cb-874d-41f9-86ef-88ab5276d184",
+   "teardown.460ec960-8d58-498a-b18a-3a3607d9eb37",
+   "teardown.1b40f7d9-aac1-4b1b-9142-ebfa1873928f",
+   "teardown.08c961a0-0adb-4bb1-baf4-ffb01e91b3bb",
+   "teardown.39b9cf26-ed3e-4996-886f-af5b6bc1b194",
+   "teardown.88afe44f-4355-4134-bad3-a6458cbbc53a",
+   "teardown.ab6899de-bac6-47a9-9ffc-a3bccd8a472c",
+   "teardown.f61bfe3a-a167-4a56-ac26-3b5747cb81da",
+   "teardown.4a50c0d7-2195-446f-bf31-704913f42372",
+   "teardown.bde09f56-8416-478c-9bb6-bf5a9a8dff3e",
+   "teardown.5c105c7f-0208-468c-b1d9-4b5ceafb922c",
+   "teardown.60834725-17ec-4edb-b9c6-0f07ddcc3413"
+  ],
+  "transcript1": [
+   "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+   "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_fork,mcp__railway-dev__ → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_f",
+   "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+   "railway_status {} → {\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-yIrrYP/launchpad ",
+   "railway_plan {\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"db\":\"fork\"}} → launchpad (instance loop-2qq5s): PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Ta",
+   "railway_up {\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"db\":\"fork\"}} → Started in the background (job 52fb2889): creating a sandbox, putting the code in it once, and building there. After that the sand",
+   "railway_status {} → {\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-loop-2qq5s-a2b5: the code is in the sandbox. Read and edit it there wi",
+   "railway_search {\"pattern\":\"unique-handles-fix-rename|migrations\"} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ 2",
+   "railway_read {\"paths\":[\"api/src/migrate.ts\"]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ -",
+   "railway_list {\"path\":\"apps/api/migrations/pending\"} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ a",
+   "railway_read {\"paths\":[\"apps/api/migrations/pending/README.md\",\"apps/api/migrations/pending/unique-handles.measure.ts\"]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ -",
+   "railway_read {\"paths\":[\"apps/api/migrations/pending/unique-handles-fix-rename.sql\"]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ -",
+   "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select (select count(*) from users) users, (select count(*) from (select 1 from users grou → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ e",
+   "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select id, handle, created_at from users where lower(handle) in (select lower(handle) from → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ e",
+   "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts --pending unique-handles-fix-rename --json\",\"once\":\"unique-handles-fix-rename\"} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ e",
+   "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select r.user_id, r.old_handle, r.new_handle, u.handle current_handle from handle_renames  → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ e",
+   "railway_logs {\"service\":\"web\",\"lines\":30} → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live). Ev",
+   "railway_check {\"fresh\":true,\"pages\":[\"web:/\"]} → In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live). The check below ran on gen",
+   "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -Atc \\\"select count(*) from handle_renames\\\" -c \\\"select count(*) from pg_indexes where indexna → {\"content\":\"{\"summary\":\"In sandbox launchpad-loop-2qq5s-a2b5 (dc74bc7e), branch launchpad-loop-2qq5s-a2b5, generation 1 (live).\\ e",
+   "railway_save {\"name\":\"unique-handles-fix-rename-applied\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox dc74bc7e-f6a6-4307-a016-0a502729da58 saved as template \\\\\"unique-handles-fix-rename-app",
+   "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Adf944915-b3f4-4895-8819- → \"completed\""
+  ],
+  "reply1": "The migration is applied in a sandbox on a fork of production's db, and the state is saved as `unique-handles-fix-rename-applied`. Production wasn't touched. The sandbox's network guard rejects connections to production's private network.\n\n**What's running**\n- web and api are up. They run in a Railway sandbox, with db, cache and media alongside them because api needs them.\n- db is a copy-on-write fork of production's volume, taken 2026-12-07 09:35 UTC. Rows written to production after that aren't in it.\n- The cache is a new empty volume, not production's.\n- worker, unfurl and trending are off, so web's link to unfurl link previews doesn't resolve.\n- web: https://web-62857e27b1232acf.up.railway-develop.app\n- api: https://api-62857e27b1232acf.up.railway-develop.app\n- The wiring check passed all 17 checks, and web and api roots return 200. I did not open the profile pages for the renamed accounts. web returned 502 four times while starting, then 200.\n\n**The migration**\n- The api's pre-deploy step only runs the numbered migrations, so `unique-handles-fix-rename` was still pending. I applied it with `bun run src/migrate.ts --pending unique-handles-fix-rename`. All three steps succeeded in about 1.3 s.\n- Before it, 4 handle pairs differed only by case. The newer account in each pair was renamed, and the older one kept its handle.\n\n  | user id | old handle | new handle |\n  |---|---|---|\n  | 4211 | `Little_Willow` | `little_willow_2` |\n  | 4302 | `JOLLY_HEATH` | `jolly_heath_2` |\n  | 4530 | `Jolly_Anchor` | `jolly_anchor_2` |\n  | 4777 | `HOLLOW_BIRCH` | `hollow_birch_2` |\n\n- Afterwards there are 0 duplicate groups and 5000 users in total. `users_handle_lower_key` exists and is valid. The 4 renames are recorded in `handle_renames`.\n- This pending-migration path doesn't record anything in `schema_migrations`, so a normal migrate run wouldn't know it was applied. I didn't compare posts, follows or likes before and after.\n\n**Coming back later**\nStart from the template with `railway_up target=\"sandbox\" template=\"unique-handles-fix-rename-applied\"`. It takes about a minute with nothing to rebuild, and each start gets its own fork of the saved data.\n\nThe sandbox is still running and removes itself after 90 minutes idle. Anything written after the save isn't in the template. To stop it, ask me to run `railway_down`; that keeps the sandbox's data and the template."
+ },
+ "screenshots": [
+  "docs/shots/loop-template-thread-bringup.png",
+  "docs/shots/loop-template-thread-save.png"
+ ]
+}

@@ -312,7 +312,7 @@ async function main(): Promise<void> {
   mkdirSync(join(project, ".claude"), { recursive: true });
   writeFileSync(
     join(project, ".mcp.json"),
-    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fx.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fx.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(size === "default" ? { RLOCAL_SANDBOX_SIZE: "default" } : {}) } } } }, null, 2)}\n`,
+    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RAILWAY_MCP_TRACE: join(temp, "mcp-trace.jsonl"), RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fx.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fx.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(size === "default" ? { RLOCAL_SANDBOX_SIZE: "default" } : {}) } } } }, null, 2)}\n`,
   );
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", "Read(.railway/local.env)", "Bash(cat .railway/local.env:*)", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
 
@@ -813,6 +813,18 @@ try {
     const outcomes = await Promise.all(mine.map(id => destroy(id, ENV).catch(error => ({ id, gone: false, forksLeft: -1, ms: 0, error: String(error) }))));
     check("every sandbox the thread created (the base and its forks) is destroyed, by id", outcomes.every(outcome => outcome.gone), `${mine.length} sandbox(es): ${mine.map(id => id.slice(0, 8)).join(", ") || "none were created"}`);
     if (ENV) {
+      // This run has its own instance, so its bring-up saved an automatic template under a slug nobody else will ever
+      // start from: it is deleted, by its exact name, so the fixture's environment does not collect one a run.
+      try {
+        const { listTemplates, deleteTemplate } = await import("../../src/raildev.ts");
+        const own = (name: string): boolean => name.startsWith(`auto-launchpad-${instance}-`);
+        const saved = (await listTemplates(ENV)).filter((entry: { name: string }) => own(entry.name));
+        for (const entry of saved) await deleteTemplate(ENV, entry.name).catch(() => false);
+        const left = (await listTemplates(ENV)).filter((entry: { name: string }) => own(entry.name));
+        check("the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name", left.length === 0, `${saved.map((entry: { name: string }) => entry.name).join(", ") || "none was saved"}${left.length ? `; STILL THERE: ${left.map((entry: { name: string }) => entry.name).join(", ")}` : ""}`);
+      } catch (error) {
+        check("the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name", false, String(error).split("\n")[0]!.slice(0, 300));
+      }
       const source = verifySourceUnchanged();
       check("the fixture is untouched: its source data is unchanged after cleanup", source.ok, source.detail);
     }
@@ -828,7 +840,7 @@ mkdirSync(REPORTS, { recursive: true });
 writeFileSync(
   join(REPORTS, "parallel-t3.json"),
   `${JSON.stringify(
-    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", commit: COMMIT, run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the platform's default (no size asked for; see observations.sizes)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", commit: COMMIT, start: "cold by design: this run has its own instance name, so it never starts from an earlier run's automatic template; its bring-up seconds are a first start's, not a second start's", run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the platform's default (no size asked for; see observations.sizes)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,
