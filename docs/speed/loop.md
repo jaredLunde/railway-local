@@ -2416,7 +2416,12 @@ What is ours and what is not, in the AFTER ten edits (70 to 79 s):
 Read with these: run 2's first three minutes (its bring-up and edit 1, 03:09:35 to 03:12:40 UTC) overlapped three
 applies in another agent's small sandbox, started before the quiet file; its edit 1 is the slowest of the three
 (19.5 s). No run was marked HOST SLOW or HOST SHARED by the bench; all six were judged late (the 4 vCPU pace was
-learnt from these rounds: 24.7 / 24.7 / 23.2 ms BEFORE, 21.5 ms each AFTER, against a healthy 22 ms on 1 vCPU).
+learnt from these rounds: 21.1 / 21.7 / 23.2 ms BEFORE, 21.0 / 20.8 / 20.8 ms AFTER, against a healthy 22 ms on
+1 vCPU). Corrected 2026-12-07: this line first said 24.7 / 24.7 / 23.2 and "21.5 ms each". Those were the first
+`up:pace` marks in each sandbox's timing file, and a sandbox started from an automatic template carries the
+template's file, so five of the six were the saved sandbox's marks, not that run's (BEFORE run 3 started from
+nothing and its 23.2 is its own). The figures here are each run's own first start; the bench now ignores a mark
+from before its board began (`67e288a`). No run's verdict changes.
 The BEFORE bring-up of run 3 (228 s) was never explained, so the whole-story row is not a fair pair; the ten-edit
 rows are. An untimed trial before the AFTER round took 148 s for `railway_up` and 45 s for edit 1 on a first use
 of the tree's images; the timed runs' 38 to 41 s bring-ups had them cached. Not understood: after edit 1 the
