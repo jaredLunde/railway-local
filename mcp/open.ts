@@ -89,7 +89,7 @@ export function insideServerConfig(target: OpenTarget, toolDir = TOOL_DIR): { co
   return {
     command: "node",
     args: ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", `${toolDir}/mcp/server.ts`],
-    env: { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_INSIDE: target.sandboxId, ...(target.name ? { RAILWAY_MCP_SANDBOX_NAME: target.name } : {}), RAILWAY_MCP_CWD: target.projectDir },
+    env: { RAILWAY_MCP_INSIDE: target.sandboxId, ...(target.name ? { RAILWAY_MCP_SANDBOX_NAME: target.name } : {}), RAILWAY_MCP_CWD: target.projectDir },
   };
 }
 

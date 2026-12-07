@@ -500,10 +500,9 @@ never do. "Runs" says where its processes execute.
   `railway_show`, `railway_fork`, `railway_sweep`, `railway_save`, `railway_logs`,
   `railway_env`, `railway_run`, `railway_down` (`mcp/server.ts:126`); resources
   `ui://railway-dev/canvas.html` and `skill://railway/…`.
-- **Beside them** (the workspace path of `docs/design/workspace.md`; `mcp/server.ts:302`; a server started
-  with `RAILWAY_MCP_WORKSPACE=0` does not offer them and has nothing in their place: the local-edit
-  tools and words are deleted, and the rlocal it starts refuses a sandbox command under
-  `RLOCAL_WORKSPACE=0`. The variable goes last, decision workspace-is-the-only-path): the
+- **Beside them** (the workspace path of `docs/design/workspace.md`; `mcp/server.ts:302`; always offered:
+  the server has no mode switch, and one started with `RAILWAY_MCP_WORKSPACE=0` refuses every tool in
+  words, `escapeRefusal` in `mcp/remote.ts`, decision workspace-is-the-only-path): the
   workspace tools `railway_read`, `railway_search`, `railway_list`, `railway_edit`,
   `railway_write`, plus `railway_open` and `railway_ship`, and `railway_run` with `where`, `edits`, `dev`,
   `check`, `once`, `rerun`. Each is one request to the workspace's daemon and one reply
@@ -1119,7 +1118,7 @@ Status, not narrative. Each is the owner's to decide.
 | Guard lives inside the guest | Isolation is enforced by rlocal in the VM, not by the platform; root in the VM can remove it, and it is absent between a fork's boot and its `rlocal up` (I4; a copy taken under the hold or the seal runs no workload in that window). Decision: accept, or make `ISOLATED` sandboxes able to publish domains. |
 | Real merge → deploy on raildev | Not possible today: no GitHub integration; S4 is proven with a labelled stand-in (`test/harness/ship.ts`). Open. |
 | Environment secrets at rest in sandboxes and templates | The environment's snapshot is no longer on a sandbox's disk (R7, closed): it is kept in memory there, and on the person's machine at mode 0600. What is on a sandbox's disk, and so in a fork and a template: `.railway/local.env` as handed over from the checkout (`src/sandbox.ts:1327`), the sandbox's own generated secrets, and the forked data itself. Decision needed on retention and who may start from a template. |
-| Target `railway` (production API) | Refused: every `rlocal sandbox` command aimed there is refused in words before the project is read, and the MCP server refuses the same way (`src/sandbox.ts:612`, `backendRefusal` in `mcp/remote.ts`; decision no-workspace-means-refused; pinned by `test/architecture.test.ts`). The CLI's create for it is still in `src/sandbox.ts` and is not reached. |
+| Target `railway` (production API) | Refused: every `rlocal sandbox` command aimed there is refused in words before the project is read, and the MCP server refuses the same way on every path: its connection, each command it runs in a sandbox, each job and each command of rlocal's (`src/sandbox.ts:612`, `backendRefusal` and the one guarded `execIn` in `mcp/remote.ts`; decision no-workspace-means-refused; pinned by `test/architecture.test.ts` and, for `mcp/`, by `test/mcp/tools.test.ts`). The CLI's create for it is still in `src/sandbox.ts` and is not reached. |
 | Two agent surfaces | Decided for the six workspace tools: their production home is Backboard's hosted MCP server, and `railway-dev`'s six are stand-ins (decision production-home-3; 3.2). Undecided for everything else `railway-dev` offers (B1). |
 | Hosted workspace tools | A prototype behind a flag (3.2), on the branch with the held stream as default, the hash required on an edit (W8) and the counted session's start. Fifteen live checks passed once on raildev; four things not proven (a drop in the middle of an edit and of a run, a run over 90 s, the idle close; 3.2). No test of W25. Not measured in production. |
 | The hash on an edit | The agent's in both homes (W8), with no hash in a refusal: built in the daemon, `railway-dev` and the hosted tools; run live through the hosted tools once (3.2). The daemon's one sentence is built and printed by `railway-dev`; not read in the hosted tools. |

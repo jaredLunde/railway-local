@@ -104,7 +104,7 @@ test("door A, the remote environment: railway_open prepares the sandbox in one i
   assert.match(script, /it'\\''s urgent/, "the note is quoted for the shell");
   assert.doesNotMatch(script, /t3 serve|run-t3\.sh|nohup/, "the host's server is the host's launcher's to start");
   const config = insideServerConfig(TARGET);
-  assert.deepEqual(config.env, { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_INSIDE: TARGET.sandboxId, RAILWAY_MCP_SANDBOX_NAME: "pinned-posts", RAILWAY_MCP_CWD: "/work/launchpad" });
+  assert.deepEqual(config.env, { RAILWAY_MCP_INSIDE: TARGET.sandboxId, RAILWAY_MCP_SANDBOX_NAME: "pinned-posts", RAILWAY_MCP_CWD: "/work/launchpad" });
   assert.equal(config.args.at(-1), "/opt/rlocal/mcp/server.ts");
   assert.ok(script.includes(JSON.stringify(config)));
   assert.equal(parsePrepared("__guard added\n__agents claude codex \n"), undefined, "a script that did not reach its end is not read as prepared");
@@ -2649,35 +2649,34 @@ test("a route the router last saw failing BEFORE the last passing check is histo
   assert.match(source, /text: said_, said, \.\.\.\(reply\.seen \? \{ seen: reply\.seen \} : \{\}\) \};/);
 });
 
-test("this server's sandboxes on the production platform have no workspace path: in workspace mode a start there is refused in words before anything is recorded or started, and the server's own ways to the platform refuse the same", async () => {
+test("this server never reaches the production platform: a start there is refused in words before anything is recorded or started, every way to the platform refuses the same on every path, and nothing in mcp/ can spawn the production CLI's sandbox commands", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, existsSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const remote = await import("../../mcp/remote.ts");
   const said = 'Nothing was done: this server would make or reach a sandbox on Railway\'s production platform (it was started without RLOCAL_SANDBOX_TARGET=raildev), and it does neither there. A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Start this server with RLOCAL_SANDBOX_TARGET=raildev for a sandbox, or work on this machine: target="local".';
-  assert.equal(remote.backendRefusal({ workspace: true, backend: "railway" }), said);
-  assert.equal(remote.backendRefusal({ workspace: true, backend: "raildev" }), undefined);
-  // The old path, while it exists, is as it was.
-  assert.equal(remote.backendRefusal({ workspace: false, backend: "railway" }), undefined);
+  assert.equal(remote.backendRefusal("railway"), said);
+  assert.equal(remote.backendRefusal("raildev"), undefined);
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-no-workspace-")));
   mkdirSync(join(root, ".railway"), { recursive: true });
   writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
   const env = { backend: process.env.RLOCAL_SANDBOX_TARGET, workspace: process.env.RAILWAY_MCP_WORKSPACE, target: process.env.RAILWAY_MCP_TARGET };
   delete process.env.RLOCAL_SANDBOX_TARGET;
   delete process.env.RAILWAY_MCP_TARGET;
-  // Workspace mode is the default: the variable is absent here, as in a server started with nothing said.
   delete process.env.RAILWAY_MCP_WORKSPACE;
   const server = await import("../../mcp/server.ts");
   try {
-    assert.equal(remote.workspaceMode(), true);
     assert.equal(remote.sandboxBackend(), "railway", "unset, this server's sandboxes are on production");
     assert.equal(remote.backendRefusal(), said);
-    // Only `0` is the way back, while the old path exists; `1` is what it was.
-    for (const [value, mode] of [["0", false], ["1", true], ["", true]] as const) {
+    // The refusal does not depend on any mode: whatever the old switch says, production is refused. `0` has its own words, and only `0`.
+    for (const value of ["0", "1", ""]) {
       process.env.RAILWAY_MCP_WORKSPACE = value;
-      assert.equal(remote.workspaceMode(), mode, JSON.stringify(value));
-      assert.equal(remote.backendRefusal(), mode ? said : undefined);
+      assert.equal(remote.backendRefusal(), said, JSON.stringify(value));
+      await assert.rejects(remote.connect(), error => (error as Error).message === said);
+      assert.equal(Boolean(remote.escapeRefusal()), value === "0", JSON.stringify(value));
     }
+    assert.match(remote.escapeRefusal({ RAILWAY_MCP_WORKSPACE: "0" })!, /^Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of working .*, which the server no longer has\. .* Unset RAILWAY_MCP_WORKSPACE and start the server again\.$/);
+    assert.equal(remote.escapeRefusal({}), undefined);
     delete process.env.RAILWAY_MCP_WORKSPACE;
     const up = (await server.callTool("railway_up", { cwd: root, target: "sandbox" })) as { content: Array<{ text: string }>; isError?: boolean };
     assert.equal(up.isError, true);
@@ -2686,9 +2685,32 @@ test("this server's sandboxes on the production platform have no workspace path:
     assert.equal(existsSync(join(root, ".railway", "local", "mcp")), false, "the refusal came before the target was recorded and before a job");
     // The ways to the platform themselves: a command of rlocal's, and the server's own connection.
     const site = { root, stateDir: join(root, ".railway", "local") } as never;
-    await assert.rejects(remote.runCli(site, ["sandbox", "destroy", "--target", "railway"], 1000), error => (error as Error).message === said);
+    await assert.rejects(remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend()], 1000), error => (error as Error).message === said);
     await assert.rejects(remote.connect(), error => (error as Error).message === said);
     assert.equal(remote.isConnected(), false);
+    // A command run in a sandbox through the CLI, by each of the server's ways to it (one that connects by itself, one that did not before): refused, nothing spawned.
+    const box = { id: "00000000-0000-4000-8000-000000000000", domains: {} } as never;
+    await assert.rejects(remote.shellIn(site, box, "true"), error => (error as Error).message === said);
+    await assert.rejects(remote.rlocalIn(site, box, ["status"]), error => (error as Error).message === said);
+    await assert.rejects(remote.checkIn(site, box), error => (error as Error).message === said);
+    assert.equal(await remote.fullFeedOf(site, box), undefined, "a read that fails soft says nothing, and it too stopped at the refusal");
+    // Pinned in the source, in the manner of the architecture test's list. The production CLI is spawned by src/sandbox.ts
+    // only, through whatever `useTarget` last aimed (production until aimed). So: mcp/ aims it at raildev by name, in
+    // one place, after the refusal; the client's exec is called in one place, after that connection; no file of mcp/
+    // spawns the CLI itself; and no mode switch is left for a path around any of it.
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const dir = join(import.meta.dirname, "..", "..", "mcp");
+    const sources = Object.fromEntries(readdirSync(dir).filter(name => name.endsWith(".ts")).map(name => [name, readFileSync(join(dir, name), "utf8")]));
+    const calls = (pattern: RegExp): string[] => Object.entries(sources).flatMap(([name, source]) => [...source.matchAll(pattern)].map(match => `${name}: ${match[0]}`));
+    assert.deepEqual(calls(/\buseTarget\([^)]*\)/g), ['remote.ts: useTarget("raildev")']);
+    assert.deepEqual(calls(/\bexecThroughCli\((?!\.\.\.args\))/g), [], "the client's exec is called only by the one guarded function");
+    assert.match(sources["remote.ts"]!, /async function execIn\(\.\.\.args: Parameters<typeof execThroughCli>\): ReturnType<typeof execThroughCli> \{\n  await connect\(\);\n  return execThroughCli\(\.\.\.args\);\n\}/);
+    assert.match(sources["remote.ts"]!, /connecting \?\?= \(async \(\) => \{\n    refuseBackend\(\);\n[^\n]*\n    await mintToken\(\);\n    await useTarget\("raildev"\);/);
+    assert.deepEqual(Object.keys(sources).filter(name => /from "\.\.\/src\/sandbox\.ts"/.test(sources[name]!) && /\bexecIn\b|\bexecStreaming\b/.test(sources[name]!.split("\n").filter(line => line.includes('from "../src/sandbox.ts"')).join("\n"))), ["remote.ts"], "only mcp/remote.ts imports the client's exec");
+    assert.deepEqual(calls(/spawn(?:Sync)?\(\s*["'`]railway["'`]/g), [], "no file of mcp/ spawns the railway CLI");
+    assert.deepEqual(calls(/["'`]--target["'`], ["'`]railway["'`]|target: "railway"|"sandbox", "exec"/g), [], "no command of rlocal's is built for production, and no sandbox exec is built here");
+    assert.deepEqual(calls(/workspaceMode|checkStands/g), [], "no mode switch, and nothing of the old path's check");
+    assert.deepEqual(Object.keys(sources).filter(name => sources[name]!.includes("RAILWAY_MCP_WORKSPACE")), ["remote.ts"], "the variable is named only where it is refused");
     assert.equal(existsSync(join(root, ".railway", "local", "mcp")), false);
   } finally {
     for (const [key, name] of [["backend", "RLOCAL_SANDBOX_TARGET"], ["workspace", "RAILWAY_MCP_WORKSPACE"], ["target", "RAILWAY_MCP_TARGET"]] as const) {

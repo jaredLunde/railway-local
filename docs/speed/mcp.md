@@ -919,3 +919,30 @@ Unit only: nothing here has run against a daemon. The daemon's side is on branch
 - Status shows, under each service, what detection found (`modes[svc].found`): launch's answer or its sentence when it gave none, the declared start command, and each candidate with its rule, who proposed it, how it reloads, which was chosen, and for a rejected one why, its exit code and its last three lines. Env names in launch's answer are not shown there.
 - Setting a dev command (`railway_run service=<name> dev=<command>`) reads the `/dev` reply's own top-level `mode`, `command`, `chosen` and `found` when `modes` has no row for the service, and shows the same found lines.
 
+## The `0` escape is deleted, and production is refused on every path (2026-12-06, branch `mcp-no-escape`)
+
+**Read**, then **unit**; nothing here was run against a platform.
+
+The hole, as an independent reader found it, and it was there: `backendRefusal` returned nothing when the server was
+not in workspace mode, so a server started with `RAILWAY_MCP_WORKSPACE=0` and without `RLOCAL_SANDBOX_TARGET=raildev`
+went through `connect` to `useTarget("railway")`, and its commands in a sandbox were then the production CLI's
+`sandbox exec` against whatever `sandbox.json` recorded. Reading further found the same hole one step wider: the
+client's CLI is the production one until it is aimed, and four of this server's reads in a sandbox (the look, the
+mounts, the full feed, the save made inside) called the client's exec without connecting first. In workspace mode they
+were kept from it only by their callers.
+
+What is so now:
+
+- `workspaceMode()` is gone from `mcp/`, and every arm that was only for its `false`. A server started with
+  `RAILWAY_MCP_WORKSPACE=0` refuses every tool: "Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of
+  working …, which the server no longer has. … Unset RAILWAY_MCP_WORKSPACE and start the server again."
+- `backendRefusal` depends on the backend only. `connect` refuses, then aims the client at raildev by name; it is the
+  only `useTarget` call in `mcp/`.
+- The client's exec is called in one place, `execIn` in `mcp/remote.ts`, which connects first. A server that is not on
+  raildev therefore cannot spawn it.
+- A test pins all of that in the source of every file of `mcp/` (the one `useTarget("raildev")`, the one guarded call,
+  no spawn of the CLI, no command built for production, no mode switch).
+- Gone with it: `checkStands`, and `reuseOf`, `canCheckGroups` and `ALWAYS_FRESH`, which only it used (carrying part of
+  an earlier check into a new one was never switched on: every check ran every probe); the plain mode's list of twelve
+  tools; the tests of each. The server the sandbox runs inside itself is no longer given `RAILWAY_MCP_WORKSPACE=1`.
+

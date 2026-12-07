@@ -4,7 +4,7 @@
 // This file is the MCP side only, and it is pure but for the channel it is handed: the tool definitions, the
 // request each call becomes, and the words each reply becomes. It holds no transport. A `Channel` is the held
 // connection to one workspace's daemon (the sandbox-client owner builds it in src/; the daemon owner builds the
-// routes). Until those exist the tools (offered unless RAILWAY_MCP_WORKSPACE=0) answer that no channel
+// routes). Until those exist the tools answer that no channel
 // is attached; the unit tests run them against a stand-in daemon (test/mcp/daemon.ts) that keeps this contract.
 //
 // The contract with the daemon, as this file assumes it (section "Contract" of docs/speed/mcp.md):

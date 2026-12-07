@@ -24,7 +24,7 @@ import { projectSlug } from "../src/graph.ts";
 import type { Loaded, Options } from "../src/load.ts";
 import type { LocalPlan, Slice } from "../src/plan.ts";
 import { heldToken, listCaptures, listTemplates, liveSandboxes, mintToken, panelUrl } from "../src/raildev.ts";
-import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, useTarget } from "../src/sandbox.ts";
+import { describeTemplate, execIn as execThroughCli, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, useTarget } from "../src/sandbox.ts";
 import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
 import { MOUNTED_COMMAND, PS_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
@@ -38,30 +38,42 @@ import type { Canvas, ForkTree, ForkView, JobProgress, JobView, SandboxView, Sta
 const RLOCAL = join(import.meta.dirname, "..", "bin", "rlocal");
 
 /**
- * Whether this server runs the workspace model (docs/design/workspace.md): the code is in the sandbox, the six workspace
- * tools are offered, and the rlocal it starts builds each generation itself. The one place `RAILWAY_MCP_WORKSPACE` is
- * read for this process (mcp/server.ts asks through its own `workspaceMode`). It is the mode unless the variable is
- * exactly `0`: a temporary way back to the local-edit tools until the old path is deleted, and the variable with it.
+ * The old path (this machine's files edited and sent into a sandbox) is deleted, and `RAILWAY_MCP_WORKSPACE=0`, which
+ * asked for it, with it. A server started with it set refuses every tool in these words, as the client does for
+ * RLOCAL_WORKSPACE=0. The one place the variable is read. Pure.
  */
-export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE !== "0";
+export function escapeRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.RAILWAY_MCP_WORKSPACE !== "0") return undefined;
+  return "Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of working (this machine's files edited and sent into a sandbox), which the server no longer has. The code is in the sandbox's workspace. Unset RAILWAY_MCP_WORKSPACE and start the server again.";
+}
 
 /** Which Railway the sandboxes are made on: production through the logged-in CLI, or the local development environment. */
 export const sandboxBackend = (): Target => (process.env.RLOCAL_SANDBOX_TARGET === "raildev" ? "raildev" : "railway");
 
 /**
  * Decision no-workspace-means-refused: this server's sandboxes are on the production platform unless it is started
- * with RLOCAL_SANDBOX_TARGET=raildev, and there the workspace path cannot run. In workspace mode nothing is started
- * or reached there and nothing falls back to sending a local tree: the three ways this server reaches the platform
- * (its own connection, a job, a command of rlocal's) refuse with these words. Pure.
+ * with RLOCAL_SANDBOX_TARGET=raildev, and there the workspace path cannot run. Nothing is started or reached there,
+ * on any path, and nothing falls back to sending a local tree: every way this server reaches the platform (its own
+ * connection, a command run in a sandbox, a job, a command of rlocal's) refuses with these words. Pure.
  */
-export function backendRefusal(facts: { workspace: boolean; backend: Target } = { workspace: workspaceMode(), backend: sandboxBackend() }): string | undefined {
-  if (!facts.workspace || facts.backend === "raildev") return undefined;
+export function backendRefusal(backend: Target = sandboxBackend()): string | undefined {
+  if (backend === "raildev") return undefined;
   return 'Nothing was done: this server would make or reach a sandbox on Railway\'s production platform (it was started without RLOCAL_SANDBOX_TARGET=raildev), and it does neither there. A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Start this server with RLOCAL_SANDBOX_TARGET=raildev for a sandbox, or work on this machine: target="local".';
 }
 const refuseBackend = (): void => {
   const refused = backendRefusal();
   if (refused) throw new Error(refused);
 };
+
+/**
+ * The one place this server runs a command in a sandbox through the platform's CLI. The client's CLI is the production
+ * one until `connect` has aimed it at raildev, so this connects first: on a server that is not on raildev that is the
+ * refusal, and nothing is spawned.
+ */
+async function execIn(...args: Parameters<typeof execThroughCli>): ReturnType<typeof execThroughCli> {
+  await connect();
+  return execThroughCli(...args);
+}
 
 /** What a sandbox call works from: the project as evaluated, and where its records live. */
 export interface Site {
@@ -142,9 +154,9 @@ let connected = false;
 export function connect(): Promise<void> {
   connecting ??= (async () => {
     refuseBackend();
-    const backend = sandboxBackend();
-    if (backend === "raildev") await mintToken();
-    await useTarget(backend);
+    // Past the refusal the backend is raildev. The client's CLI is the production one until it is aimed, so it is aimed here, by name, and nowhere else.
+    await mintToken();
+    await useTarget("raildev");
     connected = true;
   })().catch(error => {
     connecting = undefined;
@@ -253,9 +265,8 @@ export function upVerified(progress: JobProgress): boolean {
 /** The environment a child `rlocal sandbox …` runs with: the target, the instance, and the token already in memory so it need not mint its own. */
 function childEnv(site: Site): NodeJS.ProcessEnv {
   const token = sandboxBackend() === "raildev" ? heldToken() : undefined;
-  // The rlocal this server starts is told which path the server is on, both ways: workspace mode (the sandbox's daemon
-  // watches and builds by itself; src/sandbox.ts reads the same switch), or `0`, which must reach the child too.
-  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), RLOCAL_WORKSPACE: workspaceMode() ? "1" : "0", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
+  // The rlocal this server starts is on the workspace path, whatever this process's environment says of the client's switch.
+  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), RLOCAL_WORKSPACE: "1", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
 }
 
 function spawnJob(site: Site, name: string, args: string[], file: string, env: Record<string, string> = {}): JobFile {
@@ -614,21 +625,6 @@ export interface CheckRecord {
   results: CheckResult[];
 }
 
-/** The probes that are run on every check, whatever else still stands: whether production can be reached from here. */
-export const ALWAYS_FRESH = ["Isolation"];
-
-/**
- * SEAM(check owner, `rlocal check --groups`): a check can only reuse part of an earlier one when the rlocal inside can
- * run the rest alone. It cannot yet, so this is false and every check runs every probe. When `rlocal check` accepts
- * `--groups`, this becomes true (and, if it is read from src/check.ts, that import is pinned in the architecture test).
- */
-export const canCheckGroups = (): boolean => false;
-
-/** What of an earlier passing check may be carried into a new one (never an isolation probe), and what must be run now. Pure. */
-export function reuseOf(results: CheckResult[]): { carried: CheckResult[]; rerun: string[] } {
-  return { carried: results.filter(entry => !ALWAYS_FRESH.includes(entry.group)), rerun: [...ALWAYS_FRESH] };
-}
-
 const checkPath = (site: Site, fork?: string): string => join(mcpDir(site), `check-${fork ?? "base"}.json`);
 
 export function readCheck(site: Site, fork?: string): CheckRecord | undefined {
@@ -649,20 +645,6 @@ export function writeCheck(site: Site, fork: string | undefined, value: CheckRec
 export function wiringOf(plan: LocalPlan): string {
   const services = plan.services.map(service => ({ key: service.key, image: service.prebuilt ? service.image : "", replicas: service.replicas, healthcheck: service.healthcheck ?? null, publicUrl: service.publicUrl ?? "", env: Object.entries(service.env).map(([name, entry]) => [name, entry.origin, entry.detail ?? "", entry.masked ?? entry.value]).sort(), volumes: service.volumes.map(volume => [volume.volume, volume.hostPath ?? "", volume.mountPath]) }));
   return createHash("sha256").update(JSON.stringify({ services, off: plan.off, routes: plan.router.routes, buckets: plan.buckets.map(bucket => bucket.name) })).digest("hex").slice(0, 16);
-}
-
-/**
- * Why the last check still stands, or undefined when it must be run again. It stands only when it passed, in this
- * sandbox, less than an hour ago, and nothing it reads has changed: the Railway file evaluates to the same wiring, no
- * railway_up has run since.
- */
-export function checkStands(site: Site, fork: string | undefined, box: Box, plan: LocalPlan, now = Date.now()): { record: CheckRecord } | undefined {
-  const record = readCheck(site, fork);
-  if (!record || record.sandbox !== box.id || record.results.some(entry => !entry.ok) || record.results.length === 0) return undefined;
-  if (now - Date.parse(record.at) > 60 * 60_000 || record.wiring !== wiringOf(plan)) return undefined;
-  const job = readJob(site, fork)?.job;
-  if (job && (job.state !== "succeeded" || Date.parse(job.startedAt) + job.elapsedMs > Date.parse(record.at))) return undefined;
-  return { record };
 }
 
 /** A service's variables as the rlocal inside resolves them. It masks secrets before they leave the sandbox. */
@@ -1214,7 +1196,7 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
   const state: SandboxView["state"] = !box?.id ? (running ? "creating" : "gone") : running ? (!created ? "creating" : !prepared ? "preparing" : "starting") : "running";
   const volumes = label === "base" || !saved ? Object.entries(saved?.volumes ?? {}) : Object.entries(saved.volumes ?? {});
   return {
-    ...(workspaceMode() ? { workspace: true } : {}),
+    workspace: true,
     backend: sandboxBackend(),
     id: box?.id ?? progress?.id ?? "",
     label,
