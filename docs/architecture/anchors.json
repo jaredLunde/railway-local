@@ -107,12 +107,12 @@
  [
   "mcp/remote.ts",
   "export async function startChoice(site: Site, options: Options, volume",
-  1163
+  1176
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1495
+  1508
  ],
  [
   "mcp/remote.ts",
@@ -132,7 +132,7 @@
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1361
+  1374
  ],
  [
   "mcp/remote.ts",
@@ -172,7 +172,7 @@
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2911
+  2914
  ],
  [
   "mcp/server.ts",
@@ -182,7 +182,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  2099
+  2102
  ],
  [
   "mcp/server.ts",
@@ -202,7 +202,7 @@
  [
   "mcp/server.ts",
   "const answer = await fetcher(url, { redirect: \"manual\", signal: AbortS",
-  2425
+  2428
  ],
  [
   "mcp/server.ts",
@@ -217,7 +217,7 @@
  [
   "mcp/server.ts",
   "export async function daemonCheck",
-  2826
+  2829
  ],
  [
   "mcp/server.ts",
@@ -232,12 +232,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3525
+  3528
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3543
+  3546
  ],
  [
   "mcp/server.ts",
@@ -247,12 +247,12 @@
  [
   "mcp/server.ts",
   "function localNote(",
-  2737
+  2740
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  3323
+  3326
  ],
  [
   "mcp/server.ts",
@@ -292,12 +292,12 @@
  [
   "mcp/workspace.ts",
   "export async function settleEdit",
-  1426
+  1450
  ],
  [
   "mcp/workspace.ts",
   "export const lockfileLeft = (lockfile: string): string => `${lockfile}",
-  964
+  988
  ],
  [
   "mcp/workspace.ts",
@@ -307,7 +307,7 @@
  [
   "mcp/workspace.ts",
   "export function requestFromWorkspace",
-  738
+  759
  ],
  [
   "mcp/workspace.ts",
@@ -357,12 +357,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  2000
+  2014
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1808
+  1822
  ],
  [
   "src/cli.ts",
@@ -382,17 +382,17 @@
  [
   "src/cli.ts",
   "const dead = deadReferences(plan, service.name);",
-  2095
+  2109
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1870
+  1884
  ],
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2196
+  2210
  ],
  [
   "src/cli.ts",
@@ -402,22 +402,22 @@
  [
   "src/cli.ts",
   "if (probe.failing !== undefined && now - probe.failing >= DEAD_REFEREN",
-  2496
+  2510
  ],
  [
   "src/cli.ts",
   "part of a check: the daemon was not asked",
-  2754
+  2768
  ],
  [
   "src/cli.ts",
   "request.url === \"/plan\"",
-  1452
+  1466
  ],
  [
   "src/cli.ts",
   "writeAppliedPlan(state.dir, planOptions(flags));",
-  2142
+  2156
  ],
  [
   "src/compose.ts",
@@ -557,7 +557,7 @@
  [
   "src/plan.ts",
   "export function planDev",
-  1084
+  1087
  ],
  [
   "src/plan.ts",
@@ -647,7 +647,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  2760
+  2818
  ],
  [
   "src/sandbox.ts",
@@ -657,7 +657,7 @@
  [
   "src/sandbox.ts",
   "// The project is not synced",
-  1374
+  1376
  ],
  [
   "src/sandbox.ts",
@@ -672,17 +672,17 @@
  [
   "src/sandbox.ts",
   "async function bringUp",
-  1302
+  1304
  ],
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4365
+  4426
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4289
+  4350
  ],
  [
   "src/sandbox.ts",
@@ -702,7 +702,7 @@
  [
   "src/sandbox.ts",
   "const FORK_WAIT_MS",
-  3023
+  3084
  ],
  [
   "src/sandbox.ts",
@@ -717,7 +717,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4495
+  4556
  ],
  [
   "src/sandbox.ts",
@@ -732,7 +732,7 @@
  [
   "src/sandbox.ts",
   "const sealedSave = !automatic",
-  3725
+  3786
  ],
  [
   "src/sandbox.ts",
@@ -742,22 +742,22 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  3416
+  3477
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  3669
+  3730
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  2450
+  2508
  ],
  [
   "src/sandbox.ts",
   "export const HOME_LIVE",
-  1962
+  1977
  ],
  [
   "src/sandbox.ts",
@@ -772,12 +772,12 @@
  [
   "src/sandbox.ts",
   "export const forkOrder",
-  2361
+  2376
  ],
  [
   "src/sandbox.ts",
   "export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): b",
-  1891
+  1906
  ],
  [
   "src/sandbox.ts",
@@ -792,17 +792,17 @@
  [
   "src/sandbox.ts",
   "export function autoTemplateName(loaded: Pick<Loaded, \"evaluated\" | \"p",
-  1851
+  1866
  ],
  [
   "src/sandbox.ts",
   "export function chooseResume",
-  4051
+  4112
  ],
  [
   "src/sandbox.ts",
   "export function chooseStart",
-  1715
+  1730
  ],
  [
   "src/sandbox.ts",
@@ -817,7 +817,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  2873
+  2934
  ],
  [
   "src/sandbox.ts",
@@ -857,7 +857,7 @@
  [
   "src/sandbox.ts",
   "export function workspaceOnStart",
-  1749
+  1764
  ],
  [
   "src/sandbox.ts",
@@ -872,7 +872,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  3505
+  3566
  ],
  [
   "src/sandbox.ts",
@@ -892,27 +892,27 @@
  [
   "src/sandbox.ts",
   "if (credentials) recordCredentialNames",
-  1529
+  1544
  ],
  [
   "src/sandbox.ts",
   "parts.push({ name: \"local.env\"",
-  1395
+  1400
  ],
  [
   "src/sandbox.ts",
   "submodules are not carried into a sandbox yet",
-  1548
+  1563
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  3209
+  3270
  ],
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  2492
+  2550
  ],
  [
   "src/seed.ts",
@@ -977,62 +977,62 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  2084
+  2087
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3365
+  3370
  ],
  [
   "src/workspace-server.ts",
   "const beside = promotion.superseded ? undefined : await this.options.c",
-  3374
+  3379
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  2001
+  2004
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  2001
+  2004
  ],
  [
   "src/workspace-server.ts",
   "export function lookNamed",
-  365
+  368
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3328
+  3333
  ],
  [
   "src/workspace-server.ts",
   "planChanged(): void {",
-  856
+  859
  ],
  [
   "src/workspace-server.ts",
   "private onProduction(generation: number): boolean {",
-  830
+  833
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  879
+  882
  ],
  [
   "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
-  1798
+  1801
  ],
  [
   "src/workspace-server.ts",
   "this.besideOf = { generation, at };",
-  941
+  944
  ],
  [
   "test/bench/boards.ts",
