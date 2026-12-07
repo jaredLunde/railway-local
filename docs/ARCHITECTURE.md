@@ -578,8 +578,8 @@ never do. "Runs" says where its processes execute.
   in workspace mode starts that daemon building by itself. For a sandbox
   the channel is the held connection to its daemon, `connectionTo` (`src/connection.ts`, a
   pinned entry point; `mcp/sandboxes.ts` `channelOf`): one stream per sandbox per process, one
-  round trip per call. `mcp/` adds to each reply only what it knows and the daemon does not:
-  the platform's name for the sandbox and the fork's label, and nothing else: the hash on
+  round trip per call. `mcp/` writes into the `where` of a sandbox's reply only what it holds and the daemon does not:
+  the sandbox's id as the server holds it, the platform's name for the sandbox and the fork's label, and nothing else: the hash on
   an edit is the agent's argument, as in the hosted tools (W8; `2850922`). **The six here are stand-ins:**
   by decision production-home-3 the production home of read, search, list, edit, write and run
   is the hosted MCP server (3.2), which asks the same daemon the same routes.
@@ -587,17 +587,20 @@ never do. "Runs" says where its processes execute.
     six tools, `railway_status`, `railway_check`, `railway_open` and `railway_ship` is looked up
     among the environment's live sandboxes (`liveSandboxes`: the platform's `Sandbox.name`,
     lineage by `sourceSandboxId`), not in this checkout's record. Where a sandbox this checkout did
-    not start keeps its workspace is read from that sandbox's own seed record (`attachById`: the id is already held, so the platform's list is not asked again),
-    not taken from this checkout's project name. `sandbox=` on `railway_logs`, `railway_env` and
-    `railway_show` reaches any of them (one exec, or its daemon's answer); on `railway_save`,
-    `railway_sweep` and `railway_down` it names this checkout's base or one of
-    its forks, and a sandbox this checkout did not start is refused with the way to point the
+    not start keeps its workspace is read from that sandbox's own seed record (`attachById`: the id is already held, so the platform's list is not asked again);
+    this checkout's own `/work/<project>` is used only when that record cannot be read or does not arrive within 8 s (`LOCATE_MS`). `sandbox=` on `railway_logs`, `railway_env` and
+    `railway_show` reaches any of them (`railway_env` by one exec; `railway_logs` by one `/wait` to its
+    daemon and then one exec; `railway_show` by its daemon's `/state` and `/git`); on `railway_save`
+    and `railway_down` it names this checkout's base or one of its forks, and on `railway_sweep`
+    this checkout's base only (a fork named there is refused: a sweep works from the base); a sandbox this checkout did not start is refused with the way to point the
     checkout at it (they act through rlocal's record, as 3.6 "Never" requires); `railway_fork`
-    refuses `sandbox=` in words (`forkNamedRefusal`), since it forks the home and nothing else.
+    with `sandbox=` forks only when the name is this checkout's own base; any other sandbox named is refused in words
+    (`namedArguments`; `forkNamedRefusal` when the name is still on the call at the handler), since it forks the home and nothing else.
     `railway_check` by name runs in that sandbox's daemon (`/run` with `check`) and says the same
     verdict line as at home (`checkVerdict`); its pages are built from the domains the platform
-    lists, and only for services in the sandbox's slice, read from its own state document
-    (`pagesInSlice`): one left out by design is listed as not in this sandbox, never as a failure. `railway_status` with nothing
+    lists, less those of services its own state document marks as left out of the slice
+    (`pagesInSlice`): one left out by design is listed as not in this sandbox, never as a failure; when that
+    document cannot be read, every listed page is requested, and one that does not answer is said and not counted as a failure. `railway_status` with nothing
     running here lists them, each asked what it is doing (`/state` on its daemon); a daemon that
     answers and does not serve is said to answer, with its lock's own word (`lockedWords` in
     `mcp/workspace.ts`), never to be "not answering".
@@ -630,21 +633,27 @@ never do. "Runs" says where its processes execute.
   - **`railway_ship`** (`mcp/ship.ts`): the person's own git on the person's repository, after
     one export by rlocal's exporter (`sandboxExport`, `loadForSandbox`: pinned). It ships the
     commit the last passing check recorded, and the record is the sandbox's daemon's alone:
-    every check of a sandbox is run by that daemon (`/run` with `check: true`) and `/git`
-    returns what it recorded. This server tells the daemon nothing about what passed. Its file
-    (`.railway/local/mcp/verified-<id8>.json`) is a copy of the daemon's record, read only when
-    the sandbox cannot be asked, and the answer says that is what it is. After a merge its result says
+    every check that leaves a record is run by that daemon (`/run` with `check: true`) and `/git`
+    returns what it recorded; where the server has no channel to a sandbox's daemon the check is
+    run by an exec (`remote.checkIn`) and records nothing. This server tells the daemon nothing about what passed. Its file
+    (`.railway/local/mcp/verified-<id8>.json`) is a copy of the daemon's record, used only when
+    the sandbox cannot be asked: by `railway_ship`, whose answer says that is what it is and which then never merges
+    (`fileCopyShip`), and by `railway_open` for the hand-over note, which does not say so. After a merge its result says
     what the merge set off, as known and how (`readAfterMerge`, `describeAfterMerge`): the
-    remote's own lines from the push, bounded; for a remote on this machine, whether a receive
-    hook ran inside the push; for a GitHub remote, the deployments GitHub lists for the merged
+    remote's own lines from the push, bounded; for a remote that is a repository on this machine, whether it has an executable receive
+    hook (`pre-receive`, `update`, `post-receive`, `post-update`), which runs inside a push; for a GitHub remote, the deployments GitHub lists for the merged
     commit, read with the person's gh and waited for within a bound; otherwise UNKNOWN, never
-    "nothing was deployed". It starts no deployment and asks the platform nothing (I11). The
-    merge's push is bounded by the remote's silence (120 s) and never stopped (`pushWatched`).
-    The result ends with the three things to tell the person (`closingLines`) and production's
-    public addresses as far as they are known without an API client (`productionAddresses`: the
+    "nothing was deployed". It starts no deployment, and to learn what the merge set off it asks the platform nothing (I11);
+    the platform is reached only to find a sandbox named with `sandbox=` and for the export. When
+    the merge is a push, the call waits for it until the push has printed nothing for 120 s
+    (`PUSH_SILENCE_MS`) and then returns; the push is never stopped (`pushWatched`).
+    When the target holds the verified tree (merged or squashed), the result ends with the three
+    things to tell the person (`closingLines`) and then production's public addresses as far as
+    they are known without an API client, or, when this machine looked at production for a
+    caller inside a sandbox, how to ask again (`railway_ship look=true`) (`productionAddresses`: the
     Railway file's domains, the environment's record on disk; `addressesIn`: the remote's lines).
   - **`railway_open`** (`mcp/open.ts`): one exec that prepares the sandbox for the host (the
-    `.profile` guard, this server installed and registered for the agent inside, the hand-over
+    `.profile` guard, this server's dependency installed, the server started and asked, and registered for the agent inside, the hand-over
     note); adding the environment in the host is the person's step. The server is judged by being
     started there once and answering `initialize` and `tools/list` (`probeSource`, bounded by
     20 s of silence and 60 s in all), not by its dependency's directory existing: one that does
@@ -652,13 +661,14 @@ never do. "Runs" says where its processes execute.
     registered only when it answers (`registerStepScript`); a server that still fails is said in
     one line with its own error, never "done", and a registration already there is called stale.
     What the daemon says of the sandbox as an agent's home leads the result, here and in
-    `railway_status` (`describeHome`: `/state`'s `orphanedTurns`, `homeFit`, a lock that is not
-    serving, `loop.blocks` of a second or more). A copy is never offered a local port an earlier
+    `railway_status` (there after the line that says a named sandbox is not this checkout's, when it is not)
+    (`describeHome`: `/state`'s `orphanedTurns`, `homeFit`, a lock that is not
+    serving, `loop.blocks` of a second or more, and a copy's data that is `unknown`). A copy is never offered a local port an earlier
     identity was opened on (`chooseDoorPort`, the record in `~/.cache/railway-local/doors.json`;
     enforced where the door is opened, `test/door-a/door.ts`). It does not start the host's server (the host's own
     launcher does) and removes nothing of a host's state (`f1ab050`). It writes the login-file lines a host's
-    launcher meets (first the settle's own line, `settleShellLine` of `src/settle.ts`, a pinned entry point, since `5527531`; then two variables and the guard), says of every copy, a resume included, that the host takes it for a new environment (`d657d4f`), and starts the sandbox's counted session from
-    outside where none runs (`ensureSession`, through `startSession`, a pinned entry point).
+    launcher meets (one marked block kept first in `/root/.profile`, and in the first of `.bash_profile` and `.bash_login` that exists: after the marker line, first the settle's own line, `settleShellLine` of `src/settle.ts`, a pinned entry point, since `5527531`; then two variables; then, in `.profile` only, the guard), says of every copy it can tell is one (a fork; this checkout's own sandbox started from a template or resumed), that the host takes it for a new environment (`d657d4f`), and starts the sandbox's counted session from
+    outside when its daemon says none runs or no daemon answers, and not when the daemon answers without saying; it then waits up to 30 s for the daemon to say it runs (`ensureSession`, through `startSession`, a pinned entry point).
   - **What changed** (`mcp/changes.ts`): branch, commit, base and uncommitted changes read from
     the workspace's own git by one `/git` request to its daemon, outside the build barrier; no
     checkout on this machine is read.
@@ -917,8 +927,13 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    repository (`sandboxExport`), and the sandbox's daemon is asked what its last check recorded
    (`/git`).
 2. `[MCP]` with the person's own git, on the person's repository (`mcp/ship.ts`): the recorded
-   commit is pushed to a branch; a pull request is opened if asked; it is merged if asked, only
-   when the person confirms and only when the merge would produce the tree that was verified.
+   commit is pushed to a branch; a pull request is opened if asked, with the person's gh (the one
+   already open is used; without gh the result gives where to open one); it is merged if asked,
+   only when the sandbox's own daemon gave the record (never on this machine's copy of it) and
+   only when the merge is predicted to produce the tree that was verified (`predictMerge`,
+   `mayMerge`). The person's approval of the `railway_ship` call in their agent host is the
+   confirmation, and nothing asks a second time (`shipConfirmation`). A merge made by the
+   hosting site is read back afterwards and said to be unverified if the target moved meanwhile.
    Nothing is checked out and no local branch moves.
 3. Railway deploys from the repository. **No layer here deploys** (I11): the result says what the
    merge set off as far as that can be known, otherwise UNKNOWN (`readAfterMerge`).
