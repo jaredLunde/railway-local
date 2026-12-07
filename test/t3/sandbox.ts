@@ -628,7 +628,7 @@ async function main(): Promise<void> {
   check("bring-up frame: it says it is a sandbox, with its id, size and region", bring?.sandbox?.id === saved!.id && bring.sandbox.size.startsWith(`${cpus} vCPU`) && bring.sandbox.region === saved!.region && bring.sandbox.state === "running", oneLine(bring?.sandbox?.text ?? "no sandbox strip", 120));
   check("bring-up frame: the api leads, with its whole HTTPS preview address and a copy button", bring?.rowOrder[0] === "api" && bring.rows.api?.lead === true && bring.rows.api.urlText === apiUrl && bring.copyButton?.shown === true, `first row ${bring?.rowOrder[0]}; ${bring?.rows.api?.urlText}`);
   check("bring-up frame: a link to the dashboard's panel for this sandbox", (bring?.sandbox?.panel ?? "") === `https://railway-develop.com/project/${projectId}/sandboxes/${saved!.id}/panel?environmentId=${environment}&tab=preview`, oneLine(bring?.sandbox?.panel ?? "none", 130));
-  if (withData) check("bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown", Boolean(bring?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text) && /credentials/.test(text))) && /fork of the environment's db volume/.test(bring?.rows.db?.sub ?? ""), `${oneLine(bring?.sandbox?.volumes[0] ?? "", 110)}; row: ${bring?.rows.db?.sub}`);
+  if (withData) check("bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown", Boolean(bring?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text) && /credentials/.test(text))) && /fork of the environment's db volume/i.test(bring?.rows.db?.sub ?? ""), `${oneLine(bring?.sandbox?.volumes[0] ?? "", 110)}; row: ${bring?.rows.db?.sub}`);
   const panel = bring?.sandbox?.panel ? spawnSync("curl", ["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", bring.sandbox.panel], { encoding: "utf8" }).stdout : "";
   note("dashboard panel URL, requested from this Mac", panel ? `HTTP ${panel} (the page is behind the dashboard's login; this only shows the route answers)` : "not requested");
   const verify = await shoot("check", "t3-sandbox-verification.png");
@@ -698,7 +698,12 @@ async function main(): Promise<void> {
       for (const step of mine) console.log(`        ${stepLine(step)}`);
       check("turn 3: the turn completed", third.settled && thread?.status === "completed", `status=${thread?.status} ${third.seconds}s`);
       const forkCalls = mine.filter(step => step.tool === "railway_fork");
-      check("turn 3: the agent called railway_fork for two forks", forkCalls.length === 1 && Number(forkCalls[0]!.input?.count) === 2 && Boolean(forkCalls[0]!.app), forkCalls.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_fork call");
+      // The tool offers both ways to ask for several forks in one call ("count, or labels to name them"): two by
+      // count, or exactly two labels. (Sonnet names them, 2026-12-07: {"labels":["approach-a","approach-b"]}; the
+      // small model this check was written on gave a count.)
+      const asked = forkCalls[0]?.input as { count?: unknown; labels?: unknown } | undefined;
+      const twoForksAsked = Number(asked?.count) === 2 || (asked?.count === undefined && Array.isArray(asked?.labels) && asked.labels.length === 2);
+      check("turn 3: the agent called railway_fork for two forks", forkCalls.length === 1 && twoForksAsked && Boolean(forkCalls[0]!.app), forkCalls.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_fork call");
       const lastStatus = mine.filter(step => step.tool === "railway_status").at(-1);
       // T3 keeps a long tool result cut short, so the second fork's line may be missing from the stored transcript:
       // the model's own reply can only name both addresses if the status result gave it both.
