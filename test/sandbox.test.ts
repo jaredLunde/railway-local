@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, templateStartRequest } from "../src/sandbox.ts";
+import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2466,4 +2466,23 @@ test("a template's records are settled after its disk is checked and before the 
   assert.match(source, /began\.path === "automatic-template" \? \{ templateDisk: "automatic" as const \} : began\.path === "template" \|\| began\.path === "capture" \? \{ templateDisk: "named" as const \}/);
   // A shell that cannot run its script never fails the start.
   assert.match(templateRecordsShell("launchpad", "automatic", bound), /\|\| true$/);
+});
+
+test("no automatic template is saved from a sandbox where a code service's image is not built from its workspace, or where that cannot be told", () => {
+  const good = { service: "web", ok: true, image: "rlocal/launchpad-web:aaa", detail: "built from the code in this workspace as it is" };
+  assert.equal(automaticSaveRefused({ known: true, images: [good] }), undefined);
+  assert.equal(automaticSaveRefused({ known: true, images: [] }), undefined, "a slice with no code service has nothing to prove");
+  const foreign = { service: "api", ok: false, image: "oven/bun@sha256:3aa0", detail: "api runs oven/bun@sha256:3aa0, which its environment deployed: it is not built from the code in this workspace, so nothing in this workspace was checked for api" };
+  assert.match(automaticSaveRefused({ known: true, images: [good, foreign] })!, /^api runs oven\/bun@sha256:3aa0, which its environment deployed/);
+  // Cannot tell: the daemon did not answer, has no such route, or could not read its records. No template.
+  for (const answer of [undefined, {}, { known: false }, { known: true }]) assert.match(automaticSaveRefused(answer as never)!, /cannot be told/);
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  // Asked before the platform is asked for anything, and said in one line of the job's log.
+  assert.ok(source.indexOf("const refused = automaticSaveRefused(images);") < source.indexOf("// Saved already (by another checkout with the same build inputs"));
+  assert.match(source, /No automatic template was saved from sandbox \$\{box\.id\}: \$\{refused\}\./);
+});
+
+test("a fork's disk has its own addresses and frame origins written into its base's records before its daemon starts", () => {
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /env: \{ RLOCAL_COPY_OF: source\.id \},\n\s+copy: true,\n[^\n]*\n\s+templateDisk: "named",/);
 });

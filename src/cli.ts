@@ -1241,6 +1241,16 @@ async function serve(flags: Flags): Promise<void> {
       return signal.aborted ? { ok: false, superseded: true } : buildProductionImages(devPlan(), current.state, signal);
     },
     productionQuiet: () => productionQuiet(process.env, machineFacts()?.cpus || 0),
+    imagesOfTree: () => {
+      const plan = devPlan();
+      const applied = current.state.state.applied as Record<string, { image?: string } | undefined> | undefined;
+      return plan.services.flatMap(service => {
+        if ((service.kind !== "code" && service.kind !== "function") || !appliedKeys.has(service.key)) return [];
+        const probed = applied?.[service.key]?.image ?? service.image;
+        const row = imageOfTree({ name: service.name, builds: Boolean(service.build), codeHere: Boolean(service.build || service.fallback || service.prebuilt), named: Boolean(service.prebuilt), inSandbox: Boolean(process.env.RAILWAY_SANDBOX_ID), dev: Boolean(service.dev), record: service.build ? builtImage(service, current.state) : undefined, probed });
+        return row ? [{ service: service.name, ok: row.ok, image: row.target, detail: row.detail }] : [];
+      });
+    },
     // A dev command given for a service, or dev mode forbidden for it: kept in rlocal's own record in the workspace
     // (it is on the disk, so a fork, a save and a resume carry it), then the service is started that way. Tried as
     // a found one is: a command that does not come up healthy falls back, and the answer says so.

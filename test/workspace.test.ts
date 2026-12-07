@@ -5952,3 +5952,45 @@ test("a check's image row: only an image recorded as built from the workspace's 
   assert.equal(imageOfTree({ name: "unfurl", builds: false, codeHere: false, inSandbox: true, probed: "ghcr.io/x/y:1" }), undefined);
   assert.equal(imageOfTree({ name: "api", builds: false, codeHere: true, inSandbox: false, probed: "oven/bun@sha256:3aa0" }), undefined);
 });
+
+test("a service whose source is mounted over its image is of the tree while nothing that forces a build has changed; an edit written under a hold says the hold", async () => {
+  const { imageOfTree } = await import("../src/build.ts");
+  const dev = { name: "api", builds: true, codeHere: true, inSandbox: true, dev: true, probed: "rlocal/launchpad-api:aaa" };
+  // Source changed since the build (current false), manifests did not (devCurrent true): the dev server runs the mounted source.
+  assert.equal(imageOfTree({ ...dev, record: { image: "rlocal/launchpad-api:aaa", current: false, devCurrent: true } })?.ok, true);
+  assert.equal(imageOfTree({ ...dev, record: { image: "rlocal/launchpad-api:aaa", current: false, devCurrent: false } })?.ok, false);
+  assert.equal(imageOfTree({ ...dev, dev: false, record: { image: "rlocal/launchpad-api:aaa", current: false, devCurrent: true } })?.ok, false, "on its image as built, the whole tree counts");
+  assert.equal(imageOfTree({ ...dev, record: { image: "rlocal/launchpad-api:bbb", current: true, devCurrent: true } })?.ok, false, "another image than the recorded one");
+
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { describeEdit } = await import("../mcp/workspace.ts");
+  const { root, state } = scratch();
+  const rows = [{ service: "api", ok: false, image: "oven/bun@sha256:3aa0", detail: "api runs oven/bun@sha256:3aa0, which its environment deployed" }];
+  const daemon = new WorkspaceCore({ root, stateDir: state, autoBuild: false, build: async () => ({ ok: true }), rebuilds: () => ["api"], modes: () => ({ api: { mode: "dev server", chosen: "found" } }), imagesOfTree: () => rows }).start();
+  try {
+    assert.deepEqual(((await daemon.handle("/images", {})).reply as { known: boolean; images: unknown }).images, rows);
+    const free = (await daemon.handle("/edit", { operations: [{ op: "write", path: "one.ts", content: "export {};\n" }] }, "req-free")).reply as { ok: boolean; hold?: unknown };
+    assert.equal(free.ok, true);
+    assert.equal(free.hold, undefined);
+    const taken = (await daemon.handle("/hold", { waitSec: 0, forSec: 60, by: "automatic save" })).reply as { held?: boolean };
+    assert.equal(taken.held, true);
+    const operations = [{ op: "write" as const, path: "two.ts", content: "export {};\n" }];
+    const held = (await daemon.handle("/edit", { operations }, "req-held")).reply as { ok: boolean; generation: number; hold?: { by: string; until: string } };
+    assert.equal(held.hold?.by, "automatic save");
+    assert.ok(Date.parse(held.hold!.until) > Date.now());
+    const said = describeEdit(held as never, operations as never);
+    assert.match(said, /Written, not building: a dev server reloads by itself from the file, and the public address holds clients that are not browsers until the automatic save ends \(its hold runs \d+ s more unless it is renewed\)/);
+    assert.doesNotMatch(said, /is building/);
+    await daemon.handle("/release", { by: "automatic save" });
+  } finally {
+    daemon.close();
+  }
+  // A daemon that has no word on its images says so, and the save reads that as "cannot be told".
+  const { root: root2, state: state2 } = scratch();
+  const bare = new WorkspaceCore({ root: root2, stateDir: state2, autoBuild: false, build: async () => ({ ok: true }) }).start();
+  try {
+    assert.equal(((await bare.handle("/images", {})).reply as { known: boolean }).known, false);
+  } finally {
+    bare.close();
+  }
+});

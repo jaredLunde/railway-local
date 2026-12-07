@@ -71,6 +71,8 @@ export interface EditReply {
   buildFailed?: { generation: number; service?: string; lines?: string[] };
   /** The edit starts a build, or one is already in hand: the reply did not wait (/wait does). */
   building?: boolean;
+  /** A hold was in force when the edit was written (the automatic save's): nothing is started until it ends. */
+  hold?: { by: string; until: string };
   /** Still being made live when the reply's own bound ran out. */
   timedOut?: boolean;
   /** What each write and replace made, in the order asked: the region as the file now stands, with context (1-based, inclusive). */
@@ -1050,6 +1052,12 @@ export function describeEdit(reply: EditReply, operations: Operation[], help = "
   const hashNow = (path: string): string => (typeof reply.hashes?.[path] === "string" ? ` (hash ${reply.hashes[path]})` : "");
   const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}${hashNow(operation.to)}` : operation.op === "delete" ? `${operation.path} (deleted)` : `${operation.path}${hashNow(operation.path)}`)))];
   const building = editOutcome(reply).how;
+  // Under a hold the generation is written, not building: the one sentence that says so (the daemon owner's, 2026-12-07).
+  if (reply.hold) {
+    const seconds = Math.max(1, Math.ceil((Date.parse(reply.hold.until) - Date.now()) / 1000));
+    const held = `Written, not building: a dev server reloads by itself from the file, and the public address holds clients that are not browsers until the ${reply.hold.by} ends (its hold runs ${seconds} s more unless it is renewed); a build, if this edit needs one, starts then.`;
+    return [whereLine(reply.where).replace(/; (\d+) is building\)/, "; $1 is written and waits for a hold)"), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, held, describeAfter(reply.after)].filter(Boolean).join("\n");
+  }
   return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, describeAfter(reply.after)].filter(Boolean).join("\n");
 }
 

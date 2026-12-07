@@ -390,11 +390,15 @@ export function recordedImage(service: LocalService, state: StateDir): string | 
 }
 
 /** The image the last build of this service made, and whether it is of the tree as it is now (every file the build reads). */
-export function builtImage(service: LocalService, state: StateDir): { image: string; current: boolean } | undefined {
+export function builtImage(service: LocalService, state: StateDir): { image: string; current: boolean; devCurrent: boolean } | undefined {
   try {
     const record = JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord;
     computed.delete(service.key);
-    return record.image ? { image: record.image, current: record.fingerprint === buildInputs(service).fingerprint } : undefined;
+    if (!record.image) return undefined;
+    const inputs = buildInputs(service);
+    // `devCurrent`: nothing that FORCES a build has changed since (a manifest, a lockfile, the builder's inputs): what a
+    // service whose source is mounted over its image goes by (`reuseBuild` with `dev`).
+    return { image: record.image, current: record.fingerprint === inputs.fingerprint, devCurrent: record.devFingerprint ? record.devFingerprint === inputs.devFingerprint : record.fingerprint === inputs.fingerprint };
   } catch {
     return undefined;
   }
@@ -410,13 +414,14 @@ export function builtImage(service: LocalService, state: StateDir): { image: str
  * live: a commit that could not build passed a check on the environment's image). Undefined: no row (a store, a
  * service that is an image by its definition, or, outside a sandbox, a service the slice leaves on its deployed image).
  */
-export function imageOfTree(service: { name: string; builds: boolean; codeHere: boolean; inSandbox: boolean; /** Why it does not build: the slice names an image for it (`--image`). Otherwise its environment's deployed image. */ named?: boolean; record?: { image: string; current: boolean } | undefined; probed?: string | undefined }): { ok: boolean; detail: string; target: string } | undefined {
+export function imageOfTree(service: { name: string; builds: boolean; codeHere: boolean; inSandbox: boolean; /** Why it does not build: the slice names an image for it (`--image`). Otherwise its environment's deployed image. */ named?: boolean; /** Its source is mounted over the image (a dev server, a restart on edit): the image stands until something that forces a build changes, and `devCurrent` is what says so. */ dev?: boolean; record?: { image: string; current: boolean; devCurrent?: boolean } | undefined; probed?: string | undefined }): { ok: boolean; detail: string; target: string } | undefined {
   if (!service.builds) {
     if (!service.codeHere || !service.inSandbox) return undefined;
     return { ok: false, target: service.probed ?? "its image", detail: `${service.name} runs ${service.probed ?? "an image"}, which ${service.named ? "the slice names for it (--image)" : "its environment deployed"}: it is not built from the code in this workspace, so nothing in this workspace was checked for ${service.name}` };
   }
   if (!service.record) return { ok: false, target: service.probed ?? "its image", detail: `it cannot be told whether ${service.probed ?? "the image that was probed"} is built from the code in this workspace: there is no build record for ${service.name}` };
   if (!service.probed) return { ok: false, target: service.record.image, detail: `it cannot be told which image of ${service.name} was probed, so not whether it is built from the code in this workspace` };
+  if (service.dev && service.record.image === service.probed && (service.record.devCurrent ?? service.record.current)) return { ok: true, target: service.probed, detail: "the image its dev server runs on, with the workspace's source mounted over it: nothing that forces a build has changed since it was built" };
   if (!service.record.current) return { ok: false, target: service.probed, detail: `${service.probed} was not built from the code in this workspace as it is now: the files its build reads have changed since (${service.record.image} is the last build)` };
   if (service.record.image !== service.probed) return { ok: false, target: service.probed, detail: `${service.probed} was probed, and the image built from the code in this workspace is ${service.record.image}` };
   return { ok: true, target: service.probed, detail: "built from the code in this workspace as it is (the build record's fingerprint is the tree's)" };
