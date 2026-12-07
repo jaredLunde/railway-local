@@ -50,7 +50,7 @@ build you don't wait for and a failure that isn't yours to read.
 |---|---|---|
 | **Iterate** on one service | Only that service. The databases it reads come along on their own. | Shortest loop. |
 | **Verify** a change works with what it talks to | The changed service plus the services on the other end of the calls you need to prove. | A route that calls another service is not proven by a slice that leaves that service off. |
-| **Build** check (does it still build and start) | The services whose build or start you touched. Nothing else. | They only need to reach ready. |
+| **Build** check (does it still build and start) | The services whose build or start you touched. Nothing else. | |
 
 Name the services the job runs through, and stop there: a feature seen in the
 browser is the site and the api behind it (databases follow). Add a worker,
@@ -99,7 +99,8 @@ its cause.
 they are at that moment, on its own addresses and its own branch, diverging
 from then on. Use forks to try a risky change on its own copy of the data,
 or alternatives side by side. A fork is a workspace too: read, edit and run
-in it with the same tools, naming the fork.
+in it with the same tools, naming the fork. So alternatives may differ in
+code as well as in the command you run.
 
 **Several candidates: fan out.** With n ways to do something that could
 damage data, never try them one by one or on this machine. One sandbox on forked data, nothing run
@@ -149,7 +150,7 @@ Start from one, don't rebuild. `references/templates.md`.
 8. **Settle what is left running, last.** On this machine: stop the slice,
    keeping its data, unless the person asked to look at it. In a sandbox: leave
    it up and say so (it removes itself when idle): the person may look, fork
-   it or go on. Stop it only when asked.
+   it or go on.
 
 ## 4. When something fails
 
@@ -179,7 +180,7 @@ show it), and never write one into a reply, a file or a log.
   was not in the slice, so its use of that table is unverified"). "It works"
   is not a report.
 - When a result says something is on screen, the person already sees it.
-  Give the verdict and what you do next; do not repeat the view in prose.
+  Give the verdict and what you do next; do not repeat it.
 - If you leave a slice running, say so and how to stop it. In a sandbox,
   give the preview address of the thing they asked about. Asked to see a
   page, reply with its full address, requested by you first.
