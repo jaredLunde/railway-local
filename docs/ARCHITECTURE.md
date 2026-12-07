@@ -567,7 +567,7 @@ never do. "Runs" says where its processes execute.
   workspace-is-the-only-path): the
   workspace tools `railway_read`, `railway_search`, `railway_list`, `railway_edit`,
   `railway_write`, plus `railway_open` and `railway_ship`, and `railway_run` with `where`, `edits`, `dev`,
-  `check`, `once`, `rerun`. Each of the five file tools and `railway_run` is one request to the workspace's daemon and one reply
+  `check`, `once`, `rerun`, `name`. Each of the five file tools and `railway_run` is one request to the workspace's daemon and one reply
   when nothing is refused (`mcp/workspace.ts`: the requests, the words, no transport); a replacement refused for old text not found, or found more than once, reads the file again and, for a whitespace-only match, sends the edit or the run again, up to eight rounds (`settleEdit`; M11), and a run whose request did not get there is made a second time (below). `railway_open` and `railway_ship` are not one request: each has its own entry below. Finding where such a call goes does not
   evaluate the Railway file each time: the last evaluation is kept in the server's memory and used again
   while the file found is the same file with the same size and modification time, and a changed file is
