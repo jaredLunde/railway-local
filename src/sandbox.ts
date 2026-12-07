@@ -1720,14 +1720,14 @@ export type Began =
   | { path: "reused" }
   | { path: "capture"; template: string; kind: "teardown" | "save" }
   | { path: "cold"; reason?: string; saves?: string }
-  | { path: "automatic-template"; template: string; data: "environment" | "template" | "none"; nearest?: true }
+  | { path: "automatic-template"; template: string; data: "environment" | "template" | "none"; nearest?: true; /** The template is of a SMALLER slice: the services its disk has images for, and the ones this slice adds, which are built here. */ smaller?: { has: string[]; adds: string[] } }
   | { path: "template"; template: string };
 
 /**
  * Whether a first bring-up starts from the environment's automatic template. Pure: the rule, unit-tested.
  * A template that carries data is started from only when the caller explicitly asked for the template's data.
  */
-export function chooseStart(input: { automatic?: string | undefined; listed: Array<Pick<TemplateFacts, "name" | "volumeMountPaths"> & { createdAt?: string }>; wantsVolumes: boolean; templateData: boolean; nearest?: boolean; now?: Date }): Began {
+export function chooseStart(input: { automatic?: string | undefined; listed: Array<Pick<TemplateFacts, "name" | "volumeMountPaths"> & { createdAt?: string }>; wantsVolumes: boolean; templateData: boolean; nearest?: boolean; now?: Date; /** The smaller slices this one contains, nearest first (`smallerSlices`). */ smaller?: SmallerSlice[] }): Began {
   if (!input.automatic) return { path: "cold" };
   const match = input.listed.find(entry => entry.name === input.automatic);
   if (!match) {
@@ -1743,6 +1743,18 @@ export function chooseStart(input: { automatic?: string | undefined; listed: Arr
         .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]
       : undefined;
     if (near) return { path: "automatic-template", template: near.name, data: input.wantsVolumes ? "environment" : "none", nearest: true };
+    // Nothing of this slice: the latest disk of a SMALLER slice this one contains (the nearest first: the most
+    // services, then the most volumes). It holds the built images of the services both have; the apply inside reuses
+    // each one whose build context is what its image was built from, and builds the services it does not have, on
+    // that disk's build cache. Nothing of that disk's records decides what runs (`TEMPLATE_RECORDS`).
+    if (input.nearest) {
+      for (const candidate of input.smaller ?? []) {
+        const of = input.listed
+          .filter(entry => entry.name.startsWith(candidate.stem) && /^[0-9a-f]{8}$/.test(entry.name.slice(candidate.stem.length)) && entry.volumeMountPaths.length === 0 && Date.parse(entry.createdAt ?? "") >= oldest)
+          .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+        if (of) return { path: "automatic-template", template: of.name, data: input.wantsVolumes ? "environment" : "none", nearest: true, smaller: { has: candidate.has, adds: candidate.adds } };
+      }
+    }
     return { path: "cold", reason: input.nearest ? "nothing built for this slice is saved yet" : "nothing built for this slice and these build inputs is saved yet", saves: input.automatic };
   }
   if (match.volumeMountPaths.length > 0) {
@@ -1799,7 +1811,9 @@ function beganLines(began: Began, restored: TemplateInside | undefined, mounted:
   }
   if (began.path === "automatic-template") {
     return [
-      began.nearest
+      began.smaller
+        ? `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the disk of a smaller slice of this project (${began.smaller.has.join(", ")}). Its built images are reused for those services, each one whose build context is what its image was built from; ${began.smaller.adds.join(", ")} ${began.smaller.adds.length === 1 ? "is" : "are"} not on that disk and ${began.smaller.adds.length === 1 ? "is" : "are"} built here on its build cache (pulled, when it runs a published image). What is built here is then saved as this slice's own (--no-auto-template starts from nothing)`)}`
+        : began.nearest
         ? `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the latest disk of this slice. Its build inputs are not this checkout's: each service whose build context differs from what its image was built from is built again, on that disk's build cache, and the others are kept (--no-auto-template starts from nothing)`)}`
         : `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the disk of an earlier bring-up with the same build inputs, its images already built; the working tree is synced as it is now and only the difference applied (--no-auto-template starts from nothing)`)}`,
       ...volumes.map(([name, fork]) => (began.data === "template"
@@ -1823,7 +1837,7 @@ const BUILD_INPUT = /^(Dockerfile.*|.*\.dockerfile|\.dockerignore|package\.json|
  */
 export function buildInputs(project: ProjectDefinition, root: string, slug: string, rlocalArgs: string[], volumes: string[]): string[] {
   const whole = planInSandbox(project, root);
-  const lines = [`slug ${slug}`, `slice ${withoutMounts(rlocalArgs).filter(arg => arg !== "--no-watch").join(" ")}`, `volumes ${[...volumes].sort().join(",")}`];
+  const lines = sliceLines(slug, rlocalArgs, volumes);
   for (const service of [...whole.services].sort((a, b) => a.name.localeCompare(b.name))) {
     if (!service.build) {
       lines.push(`service ${service.name} image ${service.image}`);
@@ -1868,15 +1882,100 @@ export function autoTemplateName(loaded: Pick<Loaded, "evaluated" | "plan">, rlo
   return `${autoStem(loaded.plan.slug)}${hex8(lines.slice(0, 3))}-${hex8(lines.slice(3))}`;
 }
 
-/** How many slices of one project keep an automatic template, and for how long one is kept unused. */
-export const AUTO_TEMPLATE_SLICES = 3;
+/** The first three lines of `buildInputs`: what a slice is (the project, the slice arguments, the volumes forked). */
+const sliceLines = (slug: string, rlocalArgs: string[], volumes: string[]): string[] => [`slug ${slug}`, `slice ${withoutMounts(rlocalArgs).filter(arg => arg !== "--no-watch").join(" ")}`, `volumes ${[...volumes].sort().join(",")}`];
+
+/** `auto-<project>-<slice>-`: what every automatic template of one slice begins with, whatever its build inputs. Pure. */
+export const sliceStem = (slug: string, rlocalArgs: string[], volumes: string[]): string => `${autoStem(slug)}${hex8(sliceLines(slug, rlocalArgs, volumes))}-`;
+
+/** A smaller slice that a bring-up's slice contains: the stem its automatic templates have, the services it has and the ones the bring-up adds to it. */
+export interface SmallerSlice {
+  stem: string;
+  has: string[];
+  adds: string[];
+}
+
+/**
+ * The smaller slices this bring-up's slice contains, nearest first: the same arguments with services taken out of
+ * `--only` (their order kept, as an agent that adds a service to an earlier list gives them, and once sorted), the
+ * same volumes or fewer. The platform's list holds names and dates and nothing else, so which saved disk is of a
+ * smaller slice is told by computing the names those slices would have, not by reading what a disk holds. A
+ * bring-up with no `--only` (the whole app) contains every slice and names none: no list. Bounded: every subset of
+ * up to six services, one or two taken out beyond that; every subset of up to three volumes. Pure.
+ */
+export function smallerSlices(slug: string, rlocalArgs: string[], volumes: string[]): SmallerSlice[] {
+  const at = rlocalArgs.findIndex(arg => arg === "--only" || arg.startsWith("--only="));
+  if (at < 0 || rlocalArgs.filter(arg => arg === "--only" || arg.startsWith("--only=")).length !== 1) return [];
+  const joined = rlocalArgs[at] === "--only" ? rlocalArgs[at + 1] ?? "" : rlocalArgs[at]!.slice("--only=".length);
+  const names = joined.split(",").map(name => name.trim()).filter(Boolean);
+  if (names.length < 2) return [];
+  const argsWith = (kept: string[]): string[] => (rlocalArgs[at] === "--only" ? [...rlocalArgs.slice(0, at + 1), kept.join(","), ...rlocalArgs.slice(at + 2)] : [...rlocalArgs.slice(0, at), `--only=${kept.join(",")}`, ...rlocalArgs.slice(at + 1)]);
+  const subsets = <T>(items: T[], least: number): T[][] => {
+    const found: T[][] = [];
+    for (let mask = (1 << items.length) - 1; mask >= 1; mask -= 1) {
+      const kept = items.filter((_item, index) => mask & (1 << index));
+      if (kept.length >= least) found.push(kept);
+    }
+    return found;
+  };
+  const serviceSets = subsets(names, names.length <= 6 ? 1 : names.length - 2).filter(kept => kept.length < names.length);
+  const sorted = [...volumes].sort();
+  const volumeSets = sorted.length <= 3 ? [sorted, ...subsets(sorted, 1).filter(kept => kept.length < sorted.length), ...(sorted.length ? [[] as string[]] : [])] : [sorted];
+  const found: Array<SmallerSlice & { services: number; volumes: number; early: number }> = [];
+  const seen = new Set<string>();
+  for (const kept of serviceSets) {
+    for (const forked of volumeSets) {
+      for (const order of [kept, [...kept].sort()]) {
+        const stem = sliceStem(slug, argsWith(order), forked);
+        if (seen.has(stem)) continue;
+        seen.add(stem);
+        found.push({ stem, has: kept, adds: names.filter(name => !kept.includes(name)), services: kept.length, volumes: forked.length, early: kept.reduce((sum, name) => sum + names.indexOf(name), 0) });
+      }
+    }
+  }
+  // The most services first; of those, the ones named first (a service added to an earlier list comes last in it);
+  // then the most volumes (the same ones before fewer). The sort is stable.
+  return found.sort((a, b) => b.services - a.services || a.early - b.early || b.volumes - a.volumes).map(({ stem, has, adds }) => ({ stem, has, adds }));
+}
+
+/**
+ * How many slices of one project keep an automatic template, and for how long one is kept unused. The cap is a
+ * bound on what rlocal leaves on the platform by itself, nothing more: the platform's list has no size, each
+ * template is one sandbox disk without its data volumes, and the platform already keeps a capture of every
+ * sandbox's disk for seven days after its teardown. Three was too few for ordinary use (found in the counted runs:
+ * four stories on four slices evicted one another, and a start took 189 to 275 s against 52 to 77 s warm).
+ */
+export const AUTO_TEMPLATE_SLICES = 8;
 export const AUTO_TEMPLATE_DAYS = 14;
+
+/**
+ * Whether a start from its own automatic template saves it again (a new date under the same name). The platform's
+ * list has one date per template, the save's, and no record of use; what is evicted is the slice with the oldest
+ * date. So a template that is USED is given a new date once it is at risk: when its slice is in the older half of
+ * the slices kept, or its date is past half the age. A slice in use is then never the oldest of more than the cap,
+ * and one nobody starts from is. Not saved again on every use: a save is a copy of the whole disk. Pure.
+ */
+export function touchWanted(listed: Array<Pick<TemplateFacts, "name" | "createdAt">>, slug: string, name: string, now: Date = new Date()): boolean {
+  const stem = autoStem(slug);
+  const sliceOf = (entry: string): string | undefined => /^([0-9a-f]{8})-[0-9a-f]{8}$/.exec(entry.slice(stem.length))?.[1];
+  const mine = listed.find(entry => entry.name === name);
+  if (!mine || !name.startsWith(stem) || !sliceOf(name)) return false;
+  if (!(Date.parse(mine.createdAt) >= now.getTime() - (AUTO_TEMPLATE_DAYS / 2) * 24 * 3600_000)) return true;
+  const slices: string[] = [];
+  for (const entry of listed.filter(entry => entry.name.startsWith(stem)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const slice = sliceOf(entry.name);
+    if (slice && !slices.includes(slice)) slices.push(slice);
+  }
+  return slices.indexOf(sliceOf(name)!) >= Math.floor(AUTO_TEMPLATE_SLICES / 2);
+}
 
 /**
  * The automatic templates of the same project that a newly saved one replaces. Pure. Kept: the new one, and the
  * latest of each other slice, for the `AUTO_TEMPLATE_SLICES - 1` slices saved most recently and no older than
  * `AUTO_TEMPLATE_DAYS`. Replaced: every other one of the new one's slice, older ones of any slice, a slice beyond
  * the cap, one past the age, and any under the earlier one-part name (no start asks for those names any more).
+ * "Most recently" is by the template's date, which is its save's and, for one that is started from while at risk,
+ * its last use's (`touchWanted`): the slice evicted is the one least recently used, not the one first saved.
  * Never a template a person named, nor another project's.
  */
 export function supersededTemplates(listed: Array<Pick<TemplateFacts, "name" | "createdAt">>, slug: string, keep: string, now: Date = new Date()): string[] {
@@ -2496,7 +2595,7 @@ export function automaticSaveRefused(answer: { known?: boolean; images?: Array<{
  * Saves the sandbox as the automatic template, in a process of its own (`rlocal sandbox save`, told it is this job).
  * Returns at once: nothing here is waited for, and its outcome is in `.railway/local/auto-template.log`.
  */
-function saveAutomaticLater(loaded: Loaded, name: string): void {
+function saveAutomaticLater(loaded: Loaded, name: string, touch = false): void {
   try {
     const tool = join(dirname(fileURLToPath(import.meta.url)), "..");
     const log = loaded.state.path("auto-template.log");
@@ -2506,12 +2605,14 @@ function saveAutomaticLater(loaded: Loaded, name: string): void {
       cwd: loaded.evaluated.root,
       detached: true,
       stdio: ["ignore", fd, fd],
-      env: { ...process.env, NO_COLOR: "1", RLOCAL_AUTO_TEMPLATE_JOB: "1", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) },
+      env: { ...process.env, NO_COLOR: "1", RLOCAL_AUTO_TEMPLATE_JOB: touch ? "touch" : "1", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) },
     });
     child.unref();
     closeSync(fd);
-    mark("auto-template:scheduled", { name });
-    out(c.dim(`  Saving what was built here as the automatic template ${name}, in the background: the next first bring-up with the same build inputs starts from it.`));
+    mark("auto-template:scheduled", { name, touch });
+    out(c.dim(touch
+      ? `  Saving this sandbox again as the automatic template ${name}, in the background: it was started from, so it is kept ahead of the slices nobody has used since (${AUTO_TEMPLATE_SLICES} slices are kept).`
+      : `  Saving what was built here as the automatic template ${name}, in the background: the next first bring-up with the same build inputs starts from it.`));
   } catch (error) {
     out(c.dim(`  The automatic template could not be scheduled (${error instanceof Error ? error.message : String(error)}); nothing else is affected.`));
   }
@@ -2627,6 +2728,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   const automatic = backend.target === "raildev" && !named && !fromCapture && flags.autoTemplate !== false && process.env.RLOCAL_AUTO_TEMPLATE !== "off" ? autoTemplateName(loaded, rlocalArgs, wantedForks) : undefined;
   /** How this sandbox began, said in the output and written beside the project for the state feed. */
   let began: Began = { path: "reused" };
+  /** The environment's templates as listed when this sandbox was started: whether the one it started from is saved again (`touchWanted`). */
+  let listedAtStart: TemplateFacts[] = [];
   /** Shell and parts for the first exec of a sandbox started from a template. */
   let before: BringUpOptions["before"];
   let environmentFacts: Promise<EnvironmentFacts> | undefined;
@@ -2656,7 +2759,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       ]);
       mark("volumes:resolved", { count: volumes.length });
       // The same-slice fallback is on unless switched off (decision fallback-default).
-      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: nearestWanted() });
+      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: nearestWanted(), smaller: automatic ? smallerSlices(loaded.plan.slug, rlocalArgs, wantedForks) : [] });
+      listedAtStart = listed;
       if (named) began = { path: "template", template: named };
       else if (fromCapture) began = { path: "capture", template: fromCapture.key, kind: fromCapture.kind };
       else began = choice;
@@ -2935,6 +3039,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   mark("preview:probed", { box: record.id });
   // Verified ready: what was built here is saved for the next first bring-up, by a process of its own that this one does not wait for.
   if (automatic && !(began.path === "automatic-template" && began.template === automatic) && !readTemplates(loaded)[automatic]) saveAutomaticLater(loaded, automatic);
+  // Started from its own template, which is at risk of being the one evicted: saved again, so that its date says it was used.
+  else if (automatic && began.path === "automatic-template" && began.template === automatic && began.data !== "template" && touchWanted(listedAtStart, loaded.plan.slug, automatic)) saveAutomaticLater(loaded, automatic, true);
   return 0;
 }
 
@@ -3767,7 +3873,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   const name = templateName(rawName);
   if (isUnchecked(name)) throw new Error(`A template cannot be named ${name}: names that begin with "unchecked." are those of saves that were taken and not yet checked.`);
   /** The job `sandbox up` leaves behind after a verified bring-up (`saveAutomaticLater`): the disk without the data, old ones replaced. */
-  const automatic = process.env.RLOCAL_AUTO_TEMPLATE_JOB === "1";
+  const touch = process.env.RLOCAL_AUTO_TEMPLATE_JOB === "touch";
+  const automatic = process.env.RLOCAL_AUTO_TEMPLATE_JOB === "1" || touch;
   if (!automatic && name.startsWith(AUTO_PREFIX)) throw new Error(`Names that begin with "${AUTO_PREFIX}" are for the templates rlocal saves by itself; pick another.`);
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project to save. Create one with: rlocal sandbox up");
@@ -3786,7 +3893,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       return 0;
     }
     // Saved already (by another checkout with the same build inputs, or an earlier run of this job): nothing to do.
-    if ((await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).some(entry => entry.name === name && entry.volumeMountPaths.length === 0)) {
+    // (A start from it that saves it again, for its date, is told so: `touchWanted`.)
+    if (!touch && (await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).some(entry => entry.name === name && entry.volumeMountPaths.length === 0)) {
       out(c.dim(`The automatic template ${name} is saved already.`));
       return 0;
     }

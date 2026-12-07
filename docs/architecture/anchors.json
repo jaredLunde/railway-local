@@ -1222,7 +1222,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  2830
+  2934
  ],
  [
   "src/sandbox.ts",
@@ -1252,12 +1252,12 @@
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4454
+  4562
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4378
+  4486
  ],
  [
   "src/sandbox.ts",
@@ -1267,12 +1267,12 @@
  [
   "src/sandbox.ts",
   "await destroySandbox(facts.id, environment).catch(() => {});",
-  2773
+  2877
  ],
  [
   "src/sandbox.ts",
   "await destroySandbox(gone, environment, { discard: true }).catch(() =>",
-  3330
+  3436
  ],
  [
   "src/sandbox.ts",
@@ -1287,7 +1287,7 @@
  [
   "src/sandbox.ts",
   "const FORK_WAIT_MS",
-  3101
+  3207
  ],
  [
   "src/sandbox.ts",
@@ -1302,17 +1302,17 @@
  [
   "src/sandbox.ts",
   "const child = spawn(\"curl\", [\"-sS\", \"-D\", \"-\", \"-o\", \"/dev/null\", \"--m",
-  3046
+  3152
  ],
  [
   "src/sandbox.ts",
   "const destroyed = await destroySandbox(record.id, record.environment!,",
-  2908
+  3012
  ],
  [
   "src/sandbox.ts",
   "const destroyingName = (target: Target = backend.target): string => sa",
-  4415
+  4523
  ],
  [
   "src/sandbox.ts",
@@ -1322,7 +1322,7 @@
  [
   "src/sandbox.ts",
   "const exported = await exportOnce(farOf({ id: box.id, environment: sav",
-  4550
+  4658
  ],
  [
   "src/sandbox.ts",
@@ -1332,22 +1332,22 @@
  [
   "src/sandbox.ts",
   "const images = await connectionTo(targetOf(box, loaded.plan.slug)).req",
-  3781
+  3888
  ],
  [
   "src/sandbox.ts",
   "const insideCopy: TemplateInside = { ...record, ...(held ? { sync: hel",
-  3810
+  3918
  ],
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4584
+  4692
  ],
  [
   "src/sandbox.ts",
   "const origin = { kind: \"rlocal.origin\", start: began.path, ...(began.p",
-  2829
+  2933
  ],
  [
   "src/sandbox.ts",
@@ -1367,12 +1367,12 @@
  [
   "src/sandbox.ts",
   "const sealedSave = !automatic",
-  3814
+  3922
  ],
  [
   "src/sandbox.ts",
   "const stray = (await sandboxRoom(environment).catch(() => ({ live: [] ",
-  3240
+  3346
  ],
  [
   "src/sandbox.ts",
@@ -1382,17 +1382,17 @@
  [
   "src/sandbox.ts",
   "const templateDisk = began.path === \"automatic-template\" ? { templateD",
-  2860
+  2964
  ],
  [
   "src/sandbox.ts",
   "const templateSyncKey = (name: string, savedAt: string): string => `te",
-  2481
+  2580
  ],
  [
   "src/sandbox.ts",
   "const templatesFile",
-  3496
+  3602
  ],
  [
   "src/sandbox.ts",
@@ -1402,17 +1402,17 @@
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  3749
+  3855
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  2520
+  2621
  ],
  [
   "src/sandbox.ts",
   "export const HOME_LIVE",
-  1977
+  2076
  ],
  [
   "src/sandbox.ts",
@@ -1427,17 +1427,17 @@
  [
   "src/sandbox.ts",
   "export const TEMPLATE_RECORDS = {",
-  2431
+  2530
  ],
  [
   "src/sandbox.ts",
   "export const forkOrder",
-  2376
+  2475
  ],
  [
   "src/sandbox.ts",
   "export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): b",
-  1906
+  2005
  ],
  [
   "src/sandbox.ts",
@@ -1452,17 +1452,17 @@
  [
   "src/sandbox.ts",
   "export function autoTemplateName(loaded: Pick<Loaded, \"evaluated\" | \"p",
-  1866
+  1880
  ],
  [
   "src/sandbox.ts",
   "export function automaticSaveRefused(answer: { known?: boolean; images",
-  2489
+  2588
  ],
  [
   "src/sandbox.ts",
   "export function chooseResume",
-  4140
+  4248
  ],
  [
   "src/sandbox.ts",
@@ -1487,7 +1487,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  2946
+  3052
  ],
  [
   "src/sandbox.ts",
@@ -1512,7 +1512,7 @@
  [
   "src/sandbox.ts",
   "export function previewLine(name: string, headers: string[], framed: b",
-  3024
+  3130
  ],
  [
   "src/sandbox.ts",
@@ -1532,7 +1532,7 @@
  [
   "src/sandbox.ts",
   "export function templateRecordsShell(slug: string, kind: \"automatic\" |",
-  2442
+  2541
  ],
  [
   "src/sandbox.ts",
@@ -1542,7 +1542,7 @@
  [
   "src/sandbox.ts",
   "export function workspaceOnStart",
-  1764
+  1776
  ],
  [
   "src/sandbox.ts",
@@ -1557,22 +1557,22 @@
  [
   "src/sandbox.ts",
   "for (const name of Object.keys(box.domains)) ask(name, true);",
-  3009
+  3115
  ],
  [
   "src/sandbox.ts",
   "function noteDestroying(loaded: Loaded, boxes: Array<Pick<Box, \"id\" | ",
-  4443
+  4551
  ],
  [
   "src/sandbox.ts",
   "function previewProbes(box: Box, saved: Pick<Saved, \"previewHeaders\">)",
-  2975
+  3081
  ],
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  3585
+  3691
  ],
  [
   "src/sandbox.ts",
@@ -1597,7 +1597,7 @@
  [
   "src/sandbox.ts",
   "if (/please try again|No template named/i.test(String(second))) throw ",
-  2751
+  2855
  ],
  [
   "src/sandbox.ts",
@@ -1607,32 +1607,32 @@
  [
   "src/sandbox.ts",
   "if (early && !early.some(line => line.includes(PREVIEW_UNREAD))) retur",
-  2986
+  3092
  ],
  [
   "src/sandbox.ts",
   "if (held) sync[templateSyncKey(name, record.savedAt)] = held;",
-  4021
+  4129
  ],
  [
   "src/sandbox.ts",
   "if (sources.size > 1) return { how: \"ambiguous\", candidates: fits.map(",
-  4145
+  4253
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [fork], environment);",
-  4537
+  4645
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => b",
-  4571
+  4679
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, gone, environment);",
-  4523
+  4631
  ],
  [
   "src/sandbox.ts",
@@ -1642,17 +1642,17 @@
  [
   "src/sandbox.ts",
   "return line.some(text => text.includes(PREVIEW_UNREAD)) && !named.has(",
-  2989
+  3095
  ],
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4559
+  4667
  ],
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4572
+  4667
  ],
  [
   "src/sandbox.ts",
@@ -1662,17 +1662,17 @@
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  3287
+  3393
  ],
  [
   "src/sandbox.ts",
   "templateDisk: \"named\",",
-  3304
+  3410
  ],
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  2562
+  2663
  ],
  [
   "src/seed.ts",
@@ -2022,7 +2022,7 @@
  [
   "test/bench/boards.ts",
   "await tool(\"railway_edit\"",
-  929
+  931
  ],
  [
   "test/loops/lib.ts",
