@@ -907,3 +907,15 @@ edits) while the edit itself was live in about 1 s. On a laptop nobody asks for 
 - The last line, after every note: when everything is confirmed live, that no status call is needed. An edit that
   starts a build returns at once and ends, as before, with the line that the generation is building and what waits.
 - The skill's step after an edit reads the edit's result; status is for starts, builds and failures.
+
+## The edit's wait, what detection found, and a status that waited (2026-12-06, branch `edit-wait`)
+
+Unit only: nothing here has run against a daemon. The daemon's side is on branch `devloop-launch`; the names below are the ones its owner gave.
+
+- `railway_edit` and `railway_write` send `/edit` with `wait: true` (the daemon's name; `confirm` is gone). The reply's `lastLive` is the edit's when its generation is the reply's **or a later one**; an older one is not, and nothing is claimed live.
+- Two more ways a service says it is live: `installed` (dependencies installed in the dev container, restarted; the production image is rebuilt before a check) and `pre-deploy run` (run to its end; no reload is waited for).
+- `building: true`: the call did not wait, and the result ends with the line that says what waits for the build. `timedOut: true`: the result says the edit was still being made live when the wait ran out, and that run, check and one status call wait for it. `structuredContent.edit` is then `"syncing"`.
+- `railway_status` read `lastLive` before it waited for a generation in hand, so a status that waited carried the record of the generation before. It now reads `/state` again after the wait and replaces both the sentence and `structuredContent.lastLive` (`withFreshLastLive`).
+- Status shows, under each service, what detection found (`modes[svc].found`): launch's answer or its sentence when it gave none, the declared start command, and each candidate with its rule, who proposed it, how it reloads, which was chosen, and for a rejected one why, its exit code and its last three lines. Env names in launch's answer are not shown there.
+- Setting a dev command (`railway_run service=<name> dev=<command>`) reads the `/dev` reply's own top-level `mode`, `command`, `chosen` and `found` when `modes` has no row for the service, and shows the same found lines.
+
