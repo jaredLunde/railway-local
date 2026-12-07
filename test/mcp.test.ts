@@ -1318,14 +1318,11 @@ test("with no channel attached the workspace tools say so and change nothing; ou
     for (const name of ["railway_read", "railway_write", "railway_edit", "railway_search", "railway_list", "railway_open", "railway_ship"]) assert.ok(names.includes(name), name);
     const run = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.find((tool: any) => tool.name === "railway_run");
     for (const key of ["where", "edits", "check", "once", "rerun"]) assert.ok(run.inputSchema.properties[key], key);
-    // The `0` escape is gone: a server started with it says so for every tool, and the list is the one list.
+    // The variable that asked for the old path is read nowhere: set to 0 it changes nothing, and nothing names it.
     process.env.RAILWAY_MCP_WORKSPACE = "0";
     assert.deepEqual((await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.map((tool: any) => tool.name), names);
-    for (const tool of ["railway_read", "railway_status", "railway_up", "railway_down", "railway_no_such_tool"]) {
-      const refused = await server.callTool(tool, { path: "a" });
-      assert.equal(refused.isError, true, tool);
-      assert.equal(refused.content[0]!.text, "Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of working (this machine's files edited and sent into a sandbox), which the server no longer has. The code is in the sandbox's workspace. Unset RAILWAY_MCP_WORKSPACE and start the server again.", tool);
-    }
+    const unknown = await server.callTool("railway_no_such_tool", {});
+    assert.doesNotMatch(unknown.content[0]!.text, /RAILWAY_MCP_WORKSPACE/);
   } finally {
     done();
   }

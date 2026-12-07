@@ -9,7 +9,6 @@ import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
 import { hostname } from "node:os";
-import { workspaceSwitch } from "./apply-client.ts";
 import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, sessionCommand, startSession, uploadFile } from "./connection.ts";
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
@@ -621,19 +620,17 @@ export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
 /**
  * The workspace path (docs/design/workspace.md): the sandbox holds the workspace and its daemon builds each change.
  * The only path a sandbox has in this file: the one that sent a local tree into the sandbox is deleted. Sandboxes on
- * raildev only: the held connection is the SDK's, aimed there; target `railway`, and the old path's switch
- * (`RLOCAL_WORKSPACE=0`), are refused (`noWorkspaceRefusal`) before any command here runs.
+ * raildev only: the held connection is the SDK's, aimed there; target `railway` is refused (`noWorkspaceRefusal`)
+ * before any command here runs.
  */
 export const workspacePath = (): boolean => backend.target === "raildev";
 
 /**
  * Decision no-workspace-means-refused: on target `railway` (the production platform, which this project never writes)
- * the workspace path cannot run, and nothing falls back to sending a local tree. With the workspace switch on, every
+ * the workspace path cannot run, and nothing falls back to sending a local tree. Every
  * `rlocal sandbox` command aimed there is refused before anything is read or made, with what to name instead. Pure.
  */
-export function noWorkspaceRefusal(target: Target, workspace: boolean = workspaceSwitch()): string | undefined {
-  // The old path (a local tree sent into the sandbox and followed) no longer exists here: asking for it is refused, not run as something else.
-  if (!workspace) return "Nothing was done: RLOCAL_WORKSPACE=0 asks for the old way of running a sandbox (this machine's tree sent into it and followed), which rlocal no longer has. A sandbox holds the workspace. Unset RLOCAL_WORKSPACE and run the command again.";
+export function noWorkspaceRefusal(target: Target): string | undefined {
   if (target === "raildev") return undefined;
   return 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
 }
@@ -1403,7 +1400,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       CPU_LINE,
       signal("staged"),
       ...(options.ready ? [`cd ${remoteProjectDir(slug)} && ${install}${signal("deps")}`, untilOpen(slug)] : []),
-      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, RLOCAL_DAEMON: "external" }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
       // The host's share of the CPU over `rlocal up`, said after it; the script still ends with rlocal up's own status.
       `rc=$?; ${CPU_LINE}; exit $rc`,
     ].filter(Boolean).join("\n");

@@ -37,16 +37,6 @@ import type { Canvas, ForkTree, ForkView, JobProgress, JobView, SandboxView, Sta
 
 const RLOCAL = join(import.meta.dirname, "..", "bin", "rlocal");
 
-/**
- * The old path (this machine's files edited and sent into a sandbox) is deleted, and `RAILWAY_MCP_WORKSPACE=0`, which
- * asked for it, with it. A server started with it set refuses every tool in these words, as the client does for
- * RLOCAL_WORKSPACE=0. The one place the variable is read. Pure.
- */
-export function escapeRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env.RAILWAY_MCP_WORKSPACE !== "0") return undefined;
-  return "Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of working (this machine's files edited and sent into a sandbox), which the server no longer has. The code is in the sandbox's workspace. Unset RAILWAY_MCP_WORKSPACE and start the server again.";
-}
-
 /** Which Railway the sandboxes are made on: production through the logged-in CLI, or the local development environment. */
 export const sandboxBackend = (): Target => (process.env.RLOCAL_SANDBOX_TARGET === "raildev" ? "raildev" : "railway");
 
@@ -266,7 +256,7 @@ export function upVerified(progress: JobProgress): boolean {
 function childEnv(site: Site): NodeJS.ProcessEnv {
   const token = sandboxBackend() === "raildev" ? heldToken() : undefined;
   // The rlocal this server starts is on the workspace path, whatever this process's environment says of the client's switch.
-  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), RLOCAL_WORKSPACE: "1", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
+  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
 }
 
 function spawnJob(site: Site, name: string, args: string[], file: string, env: Record<string, string> = {}): JobFile {

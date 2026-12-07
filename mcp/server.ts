@@ -473,7 +473,7 @@ function startJob(loaded: Loaded, options: Options): JobView {
     stdio: "ignore",
     // The token this server already holds (no IaC file: `up` reads the linked environment again) saves the job minting its own.
     // Workspace mode: the daemon this `up` starts watches the tree and builds each generation itself (no follower).
-    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, RLOCAL_WORKSPACE: "1", ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
   });
   child.unref();
   file.pid = child.pid ?? 0;
@@ -3187,9 +3187,6 @@ export async function sayBuilding(name: string, args: Record<string, unknown>, o
 }
 
 export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void, caller?: string): Promise<ToolResult> {
-  // The old path is gone, and the variable that asked for it with it: a server started with it set says so, for every tool.
-  const escape = remote.escapeRefusal();
-  if (escape) return { content: [{ type: "text", text: escape }], isError: true };
   // Inside a sandbox (design 6.3): home stays here; a fork, another sandbox and the client's own work go to the attached client.
   const self = caller === undefined ? selfOf() : undefined;
   if (self) {
