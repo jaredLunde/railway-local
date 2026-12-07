@@ -914,7 +914,7 @@ function modesIn(result: Result | undefined): Record<string, string> | undefined
   return Object.keys(found).length ? found : undefined;
 }
 /** The modes of the edits of this board, in order: facts.editModes, beside facts.turns. */
-const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string> }> = [];
+const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string>; confirmed?: unknown; detection?: unknown }> = [];
 /**
  * railway_check as the agent calls it. Before a check the daemon puts every service on the production image of the
  * current generation; when the check's result says what that took (PROVISIONAL field: structuredContent.promotion.ms),
@@ -972,7 +972,7 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   let sent = true;
   let generation: number | undefined;
   let ended = t0;
-  const modes: { edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string> } = { edit: edit.name };
+  const modes: (typeof editModes)[number] = { edit: edit.name };
   editModes.push(modes);
   facts.editModes = editModes;
   try {
@@ -999,6 +999,12 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
       if (isReady(result) && !BUILDING.test(words(result))) {
         statusAt = Date.now();
         modes.atReady = modesIn(result);
+        // How the daemon says this generation went live (lastLive: sync or build, and per service how the edit was
+        // confirmed: reload seen, restarted, served on request, not confirmed), and how each service's dev command
+        // was found (modes[svc].key / found / chosen): the daemon's own words, kept whole.
+        const said = result.structuredContent ?? {};
+        if (said.lastLive) modes.confirmed = said.lastLive;
+        if (said.modes && typeof said.modes === "object") modes.detection = Object.fromEntries(Object.entries(said.modes as Record<string, any>).map(([service, mode]) => [service, { mode: mode?.mode, chosen: mode?.chosen, key: mode?.key, found: mode?.found, command: mode?.command }]));
         break;
       }
       if (Date.now() > deadline) break;
@@ -1173,6 +1179,9 @@ async function S1(): Promise<void> {
   // thread did. The mix is the one the feature of last night's run needed (api source, web source, a migration):
   // api ×5, web ×3, migration ×2.
   const kinds = ["api", "web", "migration", "api", "api", "web", "api", "migration", "api", "web"] as const;
+  // Edit 1 is the first edit after a check (the check above put every service on its production image): it is its own
+  // measure already (s1.edit.api), and is named here so the board can set it beside the later api edits.
+  facts.firstEditAfterCheck = { turn: 1, measure: "s1.edit.api", why: "railway_check ran just before it; the service goes back from its production image to its dev server" };
   facts.tenEdits = { mix: "api source ×5, web source ×3, new SQL migration ×2", order: kinds.join(", ") };
   const turns: Array<{ kind: string; ms: number; floorMs: number }> = [];
   const firstOf = new Set<string>();
