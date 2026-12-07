@@ -678,7 +678,8 @@ async function tool(name: string, input: Record<string, unknown>, pole: Pole, as
 }
 
 /** The state the status names: the first "<project>: STATE" (on the first line, or after the workspace model's home line). */
-const stateOf = (result: Result): string | undefined => /(?:^|\n|\. )[\w.-]+: (READY|STARTING|FAILED|STOPPED)\b/.exec(words(result))?.[1];
+// The headline is "<project>: STATE" or, on local Docker since instances are named, "<project> (instance <id>): STATE".
+const stateOf = (result: Result): string | undefined => /(?:^|\n|\. )[\w.-]+(?: \([^()\n]*\))?: (READY|STARTING|FAILED|STOPPED)\b/.exec(words(result))?.[1];
 const SETTLED = (result: Result): boolean => stateOf(result) === "READY" || stateOf(result) === "FAILED";
 const isReady = (result: Result): boolean => stateOf(result) === "READY";
 
