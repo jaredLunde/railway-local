@@ -86,6 +86,11 @@
  ],
  [
   "mcp/remote.ts",
+  "...(mine.length ? [`Disks the platform captured when THIS checkout's s",
+  1234
+ ],
+ [
+  "mcp/remote.ts",
   "// ---- jobs: `rlocal sandbox up`, one per sandbox",
   184
  ],
@@ -123,6 +128,11 @@
   "mcp/remote.ts",
   "export function askedNotSeen(given: { forking?: string[]; job?: { runn",
   367
+ ],
+ [
+  "mcp/remote.ts",
+  "export function describeSaves(list: TemplateView[]): string {",
+  1220
  ],
  [
   "mcp/remote.ts",
@@ -993,6 +1003,16 @@
   "src/sandbox.ts",
   "export interface TemplateRecord",
   199
+ ],
+ [
+  "src/sandbox.ts",
+  "for (const name of Object.keys(box.domains)) ask(name, true);",
+  3009
+ ],
+ [
+  "src/sandbox.ts",
+  "function previewProbes(box: Box, saved: Pick<Saved, \"previewHeaders\">)",
+  2975
  ],
  [
   "src/sandbox.ts",
