@@ -1007,7 +1007,7 @@
  [
   "test/loops/lib.ts",
   "cpSync(source, project",
-  239
+  242
  ],
  [
   "test/parallel/mcp.ts",
