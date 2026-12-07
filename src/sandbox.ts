@@ -2388,6 +2388,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   const cwd = loaded.evaluated.root;
   let saved = readSaved(loaded);
   mark("sandbox-up:start");
+  // Sandboxes of this checkout destroyed earlier and not yet seen gone: asked about beside this start, never waited for.
+  void closeDestroyed(loaded).catch(() => undefined);
 
   if (flags.box) {
     // A fork that already exists: sync the tree into it and bring the slice up there.
@@ -2934,6 +2936,7 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
 }
 
 async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<number> {
+  void closeDestroyed(loaded).catch(() => undefined);
   // This command's take of the base's disk has its own manifest (one-manifest-per-take): every fork of it carries it.
   const takeToken = forkToken();
   const forkManifest = manifestFile("fork", takeToken);
@@ -4194,6 +4197,87 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
   }
 }
 
+// ---- a destroyed sandbox's record is closed only when the sandbox is gone (invariant I5) ----------
+//
+// The platform acknowledges a destroy at once and can take minutes to act on it, so the destroy never waits. What it
+// leaves is rlocal's own record of the sandbox, moved out of the checkout's record (which names what runs) into a
+// list beside it, in the state "destroying". An entry is closed, which is the only way it leaves the list, when the
+// platform says there is no such sandbox any more: asked once as the destroy ends, and again by every later
+// `sandbox up`, `fork` and `destroy` of this checkout. A question that could not be asked closes nothing.
+
+export interface Destroying {
+  id: string;
+  name?: string;
+  label?: string;
+  environment: string;
+  askedAt: string;
+}
+
+const destroyingName = (target: Target = backend.target): string => savedName(target).replace(/\.json$/, ".destroying.json");
+
+/** The sandboxes of a checkout whose destroy was acknowledged and that the platform has not yet been seen without. */
+export function readDestroying(stateDir: string, target: Target = backend.target): Destroying[] {
+  try {
+    const parsed = JSON.parse(readFileSync(join(stateDir, destroyingName(target)), "utf8")) as { destroying?: Destroying[] };
+    return Array.isArray(parsed.destroying) ? parsed.destroying.filter(entry => entry && typeof entry.id === "string" && typeof entry.environment === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDestroying(loaded: Loaded, list: Destroying[]): void {
+  const file = loaded.state.path(destroyingName());
+  if (list.length === 0) rmSync(file, { force: true });
+  else loaded.state.write(destroyingName(), `${JSON.stringify({ kind: "rlocal.destroying", destroying: list }, null, 2)}\n`);
+}
+
+/**
+ * Which entries may be closed, given what the platform said of each: `true` it has no such sandbox, `false` it still
+ * has it, `undefined` it could not be asked. Only `true` closes. Pure.
+ */
+export function closeGone(list: Destroying[], gone: (id: string) => boolean | undefined): { open: Destroying[]; closed: Destroying[] } {
+  const closed = list.filter(entry => gone(entry.id) === true);
+  return { open: list.filter(entry => !closed.includes(entry)), closed };
+}
+
+/** Adds sandboxes whose destroy the platform has just acknowledged. Called before their entry leaves the checkout's record. */
+function noteDestroying(loaded: Loaded, boxes: Array<Pick<Box, "id" | "name"> & { label?: string }>, environment: string): void {
+  const now = readDestroying(loaded.state.dir);
+  const askedAt = new Date().toISOString();
+  for (const box of boxes) if (box.id && !now.some(entry => entry.id === box.id)) now.push({ id: box.id, ...(box.name ? { name: box.name } : {}), ...(box.label ? { label: box.label } : {}), environment, askedAt });
+  writeDestroying(loaded, now);
+}
+
+/**
+ * Asks the platform, once and for at most a few seconds, about every sandbox still listed as destroying, and closes
+ * those it no longer has. Never throws and never waits for a teardown: what is still there stays listed.
+ */
+async function closeDestroyed(loaded: Loaded): Promise<{ open: Destroying[]; closed: Destroying[] }> {
+  const list = readDestroying(loaded.state.dir);
+  if (list.length === 0) return { open: [], closed: [] };
+  const said = new Map<string, boolean | undefined>();
+  await Promise.all(list.map(async entry => {
+    const answer = await Promise.race([
+      // Gone is the platform's own answer only: no such sandbox (said as nothing, or as "not found"), or a final state.
+      readSandbox(entry.id, entry.environment).then(found => !found || /^(DESTROYED|DELETED)$/.test(found.status), error => (/not found/i.test(String(error)) ? true : undefined)),
+      new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 8000).unref()),
+    ]);
+    said.set(entry.id, answer);
+  }));
+  const result = closeGone(list, id => said.get(id));
+  // Entries another process added meanwhile are kept: only what this call saw gone is taken out.
+  writeDestroying(loaded, readDestroying(loaded.state.dir).filter(entry => !result.closed.some(closed => closed.id === entry.id)));
+  mark("destroy:closed", { closed: result.closed.length, open: result.open.length });
+  return result;
+}
+
+/** What a destroy says of its records once the platform has been asked. Pure. */
+export function destroyingSaid(result: { open: Destroying[]; closed: Destroying[] }): string {
+  const names = (list: Destroying[]) => list.map(entry => entry.label ?? entry.name ?? entry.id.slice(0, 8)).join(", ");
+  if (result.open.length === 0) return result.closed.length ? `the platform no longer lists ${result.closed.length === 1 ? "it" : "them"}: ${result.closed.length === 1 ? "its record is" : "their records are"} closed` : "";
+  return `the platform acknowledged the destroy and still lists ${names(result.open)} (a teardown can take minutes): ${result.open.length === 1 ? "its record is" : "their records are"} kept as "destroying" and closed when the platform no longer has ${result.open.length === 1 ? "it" : "them"}; the next rlocal sandbox command of this checkout asks again`;
+}
+
 /**
  * `--box` on a destroy names ONE fork. Naming the base there (the word, or the base's own id) used to fall through to
  * the branch that destroys the base and every fork and removes the record: asked for one thing, it took everything.
@@ -4209,8 +4293,14 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
   const saved = readSaved(loaded);
   if (!saved) {
     out(c.dim("No sandbox recorded for this project."));
+    const left = destroyingSaid(await closeDestroyed(loaded));
+    if (left) out(c.dim(`  Destroyed earlier: ${left}.`));
     return;
   }
+  const said = async (): Promise<void> => {
+    const left = destroyingSaid(await closeDestroyed(loaded));
+    if (left) out(c.dim(`  ${left[0]!.toUpperCase()}${left.slice(1)}.`));
+  };
   const refused = flags.keep ? undefined : destroyBoxRefusal(flags.box, saved.id);
   if (refused) throw new Error(refused);
   // Every sandbox this file makes is in an environment; a record without one cannot be acted on (nothing is asked of another platform).
@@ -4231,10 +4321,12 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
       }
     }));
     const gone = others.filter(fork => !failed.some(line => line.startsWith(`${fork.label}:`)));
+    noteDestroying(loaded, gone, environment);
     updateSaved(loaded, now => ({ ...now, home: kept.id, forks: (now.forks ?? []).filter(fork => !gone.some(other => other.id === fork.id)).map(fork => (fork.id === kept.id ? { ...fork, kept: true } : fork)) }));
     out(`${sym.ok} home is now ${c.bold(kept.name ?? kept.label)}: a call that names no sandbox acts there. ${c.dim(`Its work is on branch ${workBranch(kept)}; the base (${saved.name ?? saved.id.slice(0, 8)}) stays until it idles out.`)}`);
     forgetSync(loaded, gone.map(fork => fork.id));
     out(`${sym.ok} kept fork ${c.bold(kept.label)} ${c.dim(kept.id)}; ${gone.length} other fork(s) destroyed with their volume forks${gone.length ? c.dim(` (${gone.map(fork => fork.label).join(", ")})`) : ""}`);
+    await said();
     if (failed.length) throw new Error(`Could not destroy ${failed.length} fork(s), which are still recorded:\n${failed.join("\n")}`);
     return;
   }
@@ -4243,9 +4335,11 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
     mark("destroy:request", { box: fork.id });
     await destroyBox(loaded, { ...fork, environment });
     mark("destroy:acknowledged", { count: 1 });
+    noteDestroying(loaded, [fork], environment);
     writeSaved(loaded, { ...saved, forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id) });
     forgetSync(loaded, [fork.id]);
     out(`${sym.ok} fork ${c.bold(fork.label)} ${c.dim(fork.id)} destroyed, with its volume forks`);
+    await said();
     return;
   }
   const ids = [saved.id, ...(saved.forks ?? []).map(fork => fork.id)].filter(Boolean);
@@ -4261,9 +4355,12 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
       }
     }
     const cleaned = await cleanup(saved.ledger);
+    // The project is deleted with everything in it, and the listing that would show each sandbox gone went with it:
+    // these records are closed on the acknowledgement of the project's deletion, and that is said.
     rmSync(savedPath(loaded), { force: true });
     forgetSync(loaded, ids);
     out(`${sym.ok} sandbox ${c.bold(saved.id || "(none)")} destroyed${saved.forks?.length ? ` with ${saved.forks.length} fork(s)` : ""}, raildev project ${c.bold(cleaned.project)} deleted`);
+    out(c.dim("  Their records are closed on the project's deletion being acknowledged: the project and its listing are gone, so no later look can show each sandbox gone."));
     return;
   }
   // Every sandbox at once: each destroy is its own request and none waits on another.
@@ -4272,9 +4369,11 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
     await destroyBox(loaded, { ...[saved, ...(saved.forks ?? [])].find(box => box.id === id)!, environment });
   }));
   mark("destroy:acknowledged", { count: ids.length });
+  noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => box.id), environment);
   rmSync(savedPath(loaded), { force: true });
   forgetSync(loaded, ids);
   out(`${sym.ok} sandbox ${c.bold(saved.id)} destroyed${saved.forks?.length ? ` with ${saved.forks.length} fork(s)` : ""}`);
+  await said();
 }
 
 export function sandboxStatus(loaded: Loaded): void {

@@ -2299,3 +2299,41 @@ test("a start from a checkout that cannot be seeded is refused before anything i
     rmSync(plain, { recursive: true, force: true });
   }
 });
+
+// ---- invariant I5: a destroyed sandbox's record ------------------------------------------------------------------
+
+test("rlocal's record of a destroyed sandbox is closed only once the platform says it is gone: until then it is kept as destroying, and a question that could not be asked closes nothing", async () => {
+  const { closeGone, destroyingSaid, readDestroying } = await import("../src/sandbox.ts");
+  const entry = (id: string, label?: string) => ({ id, environment: "env-1", askedAt: "2026-12-07T00:00:00.000Z", ...(label ? { label } : {}) });
+  const list = [entry("aaaaaaaa-1", "one"), entry("bbbbbbbb-2", "two"), entry("cccccccc-3")];
+  // Gone, still there, could not be asked: only the first is closed.
+  const seen = closeGone(list, id => (id === "aaaaaaaa-1" ? true : id === "bbbbbbbb-2" ? false : undefined));
+  assert.deepEqual(seen.closed.map(each => each.id), ["aaaaaaaa-1"]);
+  assert.deepEqual(seen.open.map(each => each.id), ["bbbbbbbb-2", "cccccccc-3"]);
+  assert.deepEqual(closeGone(list, () => undefined), { open: list, closed: [] }, "a platform that cannot be asked closes nothing");
+  assert.deepEqual(closeGone(list, () => true).open, []);
+  // What is said: closed, or kept and why.
+  assert.equal(destroyingSaid({ open: [], closed: [] }), "");
+  assert.equal(destroyingSaid({ open: [], closed: [list[0]!] }), "the platform no longer lists it: its record is closed");
+  assert.match(destroyingSaid(seen), /still lists two, cccccccc .*kept as "destroying" and closed when the platform no longer has them/);
+  // The list is a file of its own beside the checkout's record, which goes on naming only what runs.
+  const dir = temp("rlocal-destroying");
+  try {
+    assert.deepEqual(readDestroying(dir, "raildev"), []);
+    writeFileSync(join(dir, "sandbox.raildev.destroying.json"), JSON.stringify({ kind: "rlocal.destroying", destroying: [list[1], { id: 7 }] }));
+    assert.deepEqual(readDestroying(dir, "raildev"), [list[1]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // Every destroy that takes a sandbox out of the checkout's record lists it as destroying first, and then asks.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const destroy = source.slice(source.indexOf("async function sandboxDestroyHeld("), source.indexOf("export function sandboxStatus("));
+  assert.equal([...destroy.matchAll(/noteDestroying\(loaded, /g)].length, 3, "one fork, keep-one, everything");
+  assert.ok(destroy.indexOf("noteDestroying(loaded, [fork], environment);") < destroy.indexOf("writeSaved(loaded, { ...saved, forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id) });"));
+  assert.ok(destroy.indexOf("noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => box.id), environment);") < destroy.lastIndexOf("rmSync(savedPath(loaded), { force: true });"));
+  assert.equal([...destroy.matchAll(/await said\(\);/g)].length, 3);
+  // Closing asks the platform itself and takes only its "no such sandbox" (or a final state) as gone.
+  assert.match(source, /readSandbox\(entry\.id, entry\.environment\)\.then\(found => !found \|\| \/\^\(DESTROYED\|DELETED\)\$\/\.test\(found\.status\), error => \(\/not found\/i\.test\(String\(error\)\) \? true : undefined\)\)/);
+  // rlocal's own project: closed on the project's deletion, in words.
+  assert.ok(destroy.includes("Their records are closed on the project's deletion being acknowledged"));
+});
