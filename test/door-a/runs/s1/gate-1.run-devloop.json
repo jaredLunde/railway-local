@@ -1,0 +1,134 @@
+{
+  "gate": "1",
+  "at": "2026-12-07T03:51:36.907Z",
+  "durationMs": 73431,
+  "result": "FAIL",
+  "passed": 6,
+  "total": 7,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "444472b4-0b5d-4911-9dbe-54b262d2fc3d",
+    "name": "launchpad-5b84",
+    "size": "large"
+  },
+  "run": {
+    "commit": "449aa40",
+    "gitStatusAtUp": [
+      "M test/door-a/runs/s1/door-base.after-open-again.txt",
+      " M test/door-a/runs/s1/door-base.host.txt",
+      " M test/door-a/runs/s1/door-base.json",
+      " M test/door-a/runs/s1/door-base.log",
+      " M test/door-a/runs/s1/door-base.out",
+      " M test/door-a/runs/s1/door-base.railway_open.again.txt",
+      " M test/door-a/runs/s1/door-base.railway_open.txt",
+      " M test/door-a/runs/s1/gate-1.json",
+      " M test/door-a/runs/s1/gate-1.out",
+      " M test/door-a/runs/s1/s1.out",
+      " M test/door-a/runs/s1/state.public.json",
+      " M test/door-a/runs/s1/up.out",
+      " M test/reports/strays.json",
+      "?? .claude/",
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s1/down.out",
+      "?? test/door-a/runs/s1/gate-1.run-devloop.json",
+      "?? test/door-a/runs/s1/s1.medium-home-stopped.out",
+      "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+      "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+    ],
+    "now": {
+      "commit": "449aa40",
+      "gitStatus": [
+        "M test/door-a/runs/s1/door-base.after-open-again.txt",
+        " M test/door-a/runs/s1/door-base.host.txt",
+        " M test/door-a/runs/s1/door-base.json",
+        " M test/door-a/runs/s1/door-base.log",
+        " M test/door-a/runs/s1/door-base.out",
+        " M test/door-a/runs/s1/door-base.railway_open.again.txt",
+        " M test/door-a/runs/s1/door-base.railway_open.txt",
+        " M test/door-a/runs/s1/gate-1.json",
+        " M test/door-a/runs/s1/gate-1.out",
+        " M test/door-a/runs/s1/s1.out",
+        " M test/door-a/runs/s1/state.public.json",
+        " M test/door-a/runs/s1/up.out",
+        " M test/reports/strays.json",
+        "?? .claude/",
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s1/down.out",
+        "?? test/door-a/runs/s1/gate-1.run-devloop.json",
+        "?? test/door-a/runs/s1/s1.medium-home-stopped.out",
+        "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+        "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+      ]
+    }
+  },
+  "numbers": {
+    "openMs": {
+      "total": 69376,
+      "stages": {
+        "prepared": 35673,
+        "attached": 0,
+        "agent settings": 2365,
+        "host": 8690,
+        "opened again": 8940,
+        "project": 4193,
+        "forward": 2472,
+        "pairing": 7039
+      },
+      "measured": "the door process's own clock, from its start to the link being written; each stage from the end of the one before"
+    },
+    "desktopLaunchMs": {
+      "value": 3305,
+      "measured": "from spawning the app with the link as its argument to its first screen having text"
+    },
+    "clickToConnectedMs": {
+      "value": 31259,
+      "measured": "from the click on Confirm to the project's title being in the window's text, polled every 0.4 s"
+    }
+  },
+  "checks": [
+    {
+      "name": "the door process is up and holds the forward",
+      "result": "PASS",
+      "detail": "pid 93508, 127.0.0.1:57797 -> 3773 in sandbox launchpad-5b84"
+    },
+    {
+      "name": "the installed T3 Code desktop app starts as an isolated second instance with a DevTools port",
+      "result": "PASS",
+      "detail": "pid 31654, 3305 ms to its first screen; app: 0.1.13"
+    },
+    {
+      "name": "given the t3code://pair link, the app asks one question naming the forwarded server",
+      "result": "PASS",
+      "detail": "\"Add the backend at http://127.0.0.1:57797?\" with buttons [\"Cancel\",\"Confirm\"]; 1 ms after the app's first screen"
+    },
+    {
+      "name": "after ONE click (Confirm) the sandbox's server is an environment of the app: its project is in the sidebar",
+      "result": "PASS",
+      "detail": "connected 31259 ms after the click (includes the first-run screen when there was one)"
+    },
+    {
+      "name": "the app lists the sandbox as an environment, by the name its server gives itself",
+      "result": "PASS",
+      "detail": "hostname in the sandbox: fvm-61a354a0-26ca-4492-ba37-b0e6721d6953-1-0"
+    },
+    {
+      "name": "the server in the sandbox lists the desktop app as a client that paired and connected",
+      "result": "PASS",
+      "detail": "[{\"label\":\"rlocal door: launchpad-5b84\",\"browser\":\"Electron\",\"deviceType\":\"desktop\",\"connected\":false,\"lastConnectedAt\":\"2026-12-07T03:50:54.329Z\",\"method\":\"dpop-access-token\"}]"
+    },
+    {
+      "name": "nothing of the owner's was written: the keychain list and ~/.t3/userdata are as they were",
+      "result": "FAIL",
+      "detail": "\"~/Library/Keychains/login.keychain-db\" \"/Library/Keychains/System.keychain\""
+    }
+  ],
+  "notes": {
+    "fresh profile": "the isolated profile was on T3's first-run screen; one click on 'Start without an agent' (a person's own app is past this)",
+    "Settings > Connections > Environments, as text": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\n<this Mac>\nLinked environments is off\nfvm-61a354a0-26ca-4492-ba37-b0e6721d6953-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "byHand": [
+      "Once per Railway account: nothing for this route (no SSH key of the person's is used by the pairing link; the door process holds the forward with its own).",
+      "One click: Confirm on 'Add the backend at http://127.0.0.1:<port>?'.",
+      "First use: sign the agent in where it runs (here the harness passed a login to the server's environment instead)."
+    ]
+  }
+}

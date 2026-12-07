@@ -1,0 +1,4 @@
+Gate 1 failed one check, 'nothing of the owner's was written', on each door A run from 03:30Z on 2026-12-07 (hand-over run 2, S1 on the dev loop runs 1 to 3): 6/7 each time.
+The keychain list was as it was each time. What changed is ~/.t3/userdata/settings.json.
+Watched after S1 run 2 was torn down, with this run's isolated app gone: its modification time still moved every 15 to 30 s (04:25:04Z, 04:26:20Z, 04:26:43Z), as it did during the run (04:11:13Z, 04:11:42Z, 04:11:55Z, 04:12:34Z, 04:13:07Z, 04:13:21Z).
+So the writer is not this harness's app. Recorded as: the owner's own app in use. The check is unchanged.
