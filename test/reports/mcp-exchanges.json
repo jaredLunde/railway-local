@@ -1,35 +1,36 @@
 {
   "suite": "mcp-exchanges",
-  "startedAt": "2026-12-07T07:15:52.740Z",
-  "durationMs": 270209,
+  "startedAt": "2026-12-07T10:51:07.968Z",
+  "durationMs": 501551,
   "result": "PASS",
-  "passed": 38,
-  "total": 38,
+  "passed": 34,
+  "total": 34,
+  "commit": "fb849ebd6426962e9571d9390fcfe7f437a4ae71",
+  "code": {
+    "head": "fb849ebd6426962e9571d9390fcfe7f437a4ae71",
+    "productIsThatCommit": true
+  },
   "model": "claude-sonnet-5-5",
   "target": "raildev sandbox, in the real app's fixture environment",
-  "commit": "3dcae44dffca0218c5cab4a168b30680f5183544",
   "workspace": "sandbox",
   "door": "the tools from the person's machine",
   "timings": {},
   "numbers": {
-    "commit": "3dcae44dffca0218c5cab4a168b30680f5183544",
+    "commit": "fb849ebd6426962e9571d9390fcfe7f437a4ae71",
     "before": "02d663ab05d9567f9d4854c3a8913d500b5a3d71",
     "figures": {
       "check before": {
         "at": [
-          "07:17:53 to 07:18:06Z",
-          "07:18:22 to 07:18:36Z",
-          "07:18:52 to 07:19:06Z",
-          "07:19:21 to 07:19:34Z"
+          "10:57:26 to 10:57:46Z",
+          "10:58:04 to 10:58:18Z",
+          "10:58:35 to 10:58:50Z"
         ],
         "ms": [
-          13700,
-          14582,
-          14183,
-          12729
+          19643,
+          14620,
+          14877
         ],
         "daemonExchanges": [
-          3,
           3,
           3,
           3
@@ -49,15 +50,9 @@
             "/wait": 1,
             "/run": 1,
             "/git": 1
-          },
-          {
-            "/wait": 1,
-            "/run": 1,
-            "/git": 1
           }
         ],
         "execs": [
-          1,
           1,
           1,
           1
@@ -66,76 +61,58 @@
           [
             {
               "route": "/wait",
-              "ms": 360
+              "ms": 388
             },
             {
               "route": "/run",
-              "ms": 8712
+              "ms": 13577
             },
             {
               "route": "/git",
-              "ms": 356
+              "ms": 454
             }
           ],
           [
             {
               "route": "/wait",
-              "ms": 397
+              "ms": 337
             },
             {
               "route": "/run",
-              "ms": 9399
+              "ms": 9381
             },
             {
               "route": "/git",
-              "ms": 348
+              "ms": 395
             }
           ],
           [
             {
               "route": "/wait",
-              "ms": 447
+              "ms": 332
             },
             {
               "route": "/run",
-              "ms": 8904
+              "ms": 8935
             },
             {
               "route": "/git",
-              "ms": 353
-            }
-          ],
-          [
-            {
-              "route": "/wait",
-              "ms": 335
-            },
-            {
-              "route": "/run",
-              "ms": 7846
-            },
-            {
-              "route": "/git",
-              "ms": 431
+              "ms": 407
             }
           ]
         ],
         "execMs": [
           [
-            2668
+            3380
           ],
           [
-            2931
+            2714
           ],
           [
-            2676
-          ],
-          [
-            2587
+            3371
           ]
         ],
         "lookedBy": [
-          null,
           null,
           null,
           null
@@ -143,25 +120,21 @@
         "pagesAsked": [
           null,
           null,
-          null,
           null
         ]
       },
       "check after": {
         "at": [
-          "07:18:07 to 07:18:15Z",
-          "07:18:36 to 07:18:46Z",
-          "07:19:06 to 07:19:14Z",
-          "07:19:34 to 07:19:42Z"
+          "10:57:46 to 10:57:57Z",
+          "10:58:19 to 10:58:27Z",
+          "10:58:50 to 10:58:59Z"
         ],
         "ms": [
-          8011,
-          9500,
-          8211,
-          8564
+          10250,
+          8901,
+          9107
         ],
         "daemonExchanges": [
-          1,
           1,
           1,
           1
@@ -175,13 +148,9 @@
           },
           {
             "/run": 1
-          },
-          {
-            "/run": 1
           }
         ],
         "execs": [
-          0,
           0,
           0,
           0
@@ -190,30 +159,23 @@
           [
             {
               "route": "/run",
-              "ms": 7849
+              "ms": 10089
             }
           ],
           [
             {
               "route": "/run",
-              "ms": 9337
+              "ms": 8666
             }
           ],
           [
             {
               "route": "/run",
-              "ms": 8054
-            }
-          ],
-          [
-            {
-              "route": "/run",
-              "ms": 8407
+              "ms": 8949
             }
           ]
         ],
         "execMs": [
-          [],
           [],
           [],
           []
@@ -221,11 +183,9 @@
         "lookedBy": [
           "daemon",
           "daemon",
-          "daemon",
           "daemon"
         ],
         "pagesAsked": [
-          "with the check",
           "with the check",
           "with the check",
           "with the check"
@@ -233,19 +193,16 @@
       },
       "status before": {
         "at": [
-          "07:18:15 to 07:18:19Z",
-          "07:18:46 to 07:18:50Z",
-          "07:19:15 to 07:19:19Z",
-          "07:19:42 to 07:19:47Z"
+          "10:57:57 to 10:58:02Z",
+          "10:58:28 to 10:58:33Z",
+          "10:58:59 to 10:59:05Z"
         ],
         "ms": [
-          4532,
-          4221,
-          4380,
-          4596
+          5124,
+          5348,
+          6043
         ],
         "daemonExchanges": [
-          3,
           3,
           3,
           3
@@ -262,14 +219,9 @@
           {
             "/git": 1,
             "/state": 2
-          },
-          {
-            "/git": 1,
-            "/state": 2
           }
         ],
         "execs": [
-          1,
           1,
           1,
           1
@@ -278,11 +230,11 @@
           [
             {
               "route": "/git",
-              "ms": 387
+              "ms": 416
             },
             {
               "route": "/state",
-              "ms": 340
+              "ms": 508
             },
             {
               "route": "/state",
@@ -292,62 +244,44 @@
           [
             {
               "route": "/git",
-              "ms": 379
+              "ms": 438
             },
             {
               "route": "/state",
-              "ms": 327
+              "ms": 498
+            },
+            {
+              "route": "/state",
+              "ms": 337
+            }
+          ],
+          [
+            {
+              "route": "/git",
+              "ms": 371
+            },
+            {
+              "route": "/state",
+              "ms": 504
             },
             {
               "route": "/state",
               "ms": 325
             }
-          ],
-          [
-            {
-              "route": "/git",
-              "ms": 393
-            },
-            {
-              "route": "/state",
-              "ms": 330
-            },
-            {
-              "route": "/state",
-              "ms": 343
-            }
-          ],
-          [
-            {
-              "route": "/git",
-              "ms": 380
-            },
-            {
-              "route": "/state",
-              "ms": 334
-            },
-            {
-              "route": "/state",
-              "ms": 335
-            }
           ]
         ],
         "execMs": [
           [
-            2814
+            3227
           ],
           [
-            2545
+            3063
           ],
           [
-            2677
-          ],
-          [
-            2917
+            4061
           ]
         ],
         "lookedBy": [
-          null,
           null,
           null,
           null
@@ -355,25 +289,21 @@
         "pagesAsked": [
           null,
           null,
-          null,
           null
         ]
       },
       "status after": {
         "at": [
-          "07:18:19 to 07:18:21Z",
-          "07:18:50 to 07:18:52Z",
-          "07:19:19 to 07:19:21Z",
-          "07:19:47 to 07:19:49Z"
+          "10:58:02 to 10:58:04Z",
+          "10:58:33 to 10:58:35Z",
+          "10:59:05 to 10:59:07Z"
         ],
         "ms": [
-          1926,
-          1413,
-          1558,
-          1444
+          1656,
+          1491,
+          1744
         ],
         "daemonExchanges": [
-          1,
           1,
           1,
           1
@@ -387,13 +317,9 @@
           },
           {
             "/state": 1
-          },
-          {
-            "/state": 1
           }
         ],
         "execs": [
-          0,
           0,
           0,
           0
@@ -402,30 +328,23 @@
           [
             {
               "route": "/state",
-              "ms": 1276
+              "ms": 1012
             }
           ],
           [
             {
               "route": "/state",
-              "ms": 756
+              "ms": 848
             }
           ],
           [
             {
               "route": "/state",
-              "ms": 909
-            }
-          ],
-          [
-            {
-              "route": "/state",
-              "ms": 807
+              "ms": 1027
             }
           ]
         ],
         "execMs": [
-          [],
           [],
           [],
           []
@@ -433,11 +352,9 @@
         "lookedBy": [
           "daemon",
           "daemon",
-          "daemon",
           "daemon"
         ],
         "pagesAsked": [
-          null,
           null,
           null,
           null
@@ -446,377 +363,377 @@
     },
     "probeTiming": [
       {
-        "checkMs": 6588,
+        "checkMs": 8683,
         "probes": [
           {
             "group": "Reference",
             "subject": "web",
             "what": "API_URL, API_URL",
-            "ms": 3325
+            "ms": 5062
           },
           {
             "group": "Reference",
             "subject": "web",
             "what": "API_PUBLIC_URL",
-            "ms": 3325
+            "ms": 5062
           },
           {
             "group": "Reference",
             "subject": "web",
             "what": "UNFURL_URL, UNFURL_URL",
-            "ms": 3325
+            "ms": 5062
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "DATABASE_URL",
-            "ms": 3340
+            "ms": 4318
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "REDIS_URL",
-            "ms": 2719
+            "ms": 3279
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "BUCKET_NAME +4 more",
-            "ms": 3000
+            "ms": 4877
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "WEB_ORIGIN",
-            "ms": 3000
+            "ms": 4878
           },
           {
             "group": "Reference",
             "subject": "worker",
             "what": "DATABASE_URL",
-            "ms": 3230
+            "ms": 5820
           },
           {
             "group": "Reference",
             "subject": "worker",
             "what": "REDIS_URL",
-            "ms": 2326
+            "ms": 5167
           },
           {
             "group": "Reference",
             "subject": "worker",
             "what": "BUCKET_NAME +4 more",
-            "ms": 3323
+            "ms": 6002
           },
           {
             "group": "Reference",
             "subject": "unfurl",
             "what": "REDIS_URL",
-            "ms": 2523
+            "ms": 3917
           },
           {
             "group": "Reference",
             "subject": "trending",
             "what": "DATABASE_URL",
-            "ms": 3361
-          },
-          {
-            "group": "Reference",
-            "subject": "trending",
-            "what": "REDIS_URL",
-            "ms": 3368
-          },
-          {
-            "group": "Route",
-            "subject": "web",
-            "what": "GET /health",
-            "ms": 140
-          },
-          {
-            "group": "Route",
-            "subject": "api",
-            "what": "GET /health",
-            "ms": 100
-          },
-          {
-            "group": "Route",
-            "subject": "unfurl",
-            "what": "GET /",
-            "ms": 94
-          },
-          {
-            "group": "Route",
-            "subject": "media",
-            "what": "GET /",
-            "ms": 94
-          },
-          {
-            "group": "Health",
-            "subject": "web",
-            "what": "GET /health",
-            "ms": 27
-          },
-          {
-            "group": "Health",
-            "subject": "api",
-            "what": "GET /health",
-            "ms": 27
-          },
-          {
-            "group": "Health",
-            "subject": "db",
-            "what": "ready probe",
-            "ms": 27
-          },
-          {
-            "group": "Health",
-            "subject": "cache",
-            "what": "ready probe",
-            "ms": 27
-          },
-          {
-            "group": "Isolation",
-            "subject": "production",
-            "what": "network guard",
-            "ms": 5740
-          },
-          {
-            "group": "Isolation",
-            "subject": "production",
-            "what": "14 private addresses",
-            "ms": 5740
-          }
-        ]
-      },
-      {
-        "checkMs": 8176,
-        "probes": [
-          {
-            "group": "Reference",
-            "subject": "web",
-            "what": "API_URL, API_URL",
-            "ms": 5692
-          },
-          {
-            "group": "Reference",
-            "subject": "web",
-            "what": "API_PUBLIC_URL",
-            "ms": 5692
-          },
-          {
-            "group": "Reference",
-            "subject": "web",
-            "what": "UNFURL_URL, UNFURL_URL",
-            "ms": 5692
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "DATABASE_URL",
-            "ms": 5707
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "REDIS_URL",
-            "ms": 4603
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "BUCKET_NAME +4 more",
-            "ms": 5692
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "WEB_ORIGIN",
-            "ms": 5692
-          },
-          {
-            "group": "Reference",
-            "subject": "worker",
-            "what": "DATABASE_URL",
-            "ms": 5721
-          },
-          {
-            "group": "Reference",
-            "subject": "worker",
-            "what": "REDIS_URL",
-            "ms": 5589
-          },
-          {
-            "group": "Reference",
-            "subject": "worker",
-            "what": "BUCKET_NAME +4 more",
             "ms": 5698
           },
           {
             "group": "Reference",
-            "subject": "unfurl",
-            "what": "REDIS_URL",
-            "ms": 4994
-          },
-          {
-            "group": "Reference",
-            "subject": "trending",
-            "what": "DATABASE_URL",
-            "ms": 5733
-          },
-          {
-            "group": "Reference",
             "subject": "trending",
             "what": "REDIS_URL",
-            "ms": 5749
+            "ms": 5959
           },
           {
             "group": "Route",
             "subject": "web",
             "what": "GET /health",
-            "ms": 89
+            "ms": 240
           },
           {
             "group": "Route",
             "subject": "api",
             "what": "GET /health",
-            "ms": 76
+            "ms": 207
           },
           {
             "group": "Route",
             "subject": "unfurl",
             "what": "GET /",
-            "ms": 69
+            "ms": 235
           },
           {
             "group": "Route",
             "subject": "media",
             "what": "GET /",
-            "ms": 76
+            "ms": 212
           },
           {
             "group": "Health",
             "subject": "web",
             "what": "GET /health",
-            "ms": 28
+            "ms": 36
           },
           {
             "group": "Health",
             "subject": "api",
             "what": "GET /health",
-            "ms": 28
+            "ms": 36
           },
           {
             "group": "Health",
             "subject": "db",
             "what": "ready probe",
-            "ms": 28
+            "ms": 36
           },
           {
             "group": "Health",
             "subject": "cache",
             "what": "ready probe",
-            "ms": 28
+            "ms": 36
           },
           {
             "group": "Isolation",
             "subject": "production",
             "what": "network guard",
-            "ms": 6825
+            "ms": 7088
           },
           {
             "group": "Isolation",
             "subject": "production",
             "what": "14 private addresses",
-            "ms": 6825
+            "ms": 7088
           }
         ]
       },
       {
-        "checkMs": 7055,
+        "checkMs": 7551,
         "probes": [
           {
             "group": "Reference",
             "subject": "web",
             "what": "API_URL, API_URL",
-            "ms": 3806
+            "ms": 3941
           },
           {
             "group": "Reference",
             "subject": "web",
             "what": "API_PUBLIC_URL",
-            "ms": 3806
+            "ms": 3941
           },
           {
             "group": "Reference",
             "subject": "web",
             "what": "UNFURL_URL, UNFURL_URL",
-            "ms": 3806
+            "ms": 3941
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "DATABASE_URL",
-            "ms": 3856
+            "ms": 3641
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "REDIS_URL",
-            "ms": 3838
+            "ms": 2800
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "BUCKET_NAME +4 more",
-            "ms": 3806
+            "ms": 4147
           },
           {
             "group": "Reference",
             "subject": "api",
             "what": "WEB_ORIGIN",
-            "ms": 3806
+            "ms": 4147
           },
           {
             "group": "Reference",
             "subject": "worker",
             "what": "DATABASE_URL",
-            "ms": 3875
+            "ms": 4379
           },
           {
             "group": "Reference",
             "subject": "worker",
             "what": "REDIS_URL",
-            "ms": 3471
+            "ms": 4179
           },
           {
             "group": "Reference",
             "subject": "worker",
             "what": "BUCKET_NAME +4 more",
-            "ms": 3807
+            "ms": 4704
           },
           {
             "group": "Reference",
             "subject": "unfurl",
             "what": "REDIS_URL",
-            "ms": 3702
+            "ms": 3356
           },
           {
             "group": "Reference",
             "subject": "trending",
             "what": "DATABASE_URL",
-            "ms": 3887
+            "ms": 4705
           },
           {
             "group": "Reference",
             "subject": "trending",
             "what": "REDIS_URL",
-            "ms": 3821
+            "ms": 4583
           },
           {
             "group": "Route",
             "subject": "web",
             "what": "GET /health",
-            "ms": 75
+            "ms": 82
+          },
+          {
+            "group": "Route",
+            "subject": "api",
+            "what": "GET /health",
+            "ms": 76
+          },
+          {
+            "group": "Route",
+            "subject": "unfurl",
+            "what": "GET /",
+            "ms": 65
+          },
+          {
+            "group": "Route",
+            "subject": "media",
+            "what": "GET /",
+            "ms": 64
+          },
+          {
+            "group": "Health",
+            "subject": "web",
+            "what": "GET /health",
+            "ms": 20
+          },
+          {
+            "group": "Health",
+            "subject": "api",
+            "what": "GET /health",
+            "ms": 20
+          },
+          {
+            "group": "Health",
+            "subject": "db",
+            "what": "ready probe",
+            "ms": 20
+          },
+          {
+            "group": "Health",
+            "subject": "cache",
+            "what": "ready probe",
+            "ms": 20
+          },
+          {
+            "group": "Isolation",
+            "subject": "production",
+            "what": "network guard",
+            "ms": 6231
+          },
+          {
+            "group": "Isolation",
+            "subject": "production",
+            "what": "14 private addresses",
+            "ms": 6231
+          }
+        ]
+      },
+      {
+        "checkMs": 7643,
+        "probes": [
+          {
+            "group": "Reference",
+            "subject": "web",
+            "what": "API_URL, API_URL",
+            "ms": 4524
+          },
+          {
+            "group": "Reference",
+            "subject": "web",
+            "what": "API_PUBLIC_URL",
+            "ms": 4524
+          },
+          {
+            "group": "Reference",
+            "subject": "web",
+            "what": "UNFURL_URL, UNFURL_URL",
+            "ms": 4524
+          },
+          {
+            "group": "Reference",
+            "subject": "api",
+            "what": "DATABASE_URL",
+            "ms": 4511
+          },
+          {
+            "group": "Reference",
+            "subject": "api",
+            "what": "REDIS_URL",
+            "ms": 3886
+          },
+          {
+            "group": "Reference",
+            "subject": "api",
+            "what": "BUCKET_NAME +4 more",
+            "ms": 4520
+          },
+          {
+            "group": "Reference",
+            "subject": "api",
+            "what": "WEB_ORIGIN",
+            "ms": 4520
+          },
+          {
+            "group": "Reference",
+            "subject": "worker",
+            "what": "DATABASE_URL",
+            "ms": 5436
+          },
+          {
+            "group": "Reference",
+            "subject": "worker",
+            "what": "REDIS_URL",
+            "ms": 5212
+          },
+          {
+            "group": "Reference",
+            "subject": "worker",
+            "what": "BUCKET_NAME +4 more",
+            "ms": 5448
+          },
+          {
+            "group": "Reference",
+            "subject": "unfurl",
+            "what": "REDIS_URL",
+            "ms": 4201
+          },
+          {
+            "group": "Reference",
+            "subject": "trending",
+            "what": "DATABASE_URL",
+            "ms": 5346
+          },
+          {
+            "group": "Reference",
+            "subject": "trending",
+            "what": "REDIS_URL",
+            "ms": 4970
+          },
+          {
+            "group": "Route",
+            "subject": "web",
+            "what": "GET /health",
+            "ms": 49
           },
           {
             "group": "Route",
@@ -828,192 +745,49 @@
             "group": "Route",
             "subject": "unfurl",
             "what": "GET /",
-            "ms": 47
+            "ms": 40
           },
           {
             "group": "Route",
             "subject": "media",
             "what": "GET /",
-            "ms": 61
+            "ms": 46
           },
           {
             "group": "Health",
             "subject": "web",
             "what": "GET /health",
-            "ms": 10
+            "ms": 13
           },
           {
             "group": "Health",
             "subject": "api",
             "what": "GET /health",
-            "ms": 10
+            "ms": 13
           },
           {
             "group": "Health",
             "subject": "db",
             "what": "ready probe",
-            "ms": 10
+            "ms": 13
           },
           {
             "group": "Health",
             "subject": "cache",
             "what": "ready probe",
-            "ms": 10
+            "ms": 13
           },
           {
             "group": "Isolation",
             "subject": "production",
             "what": "network guard",
-            "ms": 6154
+            "ms": 6562
           },
           {
             "group": "Isolation",
             "subject": "production",
             "what": "14 private addresses",
-            "ms": 6154
-          }
-        ]
-      },
-      {
-        "checkMs": 7468,
-        "probes": [
-          {
-            "group": "Reference",
-            "subject": "web",
-            "what": "API_URL, API_URL",
-            "ms": 4468
-          },
-          {
-            "group": "Reference",
-            "subject": "web",
-            "what": "API_PUBLIC_URL",
-            "ms": 4468
-          },
-          {
-            "group": "Reference",
-            "subject": "web",
-            "what": "UNFURL_URL, UNFURL_URL",
-            "ms": 4468
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "DATABASE_URL",
-            "ms": 4416
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "REDIS_URL",
-            "ms": 3372
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "BUCKET_NAME +4 more",
-            "ms": 4471
-          },
-          {
-            "group": "Reference",
-            "subject": "api",
-            "what": "WEB_ORIGIN",
-            "ms": 4471
-          },
-          {
-            "group": "Reference",
-            "subject": "worker",
-            "what": "DATABASE_URL",
-            "ms": 4527
-          },
-          {
-            "group": "Reference",
-            "subject": "worker",
-            "what": "REDIS_URL",
-            "ms": 4495
-          },
-          {
-            "group": "Reference",
-            "subject": "worker",
-            "what": "BUCKET_NAME +4 more",
-            "ms": 4468
-          },
-          {
-            "group": "Reference",
-            "subject": "unfurl",
-            "what": "REDIS_URL",
-            "ms": 4263
-          },
-          {
-            "group": "Reference",
-            "subject": "trending",
-            "what": "DATABASE_URL",
-            "ms": 4508
-          },
-          {
-            "group": "Reference",
-            "subject": "trending",
-            "what": "REDIS_URL",
-            "ms": 4482
-          },
-          {
-            "group": "Route",
-            "subject": "web",
-            "what": "GET /health",
-            "ms": 56
-          },
-          {
-            "group": "Route",
-            "subject": "api",
-            "what": "GET /health",
-            "ms": 85
-          },
-          {
-            "group": "Route",
-            "subject": "unfurl",
-            "what": "GET /",
-            "ms": 56
-          },
-          {
-            "group": "Route",
-            "subject": "media",
-            "what": "GET /",
-            "ms": 80
-          },
-          {
-            "group": "Health",
-            "subject": "web",
-            "what": "GET /health",
-            "ms": 25
-          },
-          {
-            "group": "Health",
-            "subject": "api",
-            "what": "GET /health",
-            "ms": 25
-          },
-          {
-            "group": "Health",
-            "subject": "db",
-            "what": "ready probe",
-            "ms": 25
-          },
-          {
-            "group": "Health",
-            "subject": "cache",
-            "what": "ready probe",
-            "ms": 25
-          },
-          {
-            "group": "Isolation",
-            "subject": "production",
-            "what": "network guard",
-            "ms": 6439
-          },
-          {
-            "group": "Isolation",
-            "subject": "production",
-            "what": "14 private addresses",
-            "ms": 6439
+            "ms": 6562
           }
         ]
       }
@@ -1023,142 +797,122 @@
     {
       "name": "setup: railway_up starts ONE large sandbox (the whole slice, db forked)",
       "result": "PASS",
-      "detail": "752 ms: Started in the background (job 37b94306): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as i … ED. The bring-up view on screen is following it for the user.\nOn screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply."
+      "detail": "765 ms: Started in the background (job 48602f37): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as i … ED. The bring-up view on screen is following it for the user.\nOn screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply."
     },
     {
       "name": "setup: railway_status waits to READY",
       "result": "PASS",
-      "detail": "45008 ms: Your workspace is sandbox launchpad-7dbc: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. all 8 … ction image: not yet built for generation 1, which is live. It is built by itself once edits have been quiet for 10 s. this machine has 4 CPUs: built by itself once edits have been quiet for 10 s\nChanges: branch launchpad-7dbc at 38816095, started from 38816095. No commit since. Nothing uncommitted."
+      "detail": "236031 ms: Your workspace is sandbox launchpad-00c0: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. all 8 … ction image: not yet built for generation 1, which is live. It is built by itself once edits have been quiet for 10 s. this machine has 4 CPUs: built by itself once edits have been quiet for 10 s\nChanges: branch launchpad-00c0 at 342d7ad8, started from 342d7ad8. No commit since. Nothing uncommitted."
     },
     {
       "name": "setup: the first railway_check passes (it promotes; not measured)",
       "result": "PASS",
-      "detail": "22110 ms: In sandbox launchpad-7dbc (b582e4d8), branch launchpad-7dbc, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. all 8 resources.\nRuns in sandbox b582e4d8-f7d3-4682-9839-3637c8a72857 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: … //web-fb0e45596d0eece6.up.railway-develop.app/\n  200 api https://api-fb0e45596d0eece6.up.railway-develop.app/\n  200 unfurl https://unfurl-fb0e45596d0eece6.up.railway-develop.app/\nOnly each service's root was requested. If your change shows on another page, name it: railway_check pages=[\"/the/path\"]."
+      "detail": "87555 ms: In sandbox launchpad-00c0 (b02a1833), branch launchpad-00c0, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. all 8 resources.\nRuns in sandbox b02a1833-48ec-4b76-a5af-44374cba3702 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: … //web-e121c3f4381e1967.up.railway-develop.app/\n  200 api https://api-e121c3f4381e1967.up.railway-develop.app/\n  200 unfurl https://unfurl-e121c3f4381e1967.up.railway-develop.app/\nOnly each service's root was requested. If your change shows on another page, name it: railway_check pages=[\"/the/path\"]."
     },
     {
       "name": "warm-up (before): a status and a check answer",
       "result": "PASS",
-      "detail": "status 7944 ms, check 14842 ms"
+      "detail": "status 7312 ms, check 15347 ms"
     },
     {
       "name": "warm-up (after): a status and a check answer",
       "result": "PASS",
-      "detail": "status 4752 ms, check 9297 ms"
+      "detail": "status 4814 ms, check 12814 ms"
     },
     {
       "name": "round 1: railway_check fresh=true (before) passes, every probe run now",
       "result": "PASS",
-      "detail": "13700 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
+      "detail": "19643 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
     },
     {
       "name": "round 1: railway_check fresh=true (after) passes, every probe run now",
       "result": "PASS",
-      "detail": "8011 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
+      "detail": "10250 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
     },
     {
       "name": "round 1: railway_status (before) says READY",
       "result": "PASS",
-      "detail": "4532 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
+      "detail": "5124 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
     },
     {
       "name": "round 1: railway_status (after) says READY",
       "result": "PASS",
-      "detail": "1926 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
+      "detail": "1656 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
     },
     {
       "name": "round 2: railway_check fresh=true (before) passes, every probe run now",
       "result": "PASS",
-      "detail": "14582 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
+      "detail": "14620 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
     },
     {
       "name": "round 2: railway_check fresh=true (after) passes, every probe run now",
       "result": "PASS",
-      "detail": "9500 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
+      "detail": "8901 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
     },
     {
       "name": "round 2: railway_status (before) says READY",
       "result": "PASS",
-      "detail": "4221 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
+      "detail": "5348 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
     },
     {
       "name": "round 2: railway_status (after) says READY",
       "result": "PASS",
-      "detail": "1413 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
+      "detail": "1491 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
     },
     {
       "name": "round 3: railway_check fresh=true (before) passes, every probe run now",
       "result": "PASS",
-      "detail": "14183 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
+      "detail": "14877 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
     },
     {
       "name": "round 3: railway_check fresh=true (after) passes, every probe run now",
       "result": "PASS",
-      "detail": "8211 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
+      "detail": "9107 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
     },
     {
       "name": "round 3: railway_status (before) says READY",
       "result": "PASS",
-      "detail": "4380 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
+      "detail": "6043 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
     },
     {
       "name": "round 3: railway_status (after) says READY",
       "result": "PASS",
-      "detail": "1558 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
-    },
-    {
-      "name": "round 4: railway_check fresh=true (before) passes, every probe run now",
-      "result": "PASS",
-      "detail": "12729 ms; exchanges {\"/wait\":1,\"/run\":1,\"/git\":1}, execs 1; lookedBy (not said); pages (not said)"
-    },
-    {
-      "name": "round 4: railway_check fresh=true (after) passes, every probe run now",
-      "result": "PASS",
-      "detail": "8564 ms; exchanges {\"/run\":1}, execs 0; lookedBy daemon; pages with the check"
-    },
-    {
-      "name": "round 4: railway_status (before) says READY",
-      "result": "PASS",
-      "detail": "4596 ms; exchanges {\"/git\":1,\"/state\":2}, execs 1; lookedBy (not said)"
-    },
-    {
-      "name": "round 4: railway_status (after) says READY",
-      "result": "PASS",
-      "detail": "1444 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
+      "detail": "1744 ms; exchanges {\"/state\":1}, execs 0; lookedBy daemon"
     },
     {
       "name": "after: every check is ONE exchange with the daemon (/run) and no exec",
       "result": "PASS",
-      "detail": "[[{\"/run\":1},0],[{\"/run\":1},0],[{\"/run\":1},0],[{\"/run\":1},0]]"
+      "detail": "[[{\"/run\":1},0],[{\"/run\":1},0],[{\"/run\":1},0]]"
     },
     {
       "name": "after: every check's picture is from the daemon's look",
       "result": "PASS",
-      "detail": "[\"daemon\",\"daemon\",\"daemon\",\"daemon\"]"
+      "detail": "[\"daemon\",\"daemon\",\"daemon\"]"
     },
     {
       "name": "after: every status is ONE exchange with the daemon (/state) and no exec",
       "result": "PASS",
-      "detail": "[[{\"/state\":1},0],[{\"/state\":1},0],[{\"/state\":1},0],[{\"/state\":1},0]]"
+      "detail": "[[{\"/state\":1},0],[{\"/state\":1},0],[{\"/state\":1},0]]"
     },
     {
       "name": "after: every status's picture is from the daemon's look",
       "result": "PASS",
-      "detail": "[\"daemon\",\"daemon\",\"daemon\",\"daemon\"]"
+      "detail": "[\"daemon\",\"daemon\",\"daemon\"]"
     },
     {
       "name": "before: a check was /wait, /run, an exec and /git; a status an exec, /git and /state twice",
       "result": "PASS",
-      "detail": "{\"check\":[[{\"/wait\":1,\"/run\":1,\"/git\":1},1],[{\"/wait\":1,\"/run\":1,\"/git\":1},1],[{\"/wait\":1,\"/run\":1,\"/git\":1},1],[{\"/wait\":1,\"/run\":1,\"/git\":1},1]],\"status\":[[{\"/git\":1,\"/state\":2},1],[{\"/git\":1,\"/state\":2},1],[{\"/git\":1,\"/state\":2},1],[{\"/git\":1,\"/state\":2},1]]}"
+      "detail": "{\"check\":[[{\"/wait\":1,\"/run\":1,\"/git\":1},1],[{\"/wait\":1,\"/run\":1,\"/git\":1},1],[{\"/wait\":1,\"/run\":1,\"/git\":1},1]],\"status\":[[{\"/git\":1,\"/state\":2},1],[{\"/git\":1,\"/state\":2},1],[{\"/git\":1,\"/state\":2},1]]}"
     },
     {
       "name": "after: the pages went out beside the check at least once, and stood by the daemon's word",
       "result": "PASS",
-      "detail": "[\"with the check\",\"with the check\",\"with the check\",\"with the check\"]"
+      "detail": "[\"with the check\",\"with the check\",\"with the check\"]"
     },
     {
       "name": "the check's picture is the same by the daemon's look as by the exec: containers and states, the data each service is on, the guard",
       "result": "PASS",
-      "detail": "by exec: {\"phase\":\"ready\",\"nodes\":[\"api:healthy\",\"cache:healthy\",\"db:healthy\",\"media:healthy\",\"trending:scheduled\",\"unfurl:running\",\"web:healthy\",\"worker:running\"],\"data\":[{\"service\":\"db\",\"on\":\"fork\",\"mountPath\":\"/data/db\",\"of\":\"the db data saved in template auto-launchpad-dabd9526-173cc421\",\"save\":\"auto-launchpad-dabd9526-173cc421\"},{\"service\":\"cache\",\"on\":\"new\"}],\"guard\":{\"state\":\"on\",\"attached\":[]}} || by the daemon: {\"phase\":\"ready\",\"nodes\":[\"api:healthy\",\"cache:healthy\",\"db:healthy\",\"media:healthy\",\"trending:scheduled\",\"unfurl:running\",\"web:healthy\",\"worker:running\"],\"data\":[{\"service\":\"db\",\"on\":\"fork\",\"mountPath\":\"/data/db\",\"of\":\"the db data saved in template auto-launchpad-dabd9526-173cc421\",\"save\":\"auto-launchpad-dabd9526-173cc421\"},{\"service\":\"cache\",\"on\":\"new\"}],\"guard\":{\"state\":\"on\",\"attached\":[]}}"
+      "detail": "by exec: {\"phase\":\"ready\",\"nodes\":[\"api:healthy\",\"cache:healthy\",\"db:healthy\",\"media:healthy\",\"trending:scheduled\",\"unfurl:running\",\"web:healthy\",\"worker:running\"],\"data\":[{\"service\":\"db\",\"on\":\"fork\",\"mountPath\":\"/data/db\"},{\"service\":\"cache\",\"on\":\"new\"}],\"guard\":{\"state\":\"on\",\"attached\":[]}} || by the daemon: {\"phase\":\"ready\",\"nodes\":[\"api:healthy\",\"cache:healthy\",\"db:healthy\",\"media:healthy\",\"trending:scheduled\",\"unfurl:running\",\"web:healthy\",\"worker:running\"],\"data\":[{\"service\":\"db\",\"on\":\"fork\",\"mountPath\":\"/data/db\"},{\"service\":\"cache\",\"on\":\"new\"}],\"guard\":{\"state\":\"on\",\"attached\":[]}}"
     },
     {
       "name": "the check's guard was read by both (it is in the picture, not absent)",
@@ -1168,12 +922,12 @@
     {
       "name": "the status says the same, word for word, by the daemon's look as by the exec: every service's state, the data, the guard",
       "result": "PASS",
-      "detail": "28 lines the same; the guard's sentence: PRODUCTION UNTOUCHED, and how that is known: db's data here is a copy-on-write fork: writes land in the fork, never in the source volume. This sandbox cannot reach the environment's services: its network guard rejects every new connection to the environment's private network (read from the sandbox's"
+      "detail": "34 lines the same; the guard's sentence: PRODUCTION UNTOUCHED, and how that is known: db's data here is a copy-on-write fork: writes land in the fork, never in the source volume. This sandbox cannot reach the environment's services: its network guard rejects every new connection to the environment's private network (read from the sandbox's"
     },
     {
       "name": "the daemon stamps every probe: each check's result carries checkMs and a row's ms per probe",
       "result": "PASS",
-      "detail": "[[6588,23],[8176,23],[7055,23],[7468,23]]"
+      "detail": "[[8683,23],[7551,23],[7643,23]]"
     },
     {
       "name": "live: /state asked with a command for a look is refused in words by the daemon, and nothing is run",
@@ -1183,27 +937,27 @@
     {
       "name": "plan: with the same Railway file on both sides the line is not said",
       "result": "PASS",
-      "detail": "993 ms: launchpad: PLAN (nothing started by this call). all 8 resources.\nRuns in sandbox b582e4d8-f7d3-4682-9839-3637c8a72857 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from … ilway_up (same arguments, target=\"sandbox\").\nOn screen: the user sees this plan as a picture (the slice against the whole project, what is new, what is off and which references that leaves dangling, what data each database will use). Do not list it again; say only what they need to decide, or go on."
+      "detail": "1353 ms: launchpad: PLAN (nothing started by this call). all 8 resources.\nRuns in sandbox b02a1833-48ec-4b76-a5af-44374cba3702 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  data: db run … ilway_up (same arguments, target=\"sandbox\").\nOn screen: the user sees this plan as a picture (the slice against the whole project, what is new, what is off and which references that leaves dangling, what data each database will use). Do not list it again; say only what they need to decide, or go on."
     },
     {
       "name": "plan: no line while the files are the same",
       "result": "PASS",
-      "detail": "launchpad: PLAN (nothing started by this call). all 8 resources.\nRuns in sandbox b582e4d8-f7d3-4682-9839-3637c8a72857 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-dabd9526-173cc421\": its disk with the images already built there"
+      "detail": "launchpad: PLAN (nothing started by this call). all 8 resources.\nRuns in sandbox b02a1833-48ec-4b76-a5af-44374cba3702 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  data: db runs on a copy-on-write fork of the environment's db volume, mounted at /data/db, with the credentials "
     },
     {
       "name": "plan: with the sandbox's Railway file changed, the plan says the line",
       "result": "PASS",
-      "detail": "529 ms: launchpad: PLAN (nothing started by this call). all 8 resources.\nRuns in sandbox b582e4d8-f7d3-4682-9839-3637c8a72857 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from … ilway_up (same arguments, target=\"sandbox\").\nOn screen: the user sees this plan as a picture (the slice against the whole project, what is new, what is off and which references that leaves dangling, what data each database will use). Do not list it again; say only what they need to decide, or go on."
+      "detail": "517 ms: launchpad: PLAN (nothing started by this call). all 8 resources.\nRuns in sandbox b02a1833-48ec-4b76-a5af-44374cba3702 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  data: db run … ilway_up (same arguments, target=\"sandbox\").\nOn screen: the user sees this plan as a picture (the slice against the whole project, what is new, what is off and which references that leaves dangling, what data each database will use). Do not list it again; say only what they need to decide, or go on."
     },
     {
       "name": "plan: the line is said, after the plan's picture and before what railway_up would do",
       "result": "PASS",
-      "detail": "This plan is drawn from the Railway file in your checkout. The sandbox plans from its own copy in the workspace, and that copy differs from yours: what runs there is what railway_status says. | railway_up would start this slice in the existing sandbox b582e4d8-f7d3-4682-9839-3637c8a72857, on the code that is in it."
+      "detail": "This plan is drawn from the Railway file in your checkout. The sandbox plans from its own copy in the workspace, and that copy differs from yours: what runs there is what railway_status says. | railway_up would start this slice in the existing sandbox b02a1833-48ec-4b76-a5af-44374cba3702, on the code that is in it."
     },
     {
       "name": "left: railway_down destroy=true deletes the sandbox",
       "result": "PASS",
-      "detail": "11200 ms: launchpad: sandbox b582e4d8-f7d3-4682-9839-3637c8a72857 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.\nThe work is in your repository as the branch rlocal-b582e4d8/launchpad-7dbc: remote-tracking branches, exported before the delete (git log rlocal-b582e4d8/launchpad-7dbc). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/b582e4d8/wip/launchpad-7dbc (git diff rlocal-b582e4d8/launchpad-7dbc refs/rlocal/b582e4d8/wip/launchpad-7dbc shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
+      "detail": "10496 ms: launchpad: sandbox b02a1833-48ec-4b76-a5af-44374cba3702 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.\nThe work is in your repository as the branch rlocal-b02a1833/launchpad-00c0: remote-tracking branches, exported before the delete (git log rlocal-b02a1833/launchpad-00c0). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/b02a1833/wip/launchpad-00c0 (git diff rlocal-b02a1833/launchpad-00c0 refs/rlocal/b02a1833/wip/launchpad-00c0 shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
     },
     {
       "name": "cleanup: the sandbox this run created is gone from the platform's list",
@@ -1212,26 +966,26 @@
     }
   ],
   "observations": {
-    "the two servers": "after: this checkout at 3dcae44; before: 02d663a",
-    "check before: wall time": "12729 to 14582 ms (median 14183; 13700, 14582, 14183, 12729)",
-    "check before: when each sample ran (UTC), for marking one that a disturbance fell in": "07:17:53-07:18:06, 07:18:22-07:18:36, 07:18:52-07:19:06, 07:19:21-07:19:34",
-    "check before: exchanges with the daemon, and execs": "{\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec | {\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec | {\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec | {\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec",
-    "check after: wall time": "8011 to 9500 ms (median 8564; 8011, 9500, 8211, 8564)",
-    "check after: when each sample ran (UTC), for marking one that a disturbance fell in": "07:18:07-07:18:15, 07:18:36-07:18:46, 07:19:06-07:19:14, 07:19:34-07:19:42",
-    "check after: exchanges with the daemon, and execs": "{\"/run\":1} + 0 exec | {\"/run\":1} + 0 exec | {\"/run\":1} + 0 exec | {\"/run\":1} + 0 exec",
-    "status before: wall time": "4221 to 4596 ms (median 4532; 4532, 4221, 4380, 4596)",
-    "status before: when each sample ran (UTC), for marking one that a disturbance fell in": "07:18:15-07:18:19, 07:18:46-07:18:50, 07:19:15-07:19:19, 07:19:42-07:19:47",
-    "status before: exchanges with the daemon, and execs": "{\"/git\":1,\"/state\":2} + 1 exec | {\"/git\":1,\"/state\":2} + 1 exec | {\"/git\":1,\"/state\":2} + 1 exec | {\"/git\":1,\"/state\":2} + 1 exec",
-    "status after: wall time": "1413 to 1926 ms (median 1558; 1926, 1413, 1558, 1444)",
-    "status after: when each sample ran (UTC), for marking one that a disturbance fell in": "07:18:19-07:18:21, 07:18:50-07:18:52, 07:19:19-07:19:21, 07:19:47-07:19:49",
-    "status after: exchanges with the daemon, and execs": "{\"/state\":1} + 0 exec | {\"/state\":1} + 0 exec | {\"/state\":1} + 0 exec | {\"/state\":1} + 0 exec",
-    "after: the pages of each check were asked": "with the check, with the check, with the check, with the check",
-    "probes, check 1: the whole check 6588 ms in the daemon; by group, when the answers were in": "Reference ×13: 2326 to 3368 ms; Route ×4: 94 to 140 ms; Health ×4: 27 to 27 ms; Isolation ×2: 5740 to 5740 ms",
-    "probes, check 2: the whole check 8176 ms in the daemon; by group, when the answers were in": "Reference ×13: 4603 to 5749 ms; Route ×4: 69 to 89 ms; Health ×4: 28 to 28 ms; Isolation ×2: 6825 to 6825 ms",
-    "probes, check 3: the whole check 7055 ms in the daemon; by group, when the answers were in": "Reference ×13: 3471 to 3887 ms; Route ×4: 47 to 75 ms; Health ×4: 10 to 10 ms; Isolation ×2: 6154 to 6154 ms",
-    "probes, check 4: the whole check 7468 ms in the daemon; by group, when the answers were in": "Reference ×13: 3372 to 4527 ms; Route ×4: 56 to 85 ms; Health ×4: 25 to 25 ms; Isolation ×2: 6439 to 6439 ms",
+    "the two servers": "after: this checkout at fb849eb; before: 02d663a",
+    "check before: wall time": "14620 to 19643 ms (median 14877; 19643, 14620, 14877)",
+    "check before: when each sample ran (UTC), for marking one that a disturbance fell in": "10:57:26-10:57:46, 10:58:04-10:58:18, 10:58:35-10:58:50",
+    "check before: exchanges with the daemon, and execs": "{\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec | {\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec | {\"/wait\":1,\"/run\":1,\"/git\":1} + 1 exec",
+    "check after: wall time": "8901 to 10250 ms (median 9107; 10250, 8901, 9107)",
+    "check after: when each sample ran (UTC), for marking one that a disturbance fell in": "10:57:46-10:57:57, 10:58:19-10:58:27, 10:58:50-10:58:59",
+    "check after: exchanges with the daemon, and execs": "{\"/run\":1} + 0 exec | {\"/run\":1} + 0 exec | {\"/run\":1} + 0 exec",
+    "status before: wall time": "5124 to 6043 ms (median 5348; 5124, 5348, 6043)",
+    "status before: when each sample ran (UTC), for marking one that a disturbance fell in": "10:57:57-10:58:02, 10:58:28-10:58:33, 10:58:59-10:59:05",
+    "status before: exchanges with the daemon, and execs": "{\"/git\":1,\"/state\":2} + 1 exec | {\"/git\":1,\"/state\":2} + 1 exec | {\"/git\":1,\"/state\":2} + 1 exec",
+    "status after: wall time": "1491 to 1744 ms (median 1656; 1656, 1491, 1744)",
+    "status after: when each sample ran (UTC), for marking one that a disturbance fell in": "10:58:02-10:58:04, 10:58:33-10:58:35, 10:59:05-10:59:07",
+    "status after: exchanges with the daemon, and execs": "{\"/state\":1} + 0 exec | {\"/state\":1} + 0 exec | {\"/state\":1} + 0 exec",
+    "after: the pages of each check were asked": "with the check, with the check, with the check",
+    "the words on the data are compared": "no: the before-commit is older than 51b1668, which changed them by design; what each service is on (fork or new, its mount) is still compared",
+    "probes, check 1: the whole check 8683 ms in the daemon; by group, when the answers were in": "Reference ×13: 3279 to 6002 ms; Route ×4: 207 to 240 ms; Health ×4: 36 to 36 ms; Isolation ×2: 7088 to 7088 ms",
+    "probes, check 2: the whole check 7551 ms in the daemon; by group, when the answers were in": "Reference ×13: 2800 to 4705 ms; Route ×4: 64 to 82 ms; Health ×4: 20 to 20 ms; Isolation ×2: 6231 to 6231 ms",
+    "probes, check 3: the whole check 7643 ms in the daemon; by group, when the answers were in": "Reference ×13: 3886 to 5448 ms; Route ×4: 40 to 60 ms; Health ×4: 13 to 13 ms; Isolation ×2: 6562 to 6562 ms",
     "plan: a comment is appended to the Railway file in the sandbox's workspace": "M .railway/railway.ts",
-    "evidence": "the directory given with --evidence (its name: exchanges-evidence-2)"
+    "evidence": "the directory given with --evidence (its name: exchanges)"
   },
   "screenshots": []
 }
