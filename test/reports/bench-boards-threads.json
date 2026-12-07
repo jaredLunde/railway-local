@@ -1358,6 +1358,94 @@
     }
    },
    "finishedAt": "2026-12-07T10:52:46.557Z"
+  },
+  {
+   "id": "t2612071059",
+   "door": "B",
+   "startedAt": "2026-12-07T10:59:18.461Z",
+   "note": "counted round: product code fb849eb (worktree 1840f68, test-only past merge 4f49666); Sonnet; slot 2",
+   "boards": {
+    "S8": {
+     "board": "S8",
+     "story": "one turn: bring the api up from the linked environment, no IaC file",
+     "harness": "test/harness/no-iac-t3.ts",
+     "startedAt": "2026-12-07T11:09:24.189Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "1840f68399",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 0,
+     "result": "PASS",
+     "checks": "32/32",
+     "green": true,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 87,
+     "counts": {
+      "threads": 1,
+      "edits": 0,
+      "toolCalls": 4
+     },
+     "threadSeconds": {},
+     "threadWallSeconds": 0,
+     "toolSeconds": 15,
+     "modelAndOtherSeconds": 0,
+     "door": "B",
+     "room": "taken by this wrapper for it (a functional slot and the thread lock)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 4,
+      "railwayStatus": 1,
+      "workspace": 0,
+      "workspaceEdits": 0,
+      "shell": 7,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 2.6
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 3.1
+      },
+      "railway_status": {
+       "calls": 1,
+       "seconds": 7.7
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 1.3
+      }
+     },
+     "frameRefreshes": {
+      "calls": 5,
+      "seconds": 0.7,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 7,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [],
+     "report": "test/reports/bench-threads-S8-t2612071059.json",
+     "boardReport": "test/reports/no-iac-t3.json is this run",
+     "log": "./test/.tmp/bench/threads-t2612071059-S8/harness.log"
+    }
+   }
   }
  ]
 }
