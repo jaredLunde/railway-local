@@ -47,7 +47,7 @@ import { join, relative } from "node:path";
 import { cleanup, createProject, destroySandbox, liveSandboxes, mintToken, raildevGql, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
-import { enterLive } from "../harness/live.ts";
+import { demoPackagesMissing, enterLive } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
 
 const HERE = import.meta.dirname;
@@ -79,6 +79,14 @@ const withEdit = !args.includes("--no-edit");
 const withFork = !args.includes("--no-fork");
 const keep = args.includes("--keep");
 const startedAt = new Date();
+// A fresh worktree has no demo/node_modules, and the demo's copy could then not be planned (test/harness/live.ts).
+{
+  const missing = demoPackagesMissing(REPO);
+  if (missing) {
+    console.error(missing);
+    process.exit(2);
+  }
+}
 // One slot (the base and its two forks are one run's), and the lock a real T3 thread holds.
 const room = await enterLive(`test/t3/sandbox.ts: one T3 thread on ${model}; one sandbox${withFork ? " and two forks of it" : ""} in the ${withData ? "prod fixture's" : "run's own"} environment (the size is the agent's choice: large, 4 vCPU / 8 GB, when it names none; the forks take the base's size)`, { lock: "thread" });
 

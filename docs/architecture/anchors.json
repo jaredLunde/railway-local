@@ -832,6 +832,6 @@
  [
   "test/t3/uber.ts",
   "cpSync(join(REPO, \"demo\"), project",
-  338
+  362
  ]
 ]

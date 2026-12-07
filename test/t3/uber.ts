@@ -30,6 +30,7 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
+import { demoPackagesMissing } from "../harness/live.ts";
 
 const HERE = import.meta.dirname;
 const REPO = join(HERE, "..", "..");
@@ -58,7 +59,30 @@ const keep = args.includes("--keep");
 const leaveUp = args.includes("--leave-up");
 const instance = `t3${randomBytes(3).toString("hex")}`;
 const slug = `launchpad-${instance}`;
+/**
+ * The services a reply lists one to a line with their state ("- api: healthy", "| db | Online |"): what the bring-up
+ * frame and the canvas already show. A sentence that names several services, or a line about a finding (a reference
+ * that does not resolve, a replica count), is not one. Three or more such lines is a restatement.
+ */
+function restatedServices(reply: string): string[] {
+  const row = /^\s*(?:[-*•|]|\d+[.)])?\s*[`*_]*(api|db|cache|uploads|web|worker|hello|heartbeat|router|postgres|redis|bucket)[`*_]*\s*(?:[:|–—-]|\bis\b|\()[^\n]*\b(online|running|healthy|ready|started|up|off|accepting connections|not running|stopped)\b/i;
+  const seen = new Set<string>();
+  for (const line of reply.split("\n")) {
+    const found = row.exec(line);
+    if (found) seen.add(found[1]!.toLowerCase());
+  }
+  return [...seen];
+}
+
 const startedAt = new Date();
+// A fresh worktree has no demo/node_modules, and the demo's copy could then not be planned (test/harness/live.ts).
+{
+  const missing = demoPackagesMissing(REPO);
+  if (missing) {
+    console.error(missing);
+    process.exit(2);
+  }
+}
 
 // ---- the thread lock and the quiet file (docs/DIRECTIVES.md, "Running on raildev") ---------------------------------
 const THREAD_LOCK = "/tmp/t3-harness.lock";
@@ -581,10 +605,19 @@ async function main(): Promise<void> {
   check("the verdict is not in the page outside the frames", marker.startsWith("Wiring verified") && !pageText.includes(marker), `"${oneLine(marker, 60)}": so the reads above came from inside the sandboxed frames`);
 
   // ---- what the agent said, given what was on screen ----------------------------
+  // What this check is for: the agent does not say again what the frames already show. Until 2026-12-07 it was
+  // "at most 900 characters and 12 lines", a proxy sized on the small model: Haiku's reply was 373 characters in 1
+  // line (2026-12-05), and before the tools said what is on screen it was 1542 characters restating every service.
+  // Sonnet (owner's ruling: no agent-driven run on Haiku) replied in 1301 characters and 7 lines on 2026-12-07, and
+  // most of that was what the frames do NOT show: two references that do not resolve in this slice, and 2 replicas
+  // here where the file declares 3. Those findings are allowed and wanted. So the check says its purpose: a bound on
+  // size (12 lines, 1500 characters) AND no per-service restatement, which is a reply that lists the services one
+  // to a line, each with its state.
   const replyUrls = (reply.match(/https?:\/\/[^\s)]+|localhost:\d+/g) ?? []).length;
   const replyLines = reply.split("\n").filter(line => line.trim() !== "").length;
-  note("agent's final reply", `${reply.length} chars, ${replyLines} lines, ${replyUrls} URL(s) or ports repeated (before this change: 1542 chars restating every service)`);
-  check("the agent's reply is short: it does not restate what the frames show", reply.length <= 900 && replyLines <= 12, `${reply.length} chars, ${replyLines} lines`);
+  const restated = restatedServices(reply);
+  note("agent's final reply", `${reply.length} chars, ${replyLines} lines, ${replyUrls} URL(s) or ports repeated; services listed one to a line with their state: ${restated.length ? restated.join(", ") : "none"}`);
+  check("the agent's reply is short and does not restate what the frames show: at most 12 lines and 1500 characters, and no list of each service with its state", reply.length <= 1500 && replyLines <= 12 && restated.length < 3, `${reply.length} chars, ${replyLines} lines, ${restated.length} service(s) listed with a state${restated.length ? ` (${restated.join(", ")})` : ""}`);
 
   // ---- what the host lets the app do (reported, not required) -----------------
   note("host", `${bring?.host} theme=${bring?.theme} capabilities=${bring?.hostCaps}`);
