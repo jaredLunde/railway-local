@@ -1132,6 +1132,10 @@ async function serve(flags: Flags): Promise<void> {
     restartServices: () => building({ signal: new AbortController().signal }, { RLOCAL_SAME_DATA: "sealed and unsealed" }),
     build: options => building(options).then(outcome => (outcome.ok && devFailed.clear(), outcome)),
     syncEdit: syncing,
+    // An edit made live with no build runs no `up`: its line in the events file is written here.
+    onLive: live => {
+      if (live.kind === "sync") stages.emitEditLive(join(stateDir, feed.EVENTS_FILE), live);
+    },
     modes: () => {
       const plan = devPlan();
       const said = modesOf(plan, readDevState(stateDir));
@@ -2288,6 +2292,7 @@ async function follow(
     const now = Date.now();
     const drained = events.drain();
     for (const event of drained) {
+      if (event.action === "die") retrying.exited(event.id);
       // A new container of this wave exiting non-zero is a crash, known the moment it happens.
       if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) {
         crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
@@ -2337,7 +2342,9 @@ async function follow(
         }
         const dead = mine.find(row => (row.state === "exited" || row.state === "dead") && !retrying.has(row.id));
         // When Compose itself failed, its own last word is the reason (a container it could not start is left exited).
-        if (dead && upResult) return fail(key, dead, upResult.status !== 0 ? `exited ${dead.exitCode}; docker compose up said: ${composeSaid(upResult.output)}` : `exited ${dead.exitCode}`);
+        // A service that has used up its tries is said below as what it is ("keeps crashing"), not as one exit.
+        const spent = crashLimit > 1 && (crashes.get(key) ?? 0) >= crashLimit;
+        if (dead && upResult && !spent) return fail(key, dead, upResult.status !== 0 ? `exited ${dead.exitCode}; docker compose up said: ${composeSaid(upResult.output)}` : `exited ${dead.exitCode}`);
         // Docker's "unhealthy" is as old as its last check (after a thaw it stands until the next one, ten seconds
         // at most): the container's own check is run now, and only a failure of that is a failure.
         const unhealthy = mine.find(row => row.health === "unhealthy" && probes.get(row.id)?.passed !== true);
@@ -2488,7 +2495,12 @@ async function plan(flags: Flags): Promise<void> {
   heading("Plan");
   out(resourceTable(local));
 
-  const changes = diffApplied(state.state.applied, rendered.compose.services);
+  // What was applied is compared with the file rendered in the modes it was applied in: a service whose source is
+  // mounted under a dev command differs from its production rendering in its command and its volumes, and neither
+  // is a change to configuration.
+  const modes = appliedModes(state.state.applied);
+  if (Object.values(modes).includes("dev")) modesApplied(local, state.dir, modes, service => imageFacts(service, state));
+  const changes = diffApplied(state.state.applied, Object.values(modes).includes("dev") ? render(local, state.dir).compose.services : rendered.compose.services);
   heading(state.state.applied ? "Changes since the last up" : "Changes");
   const touched = foldPredeploy(changes.filter(change => change.kind !== "same"));
   if (touched.length === 0) {
@@ -2730,6 +2742,9 @@ async function down(flags: Flags): Promise<void> {
   const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
   if (result.status !== 0) throw new Error(result.stderr.trim());
   feed.publish(loaded, { phase: "stopped", containers: [] });
+  // The last document is written: the refresher is stopped and waited for, so that nothing writes this project's
+  // state after `down` has returned (whoever removes the directory next would find it made again).
+  feed.stopRefresher(state.dir);
   if (flags.volumes) {
     // Also volumes of services that have since left the file.
     const left = spawnSync("docker", ["volume", "ls", "-q", "--filter", `label=com.docker.compose.project=${local.slug}`], { encoding: "utf8" });

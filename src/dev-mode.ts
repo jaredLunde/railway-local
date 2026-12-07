@@ -202,6 +202,8 @@ export interface EditTarget {
   paths: string[];
   reload: "watches" | "on-request" | "none";
   command?: string;
+  /** The command is a runtime's own watch form (`ownWatchForm`): it follows the files it imports, and no others. */
+  own?: boolean;
   /** Run the pre-deploy command for this edit, and why it is or is not. */
   preDeploy: boolean;
   preDeploySaid?: string;
@@ -217,6 +219,25 @@ export interface EditClass {
   /** With `build`: the first reason. */
   why?: string;
   targets: EditTarget[];
+}
+
+/**
+ * Whether a dev command is a runtime's own watch form of a start command (rlocal's rule, src/dev-command.ts
+ * `watchForm`: `node --watch <file>`, `bun --watch run <file>`, `deno run --watch <file>`). Such a watcher follows
+ * the modules the entry point imports and nothing else: a file the program reads (a page, a template, a data file)
+ * is not followed, and saving it reloads nothing. A framework's dev server follows its own project. Pure.
+ */
+export function ownWatchForm(command: string | undefined): boolean {
+  return /^(?:node --watch |bun --watch run |deno run --watch )/.test(command ?? "");
+}
+
+/**
+ * A path no running service loads, whatever reads files: a test (`*.test.*`, `*.spec.*`, under `test/`, `tests/`,
+ * `__tests__/`, `spec/`) or one of a repository's own papers (README, CHANGELOG, LICENSE, CONTRIBUTING). Other
+ * Markdown is not here: a site may read its content from it at start. Pure.
+ */
+export function neverLoaded(path: string): boolean {
+  return /(?:^|\/)(?:__tests__|tests?|spec)\//.test(path) || /\.(?:test|spec)\.[^/]+$/.test(path) || /(?:^|\/)(?:README|CHANGELOG|LICENSE|CONTRIBUTING)(?:\.[^/]*)?$/i.test(path);
 }
 
 /**
@@ -252,7 +273,7 @@ export function classifyEdit(paths: string[], plan: Pick<LocalPlan, "root" | "se
         build ??= `${path} changes what ${service.name}'s image is built from (a manifest, a lockfile or the builder's own input)`;
         continue;
       }
-      const target = targets.get(service.key) ?? { key: service.key, name: service.name, paths: [], reload: service.dev.reload, ...(service.dev.command ? { command: service.dev.command } : {}), preDeploy: false };
+      const target = targets.get(service.key) ?? { key: service.key, name: service.name, paths: [], reload: service.dev.reload, ...(service.dev.command ? { command: service.dev.command } : {}), ...(service.dev.reload === "watches" && ownWatchForm(service.dev.command) ? { own: true } : {}), preDeploy: false };
       target.paths.push(inside);
       if (forcesBuild(inside)) target.install = service.dev.install!;
       targets.set(service.key, target);
@@ -346,6 +367,8 @@ export interface SyncOptions {
 }
 
 export const RELOAD_WAIT_MS = 5000;
+/** How long the reload of a runtime's own watch form is waited for before its service is restarted (it prints at once when it follows the file). */
+export const OWN_RELOAD_WAIT_MS = 1500;
 export const RELOAD_LATE_MS = 5000;
 export const RELOAD_HEALTH_MS = 15_000;
 /** How long a reloaded or restarted service may be unhealthy before its output is read for an error. */
@@ -421,8 +444,16 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         if ((await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS)) !== true) return fail(target.name, [`${target.name} is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
         return done("served on request", false, "synced, reload not confirmed: its dev command serves the next request from the files as they are");
       }
+      // A runtime's own watch form follows the files it imports: a file the program reads and does not import is
+      // not followed. Its reload is waited for a shorter while, and when none is seen the service is restarted
+      // (the edit is in its mounted tree already). Not for a file no running service loads (a test, a README):
+      // that is said "not confirmed" as before, after the same shorter wait.
+      const own = target.reload === "watches" && target.own === true;
+      const unfollowed = own && target.paths.some(path => !neverLoaded(path));
+      const reloadMs = own ? Math.min(options.reloadMs ?? RELOAD_WAIT_MS, OWN_RELOAD_WAIT_MS) : options.reloadMs ?? RELOAD_WAIT_MS;
+      let restartedFor: string | undefined;
       if (target.reload === "watches") {
-        const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: options.reloadMs ?? RELOAD_WAIT_MS, settleMs: options.overlap ? 300 : 0, ...(options.signal ? { signal: options.signal } : {}) });
+        const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: reloadMs, settleMs: options.overlap ? 300 : 0, ...(options.signal ? { signal: options.signal } : {}) });
         if (at !== undefined) {
           const up = await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS, options.since(target.key));
           if (up !== true) return fail(target.name, up ? [`${target.name}'s dev server failed after the edit: ${up.why}`, ...up.lines.slice(-12)] : [`${target.name}'s dev server reloaded and is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
@@ -436,12 +467,16 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         // README, a test) reloads nothing on a laptop either, and bouncing the service for it would be an outage
         // for nothing. It is said as what it is: synced, not confirmed. Only a dev process that has exited or is
         // not healthy is restarted.
-        const unconfirmed = () => done("not confirmed", false, `synced, reload not confirmed: its dev server printed nothing in ${Math.round((options.reloadMs ?? RELOAD_WAIT_MS) / 1000)} s after the write and is healthy (a file it does not load reloads nothing)`);
-        if (await deps.healthy(target.key, names).catch(() => false)) return unconfirmed();
+        const unconfirmed = () => done("not confirmed", false, `synced, reload not confirmed: its dev server printed nothing in ${Math.round(reloadMs / 100) / 10} s after the write and is healthy (a file it does not load reloads nothing)`);
+        if (await deps.healthy(target.key, names).catch(() => false)) {
+          if (!unfollowed) return unconfirmed();
+          restartedFor = `restarted: the file is not one the watcher follows (${target.command} follows the files it imports, and printed nothing in ${Math.round(reloadMs / 100) / 10} s after the write); its containers were restarted and are healthy`;
+          outcome.notSeen.pop();
+        }
         // Not healthy at the bound, and its process has not exited: a reload that began late is what this looks
         // like (measured on one loaded CPU: a watcher that restarted its process 7.5 s after the write). It is
         // given as long again to answer before anything is restarted; what it printed says which it was.
-        const late = await untilHealthy(target.key, names, options.lateMs ?? RELOAD_LATE_MS, options.since(target.key));
+        const late = restartedFor ? undefined : await untilHealthy(target.key, names, options.lateMs ?? RELOAD_LATE_MS, options.since(target.key));
         if (late === true) {
           const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: 0, settleMs: 0 });
           if (at === undefined) return unconfirmed();
@@ -456,7 +491,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       const restartedAt = restarted.at ?? deps.now();
       const back = await untilHealthy(target.key, names, options.startMs?.(target.key) ?? 60_000, restartedAt);
       if (back !== true) return fail(target.name, back ? [`${target.name} failed after it was restarted on the edit: ${back.why}`, ...back.lines.slice(-12)] : [`${target.name} did not come back healthy after it was restarted on the edit`, ...(await deps.lastLines(names[0]!))]);
-      done("restarted", true, target.reload === "watches" ? "its dev server was not healthy after the edit and no reload was seen, so its containers were restarted and are healthy" : "its containers were restarted on the edit and are healthy");
+      done("restarted", true, restartedFor ? restartedFor : target.reload === "watches" ? "its dev server was not healthy after the edit and no reload was seen, so its containers were restarted and are healthy" : "its containers were restarted on the edit and are healthy");
     }),
   );
   if (!outcome.ok) delete outcome.superseded;

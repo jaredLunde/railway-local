@@ -1189,6 +1189,20 @@ test("W6 (y2): the daemon starts no carried container in a boot whose guard it h
     assert.equal(retries.has("aaa"), true);
     assert.equal(await asking, true);
     assert.deepEqual(await retries.run(1000 + 100), ["aaa"]);
+    // Started again and listed as exited before its `die` event is read (a service that exits at once): still not
+    // "dead". The event says which exit it was; at the limit nothing more is owed, and the wave's wait says
+    // "keeps crashing" instead of failing it on the listing the moment after it said "still trying".
+    assert.equal(retries.has("aaa"), true);
+    assert.equal(await retries.died("aaa", 255, 2, 3, 2000), true);
+    assert.deepEqual(await retries.run(2000 + 200), ["aaa"]);
+    assert.equal(retries.has("aaa"), true);
+    assert.equal(await retries.died("aaa", 255, 3, 3, 3000), false);
+    assert.equal(retries.has("aaa"), false);
+    // An exit that is not a crash (code 0) is reported too: the container is not held as "restarting" for ever.
+    assert.equal(await retries.died("bbb", 255, 1, 3, 4000), true);
+    assert.deepEqual(await retries.run(4000 + 100), ["bbb"]);
+    retries.exited("bbb");
+    assert.equal(retries.has("bbb"), false);
   } finally {
     supervisor.close();
   }
@@ -3111,6 +3125,9 @@ test("W12 (an apply's own wait, local Docker): a container of the wave that exit
     assert.equal(retries.next(now), 100);
     assert.deepEqual(await retries.run(now + 50), [], "not before its time");
     assert.deepEqual(await retries.run(now + 100), [once]);
+    // Started again: not "dead" until its next exit is reported (one that exits at once is listed as exited before its event is read).
+    assert.equal(retries.has(once), true);
+    retries.exited(once);
     assert.equal(retries.has(once), false);
     await sleep(1500);
     assert.equal(status("once"), "running", "started again, and this time it stays up");

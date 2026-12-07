@@ -32,7 +32,8 @@ export type Stage =
   | "crashed" // it exited, or keeps restarting
   | "timeout" // not ready within its start budget
   | "failed" // docker compose itself failed
-  | "up-end"; // one per `up`: ok or not, and how long
+  | "up-end" // one per `up`: ok or not, and how long
+  | "edit-live"; // the daemon, after an `up`: an edit made live with no build (a reload or a restart); no service, no run of its own
 
 export interface ProgressEvent {
   v: 1;
@@ -47,7 +48,8 @@ export interface ProgressEvent {
   service?: string;
   /** Compose service key, when it differs from the name or names a pre-deploy step. */
   key?: string;
-  kind?: LocalService["kind"] | "router" | "scheduler" | "storage";
+  /** On `edit-live`: `sync`, how the edit was made live. */
+  kind?: LocalService["kind"] | "router" | "scheduler" | "storage" | "sync";
   [detail: string]: unknown;
 }
 
@@ -73,6 +75,28 @@ export function openEvents(target: string | undefined): void {
 }
 
 export const eventsOpen = (): boolean => sink !== undefined;
+
+/**
+ * The event of an edit the daemon made live with no build: its generation, the services it reached, how each was
+ * confirmed (`reload seen`, `restarted`, `served on request`, `not confirmed`) and how long it took. Pure.
+ */
+export function editLiveEvent(live: { generation: number; ms: number; synced?: Record<string, { how: string; confirmed: boolean; ms: number }> }): { stage: "edit-live"; kind: "sync"; generation: number; services: string[]; synced: Record<string, { how: string; confirmed: boolean; ms: number }>; confirmed: boolean; ms: number } {
+  const synced = Object.fromEntries(Object.entries(live.synced ?? {}).map(([name, each]) => [name, { how: each.how, confirmed: each.confirmed, ms: Math.round(each.ms) }]));
+  return { stage: "edit-live", kind: "sync", generation: live.generation, services: Object.keys(synced), synced, confirmed: Object.values(synced).every(each => each.confirmed), ms: Math.round(live.ms) };
+}
+
+/**
+ * Writes that event to the events file of the last `up`, after its lines (never emptied here: a new `up` does
+ * that). A daemon that has run no `up` of its own has no file open: it is opened to append.
+ */
+export function emitEditLive(file: string, live: Parameters<typeof editLiveEvent>[0]): void {
+  try {
+    if (sink === undefined) openEvents(file);
+  } catch {
+    return;
+  }
+  emit(editLiveEvent(live));
+}
 
 /** Starts a run. `secrets` are values that must never appear in an event, whatever a service logged. */
 export function beginRun(plan: LocalPlan, secrets: string[]): void {

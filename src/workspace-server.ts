@@ -345,6 +345,8 @@ export interface CoreOptions {
    * before anything was restarted.
    */
   syncEdit?: (paths: string[], context: { signal: AbortSignal; at: number; generations: number }) => Promise<BuildOutcome> | undefined;
+  /** Told of each generation made live, as /state's `lastLive` has it: by a build, or (`sync`) with none. */
+  onLive?: (live: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"] }) => void;
   /** What each service is running, by name: `dev server`, `restarts on edit` or `production image`, and how that was chosen. */
   modes?: () => Record<string, { key?: string; mode: string; chosen: string; command?: string; image?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
   /**
@@ -1202,6 +1204,11 @@ export class WorkspaceCore {
         // The state feed's changes document is made again from the repository as it is now (an edit made live with no
         // build runs no `up`, which is what writes it otherwise): a moment after this, never on the edit's way.
         if (outcome.ok) refreshChangesSoon(dirname(this.options.stateDir));
+        if (outcome.ok && !outcome.superseded) {
+          try {
+            this.options.onLive?.(this.lastLive!);
+          } catch {}
+        }
         // A start after a seal that failed: said in /state, and tried again by itself (a workspace an unseal opened
         // is not left down for a reason that passes; found live: a base stayed down after every fork). After the
         // last try it stays down with the reason, until something changes.
