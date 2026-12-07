@@ -578,6 +578,18 @@ async function tidy(): Promise<void> {
     check("every sandbox the thread created (the base and its forks) is destroyed, by id", outcomes.every(outcome => outcome.gone), `${mine.length} sandbox(es): ${mine.map(id => id.slice(0, 8)).join(", ") || "none were created"}`);
     if (project && !skipLocal) spawnSync(join(REPO, "bin", "rlocal"), ["down", "--volumes", "--instance", instance], { cwd: project, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" }, timeout: 120_000 });
     if (ENV) {
+      // This run has its own instance, so its bring-up saved an automatic template under a slug nobody else will ever
+      // start from: it is deleted, by its exact name, so the fixture's environment does not collect one a run.
+      try {
+        const { listTemplates, deleteTemplate } = await import("../../src/raildev.ts");
+        const own = (name: string): boolean => name.startsWith(`auto-launchpad-${instance}-`);
+        const saved = (await listTemplates(ENV)).filter((entry: { name: string }) => own(entry.name));
+        for (const entry of saved) await deleteTemplate(ENV, entry.name).catch(() => false);
+        const left = (await listTemplates(ENV)).filter((entry: { name: string }) => own(entry.name));
+        check("the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name", left.length === 0, `${saved.map((entry: { name: string }) => entry.name).join(", ") || "none was saved"}${left.length ? `; STILL THERE: ${left.map((entry: { name: string }) => entry.name).join(", ")}` : ""}`);
+      } catch (error) {
+        check("the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name", false, String(error).split("\n")[0]!.slice(0, 300));
+      }
       const source = fixtureScript("verify-source-unchanged");
       check("the fixture is untouched: its source data is unchanged after cleanup", source.status === 0 && source.json?.unchanged === true, `exit ${source.status}`);
     }
@@ -605,7 +617,7 @@ mkdirSync(join(REPO, "test", "reports"), { recursive: true });
 writeFileSync(
   REPORT,
   `${JSON.stringify(
-    { suite: "story-t3", level: "t3", commit: COMMIT, workspace: "sandbox", firstBeat: skipLocal ? "skipped (--skip-local)" : "on this machine, in the copy's own directory, before the sandbox exists", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "story-t3", level: "t3", commit: COMMIT, workspace: "sandbox", start: "cold by design: this run has its own instance name, so it never starts from an earlier run's automatic template; its bring-up seconds are a first start's, not a second start's", firstBeat: skipLocal ? "skipped (--skip-local)" : "on this machine, in the copy's own directory, before the sandbox exists", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,
