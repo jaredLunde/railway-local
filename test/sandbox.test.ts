@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, noRoomError, packParts, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
+import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2366,4 +2366,45 @@ test("the platform's default size is made only when asked for by name, and the s
   assert.equal(askedSizeWords(undefined, {}), "size unknown");
   // The line the MCP reads keeps its shape: the size words hold no comma.
   assert.doesNotMatch(askedSizeWords(undefined, { RLOCAL_SANDBOX_SIZE: "default" }), /,/);
+});
+
+test("the record on disk carries a forked volume's credential names from the sync, not from the bring-up's return; a held snapshot fills a record that lacks them", () => {
+  const project = checkout();
+  const loaded = loadForSandbox({ cwd: project });
+  const volume = (credentials: string[]) => ({ mountPath: "/data/db", source: "vi-production-db", service: "db", credentials });
+  // What a start writes before the machine is reached: the volume, no names yet.
+  const record = { id: "box-1", environment: "e", domains: {}, volumes: { db: volume([]) } };
+  loaded.state.write("sandbox.json", `${JSON.stringify(record, null, 2)}\n`);
+  assert.deepEqual(readSaved(loaded)?.volumes?.db?.credentials, []);
+  assert.equal(lacksCredentialNames(record, ["db"]), true);
+
+  // The sync's "staged" line, fresh snapshot: the names go into the record in memory and on disk at once.
+  const inMemory = structuredClone(record);
+  // Something else wrote the record meanwhile (the machine's size): it is kept.
+  loaded.state.write("sandbox.json", `${JSON.stringify({ ...record, size: { cpu: 4, memoryMb: 7800 } }, null, 2)}\n`);
+  recordCredentialNames(loaded, inMemory as never, { db: ["POSTGRES_PASSWORD"] });
+  assert.deepEqual(inMemory.volumes.db.credentials, ["POSTGRES_PASSWORD"]);
+  const onDisk = readSaved(loaded)!;
+  assert.deepEqual(onDisk.volumes?.db?.credentials, ["POSTGRES_PASSWORD"]);
+  assert.deepEqual(onDisk.size, { cpu: 4, memoryMb: 7800 });
+  assert.equal(lacksCredentialNames(onDisk, ["db"]), false);
+  // Names only, and nothing else of the record is touched.
+  assert.deepEqual(Object.keys(onDisk).sort(), ["domains", "environment", "id", "size", "volumes"]);
+
+  // Another sandbox's record is never written with this one's names.
+  loaded.state.write("sandbox.json", `${JSON.stringify({ ...record, id: "box-2" }, null, 2)}\n`);
+  recordCredentialNames(loaded, structuredClone(record) as never, { db: ["POSTGRES_PASSWORD"] });
+  assert.deepEqual(readSaved(loaded)?.volumes?.db?.credentials, []);
+
+  // A volume that is not forked, or a record with none, lacks nothing.
+  assert.equal(lacksCredentialNames({ volumes: { db: volume(["POSTGRES_PASSWORD"]) } }, ["db"]), false);
+  assert.equal(lacksCredentialNames(undefined, ["db"]), false);
+
+  // Both paths of the bring-up end in the same write: the fresh snapshot's names, and on a held snapshot the names from what was handed before.
+  const source = readFileSync(join(REPO, "src", "sandbox.ts"), "utf8");
+  const held = source.slice(source.indexOf("snapshot = trust;"), source.indexOf("} else if (wantsSnapshot) {"));
+  assert.match(held, /lacksCredentialNames\(saved, forked\) \? readHanded\(loaded\)\[box\.id\]/);
+  assert.match(held, /credentials = await adoptedCredentials\(/);
+  const staged = source.slice(source.indexOf('} else if (line === "staged") {'));
+  assert.match(staged.slice(0, 2500), /if \(credentials\) recordCredentialNames\(loaded, saved!, \{ \[name\]: names \}\)/);
 });

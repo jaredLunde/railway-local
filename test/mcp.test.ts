@@ -421,7 +421,9 @@ test("the lines around the inner up are read back: created, sized, forked data, 
   // Reached and rlocal sent, the start inside not yet begun: the sandbox is being prepared.
   const again = parseSandboxLog("✓ sandbox 8dac5221 reused, 4 vCPU / 7.7 GB\n✓ synced rlocal (no changes) in 2.9s\n");
   assert.deepEqual([again.reused, again.size, again.inside, again.step], [true, "4 vCPU / 7.7 GB", false, "prepare"]);
-  assert.equal(parseSandboxLog("! a 4 vCPU / 8 GB sandbox was not available (no room); using the default size\n").sizeFallback, "4 vCPU / 8 GB");
+  const fellBack = parseSandboxLog("! a 4 vCPU / 8 GB sandbox was not available (no room); asking for 2 vCPU / 2 GB\n");
+  assert.equal(fellBack.sizeFallback, "4 vCPU / 8 GB");
+  assert.equal(fellBack.sizeGot, "2 vCPU / 2 GB");
 });
 
 test("the sync sends only what changed, and everything the first time", () => {
