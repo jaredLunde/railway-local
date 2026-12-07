@@ -524,12 +524,21 @@ export function failingNow(failures: Array<{ service: string; why: string; lines
 }
 
 /** What small is, said wherever a size is chosen or a small sandbox struggles: as asked for, and as the machine reports itself. */
-export const SMALL_IS = "small is 1 vCPU / 2 GB as asked for (the machine itself reports about 2.2 GB)";
+export const SMALL_IS = "small is 2 vCPU / 2 GB as asked for (the machine itself reports about 2.2 GB)";
+/**
+ * True when a size as said ("2 vCPU / 2.2 GB", as the machine reported it or as it was asked for) is a small: under
+ * 3 GB. By memory, since small and medium have the same vCPUs; one made at 1 vCPU, when small was that, is a small too. Pure.
+ */
+export const smallSaid = (size: string | undefined): boolean => {
+  if (!size) return false;
+  const gb = /\/ ([\d.]+) GB/.exec(size)?.[1];
+  return /^1 vCPU/.test(size) || (gb !== undefined && Number(gb) < 3);
+};
 /** Seen once, live (story S3): what did not fit in a small sandbox. Said as what was seen, not as a rule. */
 export const SMALL_SEEN = "Seen once in a small sandbox: building a web front end while the other services were running took over 12 minutes, the start then printed nothing more, and the whole sandbox stopped answering";
 
 /** Where a size is chosen, before a home exists: what a sandbox an agent will live in needs. Seen once, said as that. */
-export const HOME_NEEDS = "A sandbox that an agent runs inside (opened with railway_open) needs medium or more: seen once, 1 vCPU / 2.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU, and everything in it was killed";
+export const HOME_NEEDS = "A sandbox that an agent runs inside (opened with railway_open) needs medium or more: seen once, a small (then 1 vCPU / 2.2 GB) with T3's server, the agent and a five-service slice ran out of memory and CPU, and everything in it was killed";
 
 /**
  * A start that has gone quiet, for the caller that was waiting on it: how long since its last own line, at which step,
@@ -537,7 +546,7 @@ export const HOME_NEEDS = "A sandbox that an agent runs inside (opened with rail
  * call again keeps waiting (and returns after another bound of silence, or when the start ends). Pure.
  */
 export function quietWords(quiet: { seconds: number; bound: number; step: string; lines: string[]; beside?: string }, notReady: Array<{ name: string; state: string; detail?: string }>, size?: string): string {
-  const small = size ? /^1 vCPU/.test(size) : false;
+  const small = smallSaid(size);
   const first = notReady[0]?.name;
   return [
     `RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for at least ${quiet.seconds} s (step: ${quiet.step}; a wait returns after ${quiet.bound} s of silence ${quiet.step === "build" ? "during a build" : "once the builds are over"}). The start is still running; this is what is known, not how it ends.`,
@@ -557,7 +566,7 @@ export function silentWords(given: { who: string; exec: string; addresses: Array
   const answered = given.addresses.filter(address => address.status !== undefined);
   if (!given.addresses.length) return "";
   if (answered.length) return `Sandbox ${given.who} did not answer the request to look inside it (${given.exec}), but its addresses do answer (${answered.map(address => `${address.name} ${address.status}`).join(", ")}): the services are running, and it is the platform's exec or the connection that did not answer. Nothing is known to have stopped. Call the same tool again in a few seconds.`;
-  const small = given.size ? /^1 vCPU/.test(given.size) : false;
+  const small = smallSaid(given.size);
   const when = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
   return [
     `THE SANDBOX ITSELF HAS STOPPED ANSWERING, not one service: sandbox ${given.who} did not answer the request to look inside it (${given.exec}), and none of its ${given.addresses.length} public address${given.addresses.length === 1 ? "" : "es"} gave any HTTP answer (${given.addresses.map(address => `${address.name}: ${address.error ?? "no answer"}`).join("; ").slice(0, 400)}).`,

@@ -80,7 +80,7 @@ credentials that data was created with: you never need a connection string
 or password from the person. Use it (`volumes: {"db": "fork"}`) when the job
 is about real or production data. Writes never reach the environment. It is
 chosen when the sandbox is created, so decide before the first start; without
-it a database starts empty. `size`: leave it out (large); small (1 vCPU / 2 GB) may not fit a web build.
+it a database starts empty. `size`: leave it out (large); small (2 vCPU / 2 GB) may not fit a web build.
 
 **Never answer a question about real data from empty data.** If the job
 needs the environment's data and the start on forked data fails, fix it or say
