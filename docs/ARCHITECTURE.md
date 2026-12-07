@@ -155,7 +155,7 @@ never do. "Runs" says where its processes execute.
     `sandbox-run` on the hosted MCP server (`packages/backboard/src/handlers/http/routes/mcp/tools/sandboxWorkspace.ts`). A call is authorised, extends the sandbox's
     lifetime (`extendSandboxLifetimeSoon`), and is one request with a new id to the daemon in
     the sandbox (3.3), which does the work; the tool owns the words of the answer and nothing
-    else. **Built, as a prototype:** on the monorepo's branch `jared/road-to-glory`
+    else. **Built, as a prototype:** on the monorepo branch this work is on
     (`97c39b5619`), behind a flag (`isLocalAgentExpressEnabled`), unit-tested
     (`packages/backboard/tests/handlers/http/routes/mcp/tools/sandboxWorkspace.test.ts`).
     **Run live once, on raildev, by the hosted tools' owner** (the monorepo's `bb993a9aaa`,
@@ -863,7 +863,7 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    production image, the workload frozen, the manifest written; the template record goes onto
    the sandbox's disk. The automatic template's save is taken without a seal (3.4).
 3. `[BB]` `sandboxCheckpointCreate`: captures the disk, forks each mounted volume, writes the
-   `SandboxCheckpoint` row last. With `includeVolumes: false` (`src/raildev.ts:455`) the disk alone
+   `SandboxCheckpoint` row last. With `includeVolumes: false` (`src/raildev.ts:458`) the disk alone
    is saved, and a sandbox started from it is given fresh forks of the environment's volumes.
 4. `[client]` unseals and records the template in the checkout. Resume is flow 5.2; by name
    (`railway_up` with `resume`) it is a running sandbox of that name, else the platform's capture
@@ -887,7 +887,7 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
 
 ### 5.7 Review in the panel (S6)
 
-1. `[MCP]`/`[client]` give the person the panel URL (`src/raildev.ts:632`).
+1. `[MCP]`/`[client]` give the person the panel URL (`src/raildev.ts:635`).
 2. Panel asks Backboard for the sandbox and the environment's live sandboxes and volumes.
 3. Panel fetches `/_rlocal/state.json` from the sandbox's `canvas` domain every few seconds and
    `changes.json` when the state document says it changed.
@@ -1131,7 +1131,7 @@ six are open, each with what would close it.
 |---|---|---|---|---|---|
 | R1 | Several clients for one API: GraphQL on raildev, the `railway` CLI for exec and listing, and the public SDK for streams, all within one run (`sandbox status` lists through the CLI while `up` reads through GraphQL). It uses the internal subgraph and a staff-only field | `src/raildev.ts:28`, `src/raildev.ts:213`, `src/sandbox.ts:4404`, `src/connection.ts` | One client per target | Medium | Still there. Listed decision production-home (the client is a stand-in) |
 | R2 | Writes its ledger into the monorepo validator's directory, in the validator's format | `src/raildev.ts:188` | Its own directory, or a Backboard-side owner tag | Low | Still there. Listed decision production-home |
-| R3 | `raildevGql` is documented as raw access for a harness fixture and is the client the product reads a raildev environment with | `src/raildev.ts:629`, `src/environment.ts:165` | A named read-only client | Low | Still there, pinned. Listed decision production-home |
+| R3 | `raildevGql` is documented as raw access for a harness fixture and is the client the product reads a raildev environment with | `src/raildev.ts:632`, `src/environment.ts:165` | A named read-only client | Low | Still there, pinned. Listed decision production-home |
 | R4 | Constants cite the tracker as their authority | `src/sandbox.ts:65`, `src/sandbox.ts:69` | Cite a report or this document | Low | Still there. Listed decision production-home |
 | R5 | Three roles in one flat directory (planner, sandbox client, in-sandbox runtime). The whole of `src/` is sent into the VM, so the VM carries the client code it never runs | `src/sandbox.ts:1001` | Three directories with the same import rule the test applies to `mcp/` | Medium: many imports | Still there. Open. It closes by moving the code into three directories, or by a decision that the flat directory stays |
 | R6 | The feed module contains client code that execs into a sandbox | `src/state-feed.ts:1658` | 3.4 | Low | Still there, and it sends nothing for a sandbox (`src/state-feed.ts:1661`). It is `shipChanges` of the listed decision workspace-is-the-only-path |
@@ -1178,7 +1178,7 @@ Status, not narrative. Each is the owner's to decide.
 | The hash on an edit | The agent's in both homes (W8), with no hash in a refusal: built in the daemon, `railway-dev` and the hosted tools; run live through the hosted tools once (3.2). The daemon's one sentence is built and printed by `railway-dev`; not read in the hosted tools. |
 | Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3). Built, with no live run recorded here: `railway_open` starts the session; a turn as work for two hours; no-session on every reply; the daemon's notice to a client whose stream is open (`dea8f64`). Door A's stages for these are in the harness (`659963d`), their results not yet in a file this document reads. |
 | A host's server on a copy | Decided (copy-settle-2): one settle step at the daemon's start, first in ready and from the login profile; claimed per host, with three cases not claimed (3.3). Built at the daemon's start and first in ready (`a0b30df`) and as the first line of the login files (`5527531`); a failed settle fails the copy (`dea8f64`); every copy gets a new host identity, a resume included (copy-identity). Run live nowhere. Whether T3's launcher passes the login profile before its server starts: unknown, being established by a run. A hazard until the design's W24 legs pass. |
-| Work in progress on disk when this was first written | Landed. What this row listed as uncommitted in this repository (the one-exec bring-up, the apply server, templates saved without data, automatic templates, container events in place of polling, the MCP server reading the feed) is committed and described above. In the monorepo, read at `6f6c85bcf0` on branch `jared/road-to-glory`: `packages/backboard/src/controllers/sandboxes/exec.ts` and `packages/backboard/src/gateways/tcpProxy/ws.ts` show no uncommitted change, and `includeVolumes` is in `packages/backboard/src/graphql/v2/schema/sandbox.ts`. |
+| Work in progress on disk when this was first written | Landed. What this row listed as uncommitted in this repository (the one-exec bring-up, the apply server, templates saved without data, automatic templates, container events in place of polling, the MCP server reading the feed) is committed and described above. In the monorepo, read at `6f6c85bcf0` on the monorepo branch this work is on: `packages/backboard/src/controllers/sandboxes/exec.ts` and `packages/backboard/src/gateways/tcpProxy/ws.ts` show no uncommitted change, and `includeVolumes` is in `packages/backboard/src/graphql/v2/schema/sandbox.ts`. |
 | Workspace model | Built, and the only path a sandbox has (decisions workspace-is-the-only-path, no-workspace-means-refused). Done: the flip, and the deletion of the sandbox client's share (`f4d645a`) and the tools' share (`a2d9a94`) of the old path. Done since: the follower is deleted (`5c67da4`) and so is the switch back, the `0` escapes (`738ec49`). Left of that decision, listed in section 10: `shipChanges` (still called by `rlocal sandbox up`; it returns before it sends anything for a sandbox), `treeDifference` (no caller), `editInFlight` and the reading and stopping of a leftover follower in `src/watch.ts`, and the unit tests that pin them. |
 | How an edit goes live | Built: dev server, restart on edit, or build, with the production image for a check, a fork, a save and a ship (decision edits-reach-a-dev-server; 3.3). The platform's half of finding the dev command is the public program `launch` (decision detection-is-launch; built at `79eda73`, 3.3); the rules ported by hand are removed. The daemon's plan follows the last applied `up` (`6a97ebd`; 3.3), and there is one daemon per workspace (`79eda73`). |
 | Language | rlocal stays TypeScript for now (decision no-rust-rewrite-now). |

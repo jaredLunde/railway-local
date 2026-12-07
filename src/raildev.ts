@@ -411,7 +411,10 @@ export async function sandboxRoom(environmentId: string, projectId?: string): Pr
 /** Asks for the sandbox to be destroyed. Its volume forks are deleted with it. Already gone counts as done. */
 export async function destroySandbox(id: string, environmentId: string, options: { discard?: boolean } = {}): Promise<void> {
   try {
-    // `discard` says no capture is needed: only ever sent once the sandbox's work is verified to be in the user's repository.
+    // `discard` says no capture is needed. Sent in two cases (src/sandbox.ts): once the sandbox's work is verified to be in
+    // the user's repository; and, with no export, for a copy that was refused before anything was started on it (a start
+    // from a template or capture whose disk is not whole, a fork whose disk is not vouched), which holds nothing its
+    // source does not.
     await gql(`mutation($id: String!, $e: String!) { sandboxDestroy(id: $id, environmentId: $e${options.discard ? ", discard: true" : ""}) { id } }`, { id, e: environmentId });
   } catch (error) {
     if (!/not found|already|destroyed/i.test(String(error))) throw error;
