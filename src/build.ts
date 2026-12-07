@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { cpus as hostCpus, homedir, totalmem } from "node:os";
 import { docker } from "./docker.ts";
 import { dirname, join } from "node:path";
 import { forcesBuild } from "./plan.ts";
@@ -577,10 +577,47 @@ export interface MachineFacts {
   load: string;
   /** Processes the kernel has killed for want of memory since boot (/proc/vmstat `oom_kill`), where it is counted. */
   oomKills?: number;
+  /** Where there is no /proc: whose size this is ("Docker's VM, by docker info" or "this machine"). What is free there and its load are not read. */
+  of?: string;
 }
 
-/** Undefined where there is no /proc/meminfo (not Linux). The size is the machine's own word, read now; nothing is passed in. */
-export function machineFacts(read: (path: string) => string = path => readFileSync(path, "utf8")): MachineFacts | undefined {
+/**
+ * The size of the machine the containers run on, where this process has no /proc to read it from (macOS, Windows).
+ * Docker's own word first (`docker info`: NCPU and MemTotal): with Docker Desktop the builds and the services run
+ * in a VM that has what its settings give it, not what the laptop has, and that is what a build competes for. A
+ * Docker that does not answer: this machine's own count. Asked once a minute at most (one child process).
+ */
+export function machineElsewhere(run: () => string = () => spawnSync("docker", ["info", "--format", "{{.NCPU}} {{.MemTotal}}"], { encoding: "utf8", timeout: 5000 }).stdout ?? "", host: () => { cpus: number; bytes: number } = () => ({ cpus: hostCpus().length, bytes: totalmem() })): MachineFacts | undefined {
+  let said = "";
+  try {
+    said = run();
+  } catch {}
+  const [cpus, bytes] = said.trim().split(/\s+/).map(Number);
+  const sized = (count: number, memory: number, of: string): MachineFacts => ({ memoryMb: Math.round(memory / 1024 / 1024), availableMb: 0, swapMb: 0, swapFreeMb: 0, cpus: count, load: "", of });
+  if (cpus && bytes && cpus > 0 && bytes > 0) return sized(cpus, bytes, "Docker's VM, by docker info");
+  const own = host();
+  return own.cpus > 0 && own.bytes > 0 ? sized(own.cpus, own.bytes, "this machine (Docker did not say what it has)") : undefined;
+}
+
+let elsewhere: { at: number; facts: MachineFacts | undefined } | undefined;
+
+/**
+ * The size is the machine's own word, read now; nothing is passed in. From /proc where there is one (Linux: the
+ * daemon and Docker are the same machine). Where there is none, `elsewhere` says (by default, and only when
+ * `read` is the real one: `machineElsewhere`); with neither, undefined.
+ */
+export function machineFacts(read?: (path: string) => string, other?: () => MachineFacts | undefined): MachineFacts | undefined {
+  const fallback = (): MachineFacts | undefined => {
+    if (other) return other();
+    if (read) return undefined;
+    if (!elsewhere || Date.now() - elsewhere.at > 60_000) elsewhere = { at: Date.now(), facts: machineElsewhere() };
+    return elsewhere.facts;
+  };
+  const file = read ?? ((path: string) => readFileSync(path, "utf8"));
+  return machineFromProc(file) ?? fallback();
+}
+
+function machineFromProc(read: (path: string) => string): MachineFacts | undefined {
   try {
     const meminfo = read("/proc/meminfo");
     const mb = (name: string): number => Math.round(Number(new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(meminfo)?.[1] ?? 0) / 1024);
@@ -607,6 +644,7 @@ export function machineFacts(read: (path: string) => string = path => readFileSy
 /** The facts in one line, for a status that waits on a build: "memory 90 MB available of 2,200 MB; no swap; load 11.2 8.9 6.1; ...". Pure. */
 export function machineLine(facts: MachineFacts): string {
   const n = (value: number) => value.toLocaleString("en-US");
+  if (facts.of) return `${n(facts.memoryMb)} MB and ${facts.cpus} CPU${facts.cpus === 1 ? "" : "s"} (${facts.of}); what is free there is not read`;
   return [
     `memory ${n(facts.availableMb)} MB available of ${n(facts.memoryMb)} MB`,
     facts.swapMb ? `swap ${n(facts.swapFreeMb)} MB free of ${n(facts.swapMb)} MB` : "no swap",

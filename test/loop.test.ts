@@ -725,3 +725,28 @@ test("the daemon's own start after a seal is never refused as \"not running here
   assert.match(cli, /if \(flags\.reapply && atStart\.length === 0 && !\(served && process\.env\.RLOCAL_SAME_DATA\)\) throw new watching\.NotRunning\(plan\.project\);/);
   assert.match(cli, /restartServices: \(\) => building\(\{ signal: new AbortController\(\)\.signal \}, \{ RLOCAL_SAME_DATA: "sealed and unsealed" \}\)/);
 });
+
+test("where there is no /proc (macOS) the machine's size is Docker's own word, so a 12-CPU laptop is not called one CPU and the production image is built by itself", async () => {
+  const { machineElsewhere, machineFacts, machineLine } = await import("../src/build.ts");
+  const { productionQuiet } = await import("../src/dev-mode.ts");
+  const noProc = (): string => {
+    throw new Error("ENOENT");
+  };
+  // Docker says what the VM has (Docker Desktop: its settings, not the laptop's 32 GB).
+  const vm = machineElsewhere(() => "12 16818667520\n", () => ({ cpus: 16, bytes: 34359738368 }))!;
+  assert.deepEqual(vm, { memoryMb: 16040, availableMb: 0, swapMb: 0, swapFreeMb: 0, cpus: 12, load: "", of: "Docker's VM, by docker info" });
+  assert.equal(machineLine(vm), "16,040 MB and 12 CPUs (Docker's VM, by docker info); what is free there is not read");
+  // Docker does not answer: this machine's own count, and said as that.
+  for (const silent of [() => "", () => "\n", () => { throw new Error("spawn docker ENOENT"); }]) {
+    assert.deepEqual(machineElsewhere(silent, () => ({ cpus: 8, bytes: 8589934592 })), { memoryMb: 8192, availableMb: 0, swapMb: 0, swapFreeMb: 0, cpus: 8, load: "", of: "this machine (Docker did not say what it has)" });
+  }
+  assert.equal(machineElsewhere(() => "", () => ({ cpus: 0, bytes: 0 })), undefined);
+  // machineFacts falls to it only where /proc is absent; a /proc that answers is believed.
+  assert.equal(machineFacts(noProc, () => vm), vm);
+  assert.equal(machineFacts(path => (path === "/proc/meminfo" ? "MemTotal: 2313432 kB\n" : noProc()), () => vm)!.memoryMb, 2259);
+  // As it was: no facts meant 0 CPUs, said as "one CPU", and the image was never built by itself.
+  assert.equal(productionQuiet({}, machineFacts(noProc)?.cpus || 0).ms, 0);
+  const quiet = productionQuiet({}, machineFacts(noProc, () => vm)?.cpus || 0);
+  assert.equal(quiet.ms, 10_000);
+  assert.equal(quiet.why, "this machine has 12 CPUs: built by itself once edits have been quiet for 10 s");
+});
