@@ -2856,7 +2856,7 @@ test("the dev loop in words: status says each service's mode and how it was chos
   assert.equal(devFailure(undefined), undefined);
   const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 9, applied: 8 } as never;
   const notRun = describeRun({ where, buildFailed: broke } as never);
-  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\. Generation 9 is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit \(the code it could not start on\) and run this again\.\nThis is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
+  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\. Generation 9 is not running, so nothing was checked or run on it \(a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit\): fix it with railway_edit \(the code it could not start on\) and run this again\.\nThis is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
   assert.doesNotMatch(notRun, /failed to build/);
   assert.match(describeRun({ where, buildFailed: { generation: 9, service: "api", lines: ["error TS2304"] } } as never), /NOT RUN: generation 9 failed to build \(api\)/);
   // The one argument: a command, "image", or "auto".
@@ -3217,12 +3217,29 @@ test("loop faults: a request to localhost that did not get there from a service'
   // The refusal: the line that begins NOT RUN carries what failed, the first line of why (whole, however long) and what to do.
   const long = `ERROR:  column "pinned_post_id" of relation "users" already exists ${"x".repeat(300)}`;
   const predeploy = describeRun({ where, output: "", buildFailed: { generation: 2, service: "api", lines: ["api's pre-deploy command failed on this edit", "$ bun run src/migrate.ts", "applying 003_fix_duplicate_handles.sql", long, "error: script \"migrate\" exited with code 1"] } } as never).split("\n");
-  assert.equal(predeploy[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. Generation 2 is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  assert.equal(predeploy[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. Generation 2 is not running, so nothing was checked or run on it (a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit): fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  // The daemon's barrier as it is now: a command runs beside a failed generation, with the daemon's line first; one in a service that is itself not running is refused in the daemon's words.
+  const failure = ["api's pre-deploy command failed on this edit", "applying 003.sql", long];
+  const beside = describeRun({ where, exitCode: 0, ranOn: 35, output: " ?column? \n----------\n       42", ranBesideFailure: { generation: 36, service: "api", lines: failure, said: "Generation 36 failed in api: this command ran against what was running before the failed edit (generation 35)." } } as never).split("\n");
+  assert.equal(beside[1], `Generation 36 failed in api: this command ran against what was running before the failed edit (generation 35). Why it failed: ${long}. Fix it with railway_edit; a check is refused until it is.`);
+  assert.equal(beside[2], "exit 0, on generation 35.");
+  assert.equal(beside[5], "       42");
+  const stopped = "Nothing was run: api is not running (its container is exited, exit 1), and generation 36 failed in api. Fix the edit and it is started again; its output is in its logs. A command in a service that is running, or in the workspace, still runs.";
+  const refused = describeRun({ where, output: "", buildFailed: { generation: 36, service: "api", lines: failure }, notRunning: { service: "api", said: stopped } } as never).split("\n");
+  assert.equal(refused[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. ${stopped} Fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  assert.doesNotMatch(refused.join("\n") + beside.join("\n"), /no command runs, in any service/);
+  {
+    const ran = await runTool({ service: "db", command: "psql -c 'select 42'" }, { request: async () => ({ where, exitCode: 0, ranOn: 35, output: "42", ranBesideFailure: { generation: 36, service: "api", lines: failure, said: "Generation 36 failed in api: this command ran against what was running before the failed edit (generation 35)." } }) } as never, new Map() as never);
+    assert.equal(ran.isError, undefined, "it ran: not an error");
+    assert.deepEqual((ran.structured as { ranBesideFailure?: unknown; exitCode?: number }).ranBesideFailure, { generation: 36, service: "api" });
+    const not = await runTool({ service: "api", command: "bun test" }, { request: async () => ({ where, output: "", buildFailed: { generation: 36, service: "api", lines: failure }, notRunning: { service: "api", said: stopped } }) } as never, new Map() as never);
+    assert.deepEqual([not.isError, (not.structured as { notRunning?: unknown }).notRunning], [true, "api"]);
+  }
   assert.equal(predeploy[2], "This is the pre-deploy command failing, not your command:");
   assert.equal(daemonFailure({ lines: ["api's pre-deploy command failed on this edit", "x"] }), "api's pre-deploy command failed on this edit");
   assert.equal(daemonFailure({ lines: ["src/index.ts(2,1): error TS1128"] }), undefined);
   const build = describeRun({ where, output: "", buildFailed: { generation: 4, service: "api", lines: ["#12 building", "src/index.ts(2,1): error TS1128: Declaration or statement expected.", "exit code: 2"] } } as never).split("\n");
-  assert.equal(build[1], "NOT RUN: generation 4 failed to build (api): src/index.ts(2,1): error TS1128: Declaration or statement expected. There is no running code for it, so no command runs, in any service, until it builds: fix the code with railway_edit and run this again.");
+  assert.equal(build[1], "NOT RUN: generation 4 failed to build (api): src/index.ts(2,1): error TS1128: Declaration or statement expected. There is no running code for it, so nothing was checked or run on it (a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit): fix the code with railway_edit and run this again.");
   assert.equal(build.at(-1), "Fix it with railway_edit; the next run waits for the new build.");
   assert.deepEqual([whyOf(["a", "b"]), whyOf([]), whyOf(["ok", "fatal: bad", "later"])], ["b", "", "fatal: bad"]);
 
@@ -3244,3 +3261,43 @@ test("loop faults: a request to localhost that did not get there from a service'
   assert.deepEqual([canvas.failure!.service, canvas.failure!.stage, canvas.failure!.title, canvas.failure!.reason], ["api", "deploy", "api crashed", "Exited 1"]);
   assert.deepEqual([api.state, api.status], ["starting", { label: "Crashed", tone: "danger" }]);
 });
+
+test("a view's look at a busy sandbox is bounded and answered from the last look; an old first result is shown as a snapshot 'as of' its time and asked again at once; status says what the daemon is doing for a service while an edit is made live", async () => {
+  const { viewLook, VIEW_LOOK_MS } = await import("../../mcp/server.ts");
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  // The look answers in time: its answer, and the kept one is never made.
+  let keptAsked = 0;
+  const kept = async () => (keptAsked += 1, "kept");
+  assert.equal(await viewLook(async () => "fresh", kept, true, 50), "fresh");
+  // The look is slow (the sandbox is building for a check): the view is answered from the last look, at the bound, not after the look.
+  const began = Date.now();
+  let lookEnded = false;
+  assert.equal(await viewLook(async () => (await sleep(400), (lookEnded = true), "fresh"), kept, true, 30), "kept");
+  assert.ok(Date.now() - began < 300 && !lookEnded, "answered before the look ended");
+  assert.equal(keptAsked, 1);
+  // Nothing was ever read there: there is nothing to answer from, so the look is waited for.
+  assert.equal(await viewLook(async () => (await sleep(60), "fresh"), kept, false, 10), "fresh");
+  // A look that fails in time is the view's failure, as before; one that fails after the bound does not reach anyone.
+  await assert.rejects(viewLook(async () => { throw new Error("gone"); }, kept, true, 50), /gone/);
+  assert.equal(await viewLook(async () => { await sleep(40); throw new Error("late"); }, kept, true, 10), "kept");
+  await sleep(60);
+  assert.ok(VIEW_LOOK_MS < 25_000 - 10_000, "well under the view's limit for one answer");
+  // Wired: a view's status call uses it, and the kept answer asks nothing in the sandbox. Status and the workspace tools never take the queue a check could hold.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /const looked = input\.view \? \{ seen: await viewLook\(look, \(\) => remote\.snapshot\(\{[^\n]*kept: true \}\), Boolean\(remote\.boxOf\(site, fork\) && remote\.lookedAt\(/);
+  assert.match(server, /const alone = workspace \|\| name === "railway_status" \|\| name === "railway_sweep" \|\|/);
+  const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(remoteSource, /containersIn\(site, box, input\.kept \? \{\} : \{ fresh:/);
+  assert.match(remoteSource, /const mounted = input\.kept \? mountedCache\.get\(box\.id\)\?\.mounted : await mountedIn\(site, box\);/);
+  // The view: a result from the host older than 30 s is a snapshot, titled so with its time, and the server is asked again at once whatever its phase.
+  const app = readFileSync(new URL("../../mcp/app/canvas.html", import.meta.url), "utf8");
+  assert.match(app, /const OLD_RESULT_MS = 30000;/);
+  assert.match(app, /const old = source === "host" && Boolean\(data\.capturedAt\) && Date\.now\(\) - Date\.parse\(data\.capturedAt\) > OLD_RESULT_MS;\n    S\.stale = old;/);
+  assert.match(app, /if \(old && S\.caps\.serverTools && \(S\.family === "up" \|\| S\.family === "show" \|\| S\.family === "forks"\)\) \{\n      clearTimeout\(S\.pollTimer\);\n      refresh\(false\)\.then\(ok => \{ if \(!ok\) schedulePoll\(\); \}\);/);
+  assert.equal(app.split('{ title: "Snapshot", sub: `${document.body.dataset.asOf ? "as of" : "from"} ${timeOf(data.capturedAt)}` }').length - 1, 2);
+  // Status: what the daemon is doing for a service while an edit is being made live there.
+  const { describeDev, devOf } = await import("../../mcp/workspace.ts");
+  const said = describeDev(devOf({ modes: { api: { mode: "dev server", command: "bun --hot src/index.ts", doing: { what: "installing dependencies in the dev container", since: "2026-12-07T06:01:09.000Z" } }, web: { mode: "restarts on edit" } } }));
+  assert.match(said, /  api: dev server \(bun --hot src\/index\.ts\)\.\n    RIGHT NOW: installing dependencies in the dev container \(since 06:01:09 UTC\)\. An edit is being made live here: railway_run and railway_check wait for it\.\n  web: restarts on edit\.$/);
+});
+

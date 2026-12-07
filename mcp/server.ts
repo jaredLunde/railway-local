@@ -1243,6 +1243,25 @@ const reportedNames = new Map<string, { names?: string }>();
 /** When a wait on a start (by job id) last returned because the start had gone quiet: the next wait on it sits a whole bound again. */
 const quietTold = new Map<string, { toldAt?: number }>();
 
+/** How long a view's own status call waits for a look inside the sandbox before it answers from the last one. Under the view's limit for one answer (25 s), with room for the rest of the call. */
+export const VIEW_LOOK_MS = 6000;
+
+/**
+ * A view's look at a sandbox. One look is an exec there, and a sandbox that is busy (building the production images
+ * for a check, say) can take longer to answer it than the view waits for one answer: seen live, a view asked while a
+ * check was in flight and got nothing in 25 s. So the look is given a bound, and past it the view is answered from
+ * what this server last read there (the look goes on, and the next call has it). With nothing read there yet there is
+ * nothing to answer from, and the look is waited for. `ms` is for tests.
+ */
+export async function viewLook<T>(look: () => Promise<T>, kept: () => Promise<T>, hasKept: boolean, ms = VIEW_LOOK_MS): Promise<T> {
+  const asked = look();
+  if (!hasKept) return asked;
+  asked.catch(() => {});
+  const late = Symbol("late");
+  const first = await Promise.race([asked, new Promise<typeof late>(resolve => setTimeout(() => resolve(late), ms).unref?.())]);
+  return first === late ? kept() : (first as T);
+}
+
 async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
@@ -1267,7 +1286,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const look = () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
   // The start has ended but a service has not passed its ready probe: that is still what the caller waits for, so it
   // is looked at again until it changes or the wait asked for is over (S5: such a wait came back unchanged, early).
-  const looked = input.view ? { seen: await look(), limit: false, looks: 0 } : await lookUntil(await look(), look, stillStarting, deadline, 3000, seen => progress(`waiting for ${seen.nodes.filter(node => !node.off && node.state === "starting").map(node => node.name).join(", ") || "the services"} to pass the ready probe`));
+  const looked = input.view ? { seen: await viewLook(look, () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, light: forksView, kept: true }), Boolean(remote.boxOf(site, fork) && remote.lookedAt(remote.boxOf(site, fork)!))), limit: false, looks: 0 } : await lookUntil(await look(), look, stillStarting, deadline, 3000, seen => progress(`waiting for ${seen.nodes.filter(node => !node.off && node.state === "starting").map(node => node.name).join(", ") || "the services"} to pass the ready probe`));
   const canvas = looked.seen;
   const notReady = input.view ? "" : notReadyWords(canvas.job?.state, canvas.nodes, { seconds: Math.round((Date.now() - began) / 1000), limit: looked.limit && looked.looks > 0 });
   // Seen failing while `up` still retries: the first line stays STARTING (it has not ended), and what was seen leads the rest.
