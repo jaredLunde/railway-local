@@ -27,6 +27,7 @@ import { connectionTo, disconnect, execOnce, sessionsOf } from "../../src/connec
 import { exportOnce, targetRefs } from "../../src/export.ts";
 import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import { hashOf } from "../../src/workspace.ts";
+import { lingerMs } from "../../src/alive.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
 import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes, readSandbox, sandboxRoom } from "../../src/raildev.ts";
 import { STEAL_SHELL, stealOver, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn, withoutSlice } from "../../src/sandbox.ts";
@@ -193,10 +194,19 @@ async function connection(staged: Stage, target: SandboxTarget): Promise<void> {
   const held = connectionTo(target);
   const FILE = "apps/api/workspace-harness.txt";
 
-  // The daemon is a durable session of the sandbox, and it is running.
+  // The daemon runs on after the bring-up's own exec has ended, and it is not what keeps the sandbox: it is detached,
+  // and the one session the platform counts is `rlocal alive`, which ends by itself when there has been no work for
+  // one linger (design 4.6; src/alive.ts). Until 2026-12-07 this check read "the daemon is the command of a durable
+  // session ... running", which was the model before lifetime was owned from inside: on the built model the sessions
+  // the platform lists may all have exited by now, and that is as designed. What it is for: the daemon answers, and it
+  // says of the counted session either that it runs or when and why it ended.
   const sessions = await sessionsOf(target);
-  const running = sessions.filter(session => session.running);
-  run.check("connection: the daemon is the command of a durable session of the sandbox, running after the bring-up's own exec has ended", running.length >= 1, `sessions listed by the platform: ${sessions.map(session => `${session.name.slice(0, 12)}… ${session.running ? "running" : `exited ${session.exitCode}`}`).join(", ") || "none"}`);
+  const lifeState = (await held.request<{ alive?: { session?: { running: boolean; ended?: { at: string; why: string } } } }>("/state", {})).reply.alive?.session;
+  run.check(
+    "connection: the daemon runs on after the bring-up's own exec has ended, detached, and says of the sandbox's one counted session that it runs, or when and why it ended (lifetime is owned from inside, by work in hand)",
+    lifeState !== undefined && (lifeState.running === true || /no work in hand/.test(lifeState.ended?.why ?? "")),
+    `the daemon's /state: session ${lifeState ? (lifeState.running ? "running" : `ended ${lifeState.ended?.at ?? "?"}: ${lifeState.ended?.why ?? "no reason recorded"}`) : "not said"}; sessions listed by the platform: ${sessions.map(session => `${session.name.slice(0, 12)}… ${session.running ? "running" : `exited ${session.exitCode}`}`).join(", ") || "none"}`,
+  );
 
   // One stream: open, a /read, an /edit, a /read of the edit.
   const first = await held.request<ReadReply>("/read", { files: [{ path: ".railway/railway.ts" }] });
@@ -233,12 +243,17 @@ async function connection(staged: Stage, target: SandboxTarget): Promise<void> {
   const again = await held.request<EditReply>("/edit", { operations: [{ op: "write", path: `${FILE}.once`, content: "once\n" }] }, { id });
   const reconnectMs = Math.round(performance.now() - dropAt);
   run.timings.reconnectToReplyMs = reconnectMs;
+  // What shows the resent id was not run a second time: a write with no hash over a file that exists is refused as
+  // stale whenever it really runs (a NEW id shows that), and the file still holds what the first run wrote (a write
+  // that names that content's hash is accepted). Since a4b61f0 the second request carried the hash while the check
+  // still expected a refusal, so it could not pass; both halves are asked now.
+  const unhashed = await held.request<EditReply>("/edit", { operations: [{ op: "write", path: `${FILE}.once`, content: "twice\n" }] });
   const fresh = await held.request<EditReply>("/edit", { operations: [{ op: "write", path: `${FILE}.once`, content: "twice\n", hash: hashOf("once\n") }] });
   const pidAfter = await pidOf();
   run.check(
     "connection: after the socket is cut, a new stream reaches the same daemon and a resent request id gets the kept reply, not a second run",
-    dropped >= 1 && held.streams === streamsBefore + 1 && once.reply.ok === true && again.status === 200 && again.reply.generation === once.reply.generation && again.reply.ok === true && fresh.reply.ok === false && fresh.reply.refused?.reason === "stale" && pidBefore !== "" && pidBefore === pidAfter,
-    `${dropped} socket(s) to the gateway destroyed; streams ${streamsBefore} -> ${held.streams}; id ${id}: first answer generation ${once.reply.generation}, resent after the drop: generation ${again.reply.generation} in ${reconnectMs} ms (a write with no hash over a file that exists is refused as stale when it really runs: a NEW id got ok=${fresh.reply.ok}, reason ${fresh.reply.refused?.reason}); daemon pid ${pidBefore} before, ${pidAfter} after`,
+    dropped >= 1 && held.streams === streamsBefore + 1 && once.reply.ok === true && again.status === 200 && again.reply.generation === once.reply.generation && again.reply.ok === true && unhashed.reply.ok === false && unhashed.reply.refused?.reason === "stale" && fresh.reply.ok === true && pidBefore !== "" && pidBefore === pidAfter,
+    `${dropped} socket(s) to the gateway destroyed; streams ${streamsBefore} -> ${held.streams}; id ${id}: first answer generation ${once.reply.generation}, resent after the drop: generation ${again.reply.generation} in ${reconnectMs} ms (a write with no hash over a file that exists is refused as stale when it really runs: a NEW id got ok=${unhashed.reply.ok}, reason ${unhashed.reply.refused?.reason}; a write naming the hash of what the first run wrote got ok=${fresh.reply.ok}; was: reason ${fresh.reply.refused?.reason}); daemon pid ${pidBefore} before, ${pidAfter} after`,
   );
 
   // Requests in flight when the socket is cut are answered on the next stream.
@@ -377,36 +392,40 @@ async function forks(staged: Stage, target: SandboxTarget, where: string[]): Pro
 async function lifetime(staged: Stage, target: SandboxTarget): Promise<boolean> {
   // Work that is in no export: written straight to the disk, after the last one.
   await execOnce(target, `echo "on the disk only" > apps/api/unexported.harness.txt`, { cwd: target.projectDir });
-  // Nothing of this process stays attached: the stream is closed. From here only the daemon's durable session exists.
-  disconnect(target);
+  // Lifetime is owned from inside, by work in hand (design 4.6; src/alive.ts). The sandbox's counted session asks the
+  // daemon whether there is work and ends at the first asking where there has been none for one linger
+  // (`lingerMs`: half the idle timeout, ten minutes at most); the platform may then take the sandbox after its idle
+  // timeout. So the promise is: NOT before linger + one idle timeout after the daemon's LAST WORK. The rest is the
+  // platform's pace, and no upper bound is promised (the bound below is only where this harness stops looking).
+  // The linger counts from the daemon's last work, not from the last platform exec (a plain exec does not go through
+  // the daemon), so the last thing done here before the wait is a request to the daemon: a /state over the held
+  // stream. Then the stream is closed and nothing of this process stays attached.
+  // Until 2026-12-07 this beat asserted the older model: the daemon's durable session alone holds the sandbox for
+  // three idle timeouts, and it is reaped only once `rlocal down` has ended the daemon.
+  const lastWork = await connectionTo(target).request<{ lock?: string }>("/state", {});
   const began = Date.now();
-  const HOLD_S = IDLE_MINUTES * 60 * 3 + 15;
-  let status = "";
+  disconnect(target);
+  const LINGER_S = lingerMs(IDLE_MINUTES) / 1000;
+  const NOT_BEFORE_S = LINGER_S + IDLE_MINUTES * 60;
+  const HOLD_S = NOT_BEFORE_S + IDLE_MINUTES * 60 * 4;
+  let status = "RUNNING";
+  let lastRunningS = 0;
   while (Date.now() - began < HOLD_S * 1000) {
-    await sleep(15_000);
-    // A plain read of the row: not an exec, not a heartbeat, extends nothing.
-    status = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status ?? "unread";
-    if (status !== "RUNNING" && status !== "unread") break;
+    await sleep(5000);
+    // A plain read of the row: not an exec, not a heartbeat, not a request to the daemon; it extends nothing.
+    status = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status ?? "gone";
+    if (status !== "RUNNING") break;
+    lastRunningS = Math.round((Date.now() - began) / 1000);
   }
   const heldFor = Math.round((Date.now() - began) / 1000);
   run.timings.heldWithoutClientS = heldFor;
-  run.check(`lifetime: with an idle timeout of ${IDLE_MINUTES} minute, the sandbox outlives three idle timeouts with no client attached and no heartbeat, held by the daemon's durable session alone`, status === "RUNNING" && heldFor >= HOLD_S, `status ${status} after ${heldFor} s with nothing attached (the platform reaps an idle sandbox with this timeout at about 66 s: docs/speed/backboard.md)`);
-  if (status !== "RUNNING") return false;
-
-  // The work is over: the daemon leaves (rlocal down ends it). One exec, which is itself the last thing to extend the lifetime.
-  const down = await inside(staged.copy.project, recordOf(staged.copy.project)!, staged.facts).sh(`cd ${target.projectDir} && NO_COLOR=1 /opt/rlocal/bin/rlocal down 2>&1 | tail -3; sleep 2; pgrep -f '[u]p --serve' >/dev/null && echo daemon=running || echo daemon=gone`, 120_000);
-  const downAt = Date.now();
-  run.check("lifetime: when the work is over the daemon leaves, and its session ends", /daemon=gone/.test(down.output), run.oneLine(down.output, 200));
-  let gone = "";
-  while (Date.now() - downAt < (IDLE_MINUTES * 60 * 2.5 + 60) * 1000) {
-    await sleep(10_000);
-    const now = await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined);
-    gone = now?.status ?? "gone";
-    if (!now || /DESTROY/.test(now.status)) break;
-  }
-  const reapedAfter = Math.round((Date.now() - downAt) / 1000);
-  run.timings.reapedAfterDaemonLeftS = reapedAfter;
-  run.check("lifetime: with no work in hand the sandbox is reaped by the platform's idle timer, within 2.5 idle timeouts of the daemon leaving", /DESTROY|gone/.test(gone) && reapedAfter <= IDLE_MINUTES * 60 * 2.5 + 30, `status ${gone} ${reapedAfter} s after the daemon left (bound: ${IDLE_MINUTES * 150} s)`);
+  run.timings.lastSeenRunningS = lastRunningS;
+  run.check(
+    `lifetime: with an idle timeout of ${IDLE_MINUTES} minute, nothing attached and no work in hand, the sandbox is not taken before one linger plus one idle timeout after the daemon's last work (${NOT_BEFORE_S} s), and is then taken by the platform's idle timer with nobody asking (owned from inside, by work in hand)`,
+    /DESTROY|gone/.test(status) && lastRunningS >= NOT_BEFORE_S,
+    `the daemon's last work: a /state request over the held stream (answered ${lastWork.status}); still RUNNING ${lastRunningS} s after it and ${status} when read at ${heldFor} s, with nothing attached (not before ${NOT_BEFORE_S} s = a linger of ${LINGER_S} s + the idle timeout of ${IDLE_MINUTES * 60} s; no upper bound is promised, this harness looks for ${HOLD_S} s)`,
+  );
+  if (!/DESTROY|gone/.test(status)) return false;
   // Nobody declared that teardown safe: the platform captured the disk first.
   const capture = `teardown.${target.sandboxId}`;
   let captured = false;

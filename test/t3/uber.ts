@@ -30,7 +30,7 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
-import { demoPackagesMissing } from "../harness/live.ts";
+import { demoPackagesMissing, repoCommit } from "../harness/live.ts";
 
 const HERE = import.meta.dirname;
 const REPO = join(HERE, "..", "..");
@@ -780,6 +780,6 @@ try {
 const failed = checks.filter(candidate => !candidate.ok);
 const durationMs = Date.now() - startedAt.getTime();
 mkdirSync(join(REPO, "test", "reports"), { recursive: true });
-writeFileSync(REPORT, `${JSON.stringify({ suite: "t3-uber", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, provider, model, threads: 1, prompt: PROMPT, instance, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), observations, screenshots }, null, 2)}\n`);
+writeFileSync(REPORT, `${JSON.stringify({ suite: "t3-uber", commit: repoCommit(REPO), startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, provider, model, threads: 1, prompt: PROMPT, instance, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), observations, screenshots }, null, 2)}\n`);
 console.log(`\n${failed.length === 0 && !crashed ? "PASS" : "FAIL"}  ${checks.length - failed.length}/${checks.length} checks passed in ${(durationMs / 1000).toFixed(0)}s  (report: ${relative(REPO, REPORT)})`);
 process.exit(failed.length === 0 && !crashed ? 0 : 1);
