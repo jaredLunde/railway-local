@@ -2542,3 +2542,52 @@ other, then the restart and the health check. What did not work, all found in th
    record stays, is not found; both are in the daemon's start (src/cli.ts `serve`), and nothing here fixes them.
 4. npm's form is `--no-package-lock`, which resolves every dependency anew when there is a lockfile; the fixture's
    `web` has none, so that cost was not measured. pnpm's and yarn's forms have not been run at all.
+
+### On the smallest sandbox (2 vCPU, 2.2 GB): where an edit's time goes, and the build beside it (2026-12-07 05:21Z to 05:26Z)
+
+One sandbox, `--size small` (`nproc` 2, MemTotal 2259 MB, swap 511 MB), web + api (two replicas), db forked. One
+daemon, counted with `ps`. The quiet marker was this run's own; the host's load average was 12 to 26 all the same
+(other agents' sandboxes were running), so read these as HOST LOADED. Rows: `run17-small.jsonl`, `run17-dep.jsonl`.
+
+**Where an edit's time goes** (ten edits each, the first two api edits set aside, see below; ms):
+
+| part | api (bun --watch), median, range | web (node --watch), median, range |
+|---|---|---|
+| `/edit` answered (hash check, write, count the change) | 20, 11 to 32 | 21, 10 to 37 |
+| write until the dev server's own line is printed | 421, 300 to 665 | 335, 237 to 404 |
+| printed until healthy (the sync's end) | 40, 9 to 57 | about 0 for seven, then 63, 315 and 462 |
+| the sync's end until `/wait` answers | 36, 17 to 52 | 33, 16 to 56 |
+| write to live, whole | 498, 356 to 761 | 380, 337 to 753 |
+
+Nine tenths of an edit is the dev server restarting its own process and printing; the daemon adds 50 to 100 ms
+around it (the write, the health request, the answer). The same watcher on a laptop takes 0.3 to 0.5 s, so the
+median here is the watcher's own time on two shared CPUs, not something the daemon spends. The long ones are of
+two kinds: the watcher printing late (api, 665 ms), and web printing in time and answering its health request
+late (753 ms: printed at 252).
+
+**The first edit after a dev container is started is not reloaded by bun's watcher** (three of three: after the
+bring-up, after an install's restart, after the restart for an unwatched file). It printed nothing in the 1.5 s
+now waited for a runtime's own watch form, and the service was restarted: 6.7 s after the bring-up (1.5 s wait,
+restart, healthy), 4.4 s and 3.6 s after a restart. The second edit after the bring-up took 2.3 s and was said
+"not confirmed" with its marker served. Why the first change is missed is not found.
+
+**A file no server loads** (`apps/api/NOTES-300.md`): 5.1 s, and both api replicas were restarted ("restarted: the
+file is not one the watcher follows"). Before the 1.5 s rule it was 5.1 s of waiting and no restart. Markdown is
+deliberately not in `neverLoaded`, so a note beside the source now costs a restart of the service.
+
+**The background production build fits in 2 GB.** After edits had been quiet for 10 s the daemon built by itself:
+a source-only generation in 18 s, available memory 1313 MB to 1209 MB at its lowest; after a dependency was added
+to both services (installs in the dev containers: web 5.3 s, api 4.2 s and 5.3 s), the build of the new manifests
+took available memory to 1060 MB at its lowest. No out-of-memory kill in the kernel's log, swap free unchanged
+(304 to 322 MB of 511), every container healthy throughout. The bring-up's own builds, the heaviest moment, left
+1170 MB available at the lowest sample taken (sampling began after the builds had started).
+
+**It does not fit in the two CPUs without being felt.** Ten api edits made while that build ran (guest load 5.2 to
+5.6): 3671, 1312, 2674, 1646, 2041, 697 and 1267 ms while it was building, three of those seven said "not
+confirmed" (the watcher printed nothing in 1.5 s; the marker was served each time), then 468, 508 and 384 ms once
+the edits had superseded the build (`superseded: 1`). The build yields to an edit only by being abandoned at the
+next settle, not at the edit.
+
+**What `/state` says while a sync is in flight** (`modes[service].doing = { what, since }`), polled live every
+150 ms: "installing dependencies in the dev container" for 5.1 s, "running the pre-deploy command" for 2.0 s,
+"waiting for the dev server to reload" for 1.4 s, "restarting on the edit" for 2.9 s, absent otherwise.
