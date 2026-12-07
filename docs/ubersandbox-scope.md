@@ -260,7 +260,7 @@ Facts learned: `environmentPreviewChangeSet` is a mutation returning `{changeSet
 
 End of the night, 2026-12-04 (Jared: "1 day is too much. you have until the end of the night. parallelize as much work as you can"). Cut polish before cutting proof.
 
-## Platform contract (agents build to this; change it here first if it must change)
+## Platform contract as first written (history: the interface of record is `docs/ARCHITECTURE.md`, section 3.2; change it there)
 
 GraphQL, internal subgraph, on raildev:
 

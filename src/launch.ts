@@ -2,7 +2,7 @@
 // Given a directory it says, per service: language, framework, package manager, and the install, build, start and
 // dev commands its rules find. This module finds the pinned binary, runs it, and reads its JSON. Nothing here guesses:
 // where launch gives no dev command, `dev` is undefined and the caller decides (src/dev-command.ts has rlocal's own
-// watch forms). Not wired into the daemon.
+// watch forms). The daemon runs it on each service's root when it plans how an edit goes live (src/dev-mode.ts).
 //
 //   launch <dir> --format json      one line of JSON on stdout: { services: [{ name, dir, runtimes: [...], ... }] }
 //

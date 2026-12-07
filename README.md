@@ -157,9 +157,11 @@ beside any production one. rlocal refuses to run if
 `backboard.railway-develop.com` does not resolve to this machine.
 
 On raildev the sandbox is created through the API, not the CLI, which lets
-rlocal ask for 4 vCPU / 8 GB (the dev-only ceiling; it falls back to the
-default 1 vCPU / 1 GB when no stacker has room, and `RLOCAL_SANDBOX_SIZE=default`
-skips the attempt), mount forks of the environment's volumes, and fork:
+rlocal ask for 4 vCPU / 8 GB (the dev-only ceiling; when no stacker has room
+it asks once for the small size, 2 vCPU / 2 GB, and fails with what the
+platform said if that has no room either: it never falls back to the
+platform's default 1 vCPU / 1 GB. `RLOCAL_SANDBOX_SIZE=default` asks for that
+default by your own choice, and the start says the size it got), mount forks of the environment's volumes, and fork:
 
 ```sh
 rlocal sandbox up --target raildev --railway-project <id> --railway-environment <id> --volume db=fork --only api

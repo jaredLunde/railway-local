@@ -15,7 +15,7 @@
     "railway": "^3.20.3"
   },
   "scripts": {
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/plan.test.ts test/environment.test.ts test/mcp.test.ts test/mcp-skill.test.ts test/sync.test.ts test/link.test.ts test/state-feed.test.ts test/loop.test.ts test/workspace.test.ts test/preview-headers.test.ts test/sandbox.test.ts test/connection.test.ts test/seed.test.ts test/export.test.ts test/architecture.test.ts test/ship.test.ts test/launchpad-app.test.ts test/ledger.test.ts test/workspace-home.test.ts test/dev-command.test.ts test/launch.test.ts test/dev-mode.test.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/plan.test.ts test/environment.test.ts test/mcp.test.ts test/mcp-skill.test.ts test/sync.test.ts test/link.test.ts test/state-feed.test.ts test/loop.test.ts test/workspace.test.ts test/preview-headers.test.ts test/sandbox.test.ts test/connection.test.ts test/seed.test.ts test/export.test.ts test/architecture.test.ts test/ship.test.ts test/launchpad-app.test.ts test/ledger.test.ts test/workspace-home.test.ts test/dev-command.test.ts test/launch.test.ts test/dev-mode.test.ts test/probe/helper.test.ts test/probe/story.test.ts test/feed-contract.test.ts",
     "e2e": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/run.ts --name local --suite demo,scenarios",
     "conformance": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/run.ts --name conformance --suite conformance",
     "prove": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/prove.ts",

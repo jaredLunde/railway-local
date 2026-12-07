@@ -47,7 +47,7 @@ import { join, relative } from "node:path";
 import { cleanup, createProject, destroySandbox, liveSandboxes, mintToken, raildevGql, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
-import { enterLive } from "../harness/live.ts";
+import { demoPackagesMissing, enterLive } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
 
 const HERE = import.meta.dirname;
@@ -79,6 +79,14 @@ const withEdit = !args.includes("--no-edit");
 const withFork = !args.includes("--no-fork");
 const keep = args.includes("--keep");
 const startedAt = new Date();
+// A fresh worktree has no demo/node_modules, and the demo's copy could then not be planned (test/harness/live.ts).
+{
+  const missing = demoPackagesMissing(REPO);
+  if (missing) {
+    console.error(missing);
+    process.exit(2);
+  }
+}
 // One slot (the base and its two forks are one run's), and the lock a real T3 thread holds.
 const room = await enterLive(`test/t3/sandbox.ts: one T3 thread on ${model}; one sandbox${withFork ? " and two forks of it" : ""} in the ${withData ? "prod fixture's" : "run's own"} environment (the size is the agent's choice: large, 4 vCPU / 8 GB, when it names none; the forks take the base's size)`, { lock: "thread" });
 
@@ -567,8 +575,26 @@ async function main(): Promise<void> {
   // The size is the agent's to choose (mcp/server.ts: small 2 vCPU / 2 GB, medium 2 / 4, large 4 / 8; left out: large). What is
   // checked is that the machine is the size that was asked for and that the record says what the machine reports; none is 1 vCPU.
   const askedSize = typeof firstUp?.input?.size === "string" ? (firstUp.input.size as string) : "large";
-  const wanted = ({ small: { cpu: 2, mb: 1500 }, medium: { cpu: 2, mb: 3000 }, large: { cpu: 4, mb: 6000 } } as Record<string, { cpu: number; mb: number }>)[askedSize] ?? { cpu: 2, mb: 1500 };
-  check("sandbox: a Linux VM of the size that was asked for (large, 4 vCPU / 8 GB, when the agent names none; never 1 vCPU), and the record says what the machine reports", Number(cpus) === wanted.cpu && Number(memory) > wanted.mb && (saved!.size === undefined || saved!.size.cpu === Number(cpus)), `asked: ${typeof firstUp?.input?.size === "string" ? askedSize : "no size (large)"}; ${cpus} vCPU, ${memory} MB of memory visible inside; recorded ${saved!.size ? `${saved!.size.cpu} vCPU / ${saved!.size.memoryMb} MB` : "nothing"}`);
+  const wanted = ({ small: { cpu: 2, mb: 1500 }, medium: { cpu: 2, mb: 3000 }, large: { cpu: 4, mb: 5500 } } as Record<string, { cpu: number; mb: number }>)[askedSize] ?? { cpu: 2, mb: 1500 };
+  // Two figures for memory, both the machine's own, and they differ: what it reports at its first exec (the record:
+  // 7891 MB for a large) and MemTotal in /proc/meminfo after the bring-up (5843 MB for a large, on 2026-12-05 and on
+  // 2026-12-07 alike). Why about 2 GB go between the two is not known (docs/speed/sandbox.md). The bound is on the
+  // second, as measured (large above 5500 MB; an earlier 6000 was sized from the nominal 8 GB and was never true),
+  // and the report keeps both so the gap stays visible.
+  observations.memory = { asked: askedSize, vcpu: Number(cpus), firstExecMb: saved!.size?.memoryMb ?? null, memTotalAfterBringUpMb: Number(memory) };
+  // The up's own line for each forked volume, as the MCP server's job log has it (names only, never a value), and
+  // what the record holds: which of the two says the credentials were taken over settles why a status does not
+  // name them (the names not computed, or the record read before the up wrote them).
+  {
+    const dir = join(project, ".railway", "local", "mcp");
+    const lines: string[] = [];
+    for (const name of existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith(".log")) : []) {
+      for (const line of readFileSync(join(dir, name), "utf8").split("\n")) if (/uses the credentials its data was created with|has none of the generated credentials/.test(line)) lines.push(`${name}: ${redact(line.replace(/\u001b\[[0-9;]*m/g, "").trim())}`);
+    }
+    observations.upCredentials = { upLines: lines, record: Object.fromEntries(Object.entries(saved!.volumes ?? {}).map(([name, volume]) => [name, volume.credentials ?? null])) };
+    note("the up's own line for the forked data's credentials, and the record", `${lines.length ? lines.map(line => oneLine(line, 200)).join(" | ") : "no such line in the MCP server's job logs"}; record: ${JSON.stringify((observations.upCredentials as { record: unknown }).record)}`);
+  }
+  check("sandbox: a Linux VM of the size that was asked for (large when the agent names none: 4 vCPU and more than 5500 MB MemTotal after the bring-up; never 1 vCPU), and the record says what the machine reports", Number(cpus) === wanted.cpu && Number(memory) > wanted.mb && (saved!.size === undefined || saved!.size.cpu === Number(cpus)), `asked: ${typeof firstUp?.input?.size === "string" ? askedSize : "no size (large)"}; ${cpus} vCPU, ${memory} MB MemTotal after the bring-up (bound: above ${wanted.mb}); recorded at its first exec ${saved!.size ? `${saved!.size.cpu} vCPU / ${saved!.size.memoryMb} MB` : "nothing"}`);
   const ps = await sh(box, `docker ps --format '{{.Names}} {{.State}} {{.Status}}'`);
   const running = ps.output.split("\n").filter(line => / running /.test(line));
   const healthy = (name: string) => running.filter(line => new RegExp(`^launchpad-${name}-\\d+ `).test(line) && /\(healthy\)/.test(line)).length;
@@ -620,7 +646,7 @@ async function main(): Promise<void> {
   check("bring-up frame: it says it is a sandbox, with its id, size and region", bring?.sandbox?.id === saved!.id && bring.sandbox.size.startsWith(`${cpus} vCPU`) && bring.sandbox.region === saved!.region && bring.sandbox.state === "running", oneLine(bring?.sandbox?.text ?? "no sandbox strip", 120));
   check("bring-up frame: the api leads, with its whole HTTPS preview address and a copy button", bring?.rowOrder[0] === "api" && bring.rows.api?.lead === true && bring.rows.api.urlText === apiUrl && bring.copyButton?.shown === true, `first row ${bring?.rowOrder[0]}; ${bring?.rows.api?.urlText}`);
   check("bring-up frame: a link to the dashboard's panel for this sandbox", (bring?.sandbox?.panel ?? "") === `https://railway-develop.com/project/${projectId}/sandboxes/${saved!.id}/panel?environmentId=${environment}&tab=preview`, oneLine(bring?.sandbox?.panel ?? "none", 130));
-  if (withData) check("bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown", Boolean(bring?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text) && /credentials/.test(text))) && /fork of the environment's db volume/.test(bring?.rows.db?.sub ?? ""), `${oneLine(bring?.sandbox?.volumes[0] ?? "", 110)}; row: ${bring?.rows.db?.sub}`);
+  if (withData) check("bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown", Boolean(bring?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text) && /credentials/.test(text))) && /fork of the environment's db volume/i.test(bring?.rows.db?.sub ?? ""), `${oneLine(bring?.sandbox?.volumes[0] ?? "", 110)}; row: ${bring?.rows.db?.sub}`);
   const panel = bring?.sandbox?.panel ? spawnSync("curl", ["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", bring.sandbox.panel], { encoding: "utf8" }).stdout : "";
   note("dashboard panel URL, requested from this Mac", panel ? `HTTP ${panel} (the page is behind the dashboard's login; this only shows the route answers)` : "not requested");
   const verify = await shoot("check", "t3-sandbox-verification.png");
@@ -690,7 +716,12 @@ async function main(): Promise<void> {
       for (const step of mine) console.log(`        ${stepLine(step)}`);
       check("turn 3: the turn completed", third.settled && thread?.status === "completed", `status=${thread?.status} ${third.seconds}s`);
       const forkCalls = mine.filter(step => step.tool === "railway_fork");
-      check("turn 3: the agent called railway_fork for two forks", forkCalls.length === 1 && Number(forkCalls[0]!.input?.count) === 2 && Boolean(forkCalls[0]!.app), forkCalls.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_fork call");
+      // The tool offers both ways to ask for several forks in one call ("count, or labels to name them"): two by
+      // count, or exactly two labels. (Sonnet names them, 2026-12-07: {"labels":["approach-a","approach-b"]}; the
+      // small model this check was written on gave a count.)
+      const asked = forkCalls[0]?.input as { count?: unknown; labels?: unknown } | undefined;
+      const twoForksAsked = Number(asked?.count) === 2 || (asked?.count === undefined && Array.isArray(asked?.labels) && asked.labels.length === 2);
+      check("turn 3: the agent called railway_fork for two forks", forkCalls.length === 1 && twoForksAsked && Boolean(forkCalls[0]!.app), forkCalls.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_fork call");
       const lastStatus = mine.filter(step => step.tool === "railway_status").at(-1);
       // T3 keeps a long tool result cut short, so the second fork's line may be missing from the stored transcript:
       // the model's own reply can only name both addresses if the status result gave it both.

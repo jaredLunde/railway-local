@@ -1807,3 +1807,9 @@ One base, four small forks asked from a terminal (`again`), then four asked thro
 - The first live run after `fb2dc6a` (`sandbox up` on the workspace path ships no changes document made from the
   tree on this machine); nothing in the run depended on it.
 - Evidence: `evidence/run-35-F` (the run's output).
+
+## Not known
+
+- A large sandbox reports 7891 MB at its first exec and 5843 MB MemTotal after bring-up; why is not known
+  (platform's). Both figures are the machine's own; the same pair was read on 2026-12-05 and 2026-12-07
+  (test/t3/sandbox.ts keeps both in its report, `observations.memory`).
