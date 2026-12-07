@@ -17,6 +17,18 @@ import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync }
 import { join } from "node:path";
 
 const HOLD = "/tmp/raildev-hold";
+
+/**
+ * A worktree made for a frozen commit has no `demo/node_modules`: git does not track it, and without it the copy of
+ * the demo a harness makes cannot evaluate `.railway/railway.ts` ("imports railway/iac, but the package is not
+ * installed"), so the agent stops at the plan and every later check fails for a reason that is not the product's.
+ * (Found 2026-12-07: test/t3/uber.ts from a fresh worktree, 21 of 46.) A harness that copies the demo calls this
+ * first and stops on what it returns: one line saying what to do, or undefined when the packages are there.
+ */
+export function demoPackagesMissing(repo: string): string | undefined {
+  if (existsSync(join(repo, "demo", "node_modules", "railway"))) return undefined;
+  return `${join(repo, "demo", "node_modules")} has no railway package: this checkout (a new worktree?) was never installed. Run \`npm install\` in ${join(repo, "demo")}, or link an installed checkout's: ln -s <main checkout>/demo/node_modules ${join(repo, "demo", "node_modules")}. Nothing was started.`;
+}
 const QUIET_FILE = "/tmp/raildev-quiet";
 const LOCK = "/tmp/t3-harness.lock";
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));

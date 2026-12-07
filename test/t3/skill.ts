@@ -56,6 +56,7 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { waitFor } from "./cdp.ts";
+import { demoPackagesMissing } from "../harness/live.ts";
 
 const HERE = import.meta.dirname;
 const REPO = join(HERE, "..", "..");
@@ -93,6 +94,14 @@ const model = option("--model", "claude-sonnet-5-5");
 const keep = args.includes("--keep");
 const startupWait = option("--startup-wait", "8000");
 const startedAt = new Date();
+// A fresh worktree has no demo/node_modules, and the demo's copy could then not be planned (test/harness/live.ts).
+{
+  const missing = demoPackagesMissing(REPO);
+  if (missing) {
+    console.error(missing);
+    process.exit(2);
+  }
+}
 
 type Mode = "both" | "legacy" | "extension" | "none";
 const MODES: Mode[] = ["both", "legacy", "extension", "none"];
