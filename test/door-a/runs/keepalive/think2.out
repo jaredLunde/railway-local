@@ -1,0 +1,12 @@
+PASS  the fork's door is open (the product's relay attached; no keeper)  ::  pid 60730
+PASS  left quiet with the door attached, the counted session ended by itself after one linger  ::  {"at":"2026-12-07T00:55:07.088Z","why":"no work in hand for 192 s (the linger is 180 s)"}; waited 174 s (load 7.7 10.0 11.0)
+PASS  a turn is started on the fork's own server  ::  {"threadId":"mcp:25f348cc-7a13-4bfe-ac71-50d0a1ae55b7","projectId":"81d7d686-b0d8-411f-88b9-8884f0ba614b","runId":"run:thread:mcp%3A25f348cc-7a13-4bfe-ac71-50d0a1ae55b7:ordinal:1"} 
+PASS  mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files  ::  7134 T at 00:56:15
+FAIL  with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it  ::  pid file: 7196; {"clients":1,"sessionAsks":{"asked":1,"lastAt":"2026-12-07T00:55:51.608Z","clients":1,"answers":[200]},"alive":{"session":{"running":true},"work":["a request is being answered","a turn is in flight in t3 (thread mcp:25f348cc-7a13-4bfe-ac71-50d0a1ae55b7, since 2026-12-07T00:55:50.675Z; counts as work until 2026-12-07T02:55:50.675Z)"],"idleMs":0,"lingerMs":180000}}; 191 s after the t
+PASS  the laptop side is gone: the fork's door process has exited  ::  pid 60730; its log's last line: [00:58:26Z +528.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[01:00:05Z] untouched for 1 min: RUNNING (load 7.9 8.7 10.1)
+[01:01:07Z] untouched for 2 min: RUNNING (load 9.7 8.9 10.1)
+[01:02:08Z] untouched for 3 min: RUNNING (load 7.4 8.4 9.8)
+[01:03:09Z] untouched for 4 min: RUNNING (load 6.7 8.0 9.6)
+[01:04:10Z] untouched for 5 min: RUNNING (load 5.7 7.4 9.2)
+[01:05:11Z] untouched for 6 min: RUNNING (load 4.9 6.8 8.9)

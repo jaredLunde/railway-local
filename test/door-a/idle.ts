@@ -102,6 +102,7 @@ if (stage === "adopt") {
 const os = await import("node:os");
 const load = (): string => `load ${os.loadavg().map(value => value.toFixed(1)).join(" ")}`;
 const W = `/work/${state.slug}/.railway/local`;
+// alive.pid is two lines since 0ed584c (the session's pid, then the sandbox it belongs to): the pid is the first.
 const askDaemon = (route: string, pick: string): string => `(cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "${route}", {}, "idle-" + Date.now()); const r = a?.reply ?? {}; console.log(JSON.stringify(${pick}));' 2>&1 | tail -n 1)`;
 const T3DB = (sql: string, ...params: string[]): string => `node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare(${JSON.stringify(sql)}).all(...${JSON.stringify(params)})))}catch(e){console.log("unreadable: "+e.message)}' 2>&1 | tail -n 1`;
 /** One reading of everything a copy's settle and a session concern, with no request to the daemon unless asked. */
@@ -111,7 +112,7 @@ const diskRead = (withDaemon: boolean): string => [
   `echo "__settled $(cat ${W}/workspace/settled.json 2>/dev/null | tr -d '\n')"`,
   `echo "__keep $(cat ${W}/workspace/keep.json 2>/dev/null)"`,
   `echo "__hostfile $(cat ${W}/workspace/host.json 2>/dev/null)"`,
-  `echo "__session pid file: $(cat ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(cat ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no); ended: $(cat ${W}/alive.ended.json 2>/dev/null | tr -d '\n' || true)"`,
+  `echo "__session pid file: $(head -n 1 ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(head -n 1 ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no); ended: $(cat ${W}/alive.ended.json 2>/dev/null | tr -d '\n' || true)"`,
   `echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"`,
   `echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"`,
   `echo "__t3 $(ps -eo args | grep -c '[t]3 serve')"`,
@@ -219,7 +220,7 @@ if (stage === "think2") {
   const quietBegan = Date.now();
   while (!ended && Date.now() - quietBegan < (idleMinutes / 2 + 4) * 60_000) {
     await sleep(30_000);
-    const read = await execInSandbox(state, `echo "__ended $(cat ${W}/alive.ended.json 2>/dev/null | tr -d '\\n')"; echo "__pid $(cat ${W}/alive.pid 2>/dev/null)"`, 30_000, fork.id);
+    const read = await execInSandbox(state, `echo "__ended $(cat ${W}/alive.ended.json 2>/dev/null | tr -d '\\n')"; echo "__pid $(head -n 1 ${W}/alive.pid 2>/dev/null)"`, 30_000, fork.id);
     ended = saidIn(read.output)("pid") === "" ? saidIn(read.output)("ended") : "";
   }
   if (!check("left quiet with the door attached, the counted session ended by itself after one linger", /no work in hand/.test(ended), `${ended || "it did not end"}; waited ${Math.round((Date.now() - quietBegan) / 1000)} s (${load()})`)) finish();
@@ -240,7 +241,7 @@ if (stage === "think2") {
   let back = "";
   for (let attempt = 0; attempt < 16 && !/running: yes/.test(back); attempt += 1) {
     await sleep(5000);
-    back = saidIn((await execInSandbox(state, `echo "__session pid file: $(cat ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(cat ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no)"`, 30_000, fork.id)).output)("session");
+    back = saidIn((await execInSandbox(state, `echo "__session pid file: $(head -n 1 ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(head -n 1 ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no)"`, 30_000, fork.id)).output)("session");
   }
   const doorLog = existsSync(door!.log) ? readFileSync(door!.log, "utf8") : "";
   const before = await execInSandbox(state, `echo "__state $( ${askDaemon("/state", "{ clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, 60_000, fork.id);

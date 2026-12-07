@@ -1,0 +1,59 @@
+{
+  "label": "keepalive",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-deroHL",
+  "startedAt": "2026-12-07T00:42:28.808Z",
+  "commit": "c7e482a",
+  "gitStatus": [
+    "M test/reports/strays.json",
+    "?? .claude/",
+    "?? test/door-a/runs/keepalive/",
+    "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+    "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "d4bdd145-4c86-4963-97f9-96ca0830482b",
+    "dd0f40c0-148b-46c0-a260-6f6fb3eff580"
+  ],
+  "doors": {
+    "base": {
+      "pid": 46956,
+      "localPort": 56028,
+      "remotePort": 3773,
+      "sandboxId": "d4bdd145-4c86-4963-97f9-96ca0830482b",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-deroHL/door-base.link",
+      "log": "~/Code/railway-local/test/door-a/runs/keepalive/door-base.log"
+    },
+    "idle-1": {
+      "pid": 60730,
+      "localPort": 58005,
+      "remotePort": 3773,
+      "sandboxId": "dd0f40c0-148b-46c0-a260-6f6fb3eff580",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-deroHL/door-idle-1.link",
+      "log": "~/Code/railway-local/test/door-a/runs/keepalive/door-idle-1.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-n6altK",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-n6altK/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-n6altK/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-n6altK/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "d4bdd145-4c86-4963-97f9-96ca0830482b",
+    "name": "launchpad-c107",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-deroHL/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-keepalive-deroHL/known_hosts",
+    "keyId": "5122903f-6729-459b-bc5e-7c10caec6e99"
+  }
+}

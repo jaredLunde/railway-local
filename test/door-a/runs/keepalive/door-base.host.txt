@@ -1,0 +1,12 @@
+__who root uid=0 home=/root
+__install warm
+__carried not judged by the door (its own settle is off)
+__server started pid 4585 12797 ms
+__registered not by the door (left to railway_open)
+__keeper off (not started; one found running was stopped)
+__login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root
+__env IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0 
+__environment e422c79d-2b43-4649-ac2a-e093c8a31d12
+__mem 3539 total 2065 available cpus 2
+__host_done
+

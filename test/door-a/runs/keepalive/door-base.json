@@ -1,0 +1,63 @@
+{
+  "sandbox": "launchpad-c107",
+  "sandboxId": "d4bdd145-4c86-4963-97f9-96ca0830482b",
+  "pid": 46956,
+  "localPort": 56028,
+  "remotePort": 3773,
+  "openedInMs": 133933,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 68093,
+      "detail": "Sandbox launchpad-c107 (d4bdd145) is prepared to be opened as a remote environment (47.2 s). Nothing was copied or converted: it is the same sandbox, code and d"
+    },
+    {
+      "stage": "attached",
+      "ms": 0,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 5343,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 19764,
+      "detail": "install warm; server started pid 4585 12797 ms; as root uid=0 home=/root; 3539 total 2065 available cpus 2; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "opened again",
+      "ms": 17386,
+      "detail": "  done  login shell: the lines the host's launcher needs (the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex |   done  the railway tools for the agent inside: this server starts th || daemon: __host {\"pid\":4585,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":5418,\"lingerMs\":600000} "
+    },
+    {
+      "stage": "project",
+      "ms": 10535,
+      "detail": "    at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23)"
+    },
+    {
+      "stage": "forward",
+      "ms": 6345,
+      "detail": "127.0.0.1:56028 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 6465,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-07T01:16:45.681Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "warm",
+    "server": "started pid 4585 12797 ms",
+    "environmentId": "e422c79d-2b43-4649-ac2a-e093c8a31d12",
+    "memory": "3539 total 2065 available cpus 2",
+    "registered": "not by the door (left to railway_open)",
+    "keeper": "off (not started; one found running was stopped)",
+    "carried": "not judged by the door (its own settle is off)",
+    "settled": "",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

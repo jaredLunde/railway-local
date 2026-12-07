@@ -1,0 +1,23 @@
+[00:49:57Z +19.5s] preparing the sandbox
+[00:50:55Z +78.1s] prepared: Sandbox launchpad-c107-idle-1 (dd0f40c0) is prepared to be opened as a remote environment (56.9 s). Nothing was copied or converted: it is the same sandbox, cod (78.1 s)
+[00:50:55Z +78.1s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[00:51:01Z +83.6s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (5.5 s)
+[00:51:01Z +83.6s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[00:51:32Z +115.0s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[00:51:32Z +115.0s] host: install warm; server started pid 3510 16897 ms; as root uid=0 home=/root; 2259 total 1032 available cpus 1; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (31.4 s)
+[00:51:32Z +115.0s] carried state: not judged by the door (its own settle is off)
+[00:52:02Z +144.6s] opened again: TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, || daemon: __host {"pid":3510,"providers":["claude"]} __alive {"work":[],"idleMs":6769,"lingerMs":180000}  (29.5 s)
+[00:52:11Z +153.6s] project:     at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23) (9.0 s)
+[00:52:11Z +153.6s] forwarding
+[00:52:11Z +153.6s] Opened on local port 58005, a port no sandbox was opened on from this machine before. The host application will list this as a NEW environment; the entry of the sandbox it continues stays dead: remove it there (More actions, Remove from this device…).
+[00:52:15Z +157.4s] forward: 127.0.0.1:58005 answers HTTP 200 from the server in the sandbox (port 3773 there) (3.8 s)
+[00:52:15Z +157.4s] pairing
+[00:52:26Z +168.6s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-07T01:22:26.064Z); the app link is in a file of mode 600 outside the repository (11.2 s)
+[00:52:26Z +168.6s] open: idle-1 (168.6 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:58005?", one click on Confirm.
+[00:53:26Z +228.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[00:54:26Z +288.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[00:55:26Z +348.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[00:56:26Z +408.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[00:57:26Z +468.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[00:58:26Z +528.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
+[00:59:02Z +564.8s] closing: SIGTERM. The forward and the relay go; the sandbox, its server and any turn in flight are not touched.
