@@ -1,0 +1,898 @@
+{
+  "suite": "s1-door-a",
+  "startedAt": "2026-12-07T03:51:37.380Z",
+  "durationMs": 831357,
+  "result": "FAIL",
+  "passed": 38,
+  "total": 39,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S1 Iterate",
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "s1-door-a-20261207T035137Z",
+  "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+  "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
+  "promptsSentWith": [
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer"
+  ],
+  "label": "s1",
+  "commit": "18a7f2c",
+  "tree": {
+    "commitAtUp": "449aa40",
+    "gitStatusAtUp": [
+      "M test/door-a/runs/s1/door-base.after-open-again.txt",
+      " M test/door-a/runs/s1/door-base.host.txt",
+      " M test/door-a/runs/s1/door-base.json",
+      " M test/door-a/runs/s1/door-base.log",
+      " M test/door-a/runs/s1/door-base.out",
+      " M test/door-a/runs/s1/door-base.railway_open.again.txt",
+      " M test/door-a/runs/s1/door-base.railway_open.txt",
+      " M test/door-a/runs/s1/gate-1.json",
+      " M test/door-a/runs/s1/gate-1.out",
+      " M test/door-a/runs/s1/s1.out",
+      " M test/door-a/runs/s1/state.public.json",
+      " M test/door-a/runs/s1/up.out",
+      " M test/reports/strays.json",
+      "?? .claude/",
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s1/down.out",
+      "?? test/door-a/runs/s1/gate-1.run-devloop.json",
+      "?? test/door-a/runs/s1/s1.medium-home-stopped.out",
+      "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+      "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+    ]
+  },
+  "sandbox": {
+    "id": "444472b4-0b5d-4911-9dbe-54b262d2fc3d",
+    "name": "launchpad-5b84",
+    "size": "large"
+  },
+  "threads": 1,
+  "turns": 8,
+  "furtherChanges": 5,
+  "furtherChangesVerified": 5,
+  "localTouches": 0,
+  "ownWrites": 21,
+  "ownReads": 9,
+  "ownShells": 13,
+  "workspaceEditCalls": 0,
+  "railwayCalls": 25,
+  "outcome": {
+    "pinnedPostId": 5714,
+    "pinShownOnProfile": true,
+    "wiringChecksPassed": 17,
+    "productionChanged": false
+  },
+  "editLoop": {
+    "modesAtStart": {
+      "web": "dev server",
+      "api": "dev server"
+    },
+    "edits": [
+      {
+        "turn": "turn 1 build",
+        "generation": 5,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 1269,
+        "at": "2026-12-07T03:54:10.943Z",
+        "firstAfterACheck": true,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [1263 ms]"
+          }
+        }
+      },
+      {
+        "turn": "turn 1 build",
+        "generation": 13,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 519,
+        "at": "2026-12-07T03:54:38.354Z",
+        "firstAfterACheck": false,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [486 ms]"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          }
+        }
+      },
+      {
+        "turn": "turn 1 build",
+        "generation": 14,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 5017,
+        "at": "2026-12-07T03:54:43.509Z",
+        "firstAfterACheck": false,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "not confirmed (not confirmed): synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is healthy (a file it does not load reloads nothing) [5007 ms]"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          }
+        }
+      },
+      {
+        "turn": "turn 3 footer",
+        "generation": 16,
+        "madeLive": "an image build",
+        "ms": 10528,
+        "at": "2026-12-07T03:58:39.436Z",
+        "firstAfterACheck": true,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "rebuilt and redeployed"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "rebuilt and redeployed"
+          }
+        }
+      },
+      {
+        "turn": "turn 4 label",
+        "generation": 17,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 762,
+        "at": "2026-12-07T03:59:47.928Z",
+        "firstAfterACheck": false,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [751 ms]"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          }
+        }
+      },
+      {
+        "turn": "turn 5 endpoint",
+        "generation": 20,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 140,
+        "at": "2026-12-07T04:00:41.561Z",
+        "firstAfterACheck": false,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [131 ms]"
+          }
+        }
+      },
+      {
+        "turn": "turn 6 likes",
+        "generation": 21,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 595,
+        "at": "2026-12-07T04:01:38.384Z",
+        "firstAfterACheck": false,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [567 ms]"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          }
+        }
+      },
+      {
+        "turn": "turn 7 health",
+        "generation": 23,
+        "madeLive": "no image build (synced into the running services)",
+        "ms": 1047,
+        "at": "2026-12-07T04:02:38.337Z",
+        "firstAfterACheck": false,
+        "services": {
+          "web": {
+            "mode": "dev server",
+            "confirmed": "not part of this edit"
+          },
+          "api": {
+            "mode": "dev server",
+            "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [1044 ms]"
+          }
+        }
+      }
+    ],
+    "readFrom": "the workspace daemon's /state in the sandbox (modes, lastLive), before each turn, at each poll of the thread and after it",
+    "known": [
+      "the first edit after a check takes about 23 s (the service is switched in place from its production image back to its dev server)",
+      "a check after edits builds the production images (about 80 s on 1 vCPU)"
+    ]
+  },
+  "beats": [
+    {
+      "turn": "turn 1 build",
+      "wallSeconds": 263,
+      "steps": 52,
+      "ownWrites": 12,
+      "ownReads": 8,
+      "ownShells": 12,
+      "railwayCalls": [
+        "railway_plan",
+        "railway_plan",
+        "railway_up",
+        "railway_status",
+        "railway_check",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_env",
+        "railway_run",
+        "railway_check"
+      ],
+      "sequence": "shell > ToolSearch > [own shell] > ReadMcpResourceTool > [own read] > railway_plan > railway_plan > railway_up > railway_status > railway_check > railway_run > [own shell] > [own shell] > mcp__t3-code__send_to_user > [own shell] > [own shell] > [own shell] > [own shell] > [own shell] > [own shell] > [own write] > [own read] > [own read] > [own write] > [own write] > [own write] > [own read] > [own read] > [own read] > [own read] > [own read] > [own write] > [own write] > [own write] > [own write] > [own write] > [own write] > [own write] > [own write] > railway_run > railway_run > [own shell] > railway_run > railway_run > [own shell] > railway_run > ToolSearch > railway_env > railway_run > railway_check > [own shell] > checkpoint",
+      "modesBefore": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "modesAfter": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "edits": [
+        {
+          "generation": 5,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 1269,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [1263 ms]"
+            }
+          }
+        },
+        {
+          "generation": 13,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 519,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [486 ms]"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            }
+          }
+        },
+        {
+          "generation": 14,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 5017,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "not confirmed (not confirmed): synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is healthy (a file it does not load reloads nothing) [5007 ms]"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "turn": "turn 2 pin",
+      "wallSeconds": 38,
+      "steps": 3,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_run",
+        "railway_run"
+      ],
+      "sequence": "railway_run > railway_run > checkpoint",
+      "modesBefore": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "modesAfter": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "edits": []
+    },
+    {
+      "turn": "turn 3 footer",
+      "wallSeconds": 74,
+      "steps": 10,
+      "ownWrites": 2,
+      "ownReads": 1,
+      "ownShells": 1,
+      "railwayCalls": [
+        "railway_run",
+        "railway_run",
+        "railway_run"
+      ],
+      "sequence": "[own read] > [own shell] > [own write] > [own write] > railway_run > ToolSearch > mcp__t3-code__preview_open > railway_run > railway_run > checkpoint",
+      "modesBefore": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "modesAfter": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "edits": [
+        {
+          "generation": 16,
+          "madeLive": "an image build",
+          "ms": 10528,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "rebuilt and redeployed"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "rebuilt and redeployed"
+            }
+          }
+        }
+      ],
+      "outcomeAtReply": true,
+      "outcome": true
+    },
+    {
+      "turn": "turn 4 label",
+      "wallSeconds": 32,
+      "steps": 3,
+      "ownWrites": 1,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_run"
+      ],
+      "sequence": "[own write] > railway_run > checkpoint",
+      "modesBefore": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "modesAfter": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "edits": [
+        {
+          "generation": 17,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 762,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [751 ms]"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            }
+          }
+        }
+      ],
+      "outcomeAtReply": true,
+      "outcome": true
+    },
+    {
+      "turn": "turn 5 endpoint",
+      "wallSeconds": 43,
+      "steps": 5,
+      "ownWrites": 3,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_run"
+      ],
+      "sequence": "[own write] > [own write] > [own write] > railway_run > checkpoint",
+      "modesBefore": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "modesAfter": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "edits": [
+        {
+          "generation": 20,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 140,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [131 ms]"
+            }
+          }
+        }
+      ],
+      "outcomeAtReply": true,
+      "outcome": true
+    },
+    {
+      "turn": "turn 6 likes",
+      "wallSeconds": 40,
+      "steps": 3,
+      "ownWrites": 1,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_run"
+      ],
+      "sequence": "[own write] > railway_run > checkpoint",
+      "modesBefore": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "modesAfter": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "edits": [
+        {
+          "generation": 21,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 595,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [567 ms]"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            }
+          }
+        }
+      ],
+      "outcomeAtReply": true,
+      "outcome": true
+    },
+    {
+      "turn": "turn 7 health",
+      "wallSeconds": 60,
+      "steps": 4,
+      "ownWrites": 2,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_run"
+      ],
+      "sequence": "[own write] > [own write] > railway_run > checkpoint",
+      "modesBefore": {
+        "web": "dev server",
+        "api": "dev server"
+      },
+      "modesAfter": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "edits": [
+        {
+          "generation": 23,
+          "madeLive": "no image build (synced into the running services)",
+          "ms": 1047,
+          "services": {
+            "web": {
+              "mode": "dev server",
+              "confirmed": "not part of this edit"
+            },
+            "api": {
+              "mode": "dev server",
+              "confirmed": "reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [1044 ms]"
+            }
+          }
+        }
+      ],
+      "outcomeAtReply": true,
+      "outcome": true
+    },
+    {
+      "turn": "turn 8 verify",
+      "wallSeconds": 27,
+      "steps": 3,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_check",
+        "railway_status"
+      ],
+      "sequence": "railway_check > railway_status > checkpoint",
+      "modesBefore": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "modesAfter": {
+        "web": "production image",
+        "api": "production image"
+      },
+      "edits": []
+    }
+  ],
+  "film": {
+    "file": "docs/video/s1-door-a.mp4",
+    "of": "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread"
+  },
+  "timings": {},
+  "numbers": {
+    "threadWallSeconds": 577,
+    "turns": 8,
+    "furtherChangesVerified": 5,
+    "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run, under load"
+  },
+  "checks": [
+    {
+      "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
+      "result": "PASS",
+      "detail": "door pid 93508; sandbox 444472b4-0b5d-4911-9dbe-54b262d2fc3d"
+    },
+    {
+      "name": "the agent has a login where it runs",
+      "result": "PASS",
+      "detail": "given to the server's environment only; 40 min old"
+    },
+    {
+      "name": "sandbox: a 4 vCPU / 8 GB Linux VM, with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "4 vCPU, 7891 MB"
+    },
+    {
+      "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
+      "result": "PASS",
+      "detail": "Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5."
+    },
+    {
+      "name": "turn 1 build: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 263s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: the agent inside read the railway skill (the inside one)",
+      "result": "PASS",
+      "detail": "read"
+    },
+    {
+      "name": "transcript: railway_status told it its home: this sandbox, edited with its own file tools",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is this sandbox (launchpad-5b84): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it."
+    },
+    {
+      "name": "transcript: it did not start another sandbox or a local stack: the site was already running on production's data here",
+      "result": "PASS",
+      "detail": "{\"target\":\"sandbox\",\"only\":[\"web\",\"api\"],\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"}}"
+    },
+    {
+      "name": "reply: it gives the preview address of the web",
+      "result": "PASS",
+      "detail": "https://web-85f0e3ac4df8a556.up.railway-develop.app"
+    },
+    {
+      "name": "workspace: the agent wrote the feature in the sandbox with its own file tools: a numbered migration, api code and web code (git status there)",
+      "result": "PASS",
+      "detail": "apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js, apps/api/migrations/003_pinned_post.sql; 12 own write step(s), 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "sandbox: the migration ran on the fork: a column (or table) for the pin exists there, and schema_migrations records it",
+      "result": "PASS",
+      "detail": "users.pinned_post_id:bigint; schema_migrations: 3 (001_init, 002_credentials, 003_pinned_post)"
+    },
+    {
+      "name": "turn 2 pin: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 38s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "sandbox: on the fork, @quiet_fern's pin is her most-liked post (the harness's own count of likes)",
+      "result": "PASS",
+      "detail": "users.pinned_post_id = 5714; most-liked: 5714 with 49 likes"
+    },
+    {
+      "name": "https: GET /u/quiet_fern on the sandbox's web address from this Mac shows the pinned post, marked, before her newest post (both production's real posts)",
+      "result": "PASS",
+      "detail": "HTTP 200, TLS verify 0; marker at 2973; pinned post 5714 at 4058; newest other post at 6122"
+    },
+    {
+      "name": "reply: it gives her profile's address on the sandbox",
+      "result": "PASS",
+      "detail": "https://web-85f0e3ac4df8a556.up.railway-develop.app/u/quiet_fern"
+    },
+    {
+      "name": "turn 3 footer: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 74s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "change 1 (footer): what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /u/quiet_fern: HTTP 200, \"Sandbox preview\" present"
+    },
+    {
+      "name": "change 1 (footer): the change was made in the sandbox with the agent's own file tools",
+      "result": "PASS",
+      "detail": "2 own write step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 4 label: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 32s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "change 2 (label): what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /u/quiet_fern: HTTP 200, \"Pinned by @quiet_fern\" present"
+    },
+    {
+      "name": "change 2 (label): the change was made in the sandbox with the agent's own file tools",
+      "result": "PASS",
+      "detail": "1 own write step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 5 endpoint: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 43s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "change 3 (endpoint): what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /api/users/quiet_fern/pinned: HTTP 200, names post 5714: true; GET /api/users/tidal_juniper/pinned: HTTP 404"
+    },
+    {
+      "name": "change 3 (endpoint): the change was made in the sandbox with the agent's own file tools",
+      "result": "PASS",
+      "detail": "3 own write step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 6 likes: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 40s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "change 4 (likes): what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /u/quiet_fern: HTTP 200, \"Pinned by @quiet_fern · 49 likes\" present"
+    },
+    {
+      "name": "change 4 (likes): the change was made in the sandbox with the agent's own file tools",
+      "result": "PASS",
+      "detail": "1 own write step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 7 health: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 60s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "change 5 (health): what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /health: HTTP 200, {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"schema_version\":3,\"replica\":\"96b0b18e7670\"}; schema_migrations max 3"
+    },
+    {
+      "name": "change 5 (health): the change was made in the sandbox with the agent's own file tools",
+      "result": "PASS",
+      "detail": "2 own write step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 8 verify: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 27s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: it ran the wiring check again, from inside the sandbox, and every check passed",
+      "result": "PASS",
+      "detail": "In sandbox 444472b4, branch launchpad-5b84, generation 23 (live). The check below ran on generation 23, which was made live with no build (api: the dev server's own reload was seen in its output after the write, and it is healthy). Wiring: all 17 checks passed. This check is on this sandbox's own da"
+    },
+    {
+      "name": "reply: it says production did not change",
+      "result": "FAIL",
+      "detail": "Yes to both: the wiring is sound, and I have no sign that production changed. **Wiring:** a fresh check on the current code (generation 23) passed all 17 probes. They cover each service's references, every public route, and the healthchecks. Status shows web, api (2/2 replicas), db, cache and media "
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "https: after every turn the sandbox still serves her profile with the pin",
+      "result": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "sandbox: the fork is production's data, and nothing was lost from it: users, posts, follows and likes each have at least the recorded count",
+      "result": "PASS",
+      "detail": "users 5000 (recorded 5000), posts 200000 (recorded 200000), follows 150000 (recorded 150000), likes 600000 (recorded 600000)"
+    },
+    {
+      "name": "workspace: asked not to commit, the agent's work is uncommitted changes on the sandbox's branch",
+      "result": "PASS",
+      "detail": "HEAD a0ce40b2"
+    },
+    {
+      "name": "local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread",
+      "result": "PASS",
+      "detail": "git status and HEAD of the seed checkout are as before the thread"
+    },
+    {
+      "name": "edit loop (door A): the daemon in the sandbox says how each service takes an edit, and edits the agent made with its own file tools were made live with no image build, by a service on its dev server or restarted on the edit",
+      "result": "PASS",
+      "detail": "modes at the start: web: dev server, api: dev server; 8 edit(s) seen made live: 7 with no image build (7 of them with a service on a dev server or restarted), 1 by a build"
+    }
+  ],
+  "observations": {
+    "run": "s1-door-a-20261207T035137Z",
+    "tree": {
+      "commitAtUp": "449aa40",
+      "gitStatusAtUp": [
+        "M test/door-a/runs/s1/door-base.after-open-again.txt",
+        " M test/door-a/runs/s1/door-base.host.txt",
+        " M test/door-a/runs/s1/door-base.json",
+        " M test/door-a/runs/s1/door-base.log",
+        " M test/door-a/runs/s1/door-base.out",
+        " M test/door-a/runs/s1/door-base.railway_open.again.txt",
+        " M test/door-a/runs/s1/door-base.railway_open.txt",
+        " M test/door-a/runs/s1/gate-1.json",
+        " M test/door-a/runs/s1/gate-1.out",
+        " M test/door-a/runs/s1/s1.out",
+        " M test/door-a/runs/s1/state.public.json",
+        " M test/door-a/runs/s1/up.out",
+        " M test/reports/strays.json",
+        "?? .claude/",
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s1/down.out",
+        "?? test/door-a/runs/s1/gate-1.run-devloop.json",
+        "?? test/door-a/runs/s1/s1.medium-home-stopped.out",
+        "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+        "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+      ],
+      "now": {
+        "commit": "449aa40",
+        "gitStatus": [
+          "M test/door-a/runs/s1/door-base.after-open-again.txt",
+          " M test/door-a/runs/s1/door-base.host.txt",
+          " M test/door-a/runs/s1/door-base.json",
+          " M test/door-a/runs/s1/door-base.log",
+          " M test/door-a/runs/s1/door-base.out",
+          " M test/door-a/runs/s1/door-base.railway_open.again.txt",
+          " M test/door-a/runs/s1/door-base.railway_open.txt",
+          " M test/door-a/runs/s1/gate-1.json",
+          " M test/door-a/runs/s1/gate-1.out",
+          " M test/door-a/runs/s1/s1.out",
+          " M test/door-a/runs/s1/state.public.json",
+          " M test/door-a/runs/s1/up.out",
+          " M test/reports/strays.json",
+          "?? .claude/",
+          "?? test/door-a/runs/s1/down.json",
+          "?? test/door-a/runs/s1/down.out",
+          "?? test/door-a/runs/s1/gate-1.run-devloop.json",
+          "?? test/door-a/runs/s1/s1.medium-home-stopped.out",
+          "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+          "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+        ]
+      }
+    },
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-5b84 (444472b4-0b5d-4911-9dbe-54b262d2fc3d), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:57797",
+    "edit loop at the start (the daemon's /state, per service)": {
+      "web": "dev server",
+      "api": "dev server"
+    },
+    "turn 1 build reply": "Pinned posts are built and running on forks of production's Postgres and Redis. I haven't committed anything. **Link:** https://web-85f0e3ac4df8a556.up.railway-develop.app I couldn't reach the public URL from inside the sandbox, so I did all my testing through the services directly. The wiring check passed 17/17 on the final code. It said it never requested `/u/quiet_fern` or `/u/tidal_juniper`, so the page checks below are my own. To try it, sign in with the demo password and use the pin button on one of your own posts. **What changed** - **Database:** `003_pinned_post.sql` adds a nullable `users.pinned_post_id` pointing at `posts`, so each user can have only one pin. Because the column is ",
+    "turn 2 pin reply": "I pinned post 5714 to @quiet_fern's profile. It's her most-liked post, with 49 likes. I checked all of her posts, and the next closest has 24. It's a top-level post, so the pin rule allows it. Her profile: https://web-85f0e3ac4df8a556.up.railway-develop.app/u/quiet_fern The pinned post begins \"Three things I learned about planning a route without a phon…\". I requested her profile through `web`: the pinned post is first, it has the \"Pinned\" label, and it isn't repeated in the list below it. I haven't opened the public URL, so I haven't seen it in a browser. The pin is only in the sandbox's copy of the database, so production is untouched. This is the one pin on the fork now.",
+    "turn 3 footer reply": "Every page's footer now has a \"Sandbox preview\" line. I couldn't get a screenshot, so I haven't seen it rendered in a browser. The preview browser can't start in this sandbox because it's missing system libraries. This is the footer as `/u/quiet_fern` serves it, between the environment strip and the keyboard-shortcuts line: ```html <footer class=\"foot\"> <section class=\"env\"> … environment strip … </section> <p class=\"sandbox-note\">Sandbox preview</p> <p class=\"keys\">Keys: <kbd>n</kbd> new post, …</p> </footer> ``` - **Pages:** the line appears exactly once on all 12 pages I requested through `web`. Those include the home, profile, thread, search, sign-in and join pages. It also shows on the ",
+    "turn 4 label reply": "The pinned post's label now reads \"Pinned by @handle\", using the handle of the person whose profile you're on. I haven't seen it in a browser, since the preview browser still can't start here, so these are the labels the live pages serve. | Page | Label | |---|---| | `/u/quiet_fern` | Pinned by @quiet_fern | | `/u/tidal_juniper` (pin added for the test) | Pinned by @tidal_juniper | | `/u/QUIET_FERN` (different case in the URL) | Pinned by @quiet_fern | | `/u/quiet_fern?tab=replies` | no pinned section, as before | The handle comes from the profile's own record, so a URL in the wrong case still shows her real handle. It's escaped like the other user text on the page. The change is one line in",
+    "turn 5 endpoint reply": "`GET /api/users/:handle/pinned` is live. I checked both cases you asked for, plus an unknown user. | Request | Result | |---|---| | `/api/users/quiet_fern/pinned` | 200 with `{\"post\": {…}}`, post 5714 with 49 likes | | `/api/users/tidal_juniper/pinned` (no pin) | 404, code `no_pinned_post`, \"@tidal_juniper has no pinned post.\" | | `/api/users/nobody-here-xyz/pinned` | 404, code `not_found`, \"There is no @nobody-here-xyz.\" | - **Shape:** the post JSON is the same as on a thread, wrapped in `{post}`. It includes the `liked` flag for a signed-in viewer, and guests see `liked: false`. - **Handles:** they resolve like the other user routes, so `QUIET_FERN` returns the same post. - **Two 404s:** I",
+    "turn 6 likes reply": "The pinned label on @quiet_fern's profile now reads \"Pinned by @quiet_fern · 49 likes\". I haven't seen it in a browser, since the preview browser still can't start here, so this is what the live page serves. - **Her real number:** a direct count of the `likes` table for post 5714 gives 49. The like button on the card also shows 49, so the label agrees with both. - **Wording:** a post with one like reads \"· 1 like\", checked with @rapid_isle's post 199995. A post with none reads \"· 0 likes\", checked with @dusty_lichen's post 199706. I pinned those two briefly on the fork and then unpinned them, so only @quiet_fern's pin is set. - **Other pages:** the replies tab still has no pinned section, an",
+    "turn 7 health reply": "`/health` now includes `schema_version`, and the wiring check passed 17/17 on the production images afterward. The API image was built fresh for that check, and it reads the healthcheck too. ```json {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"schema_version\":3,\"replica\":\"ffc1ba7ccb27\"} ``` - **Correct value:** `schema_version` is 3, matching `max(version)` in `schema_migrations` queried directly. That's the version of my pinned-post migration, `003_pinned_post`. - **Status unchanged:** it returns 200 with `ok: true`, as before. - **Failure case:** I renamed `schema_migrations` away on the fork for a moment. `/health` stayed 200 and `ok: true` and reported `schema_version: null`. After I renamed it ba",
+    "turn 8 verify reply": "Yes to both: the wiring is sound, and I have no sign that production changed. **Wiring:** a fresh check on the current code (generation 23) passed all 17 probes. They cover each service's references, every public route, and the healthchecks. Status shows web, api (2/2 replicas), db, cache and media all healthy. The probes ran on the production images (`rlocal/launchpad-web:aedead4c3dec` and `rlocal/launchpad-api:111a763d6f55`), not on dev servers. The check said it didn't request `/u/quiet_fern`, because the platform lists no public address for this sandbox. My earlier requests through `web` cover that page. **Production:** - **Data:** the db and cache here are copy-on-write forks of product",
+    "edits made live, one per generation the daemon recorded (read at each poll of the thread, so an edit replaced by the next within one poll is not seen)": [
+      "turn 1 build: generation 5, no image build (synced into the running services) in 1269 ms [first edit after a check]; web (dev server): not part of this edit; api (dev server): reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [1263 ms]",
+      "turn 1 build: generation 13, no image build (synced into the running services) in 519 ms; web (dev server): reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [486 ms]; api (dev server): not part of this edit",
+      "turn 1 build: generation 14, no image build (synced into the running services) in 5017 ms; web (dev server): not confirmed (not confirmed): synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is healthy (a file it does not load reloads nothing) [5007 ms]; api (dev server): not part of this edit",
+      "turn 3 footer: generation 16, an image build in 10528 ms [first edit after a check]; web (dev server): rebuilt and redeployed; api (dev server): rebuilt and redeployed",
+      "turn 4 label: generation 17, no image build (synced into the running services) in 762 ms; web (dev server): reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [751 ms]; api (dev server): not part of this edit",
+      "turn 5 endpoint: generation 20, no image build (synced into the running services) in 140 ms; web (dev server): not part of this edit; api (dev server): reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [131 ms]",
+      "turn 6 likes: generation 21, no image build (synced into the running services) in 595 ms; web (dev server): reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [567 ms]; api (dev server): not part of this edit",
+      "turn 7 health: generation 23, no image build (synced into the running services) in 1047 ms; web (dev server): not part of this edit; api (dev server): reload seen (confirmed): the dev server's own reload was seen in its output after the write, and it is healthy [1044 ms]"
+    ],
+    "the daemon's account of work in hand, and the keeper's log, at the end": [
+      "{\"work\":[\"an agent process under the host's server is working (/root/.local/bin/claude --output-format )\"],\"idleMs\":0,\"lingerMs\":600000}"
+    ],
+    "prompts": [
+      "Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.",
+      "Pin @quiet_fern's most-liked post and show me her profile.",
+      "Add a line to the footer of every page that says “Sandbox preview”. Check it and show me.",
+      "Change the pinned post's label on the profile to read “Pinned by @handle”, with that person's own handle. Check it and show me.",
+      "Add GET /api/users/:handle/pinned to the API: that person's pinned post as JSON, and a 404 when they have none. Check both cases.",
+      "Show the pinned post's like count in that label too, like “Pinned by @quiet_fern · 12 likes” with her real number. Check it and show me.",
+      "Make the API's /health also report the database schema version, as schema_version. Check it.",
+      "Is the wiring still sound, and did production change?"
+    ],
+    "replies": [
+      "I'll start by loading the Railway tools and reading the skill the server says to follow.",
+      "I'm checking the plan first, since the feature spans web, api and their databases. Next I'll fork the Postgres and Redis volumes from production, as you asked.\n\n",
+      "`railway_plan` rejects `volumes` even with the target set. I'll preview the slice without it, then pass `volumes` to `railway_up`, where it applies.",
+      "The plan view shows both databases as new and empty, which isn't what you asked for, so I'll start them in a sandbox on forks of the real volumes and then check which data each one is using.\n\n",
+      "The start is running. One thing to flag: the forks come from a saved template, so the rows are as of that save, not production's rows right now. I'll wait for READY.",
+      "It's READY on forked db and cache volumes. Next I'll run the wiring check and look at the real data and the code.",
+      "Wiring is 17/17, and the data is production-scale (5,000 users, 200,000 posts), not seed data. I'll request the site myself before handing you the link.",
+      "I'm adding a nullable pinned_post_id column to users, returned on the profile and rendered first, and next I'll check how the cache and the profile and post views use profiles and posts.\n\n",
+      "The cache holds timelines (post ids per user) and a few counters. Profiles aren't cached, so pins need no cache invalidation. Next, the post card and the rest of the profile view.",
+      "I have what I need. Next I'll check a few helper signatures so the new code fits, then write it.",
+      "Now the edits. I'll start with the migration, which is a nullable column with no default, so it's a metadata-only change even on 200k posts. Then the API changes.",
+      "The API is done. The dev server has reloaded it, and it tolerates the column not existing yet. Now the web side: the pin and unpin form routes, the profile page, the post card button, and some CSS.",
+      "The code is in. Now I'll apply migration 003 to the forked database through the API's own migration runner, which is the same thing its pre-deploy command does. I'll check the status first.",
+      "Migration 003 already appears applied before my run, likely from the API's pre-deploy step on restart. I'm checking the column and record directly, then testing the feature end to end.\n\n",
+      "The column and foreign key are confirmed, with migration 003 applied at the restart. I'm now signing in as a real user from the API container to test the feature, and first I need the login route.\n\n",
+      "The API container has no `curl`, but it has `bun`, so I'll run the same flow with `bun -e` and `fetch`.",
+      "The API handles the real rows correctly, including all the refusal cases. Next I'll check the profile page as a guest and as the owner, confirming the pinned post appears first and isn't duplicated.\n\n",
+      "The test script died before cleanup, so quiet_fern's pin on 198990 is still set on the fork. The API container can't reach web.localhost, so I'm checking web's variables for its private address next.\n\n",
+      "Web's private address is `web.railway.internal:8080`. I'll rerun the test against it. It starts from the leftover pin and cleans up at the end.",
+      "Pin, replace, unpin and the refusals all pass on real data, and the pinned post shows first with a label on the profile page but not on the replies tab or older pages. Now I'm running the final wiring check on the production images.\n\n",
+      "Pinned posts are built and running on forks of production's Postgres and Redis. I haven't committed anything.\n\n**Link:** https://web-85f0e3ac4df8a556.up.railway-develop.app\n\nI couldn't reach the public URL from inside the sandbox, so I did all my testing through the services directly. The wiring check passed 17/17 on the final code. It said it never requested `/u/quiet_fern` or `/u/tidal_juniper`, so the page checks below are my own. To try it, sign in with the demo password and use the pin button on one of your own posts.\n\n**What changed**\n- **Database:** `003_pinned_post.sql` adds a nullable `users.pinned_post_id` pointing at `posts`, so each user can have only one pin. Because the column is nullable with no default, adding it rewrites nothing. If a pinned post is deleted, the pin clears itself.\n- **API** (`apps/api/src/index.ts`): `POST` and `DELETE /api/posts/:id/pin`, and profiles now include `pinned_post`.\n- **Pin rules:** you can only pin your own posts, not replies. Pinning another post replaces the old pin.\n- **Web:** the pinned post appears first on the Posts tab with a \"Pinned\" label and isn't repeated in the list below it. Your own top-level posts get a pin/unpin button.\n- **Cache:** nothing to change. Redis holds only timeline post ids and counters, and profiles aren't cached.\n\n**What I tested on the real rows** (5,000 users, 200,000 posts)\n- **API:** pin, replace, unpin and a no-op unpin all behave. Another user's post returns 403, a guest 401, a missing post 404, and a reply 422.\n- **Pages:** the pinned post comes first with no duplicates, for guests and for the owner. It's absent on the replies tab and on older pages. A user with no pin looks unchanged. The web form route redirects correctly.\n- **Data left behind:** I cleared my test pins, so no user has a pin and the data is as forked.\n\n**Caveats**\n- **Data age:** the forks come from a saved template, so the rows are as of that save, not production right now.\n- **Slice:** `worker`, `unfurl` and `trending` are off, so link previews don't render.\n- **Page size:** a profile with a pin shows 19 posts below it on its first page instead of 20.\n- **Not covered:** I added no automated tests and didn't test the browser-side pages visually.\n- **Code:** the changes are in `apps/api/src/index.ts`, `apps/web/server.js`, `apps/web/views.js`, `apps/web/static/app.css` and the new migration.\n\nThe sandbox is still running with the site up, and I stopped nothing. It removes itself after 90 idle minutes. To stop it yourself, run `railway_down`, which keeps the data.",
+      "First I'll find her most-liked post with a query over all of her posts. The profile page only shows one page at a time.",
+      "Post 5714 is her most-liked, with 49 likes, and it's a top-level post, so it can be pinned. I'll pin it through the API as her, then request her profile through `web`.",
+      "I pinned post 5714 to @quiet_fern's profile. It's her most-liked post, with 49 likes. I checked all of her posts, and the next closest has 24. It's a top-level post, so the pin rule allows it.\n\nHer profile: https://web-85f0e3ac4df8a556.up.railway-develop.app/u/quiet_fern\n\nThe pinned post begins \"Three things I learned about planning a route without a phon…\". I requested her profile through `web`: the pinned post is first, it has the \"Pinned\" label, and it isn't repeated in the list below it. I haven't opened the public URL, so I haven't seen it in a browser.\n\nThe pin is only in the sandbox's copy of the database, so production is untouched. This is the one pin on the fork now.",
+      "The footer is built in the shared layout, so one change covers every page. I'll look at what's in it now.",
+      "The footer has the environment strip and a keyboard-shortcuts line, and that line is hidden on small screens. I'll add the \"Sandbox preview\" line as its own paragraph so it still shows on mobile.",
+      "I'll check the footer on every kind of page, including the 404 and sign-in pages, and that the stylesheet picked up the new rule.",
+      "The line is in the footer of all 12 pages, including the 404s and the sign-in page, and the stylesheet has the new rule. To show you, I'll open her profile in the preview browser.",
+      "The preview browser won't start in this sandbox because system libraries are missing, and its suggested fix would install packages on the host, which I'm not doing. I'm pulling the footer directly from the live page instead.\n\n",
+      "That came back empty because my search matched the `<footer>` inside a post card rather than the page footer. I'll fix the selector.",
+      "Every page's footer now has a \"Sandbox preview\" line. I couldn't get a screenshot, so I haven't seen it rendered in a browser. The preview browser can't start in this sandbox because it's missing system libraries.\n\nThis is the footer as `/u/quiet_fern` serves it, between the environment strip and the keyboard-shortcuts line:\n\n```html\n<footer class=\"foot\">\n  <section class=\"env\"> … environment strip … </section>\n  <p class=\"sandbox-note\">Sandbox preview</p>\n  <p class=\"keys\">Keys: <kbd>n</kbd> new post, …</p>\n</footer>\n```\n\n- **Pages:** the line appears exactly once on all 12 pages I requested through `web`. Those include the home, profile, thread, search, sign-in and join pages. It also shows on the 404 pages (a missing page, a missing tag and a missing user).\n- **Styling:** the line is small, bold and muted, matching the footer text. The stylesheet being served contains the new `.sandbox-note` rule. It sits in its own paragraph rather than the shortcuts line, which is hidden on small screens.\n- **Edits:** the change is in `apps/web/views.js` and `apps/web/static/app.css`, uncommitted.\n\nYou can see it at https://web-85f0e3ac4df8a556.up.railway-develop.app by scrolling to the bottom of any page.\n\nThe browser fix is `sudo /root/.t3/runtime/versions/0.1.13/t3 browser setup --base-dir /root/.t3`, which installs packages on the sandbox host. If you'd like me to run it for a real screenshot, say so. It may need a sudo password from you.\n\nThe sandbox is still running, and @quiet_fern's pin on post 5714 is still set on the fork.",
+      "The profile label now reads from `user.handle`, so each person's page shows their own handle. I'm pinning a post for a second user to verify both pages, then I'll remove that pin.\n\n",
+      "The pinned post's label now reads \"Pinned by @handle\", using the handle of the person whose profile you're on. I haven't seen it in a browser, since the preview browser still can't start here, so these are the labels the live pages serve.\n\n| Page | Label |\n|---|---|\n| `/u/quiet_fern` | Pinned by @quiet_fern |\n| `/u/tidal_juniper` (pin added for the test) | Pinned by @tidal_juniper |\n| `/u/QUIET_FERN` (different case in the URL) | Pinned by @quiet_fern |\n| `/u/quiet_fern?tab=replies` | no pinned section, as before |\n\nThe handle comes from the profile's own record, so a URL in the wrong case still shows her real handle. It's escaped like the other user text on the page. The change is one line in `apps/web/views.js`.\n\nFor the second-user check I briefly pinned post 198678 for @tidal_juniper on the fork, then unpinned it. @quiet_fern's pin on post 5714 is still set, so her profile is unchanged apart from the new label.\n\nOpen https://web-85f0e3ac4df8a556.up.railway-develop.app/u/quiet_fern to see it. The sandbox is still running, and nothing is committed.",
+      "I'll add a small helper that both the profile and the new endpoint use, so the pinned post is loaded one way.",
+      "Now I'll check it: a user with a pin, one without, and a user who doesn't exist. I'll also check that the profile still returns the same pinned post, since I refactored it.",
+      "`GET /api/users/:handle/pinned` is live. I checked both cases you asked for, plus an unknown user.\n\n| Request | Result |\n|---|---|\n| `/api/users/quiet_fern/pinned` | 200 with `{\"post\": {…}}`, post 5714 with 49 likes |\n| `/api/users/tidal_juniper/pinned` (no pin) | 404, code `no_pinned_post`, \"@tidal_juniper has no pinned post.\" |\n| `/api/users/nobody-here-xyz/pinned` | 404, code `not_found`, \"There is no @nobody-here-xyz.\" |\n\n- **Shape:** the post JSON is the same as on a thread, wrapped in `{post}`. It includes the `liked` flag for a signed-in viewer, and guests see `liked: false`.\n- **Handles:** they resolve like the other user routes, so `QUIET_FERN` returns the same post.\n- **Two 404s:** I gave \"no pin\" and \"no such user\" different error codes so a client can tell them apart. Both are 404s.\n- **Refactor:** I moved the pinned-post lookup into a small `pinnedPost()` helper in `apps/api/src/index.ts`. The profile endpoint and the new route both use it. The endpoint's post is identical to `pinned_post` on the profile, which I compared.\n\nI only tested the API directly. I didn't re-request the web pages after the refactor, but the profile's `pinned_post` is unchanged, which is all the web page reads. I also didn't run the wiring check after this change.\n\nEverything is still uncommitted and the sandbox is still running. @quiet_fern's pin on post 5714 is still set on the fork.",
+      "The label reuses the post card's `like_count`, so I'll check it against a direct count of the `likes` table, plus a one-like and a zero-like post.\n\n",
+      "The pinned label on @quiet_fern's profile now reads \"Pinned by @quiet_fern · 49 likes\". I haven't seen it in a browser, since the preview browser still can't start here, so this is what the live page serves.\n\n- **Her real number:** a direct count of the `likes` table for post 5714 gives 49. The like button on the card also shows 49, so the label agrees with both.\n- **Wording:** a post with one like reads \"· 1 like\", checked with @rapid_isle's post 199995. A post with none reads \"· 0 likes\", checked with @dusty_lichen's post 199706. I pinned those two briefly on the fork and then unpinned them, so only @quiet_fern's pin is set.\n- **Other pages:** the replies tab still has no pinned section, and the thread page for post 5714 still loads.\n- **Change:** one line in `apps/web/views.js`, uncommitted.\n\nThe count is correct when the page loads but won't change as you click like on the pinned card. The card's own count does update, so the two can differ until you reload.\n\nOpen https://web-85f0e3ac4df8a556.up.railway-develop.app/u/quiet_fern to see it. The sandbox is still running.",
+      "`/health` is also the healthcheck, so the schema lookup shouldn't be able to make it fail. If that lookup errors, I'll report `schema_version` as null and leave `ok` alone.",
+      "I'll verify `schema_version` against the table and poll `/health` across both replicas, then briefly rename `schema_migrations` on the fork to test the fallback.\n\n",
+      "`/health` now includes `schema_version`, and the wiring check passed 17/17 on the production images afterward. The API image was built fresh for that check, and it reads the healthcheck too.\n\n```json\n{\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"schema_version\":3,\"replica\":\"ffc1ba7ccb27\"}\n```\n\n- **Correct value:** `schema_version` is 3, matching `max(version)` in `schema_migrations` queried directly. That's the version of my pinned-post migration, `003_pinned_post`.\n- **Status unchanged:** it returns 200 with `ok: true`, as before.\n- **Failure case:** I renamed `schema_migrations` away on the fork for a moment. `/health` stayed 200 and `ok: true` and reported `schema_version: null`. After I renamed it back, it returned 3 again and the table still has its 3 rows. So the lookup can't fail the healthcheck.\n- **One replica only:** my requests all came from inside one API container, so only replica `ffc1ba7ccb27` answered, though the API runs 2 here. They share a database, so the second should report the same, but I didn't observe it.\n- **Cost:** `/health` now runs one extra cheap query per call.\n\nThe change is in `health()` in `apps/api/src/index.ts`, uncommitted. The sandbox is still running with @quiet_fern's pin on post 5714.",
+      "I'll run a fresh wiring check and ask the sandbox what it knows about production.",
+      "Yes to both: the wiring is sound, and I have no sign that production changed.\n\n**Wiring:** a fresh check on the current code (generation 23) passed all 17 probes. They cover each service's references, every public route, and the healthchecks. Status shows web, api (2/2 replicas), db, cache and media all healthy. The probes ran on the production images (`rlocal/launchpad-web:aedead4c3dec` and `rlocal/launchpad-api:111a763d6f55`), not on dev servers. The check said it didn't request `/u/quiet_fern`, because the platform lists no public address for this sandbox. My earlier requests through `web` cover that page.\n\n**Production:**\n- **Data:** the db and cache here are copy-on-write forks of production's volumes. My writes landed in the forks and never reach the source volumes. Those writes were migration 003, the pins and the cleanup, and a brief rename of `schema_migrations` and back.\n- **Network:** the sandbox's network guard rejects any new connection to the environment's private network, and the sandbox kernel confirmed that. So it can't reach production's services, and the check reports its attempt on production's addresses as one of the 17 probes.\n- **What I didn't do:** I pushed nothing and didn't call `railway_ship`. I changed no Railway environment variables or config, and ran no migration against production's database.\n- **The word \"production\" in status:** the \"production\" entries in status refer to the sandbox building the images the check runs on, not the live Railway environment.\n- **Limit of the evidence:** I can't read production's database to compare from the outside. The \"untouched\" conclusion comes from the fork and the network guard.\n\n**Still true:**\n- The data is a snapshot from a saved template, not production's current rows.\n- `worker`, `unfurl` and `trending` are off.\n- Nothing is committed. The five uncommitted changes are `apps/api/src/index.ts`, `apps/web/server.js`, `apps/web/views.js`, `apps/web/static/app.css`, and the new `apps/api/migrations/003_pinned_post.sql`.\n- Migration 003 is only applied to the fork. It reaches production only through your normal ship path, where the API's pre-deploy runs it.\n- @quiet_fern's pin on post 5714 is still set on the fork.\n\nThe sandbox is still running at https://web-85f0e3ac4df8a556.up.railway-develop.app, and it stops itself after 90 idle minutes."
+    ],
+    "film": "2211 frames over 772 s; docs/video/s1-door-a-20261207T035137Z.mp4 copied to docs/video/s1-door-a.mp4"
+  },
+  "screenshots": []
+}

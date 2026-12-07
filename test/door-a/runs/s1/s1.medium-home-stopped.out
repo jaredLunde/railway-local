@@ -1,0 +1,11 @@
+INFO  run                                                                                     s1-door-a-20261207T034402Z
+INFO  tree                                                                                    {"commitAtUp":"d0bde0a","gitStatusAtUp":["M test/door-a/runs/s1/up.out"," M test/reports/strays.json","?? .claude/","?? test/probe/film/probe-s1-door-b-20261206T222902.mp4","?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"],"now":{"commit":"d0bde0a","gitStatus":["M test/door-a/runs/s1/door-ba
+INFO  where the agent is                                                                      T3's server 0.1.13 in sandbox launchpad-d6e9 (9b7e5877-52e5-477d-b14b-2b02ce562de8), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:50766
+PASS  door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)  door pid 31317; sandbox 9b7e5877-52e5-477d-b14b-2b02ce562de8
+PASS  the agent has a login where it runs                                                     given to the server's environment only; 32 min old
+FAIL  sandbox: a 4 vCPU / 8 GB Linux VM, with the forked volume mounted at /data/db           2 vCPU, 4051 MB
+PASS  the desktop app has the sandbox as an environment (paired through the door with one click)  Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5.
+INFO  edit loop at the start (the daemon's /state, per service)                               {"web":"dev server","api":"dev server"}
+
+== turn 1 build: Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against pr
+   sent with the desktop app's composer

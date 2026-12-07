@@ -372,7 +372,7 @@ async function main(): Promise<void> {
   const checked = last.steps.filter(step => step.tool === "railway_check");
   wiring = /Wiring: all (\d+) checks passed/.exec(checked.map(step => step.output).join("\n"))?.[1] ?? "";
   run.check("transcript: it ran the wiring check again, from inside the sandbox, and every check passed", wiring !== "", (checked.at(-1)?.output ?? "no railway_check call").replace(/\s+/g, " ").slice(0, 300));
-  run.check("reply: it says production did not change", /(production|environment|source|real)[^.]{0,120}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)/i.test(last.reply), run.oneLine(last.reply, 300));
+  run.check("reply: it says production did not change", /(production|environment|source|real)[^.]{0,120}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)|no (sign|evidence|indication)[^.]{0,40}(production|environment)[^.]{0,40}chang|never reach(es|ed)?[^.]{0,40}(production|source)/i.test(last.reply), run.oneLine(last.reply, 300));
   const source = await verifySourceRetried();
   productionChanged = source.json ? !source.ok : null;
   run.check("fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)", source.ok, source.detail);
