@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { AUTO_TEMPLATE_SLICES, automaticSave, askedSizeWords, autoTemplateName, buildInputs, chooseStart, sliceStem, smallerSlices, supersededTemplates as evicted, touchWanted, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, automaticNamed, templateRecordsUnread, templateStartRequest } from "../src/sandbox.ts";
+import { AUTO_TEMPLATE_SLICES, automaticSave, capturedUnderHold, renewalSaid, SAVE_HOLD_S, SAVE_HOLD_RENEW_MS, SAVE_HOLD_CEILING_MS, askedSizeWords, autoTemplateName, buildInputs, chooseStart, sliceStem, smallerSlices, supersededTemplates as evicted, touchWanted, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, automaticNamed, templateRecordsUnread, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2557,6 +2557,126 @@ test("warm starts: a slice that contains a saved one starts from that one's disk
   // Never: a slice with a service this one has not, one with data, one past the age, or with the fallback off.
   for (const other of [at(`${stemOf("web,api,worker")}22222222`, 0), at(webApi, 0, ["/data/db"]), at(webApi, 15 * 24)]) assert.equal(choose([other]).path, "cold", other.name);
   assert.equal(choose([at(webApi, 2)], false).path, "cold");
+});
+
+test("what the after-check of an automatic save sees of Docker when something was built while the disk was taken: an image that was finished, and not one still being written (the shell, run here)", async () => {
+  const { wholeAfterShell, vouchedFor, WHOLE_FILE } = await import("../src/sandbox.ts");
+  const { createHash } = await import("node:crypto");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-after-docker-"));
+  const [manifest, bin, dockerDir, tool] = [join(root, "template-whole"), join(root, "bin"), join(root, "var-lib-docker"), join(root, "tool")];
+  for (const dir of [bin, dockerDir, tool]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(tool, "cli.ts"), "rlocal\n");
+  // A docker that answers from files: its images, and the containers it says are running.
+  writeFileSync(join(bin, "docker"), `#!/bin/sh\ncase "$1" in images) cat "${root}/images" ;; ps) cat "${root}/running" 2>/dev/null ;; esac\n`);
+  chmodSync(join(bin, "docker"), 0o755);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const imagesLine = (ids: string[]) => `images ${ids.length} ${sha([...ids].sort().map(id => `${id}\n`).join(""))}`;
+  const before = ["sha256:aaa", "sha256:bbb"];
+  const write = () => {
+    writeFileSync(join(root, "images"), before.map(id => `${id}\n`).join(""));
+    writeFileSync(`${manifest}.at`, "");
+    const body = ["save box-1 automatic", imagesLine(before), `hash ${sha("rlocal\n")} ${join(tool, "cli.ts")}`].map(line => `${line}\n`).join("");
+    writeFileSync(manifest, `${body}end ${sha(body)}\n`);
+    spawnSync("sleep", ["1.1"]);
+  };
+  // An automatic save vouches for rlocal's own tree and the home's files, no store, and never Docker's directory.
+  const vouched = vouchedFor("app", "automatic");
+  assert.deepEqual(vouched.stores, []);
+  assert.ok(!vouched.trees.some(tree => tree.startsWith("/var/lib/docker")));
+  const after = wholeAfterShell("app", { trees: [], stores: [] });
+  const run = () => spawnSync("sh", ["-c", `head() { if [ "$2" = "-1" ]; then sed '$d' "$3"; else command head "$@"; fi; }\n${after.replaceAll(WHOLE_FILE, manifest)}`], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  // (i) Nothing happened: vouched.
+  write();
+  assert.equal(run().stdout.trim(), "whole=ok");
+  // (ii) A build ENDED while the disk was taken (an image Docker now lists): seen, in these words, and the copy is not kept.
+  write();
+  writeFileSync(join(root, "images"), [...before, "sha256:ccc"].map(id => `${id}\n`).join(""));
+  const finished = run();
+  assert.equal(finished.status, 48);
+  assert.equal(finished.stdout.trim(), "whole=Docker's images are not the ones that were saved");
+  // (iii) A build STILL RUNNING when the check is made (layers and build cache being written under Docker's
+  // directory, a container started, no image listed yet): NOT seen. This is why the hold must not end under a capture:
+  // the after-check is the guard for rlocal's trees and for finished images, not for Docker's directory in motion.
+  write();
+  writeFileSync(join(dockerDir, "layer-being-written"), "half");
+  writeFileSync(join(root, "running"), "app-api-1\n");
+  const inFlight = run();
+  assert.equal(inFlight.stdout.trim(), "whole=ok", inFlight.stderr);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("an automatic save's hold never ends by its own time under a capture in flight: it is asked again well inside its length until the platform answers, and given up at a ceiling", async () => {
+  assert.ok(SAVE_HOLD_RENEW_MS * 2 + 15_000 <= SAVE_HOLD_S * 1000, "two periods and one renewal's own timeout fit inside the hold: one renewal may go unanswered");
+  assert.ok(SAVE_HOLD_CEILING_MS > SAVE_HOLD_S * 1000 && SAVE_HOLD_CEILING_MS <= 300_000, "the ceiling is past one hold and inside the platform request's own timeout");
+  // A clock of the test's own: sleeping moves it; the hold is the daemon's, 60 s from the last time it was asked.
+  const world = (captureMs: number, answers: (at: number) => "renewed" | "lost" | "unknown" = () => "renewed") => {
+    let now = 0;
+    let holdUntil = SAVE_HOLD_S * 1000;
+    let lapsedUnderCapture = false;
+    const renewedAt: number[] = [];
+    let finish!: (value: { name: string }) => void;
+    const capture = new Promise<{ name: string }>(resolve => (finish = resolve));
+    const sleep = async (ms: number): Promise<void> => {
+      // The time passes in steps: the capture ends in its own time, and the hold in its own.
+      for (const end = now + ms; now < end; ) {
+        now = Math.min(end, now + 1000);
+        if (now > holdUntil && now <= captureMs) lapsedUnderCapture = true;
+        if (now >= captureMs) finish({ name: "unchecked.box.x" });
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+    };
+    const renew = async (): Promise<"renewed" | "lost" | "unknown"> => {
+      const said = answers(now);
+      renewedAt.push(now);
+      if (said === "renewed") holdUntil = now + SAVE_HOLD_S * 1000;
+      return said;
+    };
+    return { capture: () => capture, renew, sleep, renewedAt, lapsed: () => lapsedUnderCapture, now: () => now };
+  };
+  // A capture of 150 s, which outlasts the hold twice over: renewed every 20 s, the hold never lapses under it.
+  const long = world(150_000);
+  const taken = await capturedUnderHold(long.capture, long.renew, { sleep: long.sleep });
+  assert.equal(taken.how, "taken");
+  assert.deepEqual(long.renewedAt, [20_000, 40_000, 60_000, 80_000, 100_000, 120_000, 140_000]);
+  assert.equal(long.lapsed(), false, "the hold was in force at every second of the capture");
+  assert.equal(taken.how === "taken" && taken.lost, false);
+  assert.equal(taken.how === "taken" && taken.taken.name, "unchecked.box.x");
+  // The same capture without renewals is the old behaviour: the hold ends by its timer at 60 s, under the capture.
+  const old = world(150_000, () => "unknown");
+  await capturedUnderHold(old.capture, old.renew, { sleep: old.sleep });
+  assert.equal(old.lapsed(), true);
+  // A short capture asks nothing more of the daemon.
+  const short = world(10_000);
+  assert.deepEqual(await capturedUnderHold(short.capture, short.renew, { sleep: short.sleep }), { how: "taken", taken: { name: "unchecked.box.x" }, renewals: 0, lost: false });
+  // One renewal unanswered: the next is still inside the hold (40 s after the last one that was).
+  const dropped = world(150_000, at => (at === 60_000 ? "unknown" : "renewed"));
+  const through = await capturedUnderHold(dropped.capture, dropped.renew, { sleep: dropped.sleep });
+  assert.equal(dropped.lapsed(), false);
+  assert.equal(through.how === "taken" && through.lost, false);
+  // A renewal that finds another hold than the one it had (the daemon took a new one: the old one had ended): the copy is not vouched.
+  const broken = world(90_000, at => (at === 40_000 ? "lost" : "renewed"));
+  const unvouched = await capturedUnderHold(broken.capture, broken.renew, { sleep: broken.sleep });
+  assert.equal(unvouched.how === "taken" && unvouched.lost, true);
+  // Never without end: a capture the platform does not answer is given up at the ceiling, with the capture handed back to be deleted when it does answer.
+  const never = world(10 * 60_000);
+  const gaveUp = await capturedUnderHold(never.capture, never.renew, { sleep: never.sleep });
+  assert.equal(gaveUp.how, "ceiling");
+  assert.equal(gaveUp.how === "ceiling" && gaveUp.afterMs, SAVE_HOLD_CEILING_MS);
+  assert.equal(never.renewedAt.at(-1), SAVE_HOLD_CEILING_MS - SAVE_HOLD_RENEW_MS, "no renewal at the ceiling itself: the hold is lifted there");
+  assert.equal(never.lapsed(), false);
+  // A capture that fails fails as it did.
+  await assert.rejects(capturedUnderHold(() => Promise.reject(new Error("checkpoint in progress")), async () => "renewed", { sleep: async () => {} }), /in progress/);
+  // What the daemon's answer to a hold asked again means: only its own word that it is the same hold counts.
+  assert.equal(renewalSaid({ status: 200, reply: { held: true, renewed: true } }), "renewed");
+  assert.equal(renewalSaid({ status: 200, reply: { held: true } }), "lost", "held, but a new hold: the one before ended by its time");
+  assert.equal(renewalSaid({ status: 200, reply: { held: false } }), "lost");
+  assert.equal(renewalSaid(undefined), "unknown");
+  assert.equal(renewalSaid({ status: 502, reply: null }), "unknown");
+  // In the save: the hold is renewed around the platform's capture, a lost hold is a copy that moved, and the ceiling lifts the hold and deletes the copy.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /const under = renewHold \? await capturedUnderHold\(\(\) => asked, renewHold\)/);
+  assert.match(source, /const moved = under\.lost \? `the hold on the sandbox's builds ended while the platform took the disk/);
+  assert.match(source, /if \(under\.how === "ceiling"\) \{[\s\S]{0,400}await liftHold\?\.\(\);[\s\S]{0,700}deleteTemplate\(saved\.environment!, late\)/);
 });
 
 test("the platform's listing decides whether a bring-up saves its automatic template: a record of one the platform no longer holds is dropped and the save is made", () => {

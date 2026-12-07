@@ -2419,6 +2419,50 @@ export const teardownWholeShell = (slug: string, sandboxId: string, stores: stri
 export const notWholeSaid = (template: string, why: string, sandboxId: string, destroyed: boolean): string =>
   `Template ${template} cannot be started from: its disk is not what was saved (${why}). Nothing was started; ${destroyed ? `sandbox ${sandboxId} was destroyed, so the next \`rlocal sandbox up\` starts from nothing or from another save` : `sandbox ${sandboxId} could not be destroyed: run \`rlocal sandbox destroy\``}. The template itself is kept; save it again from a running sandbox to replace it.`;
 
+/** The length an automatic save asks its hold for, how often it is asked again while the platform takes the disk, and after how long of that the save is given up. */
+export const SAVE_HOLD_S = 60;
+export const SAVE_HOLD_RENEW_MS = 20_000;
+export const SAVE_HOLD_CEILING_MS = 240_000;
+
+/**
+ * What the daemon answered a hold asked again by its holder. Pure. `renewed`: the same hold, counted anew. `lost`:
+ * it holds (or does not), but not as the same hold: the one this save took ended meanwhile (its time ran out), so a
+ * build or an apply may have started under whatever the platform was taking. `unknown`: no answer; the next one tells.
+ */
+export function renewalSaid(answer: { status: number; reply?: { held?: boolean; renewed?: boolean } | null } | undefined): "renewed" | "lost" | "unknown" {
+  if (!answer || answer.status !== 200 || !answer.reply) return "unknown";
+  return answer.reply.held === true && answer.reply.renewed === true ? "renewed" : "lost";
+}
+
+/**
+ * The platform's capture, with the hold kept for as long as it takes: the hold has a length (a client that died must
+ * not leave a machine that builds nothing), and a capture has none, so the hold is asked again every `everyMs`, well
+ * inside its length, from the moment the capture is asked until it is answered. Never without end: after `ceilingMs`
+ * the save is given up (`ceiling`; the capture, still in flight, is the caller's to delete when it answers). `lost`:
+ * a renewal found the hold was not the same hold any more, so the copy was not taken under it from end to end.
+ * The clock is the caller's (`sleep`), so the rule is tested without waiting.
+ */
+export async function capturedUnderHold<T>(capture: () => Promise<T>, renew: () => Promise<"renewed" | "lost" | "unknown">, options: { everyMs?: number; ceilingMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<{ how: "taken"; taken: T; renewals: number; lost: boolean } | { how: "ceiling"; pending: Promise<T>; renewals: number; afterMs: number }> {
+  const everyMs = options.everyMs ?? SAVE_HOLD_RENEW_MS;
+  const ceilingMs = options.ceilingMs ?? SAVE_HOLD_CEILING_MS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms).unref()));
+  let ended: { taken: T } | { error: unknown } | undefined;
+  const pending = capture();
+  const watched = pending.then(taken => void (ended = { taken }), error => void (ended = { error }));
+  let renewals = 0;
+  let lost = false;
+  for (let waited = 0; !ended; ) {
+    await Promise.race([watched, sleep(everyMs)]);
+    if (ended) break;
+    waited += everyMs;
+    if (waited >= ceilingMs) return { how: "ceiling", pending, renewals, afterMs: waited };
+    renewals += 1;
+    if ((await renew()) === "lost") lost = true;
+  }
+  if ("error" in ended!) throw ended.error;
+  return { how: "taken", taken: ended!.taken, renewals, lost };
+}
+
 /**
  * What becomes of a copy the platform has just taken, by its after-check. Pure: the rule, unit-tested. One that passed
  * is kept and is then given its name. One whose sandbox moved while it was taken is never named: it is deleted under
@@ -4022,15 +4066,19 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
    * off and asked again. A daemon without the route: no hold; the after-check and the retry are the guard.
    */
   // The hold has a length (a minute at most) and the wait for a still disk comes out of it: it is counted anew at the moment the platform is asked.
-  let renewHold: (() => Promise<void>) | undefined;
+  let renewHold: (() => Promise<"renewed" | "lost" | "unknown">) | undefined;
   /** Lifts the hold, once: when the copy has been taken and checked (what follows is the platform's naming of it, which nothing in the sandbox has to wait for), and at the end of the round whatever happened. */
   let liftHold: (() => Promise<void>) | undefined;
   const takeOnce = async (round: number, sealed?: SealTakeReply): Promise<boolean | "again"> => {
     if (!automatic) return takeHeld(round, sealed);
     const target = targetOf(box, loaded.plan.slug);
-    const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
+    const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: SAVE_HOLD_S, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
     mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
-    renewHold = hold.how === "held" ? () => connectionTo(target).request<{ held?: boolean; renewed?: boolean; queued?: boolean }>("/hold", { waitSec: 0, forSec: 60, by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:hold-renewed", { box: box.id, held: answer.reply?.held === true || answer.reply?.renewed === true, ...(answer.reply?.queued ? { queued: true } : {}) }), () => mark("save:hold-renewed", { box: box.id, held: false })) : undefined;
+    renewHold = hold.how === "held" ? () => connectionTo(target).request<{ held?: boolean; renewed?: boolean; queued?: boolean }>("/hold", { waitSec: 0, forSec: SAVE_HOLD_S, by: "automatic save" }, { timeoutMs: 15_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined).then(answer => {
+      const said = renewalSaid(answer);
+      mark("save:hold-renewed", { box: box.id, held: answer?.reply?.held === true, how: said, ...(answer?.reply?.queued ? { queued: true } : {}) });
+      return said;
+    }) : undefined;
     let lifted = false;
     liftHold = async () => {
       if (hold.how !== "held" || lifted) return;
@@ -4091,9 +4139,36 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       mark("save:request", { box: box.id, attempt, automatic, round });
       // Taken under an unchecked name: it has the name that was asked for only once the check below has passed.
       const pending = uncheckedName(box.id);
-      await renewHold?.();
+      // Counted anew at the moment the platform is asked. A hold that ended while the disk was made still (its time
+      // ran out) is not this save's hold any more: nothing is asked of the platform, and the round is taken again.
+      if ((await renewHold?.()) === "lost") {
+        await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 }).catch(() => undefined);
+        if (round < AUTO_ROUNDS) {
+          out(c.dim(`  the hold on the sandbox's builds ended before the platform was asked for the disk; the save is taken again (${round} of ${AUTO_ROUNDS - 1})`));
+          return "again";
+        }
+        await letGo();
+        out(`${sym.warn} ${c.dim("no automatic template was saved: the hold on the sandbox's builds ended each time before the platform was asked for the disk")}`);
+        return true;
+      }
       out(c.dim(askingSaid("save", box.id, pending)));
-      const taken = await saveTemplate(saved.environment, box.id, pending, automatic && mounts ? { includeVolumes: false } : {});
+      // The hold is asked again, well inside its length, for as long as the platform takes (it never ends by its own
+      // time under a capture in flight), and for no longer than the ceiling.
+      const asked = saveTemplate(saved.environment, box.id, pending, automatic && mounts ? { includeVolumes: false } : {});
+      const under = renewHold ? await capturedUnderHold(() => asked, renewHold) : { how: "taken" as const, taken: await asked, renewals: 0, lost: false };
+      if (under.how === "ceiling") {
+        // Given up: the hold is lifted now, and the copy, whenever the platform answers, is deleted by its unchecked name.
+        mark("save:ceiling", { box: box.id, afterMs: under.afterMs, renewals: under.renewals });
+        await liftHold?.();
+        out(`${sym.warn} ${c.dim(`no automatic template was saved: the platform had not answered for the disk after ${Math.round(under.afterMs / 1000)} s, and the sandbox's builds are not held longer than that; the hold is lifted, and the copy is deleted when the platform answers`)}`);
+        const late = await under.pending.then(taken => taken.name, () => undefined);
+        if (late) mark("save:unchecked-deleted", { box: box.id, name: late, deleted: await deleteTemplate(saved.environment!, late).catch(() => false), then: "ceiling" });
+        await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 }).catch(() => undefined);
+        await letGo();
+        return true;
+      }
+      const taken = under.taken;
+      if (under.renewals) mark("save:held-through", { box: box.id, renewals: under.renewals, lost: under.lost });
       mark("save:answered", { box: box.id, volumes: taken.volumeMountPaths.length, as: taken.name });
       out(c.dim(answeredSaid("save", `held as ${taken.name} until it is checked: it becomes ${name} once nothing is seen to have changed while it was taken`)));
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
@@ -4103,7 +4178,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       };
       // A sealed save's check is asked of the daemon it is sealed by (`/take-check`); the shell through an exec only when that daemon cannot be asked.
       const checked = sealedSave ? await takeAfter(connectionTo(targetOf(box, loaded.plan.slug)), { kind: "named", token: saveToken(name), stores: vouched.stores }, afterByExec) : { moved: await afterByExec(), how: "exec" as const, ms: -1 };
-      const moved = checked.moved;
+      // A hold that was not the same hold from end to end vouches for nothing, whatever the check saw.
+      const moved = under.lost ? `the hold on the sandbox's builds ended while the platform took the disk${checked.moved ? `, and ${checked.moved}` : ""}` : checked.moved;
       // The disk was still from the sync to the platform's answer, or it was not: either way the hold has done its work.
       await liftHold?.();
       mark("save:after", { box: box.id, ok: !moved, by: checked.how, ...(checked.ms >= 0 ? { ms: checked.ms } : {}), ...("fellBack" in checked && checked.fellBack ? { fellBack: checked.fellBack } : {}), ...(moved ? { why: moved } : {}) });
