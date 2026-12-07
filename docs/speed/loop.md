@@ -2636,3 +2636,31 @@ next settle, not at the edit.
 **What `/state` says while a sync is in flight** (`modes[service].doing = { what, since }`), polled live every
 150 ms: "installing dependencies in the dev container" for 5.1 s, "running the pre-deploy command" for 2.0 s,
 "waiting for the dev server to reload" for 1.4 s, "restarting on the edit" for 2.9 s, absent otherwise.
+
+### The same sandbox size after three changes (2026-12-07 05:42Z to 05:50Z; HOST LOADED, load 12 to 15)
+
+Rows: `run19.jsonl`. One small sandbox, one daemon by `ps`, this run's own quiet marker.
+
+1. **A build beside stops at the edit.** What kept it running was in `src/build.ts`: a build that was stopped ends
+   with the frontend's name in its last lines, which is what the "frontend could not be had by its digest" retry
+   looks for, and that retry (by tag) was started with nothing to stop it. It ran to its end beside the edits that
+   had superseded it. Now a stopped build is not built once more, every docker run of a build can be stopped, and
+   `production.building` is absent from the moment the edit is counted. Measured as before (a dependency added to
+   both services, 12 s, then ten api edits): one build had started (`builds: 1`), the first edit stopped it
+   (`superseded: 1`) and it was not started again until the edits ended. The edits: 1458 (the first after the
+   install's restart), then 640, 484, 799, 530, 839, 509, 361, 688, 461 ms, all "reload seen". Before: 3671, 1312,
+   2674, 1646, 2041, 697, 1267 with three "not confirmed".
+2. **A note is "not loaded".** `apps/api/NOTES-600.md`: 254 ms, `how: "not loaded"`, nothing restarted (5.1 s and
+   both replicas restarted before). For `.md`, `.markdown`, `.rst`, `.adoc` that no source file of the service
+   names (git's own search of the service's directory, prose aside); where that cannot be told, as before.
+3. **The first reload after a dev container starts is slow, not missed.** Ruled out with the service's own image in
+   a scratch directory and no daemon: bun's watcher reloads on the first change, written in place or by rename,
+   4 s or 20 s after its start (133 ms; 507 ms), and node's does (343 ms). Through the daemon, with the container's
+   own timestamps: the first api reload was printed 2.2 s after the write and the next ones 0.4 s after; web's
+   first 718 ms, then 340 to 420. So the 1.5 s rule restarted a server that was about to answer. Now a service
+   whose reload has not been seen since its containers started gets the long wait (5 s): the first edit after a
+   bring-up 1523 ms, "reload seen" (6.7 s and a restart before). Why the first reload is slow is not found
+   (a trivial program does not show it; the api's does).
+
+Still there: reloads of 1.0 to 1.5 s among the ordinary ones with nothing building (601 to 610: 1523, 474, 1249,
+520, 1557, 521, 1048, 538, 494, 756), on a host at load 12 to 15.
