@@ -588,15 +588,9 @@ export function packParts(parts: Array<{ name: string; data: Buffer }>): Buffer 
   return Buffer.concat(blocks);
 }
 
-/**
- * What the rlocal inside a sandbox is told under the `0` escape: it reads the same switch, and unset it would run the
- * workspace model on a tree the old path uploaded. Nothing is added on the default path.
- */
-const oldPathEnv = (): Record<string, string> => (workspaceSwitch() ? {} : { RLOCAL_WORKSPACE: "0" });
-
 /** The command line that runs rlocal inside the sandbox, from the project's directory there. */
 export function remoteRlocal(slug: string, args: string[], env: Record<string, string> = {}): string {
-  const vars = Object.entries({ NO_COLOR: "1", ...oldPathEnv(), ...env }).map(([name, value]) => `${name}=${quote(value)}`).join(" ");
+  const vars = Object.entries({ NO_COLOR: "1", ...env }).map(([name, value]) => `${name}=${quote(value)}`).join(" ");
   return `cd ${WORK_DIR}/${slug} && ${vars} ${TOOL_DIR}/bin/rlocal ${args.map(quote).join(" ")}`;
 }
 
@@ -604,11 +598,11 @@ export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
 
 /**
  * The workspace path (docs/design/workspace.md): the sandbox holds the workspace and its daemon builds each change.
- * The path, unless the switch the daemon itself reads says otherwise (`RLOCAL_WORKSPACE=0`, until the old path is
- * deleted). Sandboxes on raildev only: the held connection is the SDK's, aimed there; target `railway` is refused
- * (`noWorkspaceRefusal`), never sent down the old path.
+ * The only path a sandbox has in this file: the one that sent a local tree into the sandbox is deleted. Sandboxes on
+ * raildev only: the held connection is the SDK's, aimed there; target `railway`, and the old path's switch
+ * (`RLOCAL_WORKSPACE=0`), are refused (`noWorkspaceRefusal`) before any command here runs.
  */
-export const workspacePath = (): boolean => workspaceSwitch() && backend.target === "raildev";
+export const workspacePath = (): boolean => backend.target === "raildev";
 
 /**
  * Decision no-workspace-means-refused: on target `railway` (the production platform, which this project never writes)
@@ -616,7 +610,9 @@ export const workspacePath = (): boolean => workspaceSwitch() && backend.target 
  * `rlocal sandbox` command aimed there is refused before anything is read or made, with what to name instead. Pure.
  */
 export function noWorkspaceRefusal(target: Target, workspace: boolean = workspaceSwitch()): string | undefined {
-  if (!workspace || target === "raildev") return undefined;
+  // The old path (a local tree sent into the sandbox and followed) no longer exists here: asking for it is refused, not run as something else.
+  if (!workspace) return "Nothing was done: RLOCAL_WORKSPACE=0 asks for the old way of running a sandbox (this machine's tree sent into it and followed), which rlocal no longer has. A sandbox holds the workspace. Unset RLOCAL_WORKSPACE and run the command again.";
+  if (target === "raildev") return undefined;
   return 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
 }
 
@@ -1265,8 +1261,12 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
   // `$SNAP` is the shell's (see snapshotDirScript): the one argument that is not a literal.
   const environmentArgs = wantsSnapshot ? `--from-environment "$SNAP/${SNAPSHOT_NAME}" ${["--truth", "file", ...(tree.length ? ["--tree", tree.join(",")] : [])].map(quote).join(" ")} ` : "";
 
-  /** On the workspace path the daemon is the command of a durable session this side starts; `rlocal up` inside waits for it. */
-  const workspace = workspacePath() && Boolean(box.environment);
+  // The daemon is the command of a durable session this side starts; `rlocal up` inside waits for it. Both are asked
+  // of the sandbox's environment, which every sandbox this file makes has.
+  if (!box.environment) {
+    say(`${sym.fail} ${c.dim(`the record of sandbox ${box.id} names no environment, so its daemon cannot be reached. Nothing was started.`)}`);
+    return { status: 1, refused: "failed the sandbox's record names no environment" };
+  }
   const whole = new Set<string>();
   let trust = options.holdsSnapshot;
   let result: BroughtUp = { status: 1 };
@@ -1284,7 +1284,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
   // A sandbox that already exists, brought up again: its workspace may have been left sealed by a fork or a save
   // whose client died between /seal and /unseal. `rlocal up` does not lift a seal (the daemon refuses, in words);
   // the seal is lifted here, by /unseal, unless a fork of this checkout is being taken right now.
-  if (workspace && !options.copy && !options.seed) {
+  if (!options.copy && !options.seed) {
     const lock = await connectionTo(targetOf(box, slug)).request<{ lock?: string }>("/state", {}, { timeoutMs: 8000 }).then(answer => answer.reply.lock, () => undefined);
     const left = sealLeft(lock, readSaved(loaded)?.forking ?? []);
     if (left === "busy") {
@@ -1300,30 +1300,28 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
   }
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const began = performance.now();
-    const seed = workspace && !options.copy ? await seeding : undefined;
+    const seed = !options.copy ? await seeding : undefined;
     const syncs = [
       stageSync(loaded, box.id, "tool", tool, TOOL_DIR, TOOL_EXCLUDES, whole.has("tool")),
-      // On the workspace path the project is not synced: the workspace is a repository in the sandbox, seeded once.
-      workspace
-        ? { script: options.copy ? inheritSeedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, say: signal }) : seedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, branch: workBranch(box), say: signal, ...(seed ? { seed } : {}) }), sent: 0, removed: 0, bytes: seed?.bytes ?? 0, full: false, commit: () => {} }
-        : stageSync(loaded, box.id, "project", cwd, remoteProjectDir(slug), PROJECT_EXCLUDES, whole.has("project")),
+      // The project is not synced: the workspace is a repository in the sandbox, seeded once.
+      { script: options.copy ? inheritSeedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, say: signal }) : seedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, branch: workBranch(box), say: signal, ...(seed ? { seed } : {}) }), sent: 0, removed: 0, bytes: seed?.bytes ?? 0, full: false, commit: () => {} },
     ];
     const parts = [...(options.before?.parts ?? []), ...syncs.flatMap(sync => (sync.part ? [sync.part] : []))];
     // A copy on the workspace path: its disk holds rlocal and the workspace already, so the daemon's session is
     // started as soon as both are checked (the "session" line), while the copied machine's Docker is still coming up
     // and the boot check waits for it. `/ready` is still sent only after that check (the "deps" line, below).
-    const early = workspace && Boolean(options.copy) && Boolean(options.ready);
+    const early = Boolean(options.copy) && Boolean(options.ready);
     // The copied machine's dockerd is started by its first client (the platform activates it by its socket): asked
     // for at once, in the background, so it comes up while the trees are checked and the session starts.
     const stage: string[] = [...(options.before?.first ? [options.before.first] : []), ...(early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)])];
     // What this start made of the data, on the disk before the daemon is asked anything (ready-says-data).
-    if (workspace && options.ready) stage.push(startDataShell(slug, box.id, dataSaid(options.ready)));
+    if (options.ready) stage.push(startDataShell(slug, box.id, dataSaid(options.ready)));
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
     // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
-    if (workspace && options.copy) stage.push(seedRecordScript(`${WORK_DIR}/.rlocal/seed.json`, { sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), ...(options.idleMinutes ? { idleTimeoutMinutes: options.idleMinutes } : {}), ...(options.continues ? { continues: options.continues } : {}) }));
+    if (options.copy) stage.push(seedRecordScript(`${WORK_DIR}/.rlocal/seed.json`, { sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), ...(options.idleMinutes ? { idleTimeoutMinutes: options.idleMinutes } : {}), ...(options.continues ? { continues: options.continues } : {}) }));
     if (early) stage.push(signal("session"), ...(options.before?.scripts ?? []));
-    if (workspace && !options.copy) {
+    if (!options.copy) {
       // rlocal's own input, the one file of the project's that is not the repository's (see manifestOf): handed over as it is now.
       if (existsSync(join(cwd, ".railway", "local.env"))) {
         parts.push({ name: "local.env", data: readFileSync(join(cwd, ".railway", "local.env")) });
@@ -1382,8 +1380,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       `rm -rf "$IN"`,
       CPU_LINE,
       signal("staged"),
-      ...(workspace && options.ready ? [`cd ${remoteProjectDir(slug)} && ${install}${signal("deps")}`, untilOpen(slug)] : []),
-      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${workspace && options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : oldPathEnv()) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+      ...(options.ready ? [`cd ${remoteProjectDir(slug)} && ${install}${signal("deps")}`, untilOpen(slug)] : []),
+      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
       // The host's share of the CPU over `rlocal up`, said after it; the script still ends with rlocal up's own status.
       `rc=$?; ${CPU_LINE}; exit $rc`,
     ].filter(Boolean).join("\n");
@@ -1391,7 +1389,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     let staged = false;
     let reached = false;
     let stale: string | undefined;
-    /** With `stale tool` or `stale project`: the digest of the tree the sandbox holds instead ("" when it holds none). */
+    /** With `stale tool`: the digest of the tree the sandbox holds instead ("" when it holds none). */
     let held: string | undefined;
     /** Workspace path: the daemon's durable session, started from here once the machine holds rlocal and the project's dependencies. */
     let daemon: Promise<string | undefined> | undefined;
@@ -1409,7 +1407,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         mark("vm:reachable", { box: box.id, ok: true });
         // A copy: its relay is started now, beside the wait for Docker that follows, so the first question to its
         // daemon (`makeReady`) does not wait for a Node process to start on a guest that is busy booting.
-        if (options.ready && workspacePath()) connectionTo(targetOf(box, slug)).warm();
+        if (options.ready) connectionTo(targetOf(box, slug)).warm();
         options.onSize?.(result.size);
       } else if (line.startsWith("boot ")) {
         // What a machine booted from a copy of a disk was doing when the first exec reached it: is the guard in the kernel, how many containers run.
@@ -1453,8 +1451,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         for (const sync of syncs) sync.commit();
         if (handing) writeHanded(loaded, now => void (now[box.id] = handing!));
         mark("remote:staged", { box: box.id, ms: Math.round(performance.now() - began), bytes: input?.length ?? 0, toolBytes: syncs[0]!.bytes, toolSent: syncs[0]!.sent, toolFull: syncs[0]!.full, projectSent: syncs[1]!.sent, projectFull: syncs[1]!.full, snapshot: wantsSnapshot ? (trust ? "held" : "sent") : "none" });
-        if (workspace) say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)}) in ${duration(performance.now() - began)}`)}`);
-        else say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)})`)} and the project ${c.dim(`(${what(syncs[1]!)}) in ${duration(performance.now() - began)}`)}`);
+        say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)}) in ${duration(performance.now() - began)}`)}`);
         for (const name of forked) {
           const names = credentials?.[name] ?? saved!.volumes![name]?.credentials ?? [];
           if (credentials && saved!.volumes![name]) saved!.volumes![name]!.credentials = names;
@@ -1478,10 +1475,10 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           for (const path of seed.leftOut) say(`${sym.warn} ${c.dim(`${path} was not sent: an untracked file that by its name holds secrets is never made into a commit`)}`);
           if (seed.submodules.length) say(`${sym.warn} ${c.dim(`submodules are not carried into a sandbox yet: ${seed.submodules.join(", ")}`)}`);
         } else say(`${sym.ok} workspace ${c.dim(`${remoteProjectDir(slug)} is this sandbox's own repository, at ${head.slice(0, 8)} on ${workBranch(box)}; nothing from this machine overwrites it`)}`);
-      } else if (line === "session" && workspace) {
+      } else if (line === "session") {
         mark("session:early", { box: box.id });
         session = startSession(targetOf(box, slug), { force: true }).catch(() => undefined);
-      } else if (line === "deps" && workspace) {
+      } else if (line === "deps") {
         // Through the one gate of this process (startSession): the replies this bring-up gets while the daemon comes
         // up say "no session", and the connection must not start a second one beside this.
         daemon = (session ?? startSession(targetOf(box, slug), { force: true }))
@@ -1490,13 +1487,13 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
             () => undefined,
             error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
           );
-      } else if (line.startsWith("daemon? ") && workspace) {
+      } else if (line.startsWith("daemon? ")) {
         // The script inside has had no answer from the daemon for a while and says what it found: start the session
         // again (a starting daemon replaces a record that names a socket nobody listens on).
         mark("daemon:unreachable", { box: box.id, found: line.slice(8) });
         say(c.dim(`  the daemon in the sandbox is not answering (${line.slice(8)}); starting its session again`));
         void startSession(targetOf(box, slug), { force: true }).catch(() => undefined);
-      } else if (line.startsWith("daemon: ") && workspace) {
+      } else if (line.startsWith("daemon: ")) {
         // A daemon is starting there and says what it waits for: no second session is started beside it.
         mark("daemon:starting", { box: box.id, said: line.slice(8) });
         say(c.dim(`  the daemon in the sandbox is not answering yet: ${line.slice(8)}`));
@@ -1591,11 +1588,11 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     if (daemonFailed) say(`${sym.fail} ${c.dim(`rlocal's daemon could not be started in the sandbox as a durable session: ${daemonFailed}`)}`);
     if (staged) return { ...result, ...(daemonFailed && status === 0 ? { status: 1 } : {}), ...(snapshot ? { snapshot } : {}) };
     // Not staged: the sandbox was not touched beyond what a refused script does (nothing), or could not be reached.
-    if (stale === "stale tool" || stale === "stale project") {
-      whole.add(stale.slice(6));
+    if (stale === "stale tool") {
+      whole.add("tool");
       // Why the whole tree travels: this checkout's record of what the sandbox holds is not what it holds.
-      mark("sync:resent", { box: box.id, tree: stale.slice(6), held: held ?? "" });
-      say(c.dim(`  the sandbox's ${stale.slice(6) === "tool" ? "copy of rlocal" : "project tree"} is not the one this checkout last sent there (${held ? `it holds tree ${held.slice(0, 8)}, sent by another checkout or another version of rlocal` : "it holds none"}), and not this one either; sending the whole tree`));
+      mark("sync:resent", { box: box.id, tree: "tool", held: held ?? "" });
+      say(c.dim(`  the sandbox's copy of rlocal is not the one this checkout last sent there (${held ? `it holds tree ${held.slice(0, 8)}, sent by another checkout or another version of rlocal` : "it holds none"}), and not this one either; sending the whole tree`));
       continue;
     }
     if (stale === "stale snapshot") {
@@ -2424,7 +2421,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
 
   // Refused before anything is created, on the platform or here: a checkout a sandbox cannot be seeded from. Asked
   // before the project below is made (it used to be asked after, and a refused start left a project and its ledger).
-  if (seedCheckedFirst({ workspace: workspacePath(), sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);
+  if (seedCheckedFirst({ workspace: true, sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);
 
   if (backend.target === "raildev" && !saved) {
     if (flags.project && flags.environment) {
@@ -2440,7 +2437,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   }
 
   // Resume by name (design 5.3), when this checkout points at no sandbox: the three cases, in order; the output says which.
-  const resumeName = workspacePath() && !saved?.id ? (flags.resume ?? process.env.RLOCAL_RESUME ?? "").trim() : "";
+  const resumeName = !saved?.id ? (flags.resume ?? process.env.RLOCAL_RESUME ?? "").trim() : "";
   let resumed: Resume | undefined;
   if (resumeName) {
     const environment = saved?.environment ?? flags.environment;
@@ -2523,7 +2520,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       if (volumes.length && !(choice.path === "automatic-template" && choice.data === "template")) environmentFacts = readEnvironmentFor({ ...(home.project ? { project: home.project } : {}), environment, volumes: Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }])) });
       // Workspace path: the platform holds the sandbox's name, and captures its disk before any teardown nobody declared safe.
       // A resumed sandbox takes the name it had (free again once the earlier one is gone).
-      const naming = workspacePath() ? { name: fromCapture?.name ?? fromRefs?.branch ?? sandboxName(loaded.plan.slug), captureOnTeardown: true as const } : {};
+      const naming = { name: fromCapture?.name ?? fromRefs?.branch ?? sandboxName(loaded.plan.slug), captureOnTeardown: true as const };
       const requestFor = (from: string | undefined): SandboxCreate => templateStartRequest({ ...naming, environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) }, from ? { name: from, explicit: from === named || Boolean(fromCapture?.withData && from === fromCapture.key), templateData: Boolean(flags.templateData) } : undefined);
       const sized = toSandboxSize(flags.size);
       const size = sized ? { ...SANDBOX_SIZES[sized], region: RAILDEV_SIZE.region } : process.env.RLOCAL_SANDBOX_SIZE === "default" ? undefined : RAILDEV_SIZE;
@@ -2571,7 +2568,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       };
       let facts: SandboxFacts;
       // Workspace path: the seed is made while the platform makes the machine (the request is on its way by then).
-      if (workspaceOnStart({ workspace: workspacePath(), named: Boolean(named), capture: Boolean(fromCapture) }) === "seed") {
+      if (workspaceOnStart({ workspace: true, named: Boolean(named), capture: Boolean(fromCapture) }) === "seed") {
         seedMaking = new Promise<Seed>((resolve, reject) => setTimeout(() => {
           try {
             resolve(makeSeed(cwd, fromRefs ? { commit: fromRefs.commit, branch: fromRefs.branch, ...(fromRefs.wip ? { wip: fromRefs.wip } : {}) } : undefined));
@@ -2700,7 +2697,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
    * stores were emptied and its volumes are new forks of the environment, so what ran once on the source's data
    * (a pre-deploy's claim) has not run on this data and must run again. The workspace is seeded, not inherited.
    */
-  const templateReady = began.path === "automatic-template" && workspacePath() ? { ready: { kind: "restore" as const, data: dataAtStart({ path: "automatic-template", templateData: began.data === "template" }) } } : {};
+  const templateReady = began.path === "automatic-template" ? { ready: { kind: "restore" as const, data: dataAtStart({ path: "automatic-template", templateData: began.data === "template" }) } } : {};
   let up = await bringUp(loaded, record, args, undefined, record, {
     environment: environmentFacts,
     // A running sandbox that was handed the snapshot before still holds it (in memory), and its data is the data that snapshot is for.
@@ -2718,7 +2715,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     // A resume: the sandbox this disk was captured from is gone (a live one of that name is attached to instead), and this one carries it on.
     ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, data: dataAtStart({ path: "capture", withData: fromCapture.withData }) }, ...(fromCapture.from ? { continues: fromCapture.from } : {}) } : {}),
     // Started just now from a template a person named: the same, on the template's own data. Its workspace is the work that was saved (workspaceOnStart).
-    ...(!fromCapture && named && began.path === "template" && workspacePath() ? { copy: true, ready: { kind: "restore" as const, data: dataAtStart({ path: "template" }) } } : {}),
+    ...(!fromCapture && named && began.path === "template" ? { copy: true, ready: { kind: "restore" as const, data: dataAtStart({ path: "template" }) } } : {}),
     ...templateReady,
   });
   if (named && began.path === "template" && seedIfNone(up.refused)) {
@@ -2986,11 +2983,10 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
 
   // Workspace path (design 5.1, decision `fork-copies-together`): n forks are n copies of the ONE sealed base, asked
   // for together under one seal, with one after-check on the base once the last of them is answered.
-  const ws = workspacePath();
   // The chain (the first fork is the only copy of the base, the others are copies of that fork, taken once it runs
   // and before anything is started in it) is kept behind RLOCAL_FORKS_CHAIN=1 so both orders can be measured. There
   // the first fork owes its copies what the base owes its own: `firstVouched`, below.
-  const chain = ws && forkOrder() === "chain";
+  const chain = forkOrder() === "chain";
   const slug = loaded.plan.slug;
   let firstRuns!: (id: string | undefined) => void;
   const firstRunning = new Promise<string | undefined>(resolve => (firstRuns = resolve));
@@ -3025,7 +3021,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       const from = chain && !isFirst ? await firstRunning : source.id;
       if (!from) throw new Error(`the first fork (${labels[0]}), which this one is copied from, was not made`);
       const forkName = `${baseName}-${label}`.slice(0, 63);
-      const request = { ...(ws ? { name: forkName, captureOnTeardown: true as const } : {}), environmentId: environment, sourceSandboxId: from, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map((prefix, index) => ({ prefix, port: FIRST_PORT + index })), ...(resources ? { resources } : {}) };
+      const request = { name: forkName, captureOnTeardown: true as const, environmentId: environment, sourceSandboxId: from, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map((prefix, index) => ({ prefix, port: FIRST_PORT + index })), ...(resources ? { resources } : {}) };
       let created: SandboxFacts | undefined;
       let busy = 0;
       while (!created) {
@@ -3069,7 +3065,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       const facts = await waitRunning(created.id, environment, prefixes.length, 300_000);
       mark("fork:running", { label, box: created.id, volumes: facts.volumes.length });
       // A copy of the base is handed over only if the base did not move while it was copied.
-      const moved = ws && from === source.id ? await baseVouched : undefined;
+      const moved = from === source.id ? await baseVouched : undefined;
       if (moved) throw Object.assign(new Error(`${baseNotVouchedSaid(moved)}; this fork was destroyed, not handed over`), { notVouched: true });
       if (chain && isFirst) {
         // Running, and nothing started in it: now the others are copied from it, and only then is it brought up.
@@ -3109,12 +3105,12 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         handedFrom: source.id,
         // A machine booted from a copy of a disk: its Docker engine takes a moment to answer.
         // First of all the fork's own disk is checked against the manifest the base wrote under its seal (in the chain, a copy of the first fork too).
-        before: { ...(ws ? { first: wholeCheckShell(false, forkManifest) } : {}), scripts: [DOCKER_WAIT, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
+        before: { first: wholeCheckShell(false, forkManifest), scripts: [DOCKER_WAIT, wholeImagesShell(), BOOT_STATE] },
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
         idleMinutes: flags.idleMinutes,
-        ...(ws ? { ready: { kind: "fork" as const, branch: workBranch(record), data: dataAtStart({ path: "fork" }) } } : {}),
+        ready: { kind: "fork" as const, branch: workBranch(record), data: dataAtStart({ path: "fork" }) },
         onSize: size => {
           record.size = size;
           mark("fork:reachable", { label, box: created!.id, ok: true });
@@ -3168,8 +3164,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   const takeAsked: TakeAsked = { kind: "fork", token: takeToken, stores: vouched.stores };
   let sealedSaid: SealTakeReply | undefined;
   const sealedAt = performance.now();
-  const held = ws
-    ? await connectionTo(targetOf(source, slug)).request<SealTakeReply & { ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked(), ...sealHolder, take: takeAsked }, { timeoutMs: 11 * 60_000 }).then(
+  const held = await connectionTo(targetOf(source, slug)).request<SealTakeReply & { ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked(), ...sealHolder, take: takeAsked }, { timeoutMs: 11 * 60_000 }).then(
         answer => {
           mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
           if (answer.status === 200 && answer.reply.ok) sealedSaid = { ...(answer.reply.take ? { take: answer.reply.take } : {}), ...(answer.reply.parts ? { parts: answer.reply.parts } : {}) };
@@ -3178,20 +3173,19 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
           return { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` };
         },
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
-      )
-    : await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
-  mark(ws ? "copy:sealed" : "copy:held", { box: source.id, ok: held.status === 0, ms: Math.round(performance.now() - sealedAt) });
+      );
+  mark("copy:sealed", { box: source.id, ok: held.status === 0, ms: Math.round(performance.now() - sealedAt) });
   if (held.status !== 0) {
     for (const label of labels) {
       release(label);
       note(label, { step: "failed", endedAt: new Date().toISOString(), error: "the source could not be prepared for copying" });
     }
     if (saved.ledger) markPending(saved.ledger, false);
-    throw new Error(`Sandbox ${source.id} could not be prepared for copying (${ws ? "its workspace could not be sealed" : `its containers' restart policies could not be held, exit ${held.status}`}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
+    throw new Error(`Sandbox ${source.id} could not be prepared for copying (its workspace could not be sealed), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
   }
   let vouch: (moved: string | undefined) => void = () => {};
   const baseVouched = new Promise<string | undefined>(resolve => (vouch = resolve));
-  if (ws) {
+  {
     // The daemon wrote the manifest as part of sealing: no exec. One that cannot says so (or is older and said nothing
     // of the take), and only then is the shell run through an exec as before. One that tried and failed: the seal
     // stands, this take's hold of it is lifted, and no copy is asked for.
@@ -3229,7 +3223,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   // daemon's process by the record on its disk; read once the seal has answered and again when the last copy has
   // been answered, so a run can show the base was sealed, by one daemon, throughout.
   const baseNow = async (when: string): Promise<void> => {
-    if (!ws || !timingFile()) return;
+    if (!timingFile()) return;
     const [state, record] = await Promise.all([
       connectionTo(targetOf(source, slug)).request<{ lock?: string }>("/state", {}, { timeoutMs: 30_000 }).then(answer => answer.reply.lock ?? `status ${answer.status}`, () => "unreachable"),
       execOnce({ sandboxId: source.id, environmentId: environment }, `sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${remoteProjectDir(slug)}/.railway/local/apply-server.json; cut -d' ' -f1 /proc/loadavg; ${STEAL_SHELL}`, { timeoutSec: 30 }).then(ran => ran.output.trim().split("\n"), () => []),
@@ -3242,7 +3236,6 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   const copied = (): void => {
     copies -= 1;
     if (copies !== 0) return;
-    if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
     // The last copy of the base is answered (in the chain: the one copy): after its check, its services come back.
     // The instrument's read of the base (an exec, with marks on only) runs beside the check, not before it: the
     // forks wait for the check, never for the instrument. Its ask of the lock goes out first, ahead of the check's.
@@ -3616,7 +3609,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   // In the same exec the containers are held (src/isolation.ts): a sandbox started from the template boots with nothing running, so nothing runs there before the guard.
   // A named save on the workspace path is taken under the daemon's seal instead (below): the repository on it is the work.
   // An automatic template stays on the hold: nothing of its repository is kept by the seed that goes onto it (src/seed.ts).
-  const sealedSave = workspacePath() && !automatic;
+  const sealedSave = !automatic;
   const kept = savedStores({ automatic, sealed: sealedSave, mounts: Object.values(mounts ?? {}).map(mount => mount.mountPath) });
   if (kept.refuse) throw new Error(`Nothing was saved: ${kept.refuse}.`);
   const vouched = vouchedFor(loaded.plan.slug, automatic ? "automatic" : "named", kept.stores);
@@ -3630,7 +3623,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   // Which way it went, and what was sent: whoever reads the file on the disk can tell it is these bytes.
   mark("save:record-written", { box: box.id, by: recordBy, path: TEMPLATE_FILE, bytes: recordBytes.length, sha256: createHash("sha256").update(recordBytes).digest("hex") });
   if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
-  if (automatic && workspacePath()) {
+  if (automatic) {
     // copy-always-preparing: the daemon writes its own manifest with its own id (`/saved`, the one writer of that file),
     // before the save's last sync, so a sandbox started from this template comes up `preparing`. Without it nothing is saved.
     const target = targetOf(box, loaded.plan.slug);
@@ -3676,7 +3669,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   // The hold has a length (a minute at most) and the wait for a still disk comes out of it: it is counted anew at the moment the platform is asked.
   let renewHold: (() => Promise<void>) | undefined;
   const takeOnce = async (round: number, sealed?: SealTakeReply): Promise<boolean | "again"> => {
-    if (!automatic || !workspacePath()) return takeHeld(round, sealed);
+    if (!automatic) return takeHeld(round, sealed);
     const target = targetOf(box, loaded.plan.slug);
     const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
     mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
@@ -3887,7 +3880,7 @@ export async function sandboxTemplates(loaded: Loaded, flags: Partial<SandboxFla
 export async function sandboxExec(loaded: Loaded, rlocalArgs: string[], flags: Partial<SandboxFlags> = {}): Promise<number> {
   const saved = readSaved(loaded);
   if (!saved?.id) throw new Error("No sandbox for this project. Create one with: rlocal sandbox up");
-  return execStreaming(loaded.evaluated.root, pickBox(saved, flags.box), `cd ${WORK_DIR}/${loaded.plan.slug} && ${Object.entries(oldPathEnv()).map(([name, value]) => `${name}=${value} `).join("")}${colour()} ${TOOL_DIR}/bin/rlocal ${rlocalArgs.map(quote).join(" ")}`);
+  return execStreaming(loaded.evaluated.root, pickBox(saved, flags.box), `cd ${WORK_DIR}/${loaded.plan.slug} && ${colour()} ${TOOL_DIR}/bin/rlocal ${rlocalArgs.map(quote).join(" ")}`);
 }
 
 /** Runs a shell command in the sandbox, from the project's directory there. */
@@ -4181,7 +4174,6 @@ function exportLines(box: Pick<Box, "id" | "name">, exported: Exported): string[
  * (kept 7 days; `captureOnTeardown` was set at create). Nothing is stranded either way.
  */
 async function destroyBox(loaded: Loaded, box: Pick<Box, "id" | "name" | "environment">, options: { say?: boolean } = {}): Promise<void> {
-  if (!workspacePath()) return destroySandbox(box.id, box.environment!);
   const began = performance.now();
   const safe = await exportForDestroy(farOf(box, loaded.plan.slug), loaded.evaluated.root).catch(error => ({ verified: false, complete: false, generation: 0, updated: {}, moved: {}, leftOut: [], bytes: 0, ms: 0, why: error instanceof Error ? error.message.split("\n")[0] : String(error) }) as Exported & { verified: boolean });
   mark("destroy:exported", { box: box.id, verified: safe.verified, ms: Math.round(performance.now() - began) });
@@ -4221,6 +4213,9 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
   }
   const refused = flags.keep ? undefined : destroyBoxRefusal(flags.box, saved.id);
   if (refused) throw new Error(refused);
+  // Every sandbox this file makes is in an environment; a record without one cannot be acted on (nothing is asked of another platform).
+  const environment = saved.environment;
+  if (!environment) throw new Error("Nothing was destroyed: this checkout's record of its sandbox names no environment, so the platform cannot be asked. Remove the sandbox in the dashboard, then delete the record.");
   if (flags.keep) {
     // Keep one fork, destroy the others. Each destroy is asked for and acknowledged; none is waited for, because the
     // platform can take minutes to act on one (docs/ubersandbox-scope.md, O1) and the person has their answer already.
@@ -4230,15 +4225,14 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
     const failed: string[] = [];
     await Promise.all(others.map(async fork => {
       try {
-        if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...fork, environment: saved.environment });
-        else railway(["sandbox", "destroy", fork.id, ...scope(saved)], { cwd: loaded.evaluated.root });
+        await destroyBox(loaded, { ...fork, environment });
       } catch (error) {
         failed.push(`${fork.label}: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`);
       }
     }));
     const gone = others.filter(fork => !failed.some(line => line.startsWith(`${fork.label}:`)));
-    updateSaved(loaded, now => ({ ...now, ...(workspacePath() ? { home: kept.id } : {}), forks: (now.forks ?? []).filter(fork => !gone.some(other => other.id === fork.id)).map(fork => (fork.id === kept.id ? { ...fork, kept: true } : fork)) }));
-    if (workspacePath()) out(`${sym.ok} home is now ${c.bold(kept.name ?? kept.label)}: a call that names no sandbox acts there. ${c.dim(`Its work is on branch ${workBranch(kept)}; the base (${saved.name ?? saved.id.slice(0, 8)}) stays until it idles out.`)}`);
+    updateSaved(loaded, now => ({ ...now, home: kept.id, forks: (now.forks ?? []).filter(fork => !gone.some(other => other.id === fork.id)).map(fork => (fork.id === kept.id ? { ...fork, kept: true } : fork)) }));
+    out(`${sym.ok} home is now ${c.bold(kept.name ?? kept.label)}: a call that names no sandbox acts there. ${c.dim(`Its work is on branch ${workBranch(kept)}; the base (${saved.name ?? saved.id.slice(0, 8)}) stays until it idles out.`)}`);
     forgetSync(loaded, gone.map(fork => fork.id));
     out(`${sym.ok} kept fork ${c.bold(kept.label)} ${c.dim(kept.id)}; ${gone.length} other fork(s) destroyed with their volume forks${gone.length ? c.dim(` (${gone.map(fork => fork.label).join(", ")})`) : ""}`);
     if (failed.length) throw new Error(`Could not destroy ${failed.length} fork(s), which are still recorded:\n${failed.join("\n")}`);
@@ -4247,8 +4241,7 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
   if (flags.box) {
     const fork = pickBox(saved, flags.box) as ForkRecord;
     mark("destroy:request", { box: fork.id });
-    if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...fork, environment: saved.environment });
-    else railway(["sandbox", "destroy", fork.id, ...scope(saved)], { cwd: loaded.evaluated.root });
+    await destroyBox(loaded, { ...fork, environment });
     mark("destroy:acknowledged", { count: 1 });
     writeSaved(loaded, { ...saved, forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id) });
     forgetSync(loaded, [fork.id]);
@@ -4259,7 +4252,7 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
   if (saved.ledger) {
     // The project is rlocal's own: take the sandboxes and the project with it. Deleting an environment takes its captures
     // too, so on the workspace path each sandbox's work is exported first, and the deletion is refused if one could not be.
-    if (workspacePath() && saved.environment) {
+    if (saved.environment) {
       for (const box of [saved, ...(saved.forks ?? [])].filter(each => each.id)) {
         const exported = await exportOnce(farOf({ id: box.id, environment: saved.environment }, loaded.plan.slug), loaded.evaluated.root).catch(error => ({ complete: false, why: String(error instanceof Error ? error.message : error).split("\n")[0] }) as Exported);
         // A sandbox that is already gone has nothing more to give; one that runs and could not be exported is not deleted.
@@ -4276,11 +4269,7 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
   // Every sandbox at once: each destroy is its own request and none waits on another.
   await Promise.all(ids.map(async id => {
     mark("destroy:request", { box: id });
-    if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...[saved, ...(saved.forks ?? [])].find(box => box.id === id)!, environment: saved.environment });
-    else {
-      const result = railway(["sandbox", "destroy", id, ...scope(saved)], { cwd: loaded.evaluated.root });
-      if (result.status !== 0 && !/not found|already/i.test(result.stderr + result.stdout)) throw new Error(`railway sandbox destroy failed:\n${result.stderr || result.stdout}`);
-    }
+    await destroyBox(loaded, { ...[saved, ...(saved.forks ?? [])].find(box => box.id === id)!, environment });
   }));
   mark("destroy:acknowledged", { count: ids.length });
   rmSync(savedPath(loaded), { force: true });

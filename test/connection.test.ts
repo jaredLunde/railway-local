@@ -439,7 +439,7 @@ test("the relay's marks beside a reply are read as numbers, with how long its co
   assert.ok(source.includes('if (relayed) mark("stream:relay", { route: entry.route, ...relayed });'));
   // A copy's relay is started when its first exec has reached it, beside the wait for Docker.
   const sandbox = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  assert.ok(sandbox.includes("if (options.ready && workspacePath()) connectionTo(targetOf(box, slug)).warm();"));
+  assert.ok(sandbox.includes("if (options.ready) connectionTo(targetOf(box, slug)).warm();"));
 });
 
 // ---- a stream lent by a process that already holds one (decision borrowed-stream) ----

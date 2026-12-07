@@ -213,7 +213,8 @@ test("production is never written, target `railway` included: there rlocal runs 
   const helperCalls = [...client.matchAll(/(?<!function )\brailway\(\s*(\[\s*"(\w+)",\s*"(\w+)")?/g)];
   assert.ok(helperCalls.every(call => call[1]), "every call of railway() names its command in place");
   const commands = new Set([...spawns.filter(spawn => spawn[2]), ...helperCalls].map(match => `${match[2]} ${match[3]}`));
-  assert.deepEqual([...commands].sort(), ["sandbox create", "sandbox destroy", "sandbox exec", "sandbox list"]);
+  // Destroy is no longer among them: a sandbox is destroyed through raildev's API only (target `railway` is refused before any command).
+  assert.deepEqual([...commands].sort(), ["sandbox create", "sandbox exec", "sandbox list"]);
   // By default that CLI is not run at all: target `railway` has no workspace path, so every sandbox command aimed there
   // is refused before the project is read (decision no-workspace-means-refused). The four commands above are reachable
   // only under the RLOCAL_WORKSPACE=0 escape, until the old path is deleted.
@@ -314,9 +315,10 @@ test("the follower is started from two places in src/cli.ts and nowhere else, an
   // `rlocal up`: --watch (the foreground watcher, asked for by name), the workspace switch, --no-watch, then the follower.
   const local = chainBefore(starts[1]!, "if (flags.watch) {");
   assert.match(local, /\} else if \(workspaceSwitch\(\)\) \{[\s\S]*?stopFollowing\([\s\S]*?\} else if \(flags\.noWatch[^\n]*\{\n[\s\S]*?\} else \{\n[\s\S]*$/, "up: the follower's start comes after the workspace switch's arm, and that arm stops a follower");
-  // The sandbox arm's condition is the switch and the one target the old condition could follow (raildev): wherever
-  // the old arm could start a follower, the workspace path's arm is taken instead when the switch is on.
-  assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => workspaceSwitch\(\) && backend\.target === "raildev";/);
+  // The sandbox arm's condition is the one target the old condition could follow (raildev), whatever the switch says:
+  // the sandbox client has no old path left (it refuses RLOCAL_WORKSPACE=0 in words), so `sandbox up` never reaches
+  // its follower's start. That arm of src/cli.ts is dead and goes with the follower.
+  assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => backend\.target === "raildev";/);
   // The switch itself, asked as each arm asks it.
   const { workspaceSwitch } = await import("../src/apply-client.ts");
   assert.equal(workspaceSwitch({}), true, "the default path starts no follower");

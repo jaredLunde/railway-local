@@ -476,13 +476,14 @@ test("the guard after a fork or a template boots: on a disk copied under the hol
   assert.equal(loose.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=off running=3 stopped=3 router=0");
   assert.deepEqual(loose.running(), []);
   // That exec is the first thing rlocal runs in a machine started from a template and in every fork, and each copy is
-  // taken between the hold and the release (or, on the workspace path, under the daemon's seal).
+  // taken under the daemon's seal (a fork, a named save) or between the hold and the release (an automatic save).
   const client = readFileSync(join(REPO, "src", "sandbox.ts"), "utf8");
   assert.match(client, /const BOOT_STATE = `[^\n]*\$\{COPY_BOOT_SHELL\}/);
   assert.match(client, /function templateChecks\([\s\S]{0,900}?BOOT_STATE,\n\s*\];/, "a start from a template runs the boot check before anything else is sent");
   assert.match(client, /handedFrom: source\.id,[\s\S]{0,600}?before: \{[^\n]*scripts: \[DOCKER_WAIT,[^\n]*BOOT_STATE\] \}/, "a fork's start runs the boot check first");
-  assert.match(client, /await execIn\(cwd, source, HOLD_SHELL,/);
-  assert.match(client, /execIn\(cwd, source, RELEASE_SHELL,/);
+  assert.match(client, /const held = await connectionTo\(targetOf\(source, slug\)\)\.request<[^\n]*>\("\/seal",/, "a fork's copies are taken under the seal");
+  assert.doesNotMatch(client, /execIn\(cwd, source, (HOLD|RELEASE)_SHELL,/, "no fork is taken under the old hold");
+  assert.match(client, /execIn\(cwd, box, RELEASE_SHELL,/, "an automatic save still lifts its hold");
 });
 
 // ---- resume by name: which of the three cases applies (docs/design/workspace.md 5.3) ---------------------------
@@ -1309,11 +1310,11 @@ test("fork-copies-together: the default order is every fork a copy of the one se
   assert.equal(forkOrder({ RLOCAL_FORKS_CHAIN: "0" }), "together");
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const fork = source.slice(source.indexOf("export async function sandboxFork"));
-  assert.match(fork, /const chain = ws && forkOrder\(\) === "chain";/);
+  assert.match(fork, /const chain = forkOrder\(\) === "chain";/);
   assert.doesNotMatch(source, /process\.env\.RLOCAL_FORKS_TOGETHER/);
   // Together: every copy is of the base, and each waits for the base's one after-check.
   assert.match(fork, /const from = chain && !isFirst \? await firstRunning : source\.id;/);
-  assert.match(fork, /const moved = ws && from === source\.id \? await baseVouched : undefined;/);
+  assert.match(fork, /const moved = from === source\.id \? await baseVouched : undefined;/);
   assert.match(fork, /if \(chain\) copies = 1;/, "only in the chain is the base's check owed after one copy; together, after the last of n");
   // The chain: the first fork's own after-check runs after the last sibling is answered and before its bring-up; a sibling waits on it.
   const [taken, checked, vouchedAt, siblingWaits, broughtUp] = ["await siblingsTaken;", "wholeTreesShell(forkManifest)", "firstVouch(firstMoved);", "const firstMoved = await firstVouched;", "const up = await bringUp(loaded, box, args, sink, saved, {"].map(text => fork.indexOf(text));
@@ -2202,8 +2203,10 @@ test("target railway has no workspace path: by default every sandbox command aim
   const said = 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
   assert.equal(noWorkspaceRefusal("railway", true), said);
   assert.equal(noWorkspaceRefusal("raildev", true), undefined);
-  // Off the workspace path (the old one, while it exists) the target is as it was.
-  assert.equal(noWorkspaceRefusal("railway", false), undefined);
+  // The old path is gone from the sandbox client: its switch is refused in its own words, on either target.
+  const gone = "Nothing was done: RLOCAL_WORKSPACE=0 asks for the old way of running a sandbox (this machine's tree sent into it and followed), which rlocal no longer has. A sandbox holds the workspace. Unset RLOCAL_WORKSPACE and run the command again.";
+  assert.equal(noWorkspaceRefusal("railway", false), gone);
+  assert.equal(noWorkspaceRefusal("raildev", false), gone);
   // Asked with nothing said, it answers for this process: the workspace path unless RLOCAL_WORKSPACE is exactly 0.
   const { workspaceSwitch } = await import("../src/apply-client.ts");
   assert.deepEqual([workspaceSwitch({}), workspaceSwitch({ RLOCAL_WORKSPACE: "1" }), workspaceSwitch({ RLOCAL_WORKSPACE: "" }), workspaceSwitch({ RLOCAL_WORKSPACE: "0" })], [true, true, true, false]);
@@ -2223,10 +2226,13 @@ test("target railway has no workspace path: by default every sandbox command aim
         assert.doesNotMatch(`${ran.stdout}${ran.stderr}`, /RLOCAL_WORKSPACE/, "the refusal offers no way back to the old path");
       }
     }
-    // The `0` escape, while the old path exists: not refused; the command goes on to look for a project.
-    const old = run(["status"], { RLOCAL_WORKSPACE: "0" });
-    assert.ok(!`${old.stdout}${old.stderr}`.includes("Nothing was done: rlocal makes and reaches no sandbox"), old.stderr);
-    assert.match(`${old.stdout}${old.stderr}`, /No \.railway\/railway\.ts found/);
+    // The `0` escape: refused too, in the words that say the old path is gone, before any project is looked for.
+    for (const env of [{ RLOCAL_WORKSPACE: "0" }, { RLOCAL_WORKSPACE: "0", RLOCAL_SANDBOX_TARGET: "raildev" }]) {
+      const old = run(["status"], env);
+      assert.notEqual(old.status, 0);
+      assert.ok(`${old.stdout}${old.stderr}`.includes(gone), old.stderr);
+      assert.doesNotMatch(`${old.stdout}${old.stderr}`, /No \.railway\/railway\.ts found/);
+    }
     // Named raildev (by the flag, or by the variable), the refusal is not what is said: the command goes on to read the project.
     for (const [args, env] of [[["status", "--target", "raildev"], {}], [["status"], { RLOCAL_SANDBOX_TARGET: "raildev" }]] as const) {
       const ran = run([...args], { ...env });
@@ -2276,7 +2282,7 @@ test("a start from a checkout that cannot be seeded is refused before anything i
   // its record), the resume's questions to the platform, and the sandbox itself. Nothing asks it a second time, later.
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const up = source.slice(source.indexOf("async function sandboxUpHeld("));
-  const check = up.indexOf("if (seedCheckedFirst({ workspace: workspacePath(), sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);");
+  const check = up.indexOf("if (seedCheckedFirst({ workspace: true, sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);");
   assert.ok(check > 0, "the check is in sandboxUpHeld");
   for (const later of ["await createProject(", "writeSaved(loaded, saved);", "const resumeName =", "await createSandbox(", "makeSeed(cwd"]) {
     const at = up.indexOf(later);

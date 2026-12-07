@@ -1,13 +1,15 @@
 import { join } from "node:path";
 import { conformanceSuite } from "./harness/conformance.ts";
 import { demoSuite } from "./harness/demo.ts";
-import { internetSuite } from "./harness/internet.ts";
 import { REPO, Report } from "./harness/lib.ts";
 import { raildevSuite } from "./harness/raildev.ts";
 import { scenarioSuite } from "./harness/scenarios.ts";
-import { syncSuite } from "./harness/sync.ts";
 
-// node test/run.ts [--name macos] [--suite demo,scenarios,conformance,internet,raildev,sync] [--only <scenario>]
+// node test/run.ts [--name macos] [--suite demo,scenarios,conformance,raildev] [--only <scenario>]
+//
+// Retired with the old path (decision workspace-is-the-only-path): the `sync` suite (it proved the follower sending this
+// machine's tree into a sandbox, which no longer exists) and the `internet` suite (it used a sandbox on Railway's
+// production platform, which rlocal now refuses to make).
 //
 // Runs the chosen suites against real containers and writes
 // test/reports/<name>.json. Exit code 1 if any check failed.
@@ -32,9 +34,7 @@ const guarded = async (label: string, run: () => Promise<void>) => {
 if (suites.includes("demo")) await guarded("demo", () => demoSuite(report));
 if (suites.includes("scenarios")) await scenarioSuite(report, option("only"));
 if (suites.includes("conformance")) await guarded("conformance", () => conformanceSuite(report));
-if (suites.includes("internet")) await guarded("internet", () => internetSuite(report));
 if (suites.includes("raildev")) await guarded("raildev", () => raildevSuite(report));
-if (suites.includes("sync")) await guarded("sync", () => syncSuite(report));
 
 const file = join(REPO, "test", "reports", `${name}.json`);
 report.write(file);
