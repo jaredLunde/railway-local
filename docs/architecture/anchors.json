@@ -237,17 +237,17 @@
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  336
+  326
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  1903
+  1947
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1717
+  1755
  ],
  [
   "src/cli.ts",
@@ -257,22 +257,22 @@
  [
   "src/cli.ts",
   "async function serve(flags",
-  795
+  788
  ],
  [
   "src/cli.ts",
   "const WATCH_REFUSED",
-  528
+  518
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1773
+  1817
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1695
+  1733
  ],
  [
   "src/cli.ts",
@@ -282,7 +282,7 @@
  [
   "src/cli.ts",
   "watching.startFollowing({ root: loaded.evaluated.root, ...(flags.file",
-  562
+  552
  ],
  [
   "src/compose.ts",
@@ -302,12 +302,12 @@
  [
   "src/dev-command.ts",
   "export function findDevCommand",
-  256
+  159
  ],
  [
   "src/dev-mode.ts",
   "export function classifyEdit",
-  183
+  228
  ],
  [
   "src/environment.ts",
@@ -357,12 +357,12 @@
  [
   "src/plan.ts",
   "The words for a service a sandbox is attached to",
-  143
+  148
  ],
  [
   "src/plan.ts",
   "export function planDev",
-  1048
+  1079
  ],
  [
   "src/preview-headers.ts",
@@ -722,22 +722,22 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1890
+  1916
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3100
+  3156
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a seal\")",
-  1604
+  1630
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1807
+  1833
  ],
  [
   "test/bench/boards.ts",
