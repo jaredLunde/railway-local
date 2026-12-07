@@ -677,12 +677,12 @@
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4426
+  4431
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4350
+  4355
  ],
  [
   "src/sandbox.ts",
@@ -702,7 +702,7 @@
  [
   "src/sandbox.ts",
   "const FORK_WAIT_MS",
-  3084
+  3089
  ],
  [
   "src/sandbox.ts",
@@ -717,7 +717,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4556
+  4561
  ],
  [
   "src/sandbox.ts",
@@ -732,7 +732,7 @@
  [
   "src/sandbox.ts",
   "const sealedSave = !automatic",
-  3786
+  3791
  ],
  [
   "src/sandbox.ts",
@@ -742,12 +742,12 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  3477
+  3482
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  3730
+  3735
  ],
  [
   "src/sandbox.ts",
@@ -797,7 +797,7 @@
  [
   "src/sandbox.ts",
   "export function chooseResume",
-  4112
+  4117
  ],
  [
   "src/sandbox.ts",
@@ -872,7 +872,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  3566
+  3571
  ],
  [
   "src/sandbox.ts",
@@ -907,7 +907,7 @@
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  3270
+  3275
  ],
  [
   "src/sandbox.ts",
