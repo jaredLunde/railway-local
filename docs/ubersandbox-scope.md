@@ -39,7 +39,7 @@ Read-back page Jared approved: https://claude.ai/artifact/Ei5hdRGruKLhNC3v65cRKG
 
 | # | Requirement | Source |
 |---|---|---|
-| R1 | The agent runs outside the sandbox. Edits happen in its own working tree and sync in; the sandbox never holds the only copy of the code. | confirmed 12-04 |
+| R1 | The agent runs outside the sandbox. Edits happen in its own working tree and sync in; the sandbox never holds the only copy of the code. **Withdrawn 12-05 (the note at the top; directive 7b): the sandbox is the workspace, the code is edited there, and nothing is synced in. The code that did the syncing is deleted from the sandbox client (`f4d645a`) and the tools (`a2d9a94`).** | confirmed 12-04; withdrawn 12-05 |
 | R2 | Jobs to be done: iterative development, verifying something works, builds. | 12-04 |
 | R3 | Slices: the agent chooses which services are cloned, which volumes are mounted, what Docker things run in the VM. | 12-04 |
 | R4 | Disk-only fork is acceptable (no live memory). | confirmed 12-04 |
@@ -859,6 +859,8 @@ Per service, for packing onto public images (no install step anywhere; Bun 1.4 b
 Redis keys worth knowing: `tl:<user id>` (zset, cached home timeline; built from Postgres on first read, kept current by the worker), `queue:posts` (list of JSON jobs), `worker:heartbeat` (30 s TTL), `worker:jobs:processed`, `worker:timelines:written`, `trending:tags` (zset written by the function), `trending:meta`. `GET /api/status` on the api reports the database host, Postgres system identifier, migration version, the four row counts, queue and worker counters and the bucket: no secrets.
 
 ## L. Live sync: the running environment follows the working tree (live-sync agent, 12-04)
+
+**History, no longer how it works (added 12-07).** What this section records was built and measured on the first model. Since then: a sandbox is the workspace and nothing follows a working tree into it (the sandbox client's share of this was deleted in `f4d645a`, with `test/harness/sync.ts`; `rlocal sandbox up` starts no follower). On this machine the daemon that `rlocal up` starts watches the project itself; the detached follower (`src/watch.ts`) is started only with `RLOCAL_WORKSPACE=0`, until it is deleted. The architecture is `docs/ARCHITECTURE.md`.
 
 **Heads-up for every agent, effective 12-04 ~23:50 UTC: `rlocal up` and `rlocal sandbox up --target raildev` now leave a small detached follower process behind (`src/watch.ts --follow …`).** It re-applies when the IaC file or a service's source changes, so a stack you started now updates by itself when you edit its project. If you edit and then run `rlocal up` yourself, the two take turns (a lock file, `.railway/local/apply.lock`); whichever goes second finds nothing left to do, so its output may say "no change". To opt out: `--no-watch`, or `RLOCAL_NO_WATCH=1` in the environment (the harness `Project` in `test/harness/lib.ts` sets it, so the demo/scenario suites behave as before). `rlocal down` / `rlocal sandbox destroy` stop it; it also stops by itself when the stack is gone. A code service whose build inputs are unchanged is no longer rebuilt on `up` (it prints `no change, not rebuilt`); `RLOCAL_ALWAYS_BUILD=1` restores a build on every `up`.
 

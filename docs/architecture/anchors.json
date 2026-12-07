@@ -1,25 +1,5 @@
 [
  [
-  "README.md",
-  "does the same for a sandbox: the working",
-  92
- ],
- [
-  "README.md",
-  "exception). After a start the follower",
-  333
- ],
- [
-  "README.md",
-  "the working tree is synced in on every start",
-  327
- ],
- [
-  "docs/story.md",
-  "from the source synced in",
-  52
- ],
- [
   "docs/ubersandbox-scope.md",
   "## L. Live sync: the running environment follows the working tree",
   861

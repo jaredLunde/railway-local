@@ -71,14 +71,15 @@ branch on a local run the same way it branches on `ctx.isEnvironment("production
 ### It follows the project
 
 After `rlocal up`, the running environment keeps up with the working tree by
-itself. A small background process (one per project) watches the IaC file and
-the directories the services are built from; when their content changes it
-applies the change, and does only the work the change needs:
+itself. A small background process (one per project, the daemon `rlocal up`
+starts) watches the IaC file and the directories the services are built from;
+when their content changes it applies the change, and does only the work the
+change needs:
 
 | You change | What happens |
 |---|---|
 | a variable, a start command, a healthcheck, a replica count | that service is restarted on the image it has: nothing is built |
-| a service's source | that service is rebuilt and replaced; no other service is |
+| a service's source | it reaches that service without an image build where it can (its dev server reloads, or the service is restarted on its source), and otherwise that service is rebuilt and replaced; no other service is. The daemon's state says which, per service (`railway_status` reports it) |
 | a service added to or removed from the file | it is started, or stopped and removed |
 | a file no service is made from, or a save that changes nothing | nothing |
 
@@ -86,12 +87,17 @@ A pre-deploy command runs again whenever its own service is redeployed, as on
 Railway, and never because a neighbour changed. A burst of saves is one apply.
 A change that fails (the file does not evaluate, a build breaks) is reported
 and what was running keeps running; the next save is tried again.
-`rlocal status` says what is being followed and what the last change did;
-`rlocal down` stops it. `--no-watch` (or `RLOCAL_NO_WATCH=1`, or `CI`) starts
-none; `--watch` follows in the foreground instead and prints each change.
-`rlocal sandbox up --target raildev` does the same for a sandbox: the working
-tree stays here, each change is sent (changed files and deletions only, never
-`.env`-style files or anything `.gitignore` leaves out) and applied there.
+`rlocal status` shows each service's state; `rlocal down` stops it. The
+daemon always watches: `--no-watch` does not
+change that, and `rlocal up --watch` (a second watcher in the terminal) is
+refused.
+A sandbox (`rlocal sandbox up --target raildev`) is different in one way: the
+sandbox is the workspace. The project's code is put there once, when the
+sandbox is created, as a git repository made from this checkout (its commit,
+and what is uncommitted as one labelled commit; never an untracked
+`.env`-style file). After that nothing is sent from this machine: the code is
+edited in the sandbox, the daemon there applies each edit, and the work comes
+back as git refs in this repository.
 
 A code service is built only when something its build reads has changed: the
 files in its build directory, the build settings, or a variable the build
@@ -291,8 +297,9 @@ built.
 ## For agents: the MCP server
 
 `mcp/server.ts` exposes rlocal to an agent that works outside the environment
-(it edits code in its own working tree and runs a slice of the project beside
-it, on this machine or in a Railway sandbox). It speaks MCP over stdio:
+(its loop runs on this machine; it runs a slice of the project on this machine,
+where this directory is the workspace, or in a Railway sandbox, where the
+sandbox is the workspace and the code is edited there through the tools). It speaks MCP over stdio:
 
 ```json
 { "mcpServers": { "railway-dev": {
@@ -324,15 +331,15 @@ default `--instance`.
 target of the last `railway_up` for that project copy (recorded in
 `.railway/local/mcp/target-<instance>.json`), or takes `target` itself to ask
 about the other place. The sandbox target is `rlocal sandbox …` underneath:
-the working tree is synced in on every start (only the files that changed
-since the last sync to that sandbox), progress is read from the output the
+the sandbox is the workspace: the project's code is seeded into it once, at
+create, as a git repository (`src/seed.ts`: never an untracked secret-named
+file; `.railway/local.env`, rlocal's own input, is handed over beside it), and
+no working tree is synced in after that. The agent reads, searches and edits
+the code in the sandbox with `railway_read`, `railway_search`, `railway_list`,
+`railway_edit` and `railway_write`; the daemon there applies each edit, and
+`railway_run` and `railway_check` wait for it. Progress is read from the output the
 rlocal inside streams back, and state, checks, logs and variables are asked of
-the sandbox, with secrets masked there before they leave it. What a sync sends follows `src/sync.ts`: never
-`.env` files, private keys, the agent's own configuration or anything
-`.gitignore` leaves out (`.railway/local.env`, rlocal's own input, is the one
-exception). After a start the follower `rlocal sandbox up` leaves behind keeps
-sending saved edits by itself; status and the bring-up view say so, and
-`railway_down` stops it. Server
+the sandbox, with secrets masked there before they leave it. Server
 environment: `RLOCAL_SANDBOX_TARGET=raildev` puts sandboxes on Railway's local
 development environment (with `RLOCAL_RAILDEV_ROOT` or `RLOCAL_RAILDEV_TOKEN`,
 as for the CLI); `RLOCAL_RAILWAY_PROJECT` and `RLOCAL_RAILWAY_ENVIRONMENT` name
