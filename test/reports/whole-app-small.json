@@ -1,0 +1,1306 @@
+{
+ "suite": "bench-boards",
+ "what": "Scripted replays of the nine storyboards, no model in the loop (test/bench/boards.ts). One history entry per invocation.",
+ "history": [
+  {
+   "id": "r2612070801",
+   "door": "B",
+   "startedAt": "2026-12-07T08:01:16.382Z",
+   "finishedAt": "2026-12-07T08:06:02.154Z",
+   "config": {
+    "only": [
+     "S1"
+    ],
+    "runs": 1
+   },
+   "note": "the whole app with a check on small; code c8c85ed, bench b9d365b",
+   "commitsAtStart": {
+    "railwayLocal": {
+     "head": "b9d365b5c8",
+     "branch": "",
+     "subject": "bench: BENCH_WHOLE, a proof of the whole app with a check on a named size, memory sampled ",
+     "dirtyFiles": 0,
+     "dirtyHash": ""
+    },
+    "monorepo": {
+     "head": "6f6c85bcf0",
+     "branch": "jared/road-to-glory",
+     "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+     "dirtyFiles": 7,
+     "dirtyHash": "1498ca98cd"
+    }
+   },
+   "boards": {
+    "S1": {
+     "runs": [
+      {
+       "board": "S1",
+       "run": "bb1207080118",
+       "startedAt": "2026-12-07T08:01:18.633Z",
+       "finishedAt": "2026-12-07T08:06:02.140Z",
+       "wallMs": 283507,
+       "lockWaitMs": 2,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "b9d365b5c8",
+         "branch": "",
+         "subject": "bench: BENCH_WHOLE, a proof of the whole app with a check on a named size, memory sampled ",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 7,
+         "dirtyHash": "1498ca98cd"
+        }
+       },
+       "totalMs": 197558,
+       "measures": {},
+       "poles": {
+        "first bring-up": {
+         "ms": 78787,
+         "floorMs": 30204,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 184,
+         "floorMs": 0,
+         "steps": 1
+        },
+        "edit→live": {
+         "ms": 8681,
+         "floorMs": 639,
+         "steps": 8
+        },
+        "verification": {
+         "ms": 97703,
+         "floorMs": 0,
+         "steps": 6
+        },
+        "teardown": {
+         "ms": 12203,
+         "floorMs": 522,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-3",
+        "paces": [
+         {
+          "id": "c73e89ab-bfa0-4270-a923-40ba0ee0f876",
+          "cpus": 2,
+          "at": "start",
+          "ms": 21.2,
+          "first": true
+         },
+         {
+          "id": "c73e89ab-bfa0-4270-a923-40ba0ee0f876",
+          "cpus": 2,
+          "at": "end",
+          "ms": 39.6,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 256,
+         "swapins": 243,
+         "swapouts": 0,
+         "swapinsPerSecond": 1,
+         "swapoutsPerSecond": 0,
+         "compressions": 0,
+         "decompressions": 48942,
+         "swapUsedMb": 11573,
+         "load": [
+          8.29,
+          7.98
+         ]
+        },
+        "said": "/tmp/raildev-slot-3; quiet file this run's throughout; pace at each sandbox's first up's start 21.2 ms (2 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 13198,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "whole": {
+         "size": "small",
+         "slice": "the whole app (no only), db forked",
+         "samplerStartedAt": "2026-12-07T08:01:51.702Z",
+         "bringUp": {
+          "ready": true,
+          "toReadyMs": 84512,
+          "jobMs": 78099,
+          "detail": {
+           "platformMs": 15358,
+           "statusCalls": 4,
+           "buildMs": 0,
+           "preDeployMs": 14846
+          },
+          "said": "Your workspace is sandbox launchpad-dd83: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. all 8 resources.\nRuns in sandbox c73e89ab-bfa0-4270-a923-40ba0ee0f876 (2 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-dabd9526-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-dabd9526-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: web https://web-511c67eabe70994e.up.railway-develop.app  api https://api-511c67eabe70994e.up.railway-develop.app  unfurl https://unfurl-511c67eabe70994e.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c73e89ab-bfa0-4270-a923-40ba0ee0f876/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  web       healthy    railpack       https://web-511c67eabe70994e.up.railway-develop.app\n  api       healthy    railpack       2/2 replicas  https://api-511c67eabe70994e.up.railway-develop.app\n  worker    running    railpack\n  unfurl    running    function       https://unfurl-511c67eabe70994e.up.railway-develop.app\n  trending  scheduled  cron function  (runs */5 * * * * UTC)\n  db        healthy    postgres       data: fork of the db data saved in template auto-launchpad-dabd9526-173cc421\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup job cd4e2311: finished in 36.4s.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nDATA: db = fork of the db data saved in template auto-launchpad-dabd9526-173cc421 (rows as of the save \"auto-launchpad-dabd9526-173cc421\", taken 2026-12-07 07:12 UTC: the environment's rows as they were when that save's sandbox forked the"
+         },
+         "atReady": {
+          "memory": {
+           "samples": 71,
+           "lowMB": 1276,
+           "firstMB": 2000,
+           "lastMB": 1366,
+           "longestGapS": 2
+          },
+          "oomKilled": [
+           "/launchpad-trending-1 oom=false status=created restarts=0",
+           "/launchpad-api-1 oom=false status=running restarts=0",
+           "/launchpad-api-2 oom=false status=running restarts=0",
+           "/launchpad-railway-cron-1 oom=false status=running restarts=0",
+           "/launchpad-unfurl-1 oom=false status=running restarts=0",
+           "/launchpad-worker-1 oom=false status=running restarts=0",
+           "/launchpad-web-1 oom=false status=running restarts=0",
+           "/launchpad-api-predeploy-1 oom=false status=exited restarts=0",
+           "/launchpad-railway-storage-1 oom=false status=running restarts=0",
+           "/launchpad-cache-1 oom=false status=running restarts=0",
+           "/launchpad-db-1 oom=false status=running restarts=0",
+           "/launchpad-railway-router-1 oom=false status=running restarts=0"
+          ],
+          "dmesg": "no such line (or not readable)",
+          "total": "MemTotal: 2259 MB; SwapTotal: 255 MB; SwapFree: 231 MB; 2"
+         },
+         "edit 1: api source": {
+          "ok": true,
+          "liveMs": 4129,
+          "wallMs": 7427,
+          "atEdit": {
+           "api": "dev server"
+          },
+          "editSaid": "live",
+          "kind": "sync",
+          "daemonMs": 3086,
+          "how": {
+           "api": "reload seen (3068 ms)"
+          },
+          "statusCalls": 0
+         },
+         "edit 2: web source": {
+          "ok": true,
+          "liveMs": 3156,
+          "wallMs": 7207,
+          "atEdit": {
+           "web": "dev server"
+          },
+          "editSaid": "live",
+          "kind": "sync",
+          "daemonMs": 1679,
+          "how": {
+           "web": "reload seen (1569 ms)"
+          },
+          "statusCalls": 0
+         },
+         "check 1: railway_check after an edit": {
+          "wallMs": 82021,
+          "isError": false,
+          "promotion": {
+           "ok": true,
+           "ms": 63250,
+           "services": {
+            "web": {
+             "image": "rlocal/launchpad-web:d78615b2ae74",
+             "built": true
+            },
+            "api": {
+             "image": "rlocal/launchpad-api:de6d7f665b2b",
+             "built": true
+            },
+            "worker": {
+             "image": "rlocal/launchpad-worker:0c6a18e9150c",
+             "built": false
+            }
+           },
+           "set": {
+            "project": "launchpad-v",
+            "shared": {
+             "cache": "launchpad-cache-1",
+             "media": "launchpad-railway-storage-1",
+             "db": "launchpad-db-1"
+            },
+            "routes": [
+             {
+              "service": "web",
+              "host": "web-511c67eabe70994e.up.railway-develop.app:8101",
+              "url": "http://127.0.0.1:32769"
+             },
+             {
+              "service": "api",
+              "host": "api-511c67eabe70994e.up.railway-develop.app:8102",
+              "url": "http://127.0.0.1:32770"
+             },
+             {
+              "service": "unfurl",
+              "host": "unfurl-511c67eabe70994e.up.railway-develop.app:8103",
+              "url": "http://127.0.0.1:32771"
+             },
+             {
+              "service": "railway-storage",
+              "host": "storage.launchpad.localhost:80",
+              "url": "http://127.0.0.1:32768"
+             }
+            ],
+            "preDeploy": {
+             "api": "ran at 2026-12-07T08:04:18.042Z"
+            },
+            "onlyForTheCheck": [
+             "worker"
+            ],
+            "notRun": [
+             "trending"
+            ],
+            "freshVolumes": {},
+            "steps": [
+             {
+              "step": "remove what was left of an earlier set",
+              "ms": 65
+             },
+             {
+              "step": "create the containers and the network",
+              "ms": 1975
+             },
+             {
+              "step": "join the shared stores to its network",
+              "ms": 915
+             },
+             {
+              "step": "pre-deploy",
+              "ms": 3430
+             },
+             {
+              "step": "start the services and the router",
+              "ms": 8844
+             },
+             {
+              "step": "wait for every service to be healthy",
+              "ms": 6878
+             },
+             {
+              "step": "read the router's ports",
+              "ms": 23
+             }
+            ]
+           }
+          },
+          "memory": {
+           "samples": 78,
+           "lowMB": 984,
+           "firstMB": 1378,
+           "lastMB": 1121,
+           "longestGapS": 2
+          },
+          "oomKilled": [
+           "/launchpad-v-api-2 oom=false status=running restarts=0",
+           "/launchpad-v-api-1 oom=false status=running restarts=0",
+           "/launchpad-v-railway-router-1 oom=false status=running restarts=0",
+           "/launchpad-v-trending-1 oom=false status=created restarts=0",
+           "/launchpad-v-unfurl-1 oom=false status=running restarts=0",
+           "/launchpad-v-web-1 oom=false status=running restarts=0",
+           "/launchpad-v-api-predeploy-1 oom=false status=exited restarts=0",
+           "/launchpad-trending-1 oom=false status=created restarts=0",
+           "/launchpad-api-1 oom=false status=running restarts=0",
+           "/launchpad-api-2 oom=false status=running restarts=0",
+           "/launchpad-railway-cron-1 oom=false status=running restarts=0",
+           "/launchpad-unfurl-1 oom=false status=running restarts=0",
+           "/launchpad-worker-1 oom=false status=running restarts=0",
+           "/launchpad-web-1 oom=false status=running restarts=0",
+           "/launchpad-api-predeploy-1 oom=false status=exited restarts=0",
+           "/launchpad-railway-storage-1 oom=false status=running restarts=0",
+           "/launchpad-cache-1 oom=false status=running restarts=0",
+           "/launchpad-db-1 oom=false status=running restarts=0",
+           "/launchpad-railway-router-1 oom=false status=running restarts=0"
+          ],
+          "dmesg": "no such line (or not readable)",
+          "total": "MemTotal: 2259 MB; SwapTotal: 255 MB; SwapFree: 145 MB; 2",
+          "said": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 3 (live). The check below ran on generation 3, which was made live with no build (web: the dev server's own reload was seen in its output after the write, and it is healthy).\nlaunchpad: READY. all 8 resources.\nRuns in sandbox c73e89ab-bfa0-4270-a923-40ba0ee0f876 (2 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-dabd9526-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-dabd9526-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: web https://web-511c67eabe70994e.up.railway-develop.app  api https://api-511c67eabe70994e.up.railway-develop.app  unfurl https://unfurl-511c67eabe70994e.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c73e89ab-bfa0-4270-a923-40ba0ee0f876/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  web       healthy    railpack       https://web-511c67eabe70994e.up.railway-develop.app\n  api       healthy    railpack       2/2 replicas  https://api-511c67eabe70994e.up.railway-develop.app\n  worker    running    railpack\n  unfurl    running    function       https://unfurl-511c67eabe70994e.up.railway-develop.app\n  trending  scheduled  cron function  (runs */5 * * * * UTC)\n  db        healthy    postgres       data: fork of the db data saved in template auto-launchpad-dabd9526-173cc421\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup job cd4e2311: finished in 36.4s.\nWiring: all 23 checks passed.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nBefore the probes, as the check's own step (63250 ms): web was put on its production image rlocal/launchpad-web:d78615b2ae74 (built now); api was put on its production image rlocal/launchpad-api:de6d7f665b2b (built now); worker was put on"
+         },
+         "check 2: railway_check again": {
+          "wallMs": 11402,
+          "isError": false,
+          "memory": {
+           "samples": 12,
+           "lowMB": 979,
+           "firstMB": 1110,
+           "lastMB": 1119,
+           "longestGapS": 1
+          },
+          "oomKilled": [
+           "/launchpad-v-api-2 oom=false status=running restarts=0",
+           "/launchpad-v-api-1 oom=false status=running restarts=0",
+           "/launchpad-v-railway-router-1 oom=false status=running restarts=0",
+           "/launchpad-v-trending-1 oom=false status=created restarts=0",
+           "/launchpad-v-unfurl-1 oom=false status=running restarts=0",
+           "/launchpad-v-web-1 oom=false status=running restarts=0",
+           "/launchpad-v-api-predeploy-1 oom=false status=exited restarts=0",
+           "/launchpad-trending-1 oom=false status=exited restarts=0",
+           "/launchpad-api-1 oom=false status=running restarts=0",
+           "/launchpad-api-2 oom=false status=running restarts=0",
+           "/launchpad-railway-cron-1 oom=false status=running restarts=0",
+           "/launchpad-unfurl-1 oom=false status=running restarts=0",
+           "/launchpad-worker-1 oom=false status=running restarts=0",
+           "/launchpad-web-1 oom=false status=running restarts=0",
+           "/launchpad-api-predeploy-1 oom=false status=exited restarts=0",
+           "/launchpad-railway-storage-1 oom=false status=running restarts=0",
+           "/launchpad-cache-1 oom=false status=running restarts=0",
+           "/launchpad-db-1 oom=false status=running restarts=0",
+           "/launchpad-railway-router-1 oom=false status=running restarts=0"
+          ],
+          "dmesg": "no such line (or not readable)",
+          "total": "MemTotal: 2259 MB; SwapTotal: 255 MB; SwapFree: 132 MB; 2",
+          "said": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 3 (live). The check below ran on generation 3, which was made live with no build (web: the dev server's own reload was seen in its output after the write, and it is healthy).\nlaunchpad: READY. all 8 resources.\nRuns in sandbox c73e89ab-bfa0-4270-a923-40ba0ee0f876 (2 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-dabd9526-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-dabd9526-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: web https://web-511c67eabe70994e.up.railway-develop.app  api https://api-511c67eabe70994e.up.railway-develop.app  unfurl https://unfurl-511c67eabe70994e.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c73e89ab-bfa0-4270-a923-40ba0ee0f876/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  web       healthy    railpack       https://web-511c67eabe70994e.up.railway-develop.app\n  api       healthy    railpack       2/2 replicas  https://api-511c67eabe70994e.up.railway-develop.app\n  worker    running    railpack\n  unfurl    running    function       https://unfurl-511c67eabe70994e.up.railway-develop.app\n  trending  scheduled  cron function  (runs */5 * * * * UTC)\n  db        healthy    postgres       data: fork of the db data saved in template auto-launchpad-dabd9526-173cc421\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup job cd4e2311: finished in 36.4s.\nWiring: all 23 checks passed.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nEvery probe was RUN NOW by the sandbox's own daemon at generation 3, which records what passed (the generation, the commit and the tree): that record is what railway_ship goes by, from any door.\nDATA: db = fork of the db data saved in tem"
+         },
+         "edit 3: api source, after the checks": {
+          "ok": true,
+          "liveMs": 1469,
+          "wallMs": 4745,
+          "atEdit": {
+           "api": "dev server"
+          },
+          "editSaid": "live",
+          "kind": "sync",
+          "daemonMs": 1094,
+          "how": {
+           "api": "reload seen (1086 ms)"
+          },
+          "statusCalls": 0
+         },
+         "statusAtEnd": {
+          "said": "Your workspace is sandbox launchpad-dd83: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. all 8 resources.\nRuns in sandbox c73e89ab-bfa0-4270-a923-40ba0ee0f876 (2 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-dabd9526-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-dabd9526-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: web https://web-511c67eabe70994e.up.railway-develop.app  api https://api-511c67eabe70994e.up.railway-develop.app  unfurl https://unfurl-511c67eabe70994e.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c73e89ab-bfa0-4270-a923-40ba0ee0f876/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  web       healthy    railpack       https://web-511c67eabe70994e.up.railway-develop.app\n  api       healthy    railpack       2/2 replicas  https://api-511c67eabe70994e.up.railway-develop.app\n  worker    running    railpack\n  unfurl    running    function       https://unfurl-511c67eabe70994e.up.railway-develop.app\n  trending  scheduled  cron function  (runs */5 * * * * UTC)\n  db        healthy    postgres       data: fork of the db data saved in template auto-launchpad-dabd9526-173cc421\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup job cd4e2311: finished in 36.4s.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nDATA: db = fork of the db data saved in template auto-launchpad-dabd9526-173cc421 (rows as of the save \"auto-launchpad-dabd9526-173cc421\", taken 2026-12-07 07:12 UTC: the environment's rows as they were when that save's sandbox forked them, at that time or before it, plus what was written there before the save. NOT the environment's rows now; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data). A result on an empty volume says nothing about real data: say which it was. A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=db and its own",
+          "modes": {
+           "web": {
+            "key": "web",
+            "mode": "dev server",
+            "chosen": "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js",
+            "command": "node --watch server.js",
+            "image": "rlocal/launchpad-web:d78615b2ae74",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [
+               "API_PUBLIC_URL",
+               "API_URL",
+               "PORT",
+               "RAILWAY_ENVIRONMENT_NAME",
+               "RAILWAY_SERVICE_NAME",
+               "UNFURL_URL"
+              ],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "node server.js",
+             "candidates": [
+              {
+               "command": "node --watch server.js",
+               "reload": "watches",
+               "rule": "node's own watch form of the start command (node server.js)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "reloadSeenAt": "2026-12-07T08:03:24.269Z"
+           },
+           "api": {
+            "key": "api",
+            "mode": "dev server",
+            "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+            "command": "bun --watch run src/index.ts",
+            "image": "rlocal/launchpad-api:de6d7f665b2b",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                 "name": "npm"
+                }
+               }
+              ],
+              "env": [],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "javascript",
+              "packageManager": "npm",
+              "install": "npm install",
+              "start": "npm run start"
+             },
+             "start": "bun run src/index.ts",
+             "candidates": [
+              {
+               "command": "bun --watch run src/index.ts",
+               "reload": "watches",
+               "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+               "by": "ours",
+               "chosen": true
+              }
+             ]
+            },
+            "reloadSeenAt": "2026-12-07T08:05:25.197Z"
+           },
+           "worker": {
+            "key": "worker",
+            "mode": "restarts on edit",
+            "chosen": "found: launch's dev command (launch): python main.py; it does not reload by itself, so it is restarted on an edit",
+            "command": "python main.py",
+            "image": "rlocal/launchpad-worker:0c6a18e9150c",
+            "found": {
+             "launch": {
+              "name": "app",
+              "dir": ".",
+              "runtimes": [
+               {
+                "language": "python",
+                "name": "python",
+                "start": "python main.py",
+                "dev": "python main.py",
+                "package_manager": {
+                 "name": "pip"
+                }
+               }
+              ],
+              "env": [
+               "BUCKET_ACCESS_KEY_ID",
+               "BUCKET_ENDPOINT",
+               "BUCKET_NAME",
+               "BUCKET_REGION",
+               "BUCKET_SECRET_ACCESS_KEY",
+               "DATABASE_URL",
+               "REDIS_URL"
+              ],
+              "detectedBy": [
+               "context:."
+              ],
+              "language": "python",
+              "packageManager": "pip",
+              "start": "python main.py",
+              "dev": "python main.py"
+             },
+             "start": "python main.py",
+             "candidates": [
+              {
+               "command": "python main.py",
+               "reload": "none",
+               "rule": "launch's dev command",
+               "by": "launch",
+               "chosen": true
+              }
+             ]
+            }
+           },
+           "unfurl": {
+            "key": "unfurl",
+            "mode": "production image",
+            "chosen": "it runs an image that is not built from this workspace"
+           },
+           "trending": {
+            "key": "trending",
+            "mode": "production image",
+            "chosen": "it runs an image that is not built from this workspace"
+           }
+          }
+         },
+         "overall": {
+          "memory": {
+           "samples": 210,
+           "lowMB": 979,
+           "firstMB": 2000,
+           "lastMB": 1249,
+           "longestGapS": 2
+          },
+          "oomKilled": [
+           "/launchpad-trending-1 oom=false status=exited restarts=0",
+           "/launchpad-api-1 oom=false status=running restarts=0",
+           "/launchpad-api-2 oom=false status=running restarts=0",
+           "/launchpad-railway-cron-1 oom=false status=running restarts=0",
+           "/launchpad-unfurl-1 oom=false status=running restarts=0",
+           "/launchpad-worker-1 oom=false status=running restarts=0",
+           "/launchpad-web-1 oom=false status=running restarts=0",
+           "/launchpad-api-predeploy-1 oom=false status=exited restarts=0",
+           "/launchpad-railway-storage-1 oom=false status=running restarts=0",
+           "/launchpad-cache-1 oom=false status=running restarts=0",
+           "/launchpad-db-1 oom=false status=running restarts=0",
+           "/launchpad-railway-router-1 oom=false status=running restarts=0"
+          ],
+          "dmesg": "no such line (or not readable)",
+          "total": "MemTotal: 2259 MB; SwapTotal: 255 MB; SwapFree: 142 MB; 2"
+         }
+        },
+        "daemons": [
+         {
+          "when": "after the bring-up",
+          "n": 1,
+          "lines": [
+           "633 rlocal-daemon up --serve --durable"
+          ]
+         },
+         {
+          "when": "before the teardown",
+          "n": 1,
+          "lines": [
+           "633 rlocal-daemon up --serve --durable"
+          ]
+         }
+        ],
+        "editModes": [
+         {
+          "edit": "edit 1: api source",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 2,
+           "kind": "sync",
+           "ms": 3086,
+           "at": "2026-12-07T08:03:19.663Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 3068,
+             "printedAfterMs": 3011,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 2: web source",
+          "atEdit": {
+           "web": "dev server"
+          },
+          "confirmed": {
+           "generation": 3,
+           "kind": "sync",
+           "ms": 1679,
+           "at": "2026-12-07T08:03:25.514Z",
+           "synced": {
+            "web": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 1569,
+             "printedAfterMs": 449
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         },
+         {
+          "edit": "edit 3: api source, after the checks",
+          "atEdit": {
+           "api": "dev server"
+          },
+          "confirmed": {
+           "generation": 4,
+           "kind": "sync",
+           "ms": 1094,
+           "at": "2026-12-07T08:05:25.237Z",
+           "synced": {
+            "api": {
+             "how": "reload seen",
+             "confirmed": true,
+             "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+             "ms": 1086,
+             "printedAfterMs": 1065,
+             "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+            }
+           }
+          },
+          "editSaid": "live",
+          "statusCalls": 0
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 688,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1023,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). all 8 resources."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 78099,
+         "floorMs": 30204,
+         "execs": 7,
+         "execMs": 90446,
+         "gqls": 18,
+         "gqlMs": 19615,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_up",
+         "says": "launchpad: READY. all 8 resources.",
+         "detail": {
+          "platformMs": 15358,
+          "statusCalls": 4,
+          "buildMs": 0,
+          "preDeployMs": 14846
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 15.4 s; pre-deploy of api 14.8 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×4: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 184,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_status",
+         "says": "4 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "edit 1: api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 657,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 1 (live)."
+        },
+        {
+         "n": 5,
+         "name": "edit 1: api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 3433,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 2 (live)."
+        },
+        {
+         "n": 6,
+         "name": "edit 1: api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 2,
+         "floorMs": 2,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 4129,
+          "modes": {
+           "edit": "edit 1: api source",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 2,
+            "kind": "sync",
+            "ms": 3086,
+            "at": "2026-12-07T08:03:19.663Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 3068,
+              "printedAfterMs": 3011,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 14.8 s"
+        },
+        {
+         "n": 7,
+         "name": "edit 1: api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 685,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "says": "the new /health body"
+        },
+        {
+         "n": 8,
+         "name": "edit 2: web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 494,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 2 (live)."
+        },
+        {
+         "n": 9,
+         "name": "edit 2: web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 2022,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 3 (live)."
+        },
+        {
+         "n": 10,
+         "name": "edit 2: web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 608,
+         "floorMs": 608,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 3156,
+          "modes": {
+           "edit": "edit 2: web source",
+           "atEdit": {
+            "web": "dev server"
+           },
+           "confirmed": {
+            "generation": 3,
+            "kind": "sync",
+            "ms": 1679,
+            "at": "2026-12-07T08:03:25.514Z",
+            "synced": {
+             "web": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 1569,
+              "printedAfterMs": 449
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 14.8 s"
+        },
+        {
+         "n": 11,
+         "name": "edit 2: web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1356,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "says": "the new home page"
+        },
+        {
+         "n": 12,
+         "name": "check 1: railway_check after an edit",
+         "pole": "verification",
+         "ms": 82021,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 3 (live). The check below ran on generation 3, which was made live with no build (web: t"
+        },
+        {
+         "n": 13,
+         "name": "check 2: railway_check again",
+         "pole": "verification",
+         "ms": 11402,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2430,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 3 (live). The check below ran on generation 3, which was made live with no build (web: t"
+        },
+        {
+         "n": 14,
+         "name": "edit 3: api source, after the checks: railway_edit",
+         "pole": "edit→live",
+         "ms": 1436,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-dd83 (c73e89ab), branch launchpad-dd83, generation 4 (live)."
+        },
+        {
+         "n": 15,
+         "name": "edit 3: api source, after the checks: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 29,
+         "floorMs": 29,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "says": "generation 4",
+         "detail": {
+          "generation": 4,
+          "fromFirstCallMs": 1469,
+          "modes": {
+           "edit": "edit 3: api source, after the checks",
+           "atEdit": {
+            "api": "dev server"
+           },
+           "confirmed": {
+            "generation": 4,
+            "kind": "sync",
+            "ms": 1094,
+            "at": "2026-12-07T08:05:25.237Z",
+            "synced": {
+             "api": {
+              "how": "reload seen",
+              "confirmed": true,
+              "said": "the dev server's own reload was seen in its output after the write, and it is healthy",
+              "ms": 1086,
+              "printedAfterMs": 1065,
+              "preDeploy": "skipped: no migration path and not the command's own file changed (src/index.ts)"
+             }
+            }
+           },
+           "editSaid": "live",
+           "statusCalls": 0
+          }
+         },
+         "floor": "pre-deploy of api 14.8 s"
+        },
+        {
+         "n": 16,
+         "name": "edit 3: api source, after the checks: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 726,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "says": "the new /health body"
+        },
+        {
+         "n": 17,
+         "name": "railway_status at the end",
+         "pole": "verification",
+         "ms": 1513,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2546,
+         "gqls": 3,
+         "gqlMs": 1420,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_status",
+         "says": "launchpad: READY. all 8 resources."
+        },
+        {
+         "n": 18,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 11681,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 2354,
+         "gqls": 2,
+         "gqlMs": 1135,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox c73e89ab-bfa0-4270-a923-40ba0ee0f876 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 19,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 522,
+         "floorMs": 522,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "updatedAt": "2026-12-07T08:06:02.154Z",
+ "specs": {
+  "S1": {
+   "id": "S1",
+   "title": "Iterate",
+   "job": "Change the app and see it live on production's data",
+   "replayedFrom": "docs/video/runs/loop-iterate.json (run 11, Sonnet 5.5, 50/50)",
+   "measures": [
+    {
+     "key": "s1.story",
+     "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+     "floor": "VM create and boot, every build and pre-deploy command"
+    },
+    {
+     "key": "s1.ten",
+     "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+     "floor": "ten rebuilds and ten pre-deploy commands"
+    },
+    {
+     "key": "s1.edit.api",
+     "label": "save → verified, one api source edit",
+     "floor": "the api's rebuild (railpack + BuildKit) and its pre-deploy command, from the sandbox's events"
+    },
+    {
+     "key": "s1.edit.web",
+     "label": "save → verified, one web source edit",
+     "floor": "the web's rebuild, from the sandbox's events"
+    },
+    {
+     "key": "s1.edit.migration",
+     "label": "save → verified, a new SQL migration",
+     "floor": "the api's rebuild and the pre-deploy command that applies it"
+    },
+    {
+     "key": "s1.ready",
+     "label": "ask → running on forks of production and checked (context for the job)",
+     "floor": "VM create and boot, the two builds side by side, the pre-deploy command"
+    }
+   ]
+  },
+  "S2": {
+   "id": "S2",
+   "title": "Verify a migration three ways",
+   "job": "Try a migration on real data, three ways, and keep the one that works",
+   "replayedFrom": "docs/video/runs/story-t3.json (12:57 UTC, Haiku 4.5, 33/33)",
+   "measures": [
+    {
+     "key": "s2.story",
+     "label": "the whole story: local try → sandbox → three forks → verdicts → one kept → one more edit on the survivor",
+     "floor": "VM create and boot, builds, the platform's copies and boots, the candidates' own runs"
+    },
+    {
+     "key": "s2.next",
+     "label": "after keeping one: an edit, live in the surviving fork (railway_up fork=<label>)",
+     "floor": "the api's rebuild and pre-deploy command in the fork"
+    },
+    {
+     "key": "s2.job",
+     "label": "ask (sandbox) → three verdicts → one fork kept",
+     "floor": "VM create and boot, the api's build, three copies of the sandbox and their boots, the slowest candidate's own run"
+    },
+    {
+     "key": "s2.forks",
+     "label": "of which: three forks asked for → all three online",
+     "floor": "the platform's copies (one at a time) and the forks' boots"
+    },
+    {
+     "key": "s2.local",
+     "label": "the first turn: the same migration on this machine's empty database",
+     "floor": "none measured (no platform in it): local Docker's own start is not separated"
+    }
+   ]
+  },
+  "S3": {
+   "id": "S3",
+   "title": "Build a feature",
+   "job": "Does the branch build and boot the way Railway runs it; fix it; then build on it",
+   "replayedFrom": "docs/video/runs/loop-build.json (10:26 UTC, Haiku 4.5, 35/35); slice widened to web + api and a three-part edit added, to measure edit → green across api, web and a migration",
+   "measures": [
+    {
+     "key": "s3.story",
+     "label": "the whole story: ask → build failure → fix → crash → logs → fix → green → a feature across api, web and a migration → green",
+     "floor": "VM create and boot, every build and pre-deploy command"
+    },
+    {
+     "key": "s3.firstFailure",
+     "label": "ask → first failure shown (the broken build)",
+     "floor": "VM create and boot and the build up to its error"
+    },
+    {
+     "key": "s3.fixToGreen",
+     "label": "first fix saved → green (two failures fixed: build, then boot)",
+     "floor": "the rebuilds and the pre-deploy command"
+    },
+    {
+     "key": "s3.editGreen",
+     "label": "edit → green across api + web + a migration",
+     "floor": "the two rebuilds side by side and the pre-deploy command"
+    }
+   ]
+  },
+  "S4": {
+   "id": "S4",
+   "title": "Ship via merge",
+   "job": "Merge, and production changes: config applied, services deployed, migration run, verified",
+   "replayedFrom": "test/reports/ship.json (01:42 UTC, no model, 51/51)",
+   "measures": [
+    {
+     "key": "s4.job",
+     "label": "merge → production changed and verified (plan and verification live; apply and deploys recorded)",
+     "floor": "the platform's two deployments, api then web (recorded)"
+    },
+    {
+     "key": "s4.live",
+     "label": "of which measured live now: plan + verification (nothing changed)",
+     "floor": "none: both are ours (reads of the environment and of its data)"
+    }
+   ]
+  },
+  "S5": {
+   "id": "S5",
+   "title": "Debug",
+   "job": "Reproduce a production bug on production's rows, read the logs, fix it, confirm",
+   "replayedFrom": "docs/video/runs/loop-debug.json (run 6, Sonnet 5.5, 45/45)",
+   "measures": [
+    {
+     "key": "s5.story",
+     "label": "the whole story: ask → reproduced → rows and logs → a fix that does not work → the fix → confirmed → wiring checked",
+     "floor": "VM create and boot, every build and pre-deploy command"
+    },
+    {
+     "key": "s5.attempt1",
+     "label": "first fix attempt saved → seen still broken",
+     "floor": "the api's rebuild and its pre-deploy command"
+    },
+    {
+     "key": "s5.reproduce",
+     "label": "ask → the bug reproduced on a copy of production",
+     "floor": "VM create and boot, the two builds, the pre-deploy command"
+    },
+    {
+     "key": "s5.logs",
+     "label": "reproduced → the rows and the log line in hand",
+     "floor": "the query's and the log read's own time (not separated: taken as 0)"
+    },
+    {
+     "key": "s5.fix",
+     "label": "fix saved → confirmed on the same page",
+     "floor": "the api's rebuild and its pre-deploy command"
+    }
+   ]
+  },
+  "S6": {
+   "id": "S6",
+   "title": "Review in the dashboard panel",
+   "job": "Open the link: the panel shows live state and the running app, framed",
+   "replayedFrom": "test/harness/review.ts (09:56 UTC, no model, 11/11)",
+   "measures": [
+    {
+     "key": "s6.open",
+     "label": "link opened → panel showing live state and a framed preview (first load)",
+     "floor": "the dashboard's own page until the panel's shell is drawn, then the app's own page load"
+    },
+    {
+     "key": "s6.reload",
+     "label": "the same link again (warm caches)",
+     "floor": "the dashboard's own page until the panel's shell is drawn, then the app's own page load"
+    }
+   ]
+  },
+  "S7": {
+   "id": "S7",
+   "title": "Resume from a template",
+   "job": "Pick up where I left off: running again on yesterday's build and data",
+   "replayedFrom": "docs/video/runs/loop-template.json (12:38 UTC, Haiku 4.5 then Sonnet 5.5, 36/36)",
+   "measures": [
+    {
+     "key": "s7.story",
+     "label": "the whole story, day two: \"pick up where I left off\" → running, checked → one more edit live and verified",
+     "floor": "VM create from the template and boot, the pre-deploy command, the edit's rebuild"
+    },
+    {
+     "key": "s7.next",
+     "label": "then carry on: an edit, save → verified",
+     "floor": "the api's rebuild and its pre-deploy command"
+    },
+    {
+     "key": "s7.resume",
+     "label": "\"pick up where I left off\" → running on yesterday's build, checked",
+     "floor": "VM create from the template and boot, the pre-deploy command"
+    },
+    {
+     "key": "s7.save",
+     "label": "save it (railway_save)",
+     "floor": "the platform's checkpoint (disk, then a fork per volume)"
+    },
+    {
+     "key": "s7.day1",
+     "label": "day one: ask → running, migration applied (context)",
+     "floor": "VM create and boot, the two builds, the pre-deploy command, the migration's own run"
+    }
+   ]
+  },
+  "S8": {
+   "id": "S8",
+   "title": "No IaC, local Docker",
+   "job": "No Railway file: the app running on this machine from the linked environment, then an edit live",
+   "replayedFrom": "docs/video/runs/no-iac-t3.json (10:46 UTC, Haiku 4.5, 31/31); an edit added to measure edit → live",
+   "measures": [
+    {
+     "key": "s8.story",
+     "label": "the whole story: no file → running locally, checked → two edits, each live",
+     "floor": "Docker's own container start; the rebuilds are not separated"
+    },
+    {
+     "key": "s8.up",
+     "label": "no file → app running locally and checked",
+     "floor": "Docker's own start of the slowest container to healthy (docker inspect)"
+    },
+    {
+     "key": "s8.edit",
+     "label": "edits → live on this machine (two in a row; per turn = this ÷ 2)",
+     "floor": "the rebuild, where the events file gives one (else 0)"
+    }
+   ]
+  },
+  "S9": {
+   "id": "S9",
+   "title": "Try it n ways (n = 4)",
+   "job": "4 candidate migrations, each on its own fork of production; keep the one that works",
+   "replayedFrom": "docs/video/runs/parallel-t3.json (run 9, Haiku 4.5, 45/45)",
+   "measures": [
+    {
+     "key": "s9.story",
+     "label": "the whole story: ask → 4 forks → 4 verdicts → winner kept → one more edit on the survivor",
+     "floor": "VM create and boot, the build, the forks' copies and boots, the slowest candidate's own run, the edit's rebuild"
+    },
+    {
+     "key": "s9.next",
+     "label": "after keeping the winner: an edit, live in the surviving fork (railway_up fork=<label>)",
+     "floor": "the api's rebuild and pre-deploy command in the fork"
+    },
+    {
+     "key": "s9.job",
+     "label": "ask → 4 verdicts → winner kept",
+     "floor": "VM create and boot, the api's build, the copies of the sandbox (one at a time) and their boots, the slowest candidate's own run"
+    },
+    {
+     "key": "s9.forks",
+     "label": "of which: 4 forks asked for → all 4 online",
+     "floor": "the platform's copies and the forks' boots"
+    },
+    {
+     "key": "s9.sweep",
+     "label": "of which: railway_sweep, 4 candidates → 4 verdicts",
+     "floor": "the slowest candidate's own run"
+    }
+   ]
+  }
+ },
+ "healthyPaceMs": {
+  "1": 22,
+  "2": 21.2
+ }
+}
