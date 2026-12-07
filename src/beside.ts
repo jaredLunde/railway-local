@@ -60,6 +60,8 @@ export interface BesideUp {
   /** On failure: which service, and the end of what was printed. */
   service?: string;
   lines?: string[];
+  /** A failure of one kind: everything was started and this service did not come up healthy in time. The set is up as it is, and can be probed. */
+  notHealthy?: string;
   project: string;
   network: string;
   /** Every container of the set, by id, as Docker lists them. */
@@ -245,6 +247,15 @@ export async function besideUp(plan: LocalPlan, rendered: BesideRendered, deps: 
   const startedAt = deps.now();
   did("start the services and the router");
 
+  const readPorts = async (): Promise<void> => {
+    const router = rows.find(row => row.service === ROUTER_KEY);
+    if (!router) return;
+    const ports = await deps.run(["port", router.name]);
+    for (const line of ports.stdout.split("\n")) {
+      const found = /^(\d+)\/tcp -> 127\.0\.0\.1:(\d+)$/.exec(line.trim());
+      if (found) base.ports[Number(found[1])] = Number(found[2]);
+    }
+  };
   // Healthy: every replica running, and its own health command passing where it has one (asked now: Docker's word
   // is as old as its last probe); a service with none, running for a second.
   const deadline = startedAt + (options.startMs ?? 120_000);
@@ -272,21 +283,18 @@ export async function besideUp(plan: LocalPlan, rendered: BesideRendered, deps: 
     }
     if (!waiting) break;
     if (deps.now() >= deadline) {
+      // Not healthy in time: said as that, with the set left as it stands and described (its containers, its
+      // router's ports), so that a check can still probe the rest of it.
       const row = rows.find(each => each.service === waiting);
-      return fail([`${nameOf(waiting)} did not come up healthy on its production image in ${Math.round((deadline - startedAt) / 1000)} s`, ...(row ? await deps.lastLines(row.name) : [])], nameOf(waiting));
+      await readPorts();
+      base.containers = rows.map(each => each.id).sort();
+      return { ...fail([`${nameOf(waiting)} did not come up healthy on its production image in ${Math.round((deadline - startedAt) / 1000)} s`, ...(row ? await deps.lastLines(row.name) : [])], nameOf(waiting)), notHealthy: nameOf(waiting) };
     }
     await deps.sleep(wait);
   }
   did("wait for every service to be healthy");
 
-  const router = rows.find(row => row.service === ROUTER_KEY);
-  if (router) {
-    const ports = await deps.run(["port", router.name]);
-    for (const line of ports.stdout.split("\n")) {
-      const found = /^(\d+)\/tcp -> 127\.0\.0\.1:(\d+)$/.exec(line.trim());
-      if (found) base.ports[Number(found[1])] = Number(found[2]);
-    }
-  }
+  await readPorts();
   const missing = rendered.listens.filter(listen => !base.ports[listen]);
   if (missing.length) return fail([`the production router's port ${missing.join(", ")} is not published on this machine`]);
   for (const key of rendered.consumers) base.consumers[nameOf(key)] = { key, startedAt };

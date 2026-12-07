@@ -662,7 +662,7 @@ test("the daemon's /dev: asked with no service it says the modes; a daemon given
 
 // ---- the production gate: dev mode is live, never verified ----
 
-async function gated(options: { promoteFails?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
+async function gated(options: { promoteFails?: boolean; promoteNotHealthy?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-gate-")));
   const root = join(base, "repo");
@@ -694,6 +694,8 @@ async function gated(options: { promoteFails?: boolean; promoteMs?: number; chec
       if (signal.aborted) return { ok: false, ms: 5, services: {}, superseded: true };
       if (options.promoteFails) return { ok: false, ms: 5, services: {}, service: "api", lines: ["error: build failed"] };
       set.up = set.starts += 1;
+      // Started, and one service is not healthy: the set stays up for the check that asked.
+      if (options.promoteNotHealthy) return { ok: false, ms: 5, services: { api: { image: "rlocal/p-api:prod1", built: true } }, service: "api", notHealthy: "api", lines: ["api did not come up healthy on its production image in 300 s"] };
       return { ok: true, ms: 5, services: { api: { image: `rlocal/p-api:prod${set.up}`, built: true } }, set: { project: "p-v", shared: { db: "p-db-1" } } };
     },
     beside: {
@@ -721,6 +723,51 @@ async function gated(options: { promoteFails?: boolean; promoteMs?: number; chec
 
 type Gate = { verified?: { generation: number; images?: Record<string, string>; production?: { containers: string[]; stores: Record<string, string> } }; lastCheckFailed?: { failures?: string[] }; production: { generation?: number; live: number; building?: number; byItself: boolean; builds: number; superseded: number; setsEnded?: number; set?: { generation: number; project?: string; shared?: Record<string, string> }; lastPromotion?: { ok: boolean; why: string; superseded?: boolean } } };
 const edit = (root: string, value: number) => writeFileSync(join(root, "api", "src", "index.ts"), `export const v = ${value};\n`);
+
+test("the production gate: a set whose service is not healthy is still checked (isolation and references are reported beside it), the check fails with that sentence first, nothing is verified, and the set is taken down", async () => {
+  const { root, core, did, set } = await gated({ promoteNotHealthy: true });
+  try {
+    edit(root, 1);
+    await core.barrier();
+    const reply = (await core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number; failures?: string[]; production?: unknown }; promotion?: { ok: boolean; notHealthy?: string } };
+    assert.deepEqual([reply.promotion?.ok, reply.promotion?.notHealthy], [false, "api"]);
+    assert.equal(did.includes("check on the production set"), true, "the check's probes ran on the set that is up");
+    assert.equal(reply.check.passed, 1, "and what they found is reported, not dropped");
+    assert.equal(reply.check.failed, 1);
+    assert.match(reply.check.failures![0]!, /^api did not come up healthy on its production image: the rest of the production set was checked beside it/);
+    const state = core.state() as Gate;
+    assert.equal(state.verified, undefined, "nothing is verified by it");
+    assert.match(state.lastCheckFailed?.failures?.[0] ?? "", /did not come up healthy/);
+    for (let tries = 0; set.up && tries < 100; tries += 1) await sleep(10);
+    assert.equal(set.up, 0, "the set is taken down when the check ends");
+  } finally {
+    core.close();
+  }
+});
+
+test("the production gate: when the plan this daemon goes by changes (another slice was applied), the set of the plan before is taken down and the next check starts one, at the same generation", async () => {
+  const { root, core, did, set } = await gated();
+  try {
+    edit(root, 1);
+    await core.barrier();
+    await core.handle("/run", { check: true });
+    assert.equal(set.up, 1);
+    core.planChanged();
+    for (let tries = 0; set.up && tries < 100; tries += 1) await sleep(10);
+    assert.equal(set.up, 0, "the set of the plan before is gone");
+    const promotions = did.filter(each => each === "promote").length;
+    const again = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true } };
+    assert.equal(again.check.fromRecord, undefined, "the record of the plan before does not answer for this one");
+    assert.equal(did.filter(each => each === "promote").length, promotions + 1, "a new set was started");
+    // With no set up, a changed plan ends nothing.
+    const bare = await gated();
+    bare.core.planChanged();
+    assert.equal(bare.did.includes("set down"), false);
+    bare.core.close();
+  } finally {
+    core.close();
+  }
+});
 
 test("the production gate: a check changes no mode: the production set is started beside the dev servers, the check probes it, and verified names it", async () => {
   const { root, core, did, set, mode } = await gated();

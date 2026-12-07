@@ -33,7 +33,7 @@ import { linkCommand, unlinkCommand } from "./link.ts";
 import { DaemonPlan, handOver, planOptions, readAppliedPlan, writeAppliedPlan } from "./applied-plan.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
-import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
+import { CRON_KEY, ROUTER_KEY, STORAGE_KEY, deadReferences } from "./plan.ts";
 import type { ImageFacts, LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
 import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, noWorkspaceRefusal, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
@@ -1205,10 +1205,15 @@ async function serve(flags: Flags): Promise<void> {
       const services = Object.fromEntries(plan.services.filter(service => service.build).map(service => [service.name, { image: imageOf(service)!, built: !before.get(service.name) }]));
       if (!built.ok) return { ok: false, ms: Date.now() - began, services, ...(built.superseded ? { superseded: true } : {}), lines: built.lines ?? [] };
       const rendered = renderBeside(plan, stateDir, undefined, imageOf);
-      const up = await besideUp(plan, rendered, besideDeps(stateDir, slug), { signal, startMs: Math.max(...plan.services.map(service => stages.startBudget(service, { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000), 60_000) });
+      // How long the set may take to come up healthy: the longest start budget of its services. Where a service
+      // references one that is off in this slice, a service that needs it never will be: 30 s, then it is said as
+      // not healthy and the rest is checked beside it (the whole budget, five minutes and more, was waited before).
+      const budget = Math.max(...plan.services.map(service => stages.startBudget(service, { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000), 60_000);
+      const startMs = plan.services.some(service => deadReferences(plan, service.name).length) ? Math.min(budget, DEAD_REFERENCE_START_MS) : budget;
+      const up = await besideUp(plan, rendered, besideDeps(stateDir, slug), { signal, startMs });
       mark("beside:up", { ok: up.ok, ms: up.ms, superseded: Boolean(up.superseded) });
-      besideNow = up.ok ? { up, stores: rendered.stores, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
-      return { ok: up.ok, ms: Date.now() - began, services, ...(up.superseded ? { superseded: true } : {}), ...(up.service ? { service: up.service } : {}), ...(up.ok ? {} : { lines: up.lines ?? [] }), set: { project: up.project, shared: Object.fromEntries(Object.entries(up.stores).map(([name, store]) => [name, store.container])), ...(besideNow ? { routes: besideNow.routes } : {}), preDeploy: up.preDeploy, onlyForTheCheck: Object.keys(up.consumers), notRun: up.cron, freshVolumes: up.freshVolumes, steps: up.steps } };
+      besideNow = up.ok || (up.notHealthy && !up.superseded) ? { up, stores: rendered.stores, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
+      return { ok: up.ok, ms: Date.now() - began, services, ...(up.superseded ? { superseded: true } : {}), ...(up.service ? { service: up.service } : {}), ...(up.notHealthy && !up.superseded ? { notHealthy: up.notHealthy } : {}), ...(up.ok ? {} : { lines: up.lines ?? [] }), set: { project: up.project, shared: Object.fromEntries(Object.entries(up.stores).map(([name, store]) => [name, store.container])), ...(besideNow ? { routes: besideNow.routes } : {}), preDeploy: up.preDeploy, onlyForTheCheck: Object.keys(up.consumers), notRun: up.cron, freshVolumes: up.freshVolumes, steps: up.steps } };
     },
     beside: {
       down: async () => {
@@ -1452,6 +1457,8 @@ async function serve(flags: Flags): Promise<void> {
         if (loaded.plan.slug === slug) current = loaded;
         devStamp = -1;
         forgetDevContainers?.();
+        // A production set that is up is of the plan before (its slice, its stores): the next check starts one of this plan.
+        core.planChanged();
       };
       const handed = handOver(take, queue);
       queue = handed.queue;
@@ -1780,6 +1787,9 @@ const composeSaid = (output: string): string => output.trim().split("\n").filter
 
 let fitWarning: string | undefined;
 
+/** How long a production set waits to be healthy when its plan holds a reference that does not resolve (a service off in this slice). */
+const DEAD_REFERENCE_START_MS = 30_000;
+
 /** What an apply ends with when it was abandoned, during its builds, for a newer generation: nothing was replaced. */
 const SUPERSEDED_EXIT = 77;
 class Superseded extends Error {}
@@ -2079,6 +2089,14 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       const service = plan.services.find(candidate => candidate.key === outcome.key);
       const command = service?.dev?.command;
       if (!service || !command) break;
+      // A service that does not come up healthy and references a service that is off in this slice: the reference is
+      // the likely cause, and the start command on the same variables would wait the same time over again for the
+      // same answer (found live: 857 s, two waits of the health check's whole budget). Said, and not tried twice.
+      const dead = deadReferences(plan, service.name);
+      if (dead.length && /healthcheck failed/.test(outcome.reason ?? "")) {
+        line(sym.warn, service.name, c.red(`not healthy, and the likely cause is a reference that does not resolve here: ${dead.join("; ")}. Its dev command was not given up for it`));
+        break;
+      }
       const why = `dev command \`${command}\` did not answer${service.port ? ` on port ${service.port}` : ""} (${outcome.reason ?? "it did not come up"}); restarting on edit instead`;
       // What was seen of it, for whoever chooses the next one (/state modes.<service>.found): whether it had exited and with what, and its last lines.
       const now = await compose.psAsync();
@@ -2113,7 +2131,19 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     events.close();
     await created;
   }
-  if (!outcome.ok) return undefined;
+  if (!outcome.ok) {
+    // What the plan warned of is said with the failure, not only after a start that worked: a reference to a service
+    // that is off in this slice is the likely reason a service does not come up healthy.
+    if (!quiet) for (const note of plan.warnings) out(`  ${sym.warn}  ${c.bold(note.subject)}  ${note.message}`);
+    // The containers that run now are of THIS plan (its slice), whatever became of their health: the daemon goes by
+    // it from here, as after a start that worked. Otherwise its checks and syncs are of a plan nothing runs any more
+    // (found live: a store left out of the slice was "lost" to a check of the slice before).
+    if (!flags.serve && !served && !flags.reapply) {
+      writeAppliedPlan(state.dir, planOptions(flags));
+      if (await waitForServer(state.dir, 2000).catch(() => false)) await requestServer(state.dir, "/plan", {}).catch(() => undefined);
+    }
+    return undefined;
+  }
   if (rendered.cron.length && !(flags.reapply && rendered.cron.every(key => existing.some(row => row.service === key) && changes.find(change => change.service === key)?.kind === "same"))) {
     const created = compose.run(["create", ...rendered.cron]);
     if (created.status !== 0) {
