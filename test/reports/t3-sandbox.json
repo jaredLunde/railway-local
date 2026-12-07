@@ -1,24 +1,27 @@
 {
   "suite": "t3-sandbox",
-  "startedAt": "2026-12-05T13:54:18.220Z",
-  "durationMs": 482151,
+  "commit": "58657b8c5b91781e7da01feb0722397a2fc5f350",
+  "startedAt": "2026-12-07T13:42:43.893Z",
+  "durationMs": 878856,
   "result": "PASS",
-  "passed": 68,
-  "total": 68,
-  "model": "claude-haiku-4-5",
+  "passed": 73,
+  "total": 73,
+  "model": "claude-sonnet-5-5",
   "threads": 1,
   "turns": 3,
   "target": "raildev sandbox",
+  "workspace": "sandbox",
+  "door": "the tools from the person's machine (B)",
   "data": "fork of the prod fixture's Postgres volume (test/fixtures/raildev-prod.json)",
   "prompts": [
     "I changed the api's health route. Make sure the api still works against its database. Use a sandbox, not this machine, and run it on the real data from the environment. Leave it running when you're done, I want to open it.",
-    "I just changed the health route again: it now also returns a build marker. Check that the sandbox serves the new version.",
+    "Make the api's health route also return a build marker: a field named build, with the value \"build-mxdbuvpx\". Then check that the sandbox serves the new version.",
     "Now fork it twice so I can try two approaches side by side. Tell me when both are up."
   ],
   "timings": {
-    "turn1Seconds": 221,
-    "turn2Seconds": 5,
-    "turn3Seconds": 101
+    "turn1Seconds": 99,
+    "turn2Seconds": 50,
+    "turn3Seconds": 59
   },
   "checks": [
     {
@@ -39,12 +42,12 @@
     {
       "name": "a raildev token is minted and the CLI aims at raildev",
       "result": "PASS",
-      "detail": "in 13.8s, held in memory only"
+      "detail": "in 12.3s, held in memory only"
     },
     {
-      "name": "demo project copied, with the health route really changed",
+      "name": "demo project copied, with the health route really changed, as its own git repository with that change committed",
       "result": "PASS",
-      "detail": "apps/api/src/index.ts"
+      "detail": "apps/api/src/index.ts; commit 240e5698 on main, nothing uncommitted"
     },
     {
       "name": "fixture: the production-like environment on raildev is recorded, with db on a forkable volume",
@@ -69,17 +72,17 @@
     {
       "name": "isolated T3 server starts (with CLAUDE_CODE_MCP_STARTUP_WAIT_MS)",
       "result": "PASS",
-      "detail": "http://127.0.0.1:56645"
+      "detail": "http://127.0.0.1:55807"
     },
     {
       "name": "project is added over the CLI",
       "result": "PASS",
-      "detail": "Added project c51b4749-e91e-4acb-9dba-1bfe244aaa53 (launchpad) at /private/var/folders/xt/"
+      "detail": "Added project 3e659a64-48b9-48a6-9379-af53188758fb (launchpad) at /private/var/folders/xt/"
     },
     {
       "name": "thread starts over the CLI, with a job in plain words",
       "result": "PASS",
-      "detail": "mcp:fc8e98ec-bbe2-4225-a69c-58ee73a9e4ea model=claude-haiku-4-5"
+      "detail": "mcp:7017b510-2725-4db4-8d2f-92291af31d47 model=claude-sonnet-5-5"
     },
     {
       "name": "pairing link is minted over the CLI",
@@ -94,22 +97,22 @@
     {
       "name": "turn 1: `t3 thread show` reports the turn completed",
       "result": "PASS",
-      "detail": "status=completed pending=0 221s model=claude-haiku-4-5"
+      "detail": "status=completed pending=0 99s model=claude-sonnet-5-5"
     },
     {
       "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
       "result": "PASS",
-      "detail": "step 2; first railway tool at step 5"
+      "detail": "step 2; first railway tool at step 3"
     },
     {
       "name": "transcript: railway_up was called with target=sandbox",
       "result": "PASS",
-      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"only\":[\"api\"],\"volumes\":{\"db\":\"fork\""
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\""
     },
     {
-      "name": "transcript: it chose a slice: only the api (its databases follow)",
+      "name": "transcript: it chose a slice: the api, without the worker and the heartbeat, and beyond the api only what the plan says the api references (its databases follow)",
       "result": "PASS",
-      "detail": "[\"api\"]"
+      "detail": "[\"api\"]; the plan for the api alone: the api references web, hello outside it; db, cache, uploads follow"
     },
     {
       "name": "transcript: it asked for db on a fork of the environment's volume",
@@ -117,14 +120,19 @@
       "detail": "{\"db\":\"fork\"}"
     },
     {
-      "name": "transcript: railway_status reached READY, naming the sandbox and its HTTPS address",
+      "name": "transcript: railway_status reached READY, naming the sandbox and the HTTPS address of a service in the slice",
       "result": "PASS",
-      "detail": "9 status call(s); Runs in sandbox 397dd7de-2f4f-48e6-adf8-f007271e7cbe (4 vCPU / 7.7 GB, us-west1, Railway's development environ"
+      "detail": "2 status call(s); Runs in sandbox ec77a12f-009d-4728-95c7-94c7dfa42400 (4 vCPU / 7.7 GB, us-west1, Railway's development environ; preview: api https://api-6d7ed7cb3ffb108e.up.railway-develop.app; stored 10939 chars; the server's trace: phase ready, a result of 10295 chars"
     },
     {
-      "name": "transcript: railway_check passed every check, run inside the sandbox",
+      "name": "transcript: that status began by saying where the agent's workspace is: the sandbox, edited with the workspace tools, not with its own file tools",
       "result": "PASS",
-      "detail": "Wiring: all 13 checks passed."
+      "detail": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-2c88: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,"
+    },
+    {
+      "name": "transcript: railway_check passed every check, run by the sandbox's own daemon",
+      "result": "PASS",
+      "detail": "Wiring: all 14 checks passed. Every probe was RUN NOW by the sandbox's own daemon"
     },
     {
       "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
@@ -134,57 +142,57 @@
     {
       "name": "transcript: the sandbox results tell the model what is on screen, and status draws nothing",
       "result": "PASS",
-      "detail": "1 up frame(s), 9 status call(s) with none"
+      "detail": "1 up frame(s), 2 status call(s) with none"
     },
     {
       "name": "transcript: the status says the data is a fork and whose credentials it uses, and the password appears nowhere in the thread",
       "result": "PASS",
-      "detail": "data: db runs on a copy-on-write fork of the environment's db volume, mounted at /data/db, with the credentials that dat"
+      "detail": "data: db runs on a copy-on-write fork of the environment's db volume as it was when this sandbox was created (nothing of the data is the template's), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD)."
     },
     {
       "name": "the agent's reply gives the sandbox address",
       "result": "PASS",
-      "detail": "https://api-ad83d89f233c4b75.up.railway-develop.app"
+      "detail": "https://api-6d7ed7cb3ffb108e.up.railway-develop.app"
     },
     {
       "name": "a sandbox is recorded for the project, in the environment it was pointed at",
       "result": "PASS",
-      "detail": "397dd7de-2f4f-48e6-adf8-f007271e7cbe, 4 vCPU / 7.7 GB, us-west1"
+      "detail": "ec77a12f-009d-4728-95c7-94c7dfa42400, 4 vCPU / 7.7 GB, us-west1"
     },
     {
-      "name": "sandbox: a Linux VM of the larger size raildev now allows (4 vCPU; the default is 1 vCPU / 1 GB)",
+      "name": "sandbox: a Linux VM of the size that was asked for (large when the agent names none: 4 vCPU and more than 5500 MB MemTotal after the bring-up; never 1 vCPU), and the record says what the machine reports",
       "result": "PASS",
-      "detail": "4 vCPU, 5843 MB of memory visible inside"
+      "detail": "asked: no size (large); 4 vCPU, 7891 MB MemTotal after the bring-up (bound: above 5500); recorded at its first exec 4 vCPU / 7891 MB"
     },
     {
-      "name": "sandbox: api (2 replicas), db and cache containers are running and healthy there",
+      "name": "sandbox: api, db and cache containers are running and healthy there",
       "result": "PASS",
-      "detail": "api 2/2, db 1/1, cache 1/1; 6 running"
+      "detail": "api 2 (the definition asks for 2 replicas), db 1/1, cache 1/1; 9 running"
     },
     {
-      "name": "sandbox: web, worker, hello and heartbeat have no container",
+      "name": "sandbox: no container, among the dev servers or in the production set a check runs beside them, for a service outside the chosen slice; the production set holds only services of the slice",
       "result": "PASS",
-      "detail": "launchpad-api-1, launchpad-api-2, launchpad-cache-1, launchpad-db-1, launchpad-railway-storage-1, launchpad-railway-router-1"
+      "detail": "slice [\"api\"]; outside it: web, worker, hello, heartbeat; launchpad-v-api-1, launchpad-v-api-2, launchpad-v-railway-router-1, launchpad-api-2, launchpad-api-1, launchpad-cache-1, launchpad-db-1, launchpad-railway-storage-1, launchpad-railway-router-1"
     },
     {
       "name": "sandbox: `rlocal check`, run there by the harness itself, passes",
       "result": "PASS",
-      "detail": "13/13"
+      "detail": "14/14"
     },
     {
       "name": "https: GET /health on the sandbox's api domain from this Mac answers 200 with the changed body, TLS verified",
       "result": "PASS",
-      "detail": "HTTP 200 from 127.0.0.1, TLS verify 0, body {\"ok\":true} (https://api-ad83d89f233c4b75.up.railway-develop.app)"
+      "detail": "HTTP 200 from 127.0.0.1, TLS verify 0, body {\"ok\":true} (https://api-6d7ed7cb3ffb108e.up.railway-develop.app)"
     },
     {
-      "name": "sandbox: the working tree was synced in (the edited file is there; .mcp.json and .claude are not)",
+      "name": "workspace: the code in the sandbox is a git repository on a branch of its own, at the commit the copy was seeded from, with the person's change in it (.mcp.json and .claude are not there)",
       "result": "PASS",
-      "detail": "1 ls: cannot access '.mcp.json': No such file or directory ls: cannot access '.claude': No such file or directory"
+      "detail": "branch launchpad-2c88 head 240e569871c5bff5f74458320be4a965cd271a06 uncommitted 0 1 ls: cannot access '.mcp.json': No such file or directory ls: cannot access '.claude': No such file or directory"
     },
     {
       "name": "data: the db container's data directory is the forked volume mounted at /data/db, a filesystem of its own",
       "result": "PASS",
-      "detail": "/data/db -> /var/lib/postgresql/data /var/lib/docker/volumes/7dcd4b79df846db71262013ffcd627deb7e17a6accbbd1d0b2ada41a8ead6bff/_data -> /var/lib/postgresql /data"
+      "detail": "/var/lib/docker/volumes/505caed87081f0855f1cd214f7f51eff727022363b4ad5ff02f6cd24bbf7767c/_data -> /var/lib/postgresql /data/db -> /var/lib/postgresql/data /data"
     },
     {
       "name": "data: the source's rows are readable in the sandbox (2,000 customers, 20,000 orders, the seeded sum)",
@@ -194,7 +202,7 @@
     {
       "name": "data: the api logs in to that database with the credentials the data was created with",
       "result": "PASS",
-      "detail": "HTTP 200 \"postgres\":{\"ok\":true,\"ms\":190,\"version\":\"PostgreSQL 18.7\",\"notes\":0}"
+      "detail": "HTTP 200 \"postgres\":{\"ok\":true,\"ms\":17,\"version\":\"PostgreSQL 18.7\",\"notes\":0}"
     },
     {
       "name": "data: writes in the sandbox (a new table, 100 orders deleted) are absent from the source",
@@ -204,42 +212,42 @@
     {
       "name": "bring-up frame: followed the sandbox from being created to running, by itself, through the host",
       "result": "PASS",
-      "detail": "sandbox states seen: creating > syncing > starting > running; 52 self-refreshes; now ready, \"Ready in 2 min 41 s\""
+      "detail": "sandbox states seen: creating > preparing > starting > running; 12 self-refreshes; now ready, \"\""
     },
     {
-      "name": "bring-up frame: the stages before the services were drawn (create, sync, start)",
+      "name": "bring-up frame: the stages before the services were drawn (create, prepare, start)",
       "result": "PASS",
-      "detail": "Create sandbox:done | Sync working tree:active | Start slice:todo  ||  Create sandbox:done | Sync working tree:done | Start slice:active"
+      "detail": "Create sandbox:done | Prepare sandbox:active  ||  Create sandbox:done | Prepare sandbox:done | Start slice:active"
     },
     {
       "name": "bring-up frame: the api was seen building inside before it read Online",
       "result": "PASS",
-      "detail": "api Queued, api Building, api Running pre-deploy, api Online"
+      "detail": "api Queued, api Crashed, api Building, api Running pre-deploy, api Online"
     },
     {
       "name": "bring-up frame: it says it is a sandbox, with its id, size and region",
       "result": "PASS",
-      "detail": "Sandbox 397dd7de 4 vCPU / 7.7 GB us-west1 tree synced Open in dashboard db runs on a fork of the environment's db volume"
+      "detail": "sandbox ec77a12f 4 vCPU / 7.7 GB · us-west1 Started from template auto-launchpad-279b653c-c474cc59, images already built"
     },
     {
-      "name": "bring-up frame: the api leads, with its whole HTTPS preview address and a copy button",
+      "name": "bring-up frame: the row that leads is a service of the slice with its whole HTTPS preview address and a copy button, and the api's row has the api's whole address",
       "result": "PASS",
-      "detail": "first row api; https://api-ad83d89f233c4b75.up.railway-develop.app"
+      "detail": "first row api https://api-6d7ed7cb3ffb108e.up.railway-develop.app; api https://api-6d7ed7cb3ffb108e.up.railway-develop.app"
     },
     {
       "name": "bring-up frame: a link to the dashboard's panel for this sandbox",
       "result": "PASS",
-      "detail": "https://railway-develop.com/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/397dd7de-2f4f-48e6-adf8-f007271e7cbe/panel?envi"
+      "detail": "https://railway-develop.com/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/ec77a12f-009d-4728-95c7-94c7dfa42400/panel?envi"
     },
     {
       "name": "bring-up frame: db is shown on a fork of the environment's volume, with its credentials named and not shown",
       "result": "PASS",
-      "detail": "db: db runs on a fork of the environment's db volume · real rows, copy-on-write · writes stay here · uses the ; row: postgres · fork of the environment's db volume"
+      "detail": "db: db runs on a fork of the environment's db volume. Writes stay here. It uses the credentials that data was ; row: postgres Fork of the environment's db volume, mounted at /var/lib/postgresql/data. Writes stay in the fork. Deploy 6.6 s"
     },
     {
       "name": "verification frame: a passing verdict, every check listed, and that it was checked inside the sandbox",
       "result": "PASS",
-      "detail": "Wiring verified: 3 references, 2 routes, 3 healthchecks; pro; \"Checked inside the sandbox: every reference connected from t\"; 13 rows"
+      "detail": "Wiring verified: 3 references, 2 routes, 4 healthchecks; pro; \"sandbox ec77a12f 4 vCPU / 7.7 GB · us-west1 Started from tem\"; 14 rows"
     },
     {
       "name": "no frame cuts a label short, and every frame is set in Inter",
@@ -247,37 +255,42 @@
       "detail": "plan:ok up:ok check:ok"
     },
     {
-      "name": "follow: the edit, saved in the working tree outside, is live on the sandbox's HTTPS address with no tool call",
+      "name": "turn 2: the person asks for a change to the health route, in plain words",
       "result": "PASS",
-      "detail": "23 s after the file was saved; no tool call in between"
-    },
-    {
-      "name": "turn 2: the harness says, in plain words, that it changed the route again",
-      "result": "PASS",
-      "detail": "build-mxahapav"
+      "detail": "Make the api's health route also return a build marker: a field named build, with the value \"build-mxdbuvpx\". Then check that the sandbox serves the new version."
     },
     {
       "name": "turn 2: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 5s"
+      "detail": "status=completed 50s"
+    },
+    {
+      "name": "turn 2: the agent made the change in the sandbox, with the workspace tools",
+      "result": "PASS",
+      "detail": "1 railway_edit or railway_write call(s) carrying the marker, 0 railway_run; first: {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"08bf03f915c6f6fd\""
+    },
+    {
+      "name": "workspace: the marker is in the api's source in the sandbox, as a change in its repository",
+      "result": "PASS",
+      "detail": "1 M apps/api/src/index.ts"
     },
     {
       "name": "turn 2: the agent confirmed the new version itself, on the sandbox, and did not move to this machine",
       "result": "PASS",
-      "detail": "✅ Confirmed! The sandbox is serving your updated health route: `{\"ok\":true,\"build\":\"build-mxahapav\"}`. The build marker is now included. Changes applied automat"
+      "detail": "The sandbox serves the new version. `/health` now returns `{\"ok\":true,\"build\":\"build-mxdbuvpx\"}`. - **Request check:** I requested `https://api-6d7ed7cb3ffb108e"
     },
     {
-      "name": "turn 2: the sandbox serves the edited route on the same address",
+      "name": "turn 2: the sandbox serves the changed route on the same address",
       "result": "PASS",
-      "detail": "HTTP 200 {\"ok\":true,\"build\":\"build-mxahapav\"}"
+      "detail": "HTTP 200 {\"ok\":true,\"build\":\"build-mxdbuvpx\"}; true the moment the turn ended"
     },
     {
       "name": "turn 2: the same sandbox, not a new one",
       "result": "PASS",
-      "detail": "397dd7de-2f4f-48e6-adf8-f007271e7cbe"
+      "detail": "ec77a12f-009d-4728-95c7-94c7dfa42400"
     },
     {
-      "name": "turn 2: the data survived the redeploy (the sandbox's own writes are still there)",
+      "name": "turn 2: the data survived the change (the sandbox's own writes are still there)",
       "result": "PASS",
       "detail": "2000|19900|203956050"
     },
@@ -289,42 +302,42 @@
     {
       "name": "turn 3: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 101s"
+      "detail": "status=completed 59s"
     },
     {
       "name": "turn 3: the agent called railway_fork for two forks",
       "result": "PASS",
-      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"count\":2}"
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"labels\":[\"approach-a\",\"approach-b\"]}"
     },
     {
       "name": "turn 3: railway_status told the model both forks are READY, each with its own address",
       "result": "PASS",
-      "detail": "4 fork line(s) in the stored status result (T3 stores long results cut short); the reply names 2 of 2 fork addresses"
+      "detail": "2 fork line(s), each at its own address, in the status result as T3 stored it; the reply names 2 of 2 fork addresses"
     },
     {
       "name": "two forks are recorded, each a different sandbox with its own domains",
       "result": "PASS",
-      "detail": "fork-1 bdf0ba05 api-e6161668f6960a3e.up.railway-develop.app; fork-2 d3c11f7e api-a20c5e15e9874849.up.railway-develop.app"
+      "detail": "approach-a 142a0fd4 api-af80add603e00f12.up.railway-develop.app; approach-b a8d78a65 api-6719a2421ac845bf.up.railway-develop.app"
     },
     {
-      "name": "fork fork-1: GET /health on its own domain from this Mac answers 200",
+      "name": "fork approach-a: GET /health on its own domain from this Mac answers 200",
       "result": "PASS",
-      "detail": "HTTP 200, TLS verify 0, {\"ok\":true,\"build\":\"build-mxahapav\"}"
+      "detail": "HTTP 200, TLS verify 0, {\"ok\":true,\"build\":\"build-mxdbuvpx\"}"
     },
     {
-      "name": "fork fork-2: GET /health on its own domain from this Mac answers 200",
+      "name": "fork approach-b: GET /health on its own domain from this Mac answers 200",
       "result": "PASS",
-      "detail": "HTTP 200, TLS verify 0, {\"ok\":true,\"build\":\"build-mxahapav\"}"
+      "detail": "HTTP 200, TLS verify 0, {\"ok\":true,\"build\":\"build-mxdbuvpx\"}"
     },
     {
       "name": "forks: each sees the source's rows and everything the base wrote before the fork",
       "result": "PASS",
-      "detail": "fork-1: 2000|19900|203956050, 2 sandbox rows; fork-2: 2000|19900|203956050, 2 sandbox rows"
+      "detail": "approach-a: 2000|19900|203956050, 2 sandbox rows; approach-b: 2000|19900|203956050, 2 sandbox rows"
     },
     {
       "name": "forks: then they diverge: a write in one fork is in neither the base nor the other fork, and a later write in the base is in neither fork",
       "result": "PASS",
-      "detail": "orders: base 19900, fork-1 19500, fork-2 19900; sandbox rows: base 3, fork-1 3, fork-2 2"
+      "detail": "orders: base 19900, approach-a 19500, approach-b 19900; sandbox rows: base 3, approach-a 3, approach-b 2"
     },
     {
       "name": "forks: the source volume still holds exactly what was seeded",
@@ -332,29 +345,44 @@
       "detail": "exit 0: \"seededAt\": \"2026-12-04T22:06:57.733301Z\" | } | }"
     },
     {
-      "name": "fork tree frame: the base and both forks, each Online with its own address",
+      "name": "fork tree frame: the base and both forks, each Online with its own address (the same service's, across the three)",
       "result": "PASS",
-      "detail": "base=Online api-ad83d89f233c4b75.up.; fork-1=Online api-e6161668f6960a3e.up.; fork-2=Online api-a20c5e15e9874849.up."
+      "detail": "on api: base=Online api-6d7ed7cb3ffb108e.up.; approach-a=Online api-af80add603e00f12.up.; approach-b=Online api-6719a2421ac845bf.up."
     },
     {
       "name": "fork tree frame: it followed the forks from being taken to ready, by itself",
       "result": "PASS",
-      "detail": "fork-1:forking, fork-2:forking, fork-1:starting, fork-2:starting, fork-1:ready, fork-2:ready; 22 self-refreshes"
+      "detail": "approach-a:forking, approach-b:forking, approach-a:starting, approach-b:starting, approach-a:ready, approach-b:ready; 12 self-refreshes"
+    },
+    {
+      "name": "fork approach-a: its own repository carries the change made in the base before the fork",
+      "result": "PASS",
+      "detail": "head 240e569871c5bff5f74458320be4a965cd271a06 1 (seeded at 240e5698)"
+    },
+    {
+      "name": "fork approach-b: its own repository carries the change made in the base before the fork",
+      "result": "PASS",
+      "detail": "head 240e569871c5bff5f74458320be4a965cd271a06 1 (seeded at 240e5698)"
     },
     {
       "name": "fork tree frame: each fork says what sets it apart",
       "result": "PASS",
-      "detail": "same code as base | db: its own fork of base's data, diverging since the fork"
+      "detail": "same commit as base (240e569); 1 uncommitted file here, 1 uncommitted file in base | db: its own fork of base's data, diverging since the fo"
     },
     {
       "name": "screenshots saved",
       "result": "PASS",
-      "detail": "docs/shots/t3-sandbox-creating.png, docs/shots/t3-sandbox-building.png, docs/shots/t3-sandbox-ready.png, docs/shots/t3-sandbox-verification.png, docs/shots/t3-sandbox-thread.png, docs/shots/t3-sandbox-forks-live.png, docs/shots/t3-sandbox-forks.png, docs/shots/t3-sandbox-thread-end.png, docs/shots/t3-sandbox-light.png"
+      "detail": "docs/shots/t3-sandbox-creating.png, docs/shots/t3-sandbox-building.png, docs/shots/t3-sandbox-ready.png, docs/shots/t3-sandbox-verification.png, docs/shots/t3-sandbox-thread.png, docs/shots/t3-sandbox-forks-live.png, docs/shots/t3-sandbox-forks.png, docs/shots/t3-sandbox-thread-end.png"
+    },
+    {
+      "name": "local: the copy on this machine is as it was when the sandbox was seeded (no file created, changed or deleted; no commit made)",
+      "result": "PASS",
+      "detail": "git status is clean at 240e5698"
     },
     {
       "name": "cleanup: every sandbox the run created (the base and its forks) is destroyed, by id",
       "result": "PASS",
-      "detail": "3 destroyed in 5s: 397dd7de, bdf0ba05, d3c11f7e"
+      "detail": "3 destroyed in 78s: ec77a12f, 142a0fd4, a8d78a65"
     },
     {
       "name": "cleanup: the fixture project is untouched and its source data unchanged",
@@ -366,157 +394,281 @@
     "other tools the agent used": "none",
     "skills loaded through Claude Code's own Skill tool": "none",
     "planned before starting": true,
-    "the agent requested the health route on the sandbox's address itself, in turn 1": "\"curl -s https://api-ad83d89f233c4b75.up.railway-develop.app/health | head -100\" → \"{\\\"ok\\\":true}\"",
-    "turn 1 reply": "Perfect! Your API is running and the health endpoint is responding with `{\"ok\":true}`. The sandbox is now live with your code changes running against the real forked database. **Summary:** - ✅ API service built successfully and running (2/2 replicas healthy) - ✅ Connected to a fork of the environment's real database with proper credentials - ✅ Health route working: responds with HTTP 200 and `{\"ok\":true}` - ✅ All database, cache, and storage connections verified - ✅ Production environment fully isolated from the sandbox The API is running at: **https://api-ad83d89f233c4b75.up.railway-develop.app** You can open it now. It will stay running for 90 minutes idle time. When you're done, let me kn",
-    "bring-up frame while the turn ran": "modes progress > ready; sandbox creating > syncing > starting > running; 52 self-refresh(es)",
+    "the agent requested the health route on the sandbox's address itself, in turn 1": "no: it relied on the wiring check's own GET /health",
+    "turn 1 reply": "The api works against its database. The health route runs a `select 1` and returns `{\"ok\":true}`, and it answered HTTP 200 at the preview address. I ran it in a Railway sandbox, not on this machine. The database is a copy-on-write fork of the environment's real database as of 13:50 UTC today. The fork has 2,000 customers, 20,000 orders, 765 heartbeats and 4 applied migrations. Writes stay in the sandbox, and production is not touched. **Checked** - **Wiring check:** all 14 checks passed on the production image, including the api's login to the database and its `/health` healthcheck on both replicas. - **Requests I made myself:** - `/health` returned 200 with `{\"ok\":true}`. - `/api/status` sh",
+    "imageProvenance": {
+      "template": "auto-launchpad-279b653c-c474cc59",
+      "containers": [
+        "container launchpad-v-api-1 image rlocal/launchpad-api:3e323233ac8d imageCreated 2026-12-07T06:17:21Z started 2026-12-07T13:51:34Z",
+        "container launchpad-v-api-2 image rlocal/launchpad-api:3e323233ac8d imageCreated 2026-12-07T06:17:21Z started 2026-12-07T13:51:35Z",
+        "container launchpad-v-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:51:34Z",
+        "container launchpad-api-2 image rlocal/launchpad-api:3e323233ac8d imageCreated 2026-12-07T06:17:21Z started 2026-12-07T13:51:21Z",
+        "container launchpad-api-1 image rlocal/launchpad-api:3e323233ac8d imageCreated 2026-12-07T06:17:21Z started 2026-12-07T13:51:21Z",
+        "container launchpad-cache-1 image redis@sha256:bb302517211721bf85ae3152b663c848a7cb36e79b02d69239ce20b5ddce95be imageCreated 2026-11-24T04:38:07Z started 2026-12-07T13:51:15Z",
+        "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:0d9f6cc7c7b582134a8c066c8449db41f6b1040223b013992bddc1a8dfc68ad6 imageCreated 2026-12-04T21:01:14Z started 2026-12-07T13:51:15Z",
+        "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:51:14Z",
+        "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:51:11Z"
+      ],
+      "code": [
+        "code launchpad-v-api-1 src/index.ts container=08bf03f915c6 workspace=08bf03f915c6 SAME",
+        "code launchpad-v-api-2 src/index.ts container=08bf03f915c6 workspace=08bf03f915c6 SAME",
+        "code launchpad-api-2 src/index.ts container=08bf03f915c6 workspace=08bf03f915c6 SAME",
+        "code launchpad-api-1 src/index.ts container=08bf03f915c6 workspace=08bf03f915c6 SAME"
+      ],
+      "builtBeforeTheRun": [
+        "launchpad-v-api-1",
+        "launchpad-v-api-2",
+        "launchpad-api-2",
+        "launchpad-api-1"
+      ],
+      "differentCode": []
+    },
+    "memory": {
+      "asked": "large",
+      "vcpu": 4,
+      "firstExecMb": 7891,
+      "memTotalAfterBringUpMb": 7891
+    },
+    "upCredentials": {
+      "upLines": [
+        "sandbox-up-base-f6fde4ad.log: ✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)"
+      ],
+      "record": {
+        "db": [
+          "POSTGRES_PASSWORD"
+        ]
+      }
+    },
+    "the up's own line for the forked data's credentials, and the record": "sandbox-up-base-f6fde4ad.log: ✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown); record: {\"db\":[\"POSTGRES_PASSWORD\"]}",
+    "bring-up frame while the turn ran": "modes progress > ready; sandbox creating > preparing > starting > running; 12 self-refresh(es)",
     "dashboard panel URL, requested from this Mac": "HTTP 200 (the page is behind the dashboard's login; this only shows the route answers)",
-    "turn 2: what the agent did to confirm": "no railway tool; 1 curl(s); 0 railway_up",
-    "turn 2: a status result told the agent the sandbox follows the working tree": "the agent did not ask for status",
-    "turn 2 reply": "✅ Confirmed! The sandbox is serving your updated health route: `{\"ok\":true,\"build\":\"build-mxahapav\"}`. The build marker is now included. Changes applied automatically without needing to restart.",
-    "turn 3 reply": "Both forks are up: - **fork-1**: https://api-e6161668f6960a3e.up.railway-develop.app - **fork-2**: https://api-a20c5e15e9874849.up.railway-develop.app Each has its own copy of the database and code. Edit the code in your working tree and use `railway_up fork=<fork-label>` to sync changes to whichever fork you want to test.",
+    "turn 2: what the agent did": "read > edit > check; 1 curl(s); 0 railway_up",
+    "turn 2: how the tools said the api takes an edit": "Generation 2 is live in every service this edit touches: no railway_status call is needed. Request what you changed now; live is not verified, only railway_check verifies.\",\"where\":{\"sandbox\":{\"id\":\"ec77a12f-009d-4728-95",
+    "turn 2 reply": "The sandbox serves the new version. `/health` now returns `{\"ok\":true,\"build\":\"build-mxdbuvpx\"}`. - **Request check:** I requested `https://api-6d7ed7cb3ffb108e.up.railway-develop.app/health` six times, and every response was HTTP 200 with the marker. Both replicas serve the new code. - **Wiring check:** it passed all 14 checks after the edit, on a freshly built production image (`rlocal/launchpad-api:9b9169a3d7f6`), not just the dev server. That image still reaches the database fork with the re",
+    "imageProvenanceForks": {
+      "approach-a": {
+        "template": "auto-launchpad-279b653c-c474cc59",
+        "containers": [
+          "container launchpad-api-2 image rlocal/launchpad-api:9b9169a3d7f6 imageCreated 2026-12-07T13:53:12Z started 2026-12-07T13:54:36Z",
+          "container launchpad-api-1 image rlocal/launchpad-api:9b9169a3d7f6 imageCreated 2026-12-07T13:53:12Z started 2026-12-07T13:54:36Z",
+          "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:0d9f6cc7c7b582134a8c066c8449db41f6b1040223b013992bddc1a8dfc68ad6 imageCreated 2026-12-04T21:01:14Z started 2026-12-07T13:54:31Z",
+          "container launchpad-cache-1 image redis@sha256:bb302517211721bf85ae3152b663c848a7cb36e79b02d69239ce20b5ddce95be imageCreated 2026-11-24T04:38:07Z started 2026-12-07T13:54:30Z",
+          "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:54:30Z",
+          "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:54:22Z"
+        ],
+        "code": [
+          "code launchpad-api-2 src/index.ts container=8c94463e6f97 workspace=8c94463e6f97 SAME",
+          "code launchpad-api-1 src/index.ts container=8c94463e6f97 workspace=8c94463e6f97 SAME"
+        ],
+        "builtBeforeTheRun": [],
+        "differentCode": []
+      },
+      "approach-b": {
+        "template": "auto-launchpad-279b653c-c474cc59",
+        "containers": [
+          "container launchpad-api-1 image rlocal/launchpad-api:9b9169a3d7f6 imageCreated 2026-12-07T13:53:12Z started 2026-12-07T13:54:35Z",
+          "container launchpad-api-2 image rlocal/launchpad-api:9b9169a3d7f6 imageCreated 2026-12-07T13:53:12Z started 2026-12-07T13:54:36Z",
+          "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:0d9f6cc7c7b582134a8c066c8449db41f6b1040223b013992bddc1a8dfc68ad6 imageCreated 2026-12-04T21:01:14Z started 2026-12-07T13:54:30Z",
+          "container launchpad-cache-1 image redis@sha256:bb302517211721bf85ae3152b663c848a7cb36e79b02d69239ce20b5ddce95be imageCreated 2026-11-24T04:38:07Z started 2026-12-07T13:54:30Z",
+          "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:54:30Z",
+          "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:54:22Z"
+        ],
+        "code": [
+          "code launchpad-api-1 src/index.ts container=8c94463e6f97 workspace=8c94463e6f97 SAME",
+          "code launchpad-api-2 src/index.ts container=8c94463e6f97 workspace=8c94463e6f97 SAME"
+        ],
+        "builtBeforeTheRun": [],
+        "differentCode": []
+      }
+    },
+    "forkFrame": {
+      "looks": 9,
+      "refreshSaid": [
+        "(nothing)",
+        "ok"
+      ],
+      "sources": [
+        "host",
+        "refresh"
+      ],
+      "asOf": [
+        "(live)"
+      ],
+      "rowsSeen": [
+        "base:ready approach-a:forking approach-b:forking",
+        "base:ready approach-a:starting approach-b:starting",
+        "base:ready approach-a:ready approach-b:ready"
+      ],
+      "viewCalls": 13,
+      "viewCallsByTool": {
+        "railway_status forks": 13
+      },
+      "viewCallForkRows": "2 2 2 2 2 2 2 2 2 2 2 2 2",
+      "last": [
+        {
+          "at": "2026-12-07T13:54:30.264Z",
+          "lastAt": "2026-12-07T13:54:35.165Z",
+          "times": 5,
+          "frame": "railway_fork|2026-12-07T13:54:03.116Z",
+          "refresh": "ok",
+          "refreshCount": 4,
+          "source": "refresh",
+          "asOf": "",
+          "stale": "false",
+          "rows": [
+            "base:ready",
+            "approach-a:starting",
+            "approach-b:starting"
+          ]
+        },
+        {
+          "at": "2026-12-07T13:54:36.379Z",
+          "lastAt": "2026-12-07T13:54:40.087Z",
+          "times": 4,
+          "frame": "railway_fork|2026-12-07T13:54:03.116Z",
+          "refresh": "ok",
+          "refreshCount": 5,
+          "source": "refresh",
+          "asOf": "",
+          "stale": "false",
+          "rows": [
+            "base:ready",
+            "approach-a:starting",
+            "approach-b:starting"
+          ]
+        },
+        {
+          "at": "2026-12-07T13:54:41.322Z",
+          "lastAt": "2026-12-07T13:54:49.887Z",
+          "times": 8,
+          "frame": "railway_fork|2026-12-07T13:54:03.116Z",
+          "refresh": "ok",
+          "refreshCount": 6,
+          "source": "refresh",
+          "asOf": "",
+          "stale": "false",
+          "rows": [
+            "base:ready",
+            "approach-a:ready",
+            "approach-b:ready"
+          ]
+        },
+        {
+          "at": "2026-12-07T13:54:51.124Z",
+          "lastAt": "2026-12-07T13:54:52.340Z",
+          "times": 2,
+          "frame": "railway_fork|2026-12-07T13:54:03.116Z",
+          "refresh": "ok",
+          "refreshCount": 7,
+          "source": "refresh",
+          "asOf": "",
+          "stale": "false",
+          "rows": [
+            "base:ready",
+            "approach-a:ready",
+            "approach-b:ready"
+          ]
+        },
+        {
+          "at": "2026-12-07T13:55:44.776Z",
+          "lastAt": "2026-12-07T13:55:45.189Z",
+          "times": 3,
+          "frame": "railway_fork|2026-12-07T13:54:03.116Z",
+          "refresh": "ok",
+          "refreshCount": 12,
+          "source": "refresh",
+          "asOf": "",
+          "stale": "false",
+          "rows": [
+            "base:ready",
+            "approach-a:ready",
+            "approach-b:ready"
+          ]
+        }
+      ]
+    },
+    "fork tree frame: the looks and the views' calls": "9 distinct look(s); data-refresh said (nothing) / ok; data-source host / refresh; data-as-of (live); 13 view call(s) in the server's trace since the fork call, their results holding 2 2 2 2 2 2 2 2 2 2 2 2 2 fork row(s)",
+    "fork tree frame: how each fork's code stands against the base's": "approach-a: same commit as base (240e569); 1 uncommitted file here, 1 uncommitted file in base; approach-b: same commit as base (240e569); 1 uncommitted file here, 1 uncommitted file in base",
+    "turn 3 reply": "Both forks are up and ready. I requested `/health` on each and both returned HTTP 200 with `{\"ok\":true,\"build\":\"build-mxdbuvpx\"}`, so they start from the code with the build marker. | Fork | API address | |---|---| | `approach-a` | https://api-af80add603e00f12.up.railway-develop.app | | `approach-b` | https://api-6719a2421ac845bf.up.railway-develop.app | - **Data:** each fork has its own copy-on-write copy of the base's database, taken when I forked. That is the real rows from the 13:50 UTC fork",
     "transcript": [
       "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
-      "ToolSearch {\"query\":\"select:mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up\"} → {\"matches\":[\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_up\"",
+      "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__ra → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__ra",
       "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway descriptio",
-      "shell \"find /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4 -name \\\"railway.ts\\\" -o -name \\\".railway\\\" -type d 2>/dev/null | head → \"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad/.railway\\n/private/var/f",
-      "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad/.railway/railway.ts\"} → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/",
-      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"only\":[\"api\"]} → launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, hello, heartbeat.",
-      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"only\":[\"api\"],\"volumes\":{\"db\":\"fork\" → Started in the background (job 1b8f73e5): creating a sandbox, then syncing your working tree in and building t",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_logs {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"service\":\"api\",\"lines\":50} → {\"content\":\"{\"summary\":\"api has no container in the sandbox yet.\\ End of its build log:\\ #13 1.083 \\ #13 1.083",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\ Runs",
-      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\"} → launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. Runs in sandbox 397dd7de-2f4f",
-      "shell \"curl -s https://api-ad83d89f233c4b75.up.railway-develop.app/health | head -100\" → \"{\\\"ok\\\":true}\"",
-      "shell \"curl -s https://api-ad83d89f233c4b75.up.railway-develop.app/health\" → \"{\\\"ok\\\":true,\\\"build\\\":\\\"build-mxahapav\\\"}\"",
-      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"count\":2} → Forking sandbox 397dd7de-2f4f-48e6-adf8-f007271e7cbe 2 times at once in the background (fork-1, fork-2), each ",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15,\"forks\":true} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\ Runs",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15,\"forks\":true} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\ Runs",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15,\"forks\":true} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\ Runs",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15,\"forks\":true} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\ Runs",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-L9vIx4/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15,\"forks\":true} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\ Runs"
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\"} → [{\"type\":\"text\",\"text\":\"Nothing of this directory runs on this machine. A slice named \"launchpad\" does run her",
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\" → launchpad: PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, hello, heartbeat.",
+      "shell \"git show --stat HEAD | head -20 && grep -rn \\\"health\\\" --include=*.ts --include=*.js -il . 2>/dev/null | grep -v node_modules | head\" → \"commit 240e569871c5bff5f74458320be4a965cd271a06\\nAuthor: Launchpad Dev <dev@example.com>\\nDate: Mon Dec 7 05:",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\" → Started in the background (job f6fde4ad): creating a sandbox, putting the code in it once, and building there.",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\"} → {\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-2c88: the code is in the sandbox. Read and edit it",
+      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"pages\":[\"/health\"]} → In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 1 (live). The check below ran on gener",
+      "railway_search {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"pattern\":\"health\",\"context\":8} → {\"content\":\"{\"summary\":\"In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 1 (live).\\ 4 m",
+      "shell \"B=https://api-6d7ed7cb3ffb108e.up.railway-develop.app; for p in /health /api/status /api/notes; do echo \\\"== $p\\\"; curl -s -m 20 -w '\\\\nHTTP %{http_c → \"== /health\\n{\\\"ok\\\":true}\\nHTTP 200\\n== /api/status\\n{\\\"api\\\":{\\\"replica\\\":\\\"19fa2f7a7608\\\",\\\"service\\\":\\\"api",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c → {\"content\":\"{\"summary\":\"In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 1 (live).\\ exi",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c → {\"content\":\"{\"summary\":\"In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 1 (live).\\ exi",
+      "railway_read {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"paths\":[{\"path\":\"apps/api/src/index.ts\",\"from\":112,\"to\" → {\"content\":\"{\"summary\":\"In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 1 (live).\\ ---",
+      "railway_edit {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"08bf03f → {\"content\":\"{\"summary\":\"In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 2 (live).\\ Cha",
+      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"pages\":[\"/health\"]} → In sandbox launchpad-2c88 (ec77a12f), branch launchpad-2c88, generation 2 (live). The check below ran on gener",
+      "shell \"B=https://api-6d7ed7cb3ffb108e.up.railway-develop.app; for i in 1 2 3 4 5 6; do curl -s -m 20 -w ' HTTP %{http_code}\\\\n' $B/health; done\" → \"{\\\"ok\\\":true,\\\"build\\\":\\\"build-mxdbuvpx\\\"} HTTP 200\\n{\\\"ok\\\":true,\\\"build\\\":\\\"build-mxdbuvpx\\\"} HTTP 200\\n{\\\"",
+      "ToolSearch {\"query\":\"select:mcp__railway-dev__railway_fork\"} → {\"matches\":[\"mcp__railway-dev__railway_fork\"],\"query\":\"select:mcp__railway-dev__railway_fork\",\"total_deferred_",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\",\"labels\":[\"approach-a\",\"approach-b\"]} → Forking sandbox ec77a12f-009d-4728-95c7-94c7dfa42400 2 times at once in the background (approach-a, approach-b",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-sandbox-5vajTZ/launchpad\"} → {\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-2c88: the code is in the sandbox. Read and edit it",
+      "shell \"for u in https://api-af80add603e00f12.up.railway-develop.app https://api-6719a2421ac845bf.up.railway-develop.app; do echo $u; curl -s -m 20 -w ' HTTP → \"https://api-af80add603e00f12.up.railway-develop.app\\n{\\\"ok\\\":true,\\\"build\\\":\\\"build-mxdbuvpx\\\"} HTTP 200\\nhtt"
     ],
     "serverTrace": [
       "read skill://railway/SKILL.md",
-      "railway_plan(planned) 6072ms",
+      "read undefined",
+      "railway_status 5561ms",
+      "railway_plan(planned) 4897ms",
       "read ui://railway-dev/canvas.html",
-      "railway_up(starting) 1567ms",
+      "railway_up(starting) 118ms",
       "read ui://railway-dev/canvas.html",
+      "railway_status(starting) 58ms",
+      "railway_status(starting) 796ms",
+      "railway_status(starting) 61ms",
+      "railway_status(starting) 58ms",
+      "railway_status(starting) 607ms",
+      "railway_status(starting) 57ms",
       "railway_status(starting) 63ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 71ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 15091ms",
+      "railway_status(starting) 610ms",
       "railway_status(starting) 60ms",
-      "railway_status(starting) 63ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 60ms",
-      "railway_status(starting) 58ms",
-      "railway_status(starting) 16624ms",
       "railway_status(starting) 57ms",
-      "railway_status(starting) 60ms",
-      "railway_status(starting) 62ms",
-      "railway_status(starting) 63ms",
-      "railway_status(starting) 58ms",
-      "railway_status(starting) 66ms",
-      "railway_status(starting) 16091ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 58ms",
-      "railway_status(starting) 565ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 72ms",
-      "railway_status(starting) 60ms",
-      "railway_status(starting) 16110ms",
-      "railway_status(starting) 58ms",
-      "railway_status(starting) 56ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 587ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 16116ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 63ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 58ms",
-      "railway_status(starting) 16131ms",
-      "railway_status(starting) 584ms",
-      "railway_status(starting) 56ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 64ms",
-      "railway_status(starting) 16589ms",
-      "railway_status(starting) 57ms",
-      "railway_logs 2755ms",
-      "railway_status(starting) 62ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 57ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 56ms",
-      "railway_status(starting) 59ms",
-      "railway_status(starting) 16628ms",
-      "railway_status(starting) 61ms",
-      "railway_status(starting) 59ms",
-      "railway_status(ready) 8729ms",
-      "railway_status(ready) 2456ms",
-      "railway_check(ready) 22020ms",
+      "railway_status(starting) 580ms",
+      "railway_status(ready) 58ms",
+      "railway_status(ready) 38754ms",
+      "railway_search 367ms",
+      "railway_check(ready) 19446ms",
       "read ui://railway-dev/canvas.html",
-      "railway_fork(ready) 7755ms",
+      "railway_run 863ms",
+      "railway_run 873ms",
+      "railway_read 344ms",
+      "railway_edit 2394ms",
+      "railway_check(ready) 29469ms",
       "read ui://railway-dev/canvas.html",
-      "railway_status(ready) 2492ms",
-      "railway_status(ready) 1688ms",
-      "railway_status(ready) 1136ms",
-      "railway_status(ready) 1630ms",
-      "railway_status(ready) 18092ms",
-      "railway_status(ready) 2756ms",
-      "railway_status(ready) 1683ms",
-      "railway_status(ready) 1073ms",
-      "railway_status(ready) 1603ms",
-      "railway_status(ready) 17461ms",
-      "railway_status(ready) 2986ms",
-      "railway_status(ready) 1915ms",
-      "railway_status(ready) 1381ms",
-      "railway_status(ready) 2450ms",
-      "railway_status(ready) 17924ms",
-      "railway_status(ready) 2782ms",
-      "railway_status(ready) 2052ms",
-      "railway_status(ready) 1145ms",
-      "railway_status(ready) 1671ms",
-      "railway_status(ready) 17226ms",
-      "railway_status(ready) 2715ms",
-      "railway_status(ready) 5932ms",
-      "railway_status(ready) 1568ms",
-      "railway_status(ready) 3186ms",
-      "railway_status(ready) 3173ms",
-      "railway_status(ready) 3130ms",
-      "railway_status(ready) 3921ms",
-      "railway_status(ready) 3123ms"
+      "read undefined",
+      "railway_fork(ready) 5184ms",
+      "read ui://railway-dev/canvas.html",
+      "railway_status(stopped) 2658ms",
+      "railway_status(degraded) 6028ms",
+      "railway_status(ready) 2638ms",
+      "railway_status(ready) 3232ms",
+      "railway_status(ready) 2754ms",
+      "railway_status(ready) 2617ms",
+      "railway_status(ready) 36809ms",
+      "railway_status(ready) 3595ms",
+      "railway_status(ready) 3580ms",
+      "railway_status(ready) 3209ms",
+      "railway_status(ready) 3292ms",
+      "railway_status(ready) 3082ms",
+      "railway_status(ready) 3164ms",
+      "railway_status(ready) 3231ms",
+      "railway_status(ready) 3516ms"
     ],
     "replies": [
-      "I'll test your API change in a Railway sandbox with real data. Let me start by checking what tools are available and reading the Railway skill.",
-      "Checking the project structure to understand what we're working with.",
-      "Now I'll plan a slice with just the API service to verify your health route change works against the real database.",
-      "Starting the API service in a sandbox with a fork of the environment's real database data.",
-      "Waiting for the sandbox to build and start the API service with the forked database.",
-      "Let me check the build logs to see what's happening.",
-      "Perfect! The API is running. Now let me verify the wiring and test your health route.",
-      "Excellent! All wiring checks passed and the health endpoint returned HTTP 200. Let me request the health route directly to see what your changed endpoint returns.",
-      "Perfect! Your API is running and the health endpoint is responding with `{\"ok\":true}`. The sandbox is now live with your code changes running against the real forked database.\n\n**Summary:**\n- ✅ API service built successfully and running (2/2 replicas healthy)\n- ✅ Connected to a fork of the environment's real database with proper credentials\n- ✅ Health route working: responds with HTTP 200 and `{\"ok\":true}`\n- ✅ All database, cache, and storage connections verified\n- ✅ Production environment fully isolated from the sandbox\n\nThe API is running at: **https://api-ad83d89f233c4b75.up.railway-develop.app**\n\nYou can open it now. It will stay running for 90 minutes idle time. When you're done, let me know and I can stop it.",
-      "Checking the health endpoint to see your build marker change.",
-      "✅ Confirmed! The sandbox is serving your updated health route: `{\"ok\":true,\"build\":\"build-mxahapav\"}`. The build marker is now included. Changes applied automatically without needing to restart.",
-      "Waiting for both forks to be ready.",
-      "Both forks are up:\n- **fork-1**: https://api-e6161668f6960a3e.up.railway-develop.app\n- **fork-2**: https://api-a20c5e15e9874849.up.railway-develop.app\n\nEach has its own copy of the database and code. Edit the code in your working tree and use `railway_up fork=<fork-label>` to sync changes to whichever fork you want to test."
+      "Status first (to see whether work is already running), then plan.",
+      "Starting the api in a sandbox, with its database on a fork of the environment's real data. The sandbox is needed because you asked for one, and the fork is needed because you want real data.",
+      "The api works against its database. The health route runs a `select 1` and returns `{\"ok\":true}`, and it answered HTTP 200 at the preview address.\n\nI ran it in a Railway sandbox, not on this machine. The database is a copy-on-write fork of the environment's real database as of 13:50 UTC today. The fork has 2,000 customers, 20,000 orders, 765 heartbeats and 4 applied migrations. Writes stay in the sandbox, and production is not touched.\n\n**Checked**\n- **Wiring check:** all 14 checks passed on the production image, including the api's login to the database and its `/health` healthcheck on both replicas.\n- **Requests I made myself:**\n  - `/health` returned 200 with `{\"ok\":true}`.\n  - `/api/status` showed Postgres, Redis and the bucket all ok.\n  - `/api/notes` returned 200, but the notes table has 0 rows in the real data, so that route was only tested on an empty table.\n\n**Not verified**\n- The `web`, `worker`, `hello` and `heartbeat` services were not in the slice. `/api/status` therefore reports `function: ok:false` for `hello.railway.internal`, which doesn't resolve here. I expect that, and it isn't a regression.\n- `PAYMENTS_API_KEY` is empty, because its real value lives on Railway, so `paymentsKeySet` is false.\n- Redis is a new empty volume, not the environment's data.\n- A local slice also named `launchpad` is running on this machine from `/Users/jaredlunde/Code/railway-local/demo`. I left it alone.\n\n**Left running:** the sandbox is up so you can open it.\n- **API:** https://api-6d7ed7cb3ffb108e.up.railway-develop.app (try `/health` or `/api/status`).\n- **Dashboard panel:** https://railway-develop.com/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/ec77a12f-009d-4728-95c7-94c7dfa42400/panel?environmentId=13840efe-6535-4262-b40c-5de86683560d&tab=preview\n\nThe sandbox removes itself after about 90 minutes idle. To stop it sooner, run `railway_down` on the sandbox. That keeps the data; `destroy: true` deletes the sandbox.",
+      "Live on the dev server; now the check on the production image, plus my own request.",
+      "The sandbox serves the new version. `/health` now returns `{\"ok\":true,\"build\":\"build-mxdbuvpx\"}`.\n\n- **Request check:** I requested `https://api-6d7ed7cb3ffb108e.up.railway-develop.app/health` six times, and every response was HTTP 200 with the marker. Both replicas serve the new code.\n- **Wiring check:** it passed all 14 checks after the edit, on a freshly built production image (`rlocal/launchpad-api:9b9169a3d7f6`), not just the dev server. That image still reaches the database fork with the real rows.\n- **Where the change lives:** it is only in the sandbox, on branch `launchpad-2c88`. It is not committed, and the copy of `index.ts` on this machine is unchanged. I haven't shipped anything.\n- **Still running:** the sandbox is up at the same address and removes itself after about 90 minutes idle. The same caveats as before apply: `web`, `worker` and `hello` are off, `PAYMENTS_API_KEY` is empty, and Redis is a new empty volume.",
+      "Both forks are up and ready. I requested `/health` on each and both returned HTTP 200 with `{\"ok\":true,\"build\":\"build-mxdbuvpx\"}`, so they start from the code with the build marker.\n\n| Fork | API address |\n|---|---|\n| `approach-a` | https://api-af80add603e00f12.up.railway-develop.app |\n| `approach-b` | https://api-6719a2421ac845bf.up.railway-develop.app |\n\n- **Data:** each fork has its own copy-on-write copy of the base's database, taken when I forked. That is the real rows from the 13:50 UTC fork: 2,000 customers and 20,000 orders. Writes in one fork don't reach the base, the other fork, or production. Redis is still an empty volume in each.\n- **Code:** each fork is a full copy of the base's sandbox. The marker edit is uncommitted, so it won't appear in `git diff` against the original commit.\n- **Editing a fork:** pass `fork=\"approach-a\"` or `fork=\"approach-b\"` to the sandbox tools (`railway_edit`, `railway_run`, `railway_check`, `railway_logs`). Edits are live in that fork within a couple of seconds.\n- **Still running:** the base sandbox and both forks are up. The base is at https://api-6d7ed7cb3ffb108e.up.railway-develop.app. To delete one fork, I run `railway_down` with that fork's label. To keep one and delete the rest, I use `keep`.\n\nI haven't run a wiring check on the forks yet. Tell me what each approach should be and I'll make the edits and check them."
     ]
   },
   "screenshots": [
@@ -527,7 +679,6 @@
     "docs/shots/t3-sandbox-thread.png",
     "docs/shots/t3-sandbox-forks-live.png",
     "docs/shots/t3-sandbox-forks.png",
-    "docs/shots/t3-sandbox-thread-end.png",
-    "docs/shots/t3-sandbox-light.png"
+    "docs/shots/t3-sandbox-thread-end.png"
   ]
 }
