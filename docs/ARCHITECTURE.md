@@ -834,7 +834,7 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    project, adopts its sync manifest, writes the origin file, waits for Docker.
 5. `[client]` sends only what of rlocal's own code differs. The workspace on the saved disk is
    inherited as it lay, uncommitted changes included (a named save, a capture, a resume); the
-   checkout's code goes in only when that disk holds no workspace (`src/sandbox.ts:1776`). The
+   checkout's code goes in only when that disk holds no workspace (`src/sandbox.ts:1778`). The
    daemon runs the ready procedure before anything is applied to the copy (3.3). A named save or a capture keeps the records of the work that was saved; the same step as in 5.2a writes only this sandbox's public domains and frame origins, into `state.json` and into the options of the plan the daemon was last handed (`applied-up.json`), before the daemon's session is started (`templateRecordsShell` with `named`; chosen at `src/sandbox.ts:2981`; a template named by hand whose name is an automatic template's, `automaticNamed`, is settled as an automatic one). A record that cannot be read or written back is named in the step's line and warned of (`templateRecordsUnread`). Run: `test/sandbox.test.ts` ("a start from a named save keeps the saved work's records, and takes this sandbox's addresses and frame origins into them"). `[runtime]`
    `rlocal up` with the template's slice finds the images already built.
 
