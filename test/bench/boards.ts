@@ -10,7 +10,7 @@
 // handlers (mcp/server.ts `callTool`, as test/bench/speed.ts does) on a copy of launchpad/ against the real-app fixture
 // on raildev. Every step is timed and tagged with a pole (first bring-up, waiting for ready, edit→live, verification,
 // fork, sweep, save, template start, teardown, ship/apply, panel/preview load, local Docker) and with the job measures
-// it belongs to. A job measure is the board's own definition of speed (S1: save → verified; S9: ask → 12 verdicts →
+// it belongs to. A job measure is the board's own definition of speed (S1: save → verified; S9: ask → n verdicts →
 // winner kept; ...): the sum of its steps. Each step also carries a floor: the part of it that is the platform (VM
 // create and boot, the copy of a fork, a checkpoint, a platform deploy) or the real build or command itself, read
 // from the timestamps the product writes (RLOCAL_TIMING_FILE marks, the sandbox's events file, a command's own
@@ -68,6 +68,9 @@ interface BoardSpec {
   replayedFrom: string;
 }
 
+/** How many ways S9 tries: four is what a person does (the owner's ruling, 12-07); BENCH_FORKS=12 is every candidate. The winner is always among them. */
+const S9_FORKS = Math.min(12, Math.max(2, Number(process.env.BENCH_FORKS) || 4));
+const S9_WINNER = "07-rename-newer-id";
 const BOARDS: BoardSpec[] = [
   {
     id: "S1",
@@ -167,15 +170,15 @@ const BOARDS: BoardSpec[] = [
   },
   {
     id: "S9",
-    title: "Try it n ways (n = 12)",
-    job: "Twelve candidate migrations, each on its own fork of production; keep the one that works",
+    title: `Try it n ways (n = ${S9_FORKS})`,
+    job: `${S9_FORKS} candidate migrations, each on its own fork of production; keep the one that works`,
     replayedFrom: "docs/video/runs/parallel-t3.json (run 9, Haiku 4.5, 45/45)",
     measures: [
-      { key: "s9.story", label: "the whole story: ask → 12 forks → 12 verdicts → winner kept → one more edit on the survivor", floor: "VM create and boot, the build, twelve copies and boots, the slowest candidate's own run, the edit's rebuild" },
+      { key: "s9.story", label: `the whole story: ask → ${S9_FORKS} forks → ${S9_FORKS} verdicts → winner kept → one more edit on the survivor`, floor: "VM create and boot, the build, the forks' copies and boots, the slowest candidate's own run, the edit's rebuild" },
       { key: "s9.next", label: "after keeping the winner: an edit, live in the surviving fork (railway_up fork=<label>)", floor: "the api's rebuild and pre-deploy command in the fork" },
-      { key: "s9.job", label: "ask → 12 verdicts → winner kept", floor: "VM create and boot, the api's build, twelve copies of the sandbox (one at a time) and their boots, the slowest candidate's own run" },
-      { key: "s9.forks", label: "of which: 12 forks asked for → all 12 online", floor: "the platform's twelve copies and the forks' boots" },
-      { key: "s9.sweep", label: "of which: railway_sweep, 12 candidates → 12 verdicts", floor: "the slowest candidate's own run" },
+      { key: "s9.job", label: `ask → ${S9_FORKS} verdicts → winner kept`, floor: "VM create and boot, the api's build, the copies of the sandbox (one at a time) and their boots, the slowest candidate's own run" },
+      { key: "s9.forks", label: `of which: ${S9_FORKS} forks asked for → all ${S9_FORKS} online`, floor: "the platform's copies and the forks' boots" },
+      { key: "s9.sweep", label: `of which: railway_sweep, ${S9_FORKS} candidates → ${S9_FORKS} verdicts`, floor: "the slowest candidate's own run" },
     ],
   },
 ];
@@ -675,13 +678,22 @@ async function tool(name: string, input: Record<string, unknown>, pole: Pole, as
 }
 
 /** The state the status names: the first "<project>: STATE" (on the first line, or after the workspace model's home line). */
-const stateOf = (result: Result): string | undefined => /(?:^|\n|\. )[\w.-]+: (READY|STARTING|FAILED|STOPPED)\b/.exec(words(result))?.[1];
+// The headline is "<project>: STATE" or, on local Docker since instances are named, "<project> (instance <id>): STATE".
+const stateOf = (result: Result): string | undefined => /(?:^|\n|\. )[\w.-]+(?: \([^()\n]*\))?: (READY|STARTING|FAILED|STOPPED)\b/.exec(words(result))?.[1];
 const SETTLED = (result: Result): boolean => stateOf(result) === "READY" || stateOf(result) === "FAILED";
 const isReady = (result: Result): boolean => stateOf(result) === "READY";
 
+const STATUS_UNREAD_MS = 3 * 60_000;
+const STATUS_UNCHANGED_MS = 5 * 60_000;
 /** How an agent waits: railway_status with wait_seconds, again and again. */
 async function statusUntil(what: string, minutes: number, input: Record<string, unknown>, done: (result: Result) => boolean): Promise<{ result: Result; at: number; calls: number; began: number }> {
   const began = Date.now();
+  // A wait holds the host's quiet file, so it never waits long on nothing (07:07Z on 12-07: half an hour for a READY this bench
+  // could not read). Two guards: a status with no state this bench can read for 3 minutes, and a status that says the same
+  // thing (numbers aside) for 5 minutes, both end the wait at once with what the status said.
+  let readAt = began;
+  let changedAt = began;
+  let said = "";
   for (let calls = 1; ; calls += 1) {
     let result: Result;
     try {
@@ -691,6 +703,12 @@ async function statusUntil(what: string, minutes: number, input: Record<string, 
     }
     track();
     if (done(result)) return { result, at: Date.now(), calls, began };
+    const now = Date.now();
+    if (stateOf(result)) readAt = now;
+    const saying = words(result).replace(/\d+(\.\d+)?/g, "#");
+    if (saying !== said) [said, changedAt] = [saying, now];
+    if (now - readAt > STATUS_UNREAD_MS) throw new Error(`${what}: no state could be read from the status for ${Math.round((now - readAt) / 60_000)} min (the bench's own fault if a state is there); last status: ${words(result).slice(0, 400)}`);
+    if (now - changedAt > STATUS_UNCHANGED_MS) throw new Error(`${what}: the status said the same thing for ${Math.round((now - changedAt) / 60_000)} min; last status: ${words(result).slice(0, 400)}`);
     if (Date.now() - began > minutes * 60_000) throw new Error(`${what} did not happen in ${minutes} min; last status: ${words(result).slice(0, 400)}`);
     if (result.isError) await sleep(5000);
     else if (Date.now() - began < calls * 700) await sleep(700);
@@ -1711,7 +1729,11 @@ async function S7(): Promise<void> {
 
 async function S9(): Promise<void> {
   const pending = join(projectDir, "apps", "api", "migrations", "pending");
-  const candidates = readdirSync(pending).filter(file => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(file)).sort().map(file => file.replace(/\.sql$/, ""));
+  const every = readdirSync(pending).filter(file => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(file)).sort().map(file => file.replace(/\.sql$/, ""));
+  // Four ways is what a person tries (the owner's ruling, 12-07): the winner and the first others, in the candidates' own order. BENCH_FORKS=12 is all of them.
+  const candidates = every.filter(candidate => candidate === `sweep-${S9_WINNER}`).concat(every.filter(candidate => candidate !== `sweep-${S9_WINNER}`).slice(0, S9_FORKS - 1)).sort();
+  if (candidates.length !== S9_FORKS || !candidates.includes(`sweep-${S9_WINNER}`)) throw new Error(`S9 wants ${S9_FORKS} candidates with ${S9_WINNER} among them; found ${candidates.join(", ")}`);
+  facts.candidates = candidates;
   const labels = candidates.map(candidate => candidate.replace(/^sweep-/, ""));
   const { stackerFacts } = await import("../parallel/lib.ts");
   const capacity = await stackerFacts();
@@ -1733,7 +1755,7 @@ async function S9(): Promise<void> {
   swept.step.ok = rows.length === candidates.length && !swept.result.isError;
   facts.verdicts = rows.map(row => `${row.candidate.slice(6, 8)}:${row.verdict}`).join(" ");
   end("s9.sweep");
-  const winner = "07-rename-newer-id";
+  const winner = S9_WINNER;
   const saved = recordOf(projectDir)!;
   const others = (saved.forks ?? []).filter(fork => fork.label !== winner).map(fork => fork.id);
   await tool("railway_down", { ...SANDBOX, keep: winner }, "teardown", `railway_down keep=${winner} (deletes the other ${others.length} forks)`);

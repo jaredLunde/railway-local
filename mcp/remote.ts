@@ -1219,7 +1219,7 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
     volumes: volumes.map(([name, fork]) => ({ name, mountPath: fork.mountPath, credentials: fork.credentials ?? [] })),
     ...(saved?.template ?? progress?.template ? { template: saved?.template ?? progress?.template } : {}),
     idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120,
-    ...(progress?.sizeFallback ? { note: `A ${progress.sizeFallback} sandbox was not available; this one has the default size.` } : {}),
+    ...(progress?.sizeFallback ? { note: `A ${progress.sizeFallback} sandbox was not available; this one was asked for at ${progress.sizeGot ?? "the small size"}.` } : {}),
   };
 }
 

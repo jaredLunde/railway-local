@@ -275,6 +275,8 @@ export interface SandboxProgress {
   inside: boolean;
   /** A larger size was asked for and not available. */
   sizeFallback?: string;
+  /** The size asked for instead, when the first had no room (small; never the platform's 1 vCPU default). */
+  sizeGot?: string;
   /** The saved template the sandbox was started from: its disk and built images, and its own fork of the template's data. */
   template?: string;
   step: "create" | "prepare" | "up";
@@ -301,8 +303,8 @@ export function parseSandboxLog(log: string): SandboxProgress {
     if (template) progress.template = template[1]!;
     const credentials = /^✓ (\S+) uses the credentials its data was created with \(([^;)]*?), from the environment/.exec(line);
     if (credentials) progress.credentials[credentials[1]!] = credentials[2]!.split(", ");
-    const fallback = /^! a (.+?) sandbox was not available/.exec(line);
-    if (fallback) progress.sizeFallback = fallback[1]!;
+    const fallback = /^! a (.+?) sandbox was not available(?:.*; asking for (.+))?$/.exec(line);
+    if (fallback) Object.assign(progress, { sizeFallback: fallback[1]!, ...(fallback[2] ? { sizeGot: fallback[2] } : {}) });
     if (/^\s+running rlocal up inside the sandbox/.test(line)) Object.assign(progress, { inside: true, step: "up" });
   }
   return progress;
