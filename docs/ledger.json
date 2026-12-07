@@ -112,7 +112,7 @@
       "id": "A3",
       "section": "A",
       "statement": "Inventory of every place the local-checkout assumption is baked in (follower, source upload, records, tools, skill, harnesses, panel, docs)",
-      "evidence": "list with file:line in `docs/ARCHITECTURE.md` \"out of place today\"",
+      "evidence": "list with file:line in `docs/ARCHITECTURE.md` \"out of place today\"; the follower's row, whose code is deleted (decision workspace-is-the-only-path), names the commit that deleted it in place of a line",
       "checks": [
         {
           "kind": "file-exists",
@@ -120,7 +120,7 @@
           "flags": "mi",
           "mustContain": [
             "^## \\d+\\. Out of place today",
-            "^\\| Follower \\|.*:\\d+",
+            "^\\| Follower \\|.*closed in `[0-9a-f]{7,40}`",
             "^\\|[^|]*\\|[^|]*upload[^|]*\\|.*:\\d+",
             "^\\|[^|]*\\|[^|]*record[^|]*\\|.*:\\d+",
             "^\\| Tools \\|.*:\\d+",
@@ -152,7 +152,7 @@
             "cloned? (into|in) the sandbox.*commit|at a known commit",
             "uncommitted work.*carried|dirty tree"
           ],
-          "note": "the workspace harness does not exist yet; this is the report it must write"
+          "note": "written by test/harness/workspace.ts"
         },
         {
           "kind": "test-passes",
@@ -359,7 +359,7 @@
             "branch.*fetch",
             "destroy.*unpushed"
           ],
-          "note": "the workspace harness does not exist yet"
+          "note": "written by test/harness/workspace.ts"
         }
       ]
     },
@@ -1163,7 +1163,7 @@
               "pattern": "\\d+(\\.\\d+)? ?(ms|s)\\b",
               "min": 4
             },
-            "1[ -]of[ -]12|one (in|of) twelve",
+            "1[ -]of[ -]12|one[ -](in|of)[ -]twelve",
             "\\bfork"
           ]
         },
