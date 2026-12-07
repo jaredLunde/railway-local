@@ -21,7 +21,7 @@ import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import type { BesideRendered } from "./compose.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, besideProject, renderBeside, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, routerFileId, besideProject, renderBeside, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, linesSince, dockerAvailable, addressesByName, OutputWatch, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -2157,6 +2157,15 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       if (await waitForServer(state.dir, 2000).catch(() => false)) await requestServer(state.dir, "/plan", {}).catch(() => undefined);
     }
     return undefined;
+  }
+  // The router takes its file up by itself, a moment after it is written (`caddy run --watch`); until then it serves
+  // the routes and frame headers of the file before. Nothing is called ready or live before it serves this render's
+  // file (found live: a probe and a reader in that moment saw the mode before). A file that did not change is served already.
+  const routerFile = routerFileId(rendered.caddyfile);
+  if (routerFile) {
+    const took = await feed.routerTookUp(plan.router.port, routerFile);
+    mark("up:router-file", { ok: took.ok, ms: took.ms });
+    if (!took.ok) out(`  ${sym.warn}  ${c.bold("router")}  has not taken up its new file after ${Math.round(took.ms / 1000)} s (${took.serving ? "it still serves the one before" : "it does not say which it serves"}): for a moment its addresses may answer as before this up`);
   }
   if (rendered.cron.length && !(flags.reapply && rendered.cron.every(key => existing.some(row => row.service === key) && changes.find(change => change.service === key)?.kind === "same"))) {
     const created = compose.run(["create", ...rendered.cron]);

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
@@ -543,7 +543,28 @@ function heldSite(address: string, upstream: string, proxy: string[], hold: numb
   ];
 }
 
+/**
+ * Where the router says which file it is serving: the id of the render it has taken up, on its own port, for any
+ * host no route claims. The router is `caddy run --watch`: it takes a new file up by itself, a moment after the file
+ * is written, and until it has, it serves the routes and the frame headers of the file before. An apply waits for
+ * this id before it says the project is ready, and the feed's probe of a front page is judged only against the file
+ * its routes were published with (docs/decisions.md router-file-id).
+ */
+export const ROUTER_FILE_PATH = "/_rlocal/router-file";
+const ROUTER_FILE_UNSET = "000000000000";
+
+/** The id a router's file carries (the hash of the rest of it), or undefined for a file rendered before there was one. Pure. */
+export function routerFileId(caddyfile: string): string | undefined {
+  return new RegExp(`respond ${ROUTER_FILE_PATH} "([0-9a-f]{12})" 200`).exec(caddyfile)?.[1];
+}
+
 export function caddyfile(plan: LocalPlan, token?: string, hold?: number): string {
+  const text = caddyfileOf(plan, token, hold);
+  // The id is of everything else in the file: the same routes, headers, token and hold port give the same id.
+  return text.replace(`"${ROUTER_FILE_UNSET}"`, `"${createHash("sha256").update(text).digest("hex").slice(0, 12)}"`);
+}
+
+function caddyfileOf(plan: LocalPlan, token?: string, hold?: number): string {
   const lines = ["{", "\tauto_https off", "\tadmin off", "}", ""];
   for (const route of plan.router.routes) {
     const proxy = ["\t\tdynamic a {", `\t\t\tname ${route.upstream}`, `\t\t\tport ${route.port}`, "\t\t\trefresh 1s", "\t\t}", "\t\tlb_policy round_robin", "\t\tlb_try_duration 5s", "\t\tlb_try_interval 250ms"];
@@ -648,7 +669,7 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     "}",
     "",
   );
-  lines.push(`:${plan.router.port} {`, ...(hold ? routerLog(ROUTER_MARK.logger) : []), `\trespond "No local route for {host}. Routes are listed at ${plan.router.canvasUrl}" 404`, "}", "");
+  lines.push(`:${plan.router.port} {`, ...(hold ? routerLog(ROUTER_MARK.logger) : []), `\trespond ${ROUTER_FILE_PATH} "${ROUTER_FILE_UNSET}" 200`, `\trespond "No local route for {host}. Routes are listed at ${plan.router.canvasUrl}" 404`, "}", "");
   return lines.join("\n");
 }
 

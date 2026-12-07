@@ -19,6 +19,7 @@ import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
 import { planLocal } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE, dashboardOrigins } from "./preview-headers.ts";
+import { PUBLIC_UNHELD } from "./compose.ts";
 import type { LocalPlan, Slice } from "./plan.ts";
 import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, isUnchecked, leftoverUnchecked, listCaptures, listTemplates, listUnchecked, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, renameTemplate, sandboxRoom, saveTemplate, templateExists, templateName, uncheckedName } from "./raildev.ts";
 import type { SandboxCreate, SandboxFacts, TemplateFacts } from "./raildev.ts";
@@ -2962,14 +2963,17 @@ interface PreviewProbes {
 function previewProbes(box: Box, saved: Pick<Saved, "previewHeaders">): PreviewProbes {
   const framing = saved.previewHeaders === "app" ? [] : dashboardOrigins(backend.target);
   const asked = new Map<string, Promise<string[]>>();
-  const ask = (name: string): void => {
+  const ask = (name: string, again = false): void => {
     const domain = box.domains[name];
-    if (!domain || name === "canvas" || asked.has(name)) return;
-    asked.set(name, headersOf(`https://${domain.split("@")[0]}/`).then(headers => {
-      const own = framePolicy(headers);
-      if (!own) return [];
-      return [framing.length ? `  ${c.dim(`Preview: ${name} may be framed by the Railway dashboard on this sandbox's address; the app's own policy is ${own}`)}` : `  ${c.dim(`Preview: ${name} serves its own policy, ${own}; the dashboard opens it in a tab of its own`)}`];
-    }));
+    if (!domain || name === "canvas" || (asked.has(name) && !again)) return;
+    const before = asked.get(name);
+    asked.set(name, (async () => {
+      // Asked the moment `up` says the service is healthy, which can be before the router serves this up's file:
+      // an answer that is not the app's (nothing, or a 5xx) is asked for once more when the slice is ready.
+      const early = before ? await before : undefined;
+      if (early && !early.some(line => line.includes(PREVIEW_UNREAD))) return early;
+      return previewLine(name, await headersOf(`https://${domain.split("@")[0]}/`), framing.length > 0);
+    })());
   };
   let pending = "";
   return {
@@ -2985,12 +2989,27 @@ function previewProbes(box: Box, saved: Pick<Saved, "previewHeaders">): PreviewP
       }
     },
     lines: async () => {
-      for (const name of Object.keys(box.domains)) ask(name);
+      for (const name of Object.keys(box.domains)) ask(name, true);
       const found = (await Promise.all(Object.keys(box.domains).flatMap(name => asked.get(name) ?? []))).flat();
       mark("preview:answered", { box: box.id, count: asked.size });
       return found;
     },
   };
+}
+
+const PREVIEW_UNREAD = "could not be read just now";
+
+/**
+ * The bring-up's line for one app, from the header lines of its own answer. An app that answered and forbids nothing
+ * has no line. One that did not answer as itself (no answer in time, or a 5xx standing in for it) is never left out
+ * silently: its policy is not known, and the line says so and where it will be said. Pure.
+ */
+export function previewLine(name: string, headers: string[], framed: boolean): string[] {
+  const status = Number(/^HTTP\/\S+\s+(\d{3})/.exec(headers.find(line => /^HTTP\//.test(line)) ?? "")?.[1] ?? 0);
+  if (!status || status >= 500) return [`  ${c.dim(`Preview: ${name}'s own frame policy ${PREVIEW_UNREAD} (${status ? `its address answered ${status}` : "its address did not answer in 4 s"}); the sandbox's feed (the Preview tab reads it) says it once the app answers${framed ? ". The Railway dashboard may frame this sandbox's address either way" : ""}`)}`];
+  const own = framePolicy(headers);
+  if (!own) return [];
+  return [framed ? `  ${c.dim(`Preview: ${name} may be framed by the Railway dashboard on this sandbox's address; the app's own policy is ${own}`)}` : `  ${c.dim(`Preview: ${name} serves its own policy, ${own}; the dashboard opens it in a tab of its own`)}`];
 }
 
 /** An app's own word on frames, from response header lines: its CSP `frame-ancestors` and its `X-Frame-Options`. Pure. */
@@ -3000,10 +3019,14 @@ export function framePolicy(headers: string[]): string {
   return [policy, options].filter(Boolean).join(" and ");
 }
 
-/** The response header lines of a GET that asks the router for the app's own headers. Empty when it does not answer in 4 s. */
+/**
+ * The response header lines of a GET that asks the router for the app's own headers. Empty when it does not answer in 4 s.
+ * Sent as rlocal's feed is (its User-Agent): on a public address every other client that is not a browser is held by
+ * the daemon while a generation is pending, and a held request has no answer within the 4 s.
+ */
 function headersOf(url: string): Promise<string[]> {
   return new Promise(resolve => {
-    const child = spawn("curl", ["-sS", "-D", "-", "-o", "/dev/null", "--max-time", "4", "-H", `${AS_IS_HEADER}: ${AS_IS_VALUE}`, url], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn("curl", ["-sS", "-D", "-", "-o", "/dev/null", "--max-time", "4", "-A", PUBLIC_UNHELD.feed, "-H", `${AS_IS_HEADER}: ${AS_IS_VALUE}`, url], { stdio: ["ignore", "pipe", "ignore"] });
     let text = "";
     child.stdout.on("data", chunk => (text += chunk));
     child.on("error", () => resolve([]));
