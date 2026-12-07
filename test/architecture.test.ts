@@ -335,32 +335,63 @@ test("production is never written, target `railway` included: there rlocal runs 
 });
 
 /**
- * Every place in `text` (comments already stripped) where an HTTP request is made with `fetch`, as the name of the
- * top-level function (or top-level constant) it is made in. Three forms are found: the global called by name (`fetch(url, …)`); a fetch that came in
- * as a parameter or was bound to another name (`fetcher?: typeof fetch`, `const fetcher = options.fetcher ?? fetch`),
- * called by that name, bare or as a member (`fetcher(url)`, `options.fetch(url)`); and a call of an expression that
- * falls back to the global (`(options.fetch ?? fetch)(url)`). A call with no argument is not a request: a local
- * function may be named `fetch` (mcp/remote.ts has one, which reads containers), and `fetch()` asks for nothing.
+ * Every call in `text` (comments already stripped) that makes an HTTP request with `fetch`, as the name of the
+ * top-level function (or top-level constant) it is made in: one entry for each call, so two in one function are two.
+ * The whole text is searched, not line by line: a call's bracket and its first argument may be on different lines,
+ * and a space may stand before the bracket. What is found:
+ *   - the global called by name, bare or as a member: `fetch(url)`, `fetch (url)`, `globalThis.fetch(url)`;
+ *   - a fetch under another name, called by that name, bare or as a member. A name is taken for a fetch when it is
+ *     typed as one (`fetcher?: typeof fetch`), bound to an expression that names it (`const ask = options.fetcher ??
+ *     fetch`), given it as a default with no type (`go = fetch`), or taken by destructuring (`{ fetch: go }`);
+ *   - `.call(`, `.apply(` and `.bind(` on any of those names;
+ *   - a call of an expression that falls back to the global: `(options.fetch ?? fetch)(url)`, `(x || fetch)(url)`.
+ * A call with no argument is not a request: a local function may be named `fetch` (mcp/remote.ts has one, which
+ * reads containers), and `fetch()` asks for nothing.
+ * Not found: a fetch reached by a name this cannot trace (handed in from another module with no `typeof fetch` on
+ * it, `globalThis["fetch"]`, `Reflect.apply`).
  */
 export function requestSites(text: string): string[] {
   const names = new Set<string>(["fetch"]);
   for (const found of text.matchAll(/\b(\w+)\??\s*:\s*typeof\s+fetch\b/g)) names.add(found[1]!);
   for (const found of text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=[^;\n]*\bfetch\b/g)) names.add(found[1]!);
-  const called = new RegExp(`(?<![\\w$])(?:${[...names].join("|")})!?(?:\\?\\.)?\\(\\s*[^)\\s]`);
-  const fallback = /\?\?\s*fetch\s*\)\s*\(/;
-  const sites: string[] = [];
-  let within = "(top level)";
+  for (const found of text.matchAll(/\b(\w+)\s*=\s*fetch\b(?!\s*[.(])/g)) names.add(found[1]!);
+  for (const found of text.matchAll(/\bfetch\s*:\s*(?!typeof\b)([A-Za-z_$][\w$]*)/g)) names.add(found[1]!);
+  const name = `(?<![\\w$])(?:${[...names].map(each => each.replace(/\$/g, "\\$")).join("|")})`;
+  const forms = [
+    new RegExp(`${name}\\s*!?\\s*(?:\\?\\.)?\\s*\\(\\s*(?!\\))`, "g"),
+    new RegExp(`${name}\\s*(?:\\?\\.|\\.)\\s*(?:call|apply|bind)\\s*\\(`, "g"),
+    /(?:\?\?|\|\|)\s*fetch\s*\)\s*\(/g,
+  ];
+  const at = forms.flatMap(form => [...text.matchAll(form)].map(found => found.index!)).sort((left, right) => left - right);
+  // Where each top-level declaration begins, in order.
+  const declared: Array<{ index: number; name: string }> = [];
+  let offset = 0;
   for (const line of text.split("\n")) {
-    const declared = /^(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)/.exec(line) ?? /^(?:export\s+)?const\s+(\w+)\s*=/.exec(line);
-    // The declaration's own line is looked at without its parameter list's types: `fetcher: typeof fetch = fetch` is not a call.
-    if (declared) within = declared[1]!;
-    const body = declared ? line.slice(line.indexOf(declared[0]) + declared[0].length) : line;
-    if (called.test(body) || fallback.test(body)) sites.push(within);
+    const found = /^(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)/.exec(line) ?? /^(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=/.exec(line);
+    if (found) declared.push({ index: offset, name: found[1]! });
+    offset += line.length + 1;
   }
-  return sites;
+  return at.map(index => declared.filter(each => each.index <= index).at(-1)?.name ?? "(top level)");
 }
 
-/** The requests the MCP server makes itself, by file and function. A fifth is a decision: it is added here and to section 8, I11. */
+/**
+ * Another way to make a request than `fetch`, as found in `text` (comments already stripped): an HTTP or socket
+ * module of Node's, or undici, named in a static import, an `import()` or a `require()`; a WebSocket, XMLHttpRequest
+ * or EventSource; and `curl` or `wget` given as the command of a spawned process. Undefined when there is none.
+ * Not found: a module loaded by a specifier that is computed; `curl` inside a shell line given to `sh -c`, or spawned
+ * by a function imported under another name than Node's; and what
+ * any other child process asks (mcp/ship.ts runs the person's `git` and `gh`, and the server runs rlocal: section 8, I11).
+ */
+export function otherClient(text: string): string | undefined {
+  const module = "[\"'`](?:node:)?(?:http|https|http2|net|tls|dgram|undici)[\"'`]";
+  return (
+    new RegExp(`\\bfrom\\s*${module}|\\bimport\\s*${module}|\\bimport\\s*\\(\\s*${module}|\\brequire\\s*\\(\\s*${module}`).exec(text)?.[0] ??
+    /\bnew\s+WebSocket\b|\bXMLHttpRequest\b|\bEventSource\b/.exec(text)?.[0] ??
+    /\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync)\s*\(\s*["'`](?:[^"'`\s]*\/)?(?:curl|wget)["'`]/.exec(text)?.[0]
+  );
+}
+
+/** The requests the MCP server makes itself, by file and function, one entry for each call. A fifth is a decision: it is added here and to section 8, I11. */
 const MCP_REQUESTS: Record<string, string[]> = {
   "mcp/pages.ts": ["requestPages"],
   "mcp/remote.ts": ["feedOf"],
@@ -368,10 +399,18 @@ const MCP_REQUESTS: Record<string, string[]> = {
   "mcp/ship.ts": ["lookAt"],
 };
 
-test("the finder of the MCP server's requests sees a direct fetch, a fetch passed as a parameter, a fetch bound to a name, and a default-fetch call, and not a local function named fetch", () => {
+test("the finder of the MCP server's requests sees each form of a fetch call it names (direct, across a line end, with a space, a member, a parameter, a bound name, an untyped default, a destructured name, call/apply, a default-fetch call), counts every call, and does not count a local function named fetch", () => {
   const sample = [
     "async function direct(url: string) {",
     "  return fetch(url);",
+    "}",
+    "async function nextLine(url: string) {",
+    "  return fetch(",
+    "    url,",
+    "  );",
+    "}",
+    "async function spaced(url: string) {",
+    "  return fetch (url);",
     "}",
     "export async function passed(url: string, fetcher: typeof fetch = fetch) {",
     "  return fetcher(url, { redirect: 'manual' });",
@@ -386,27 +425,57 @@ test("the finder of the MCP server's requests sees a direct fetch, a fetch passe
     "async function fallback(options: { fetch?: typeof fetch } = {}) {",
     "  return (options.fetch ?? fetch)(url, { method: 'GET' });",
     "}",
+    "async function untyped(url: string, go = fetch) {",
+    "  return go(url);",
+    "}",
+    "async function destructured(url: string) {",
+    "  const { fetch: get } = globalThis;",
+    "  return get(url);",
+    "}",
+    "async function called(url: string) {",
+    "  return fetch.call(undefined, url);",
+    "}",
+    "async function applied(url: string) {",
+    "  return fetch.apply(undefined, [url]);",
+    "}",
+    "async function twice(a: string, b: string) {",
+    "  return [await fetch(a), await fetch(b)];",
+    "}",
     "function local() {",
     "  const fetch = () => rows();",
     "  return fetch();",
     "}",
     "const handsOn = (ask: { fetcher?: typeof fetch }) => other(url, ask.fetcher);",
   ].join("\n");
-  assert.deepEqual(requestSites(sample), ["direct", "passed", "bound", "member", "fallback"]);
+  assert.deepEqual(requestSites(sample), ["direct", "nextLine", "spaced", "passed", "bound", "member", "fallback", "untyped", "destructured", "called", "applied", "twice", "twice"]);
+  for (const client of [
+    'import { request } from "node:https";',
+    "import http from 'http';",
+    'const https = await import("node:https");',
+    'const https = require("https");',
+    'const { request } = await import(\n  "undici"\n);',
+    "const socket = new WebSocket(url);",
+    'spawnSync("curl", ["-s", url]);',
+    'spawn("/usr/bin/wget", [url]);',
+    'execFileSync("curl", [url]);',
+  ])
+    assert.ok(otherClient(client), `not seen as a client: ${client}`);
+  for (const none of ['import { join } from "node:path";', 'spawnSync("git", ["fetch", "--quiet"]);', 'const hint = `curl -i ${url}`;', 'const child = await import("node:child_process");']) assert.equal(otherClient(none), undefined, `seen as a client: ${none}`);
 });
 
-test("the MCP server holds no API client of its own: it makes HTTP requests in exactly four functions (the feed, a check's pages, a silent sandbox's addresses, ship's look), imports no other HTTP or socket client, and holds no GraphQL document", () => {
+test("the MCP server holds no API client of its own: it calls fetch exactly four times, in four pinned functions (the feed, a check's pages, a silent sandbox's addresses, ship's look), loads no other HTTP or socket client, spawns no curl or wget, and holds no GraphQL document", () => {
   const found: Record<string, string[]> = {};
   for (const file of MCP.filter(file => file.endsWith(".ts"))) {
     const text = code(file);
     const sites = requestSites(text);
     if (sites.length) found[rel(file)] = sites;
-    assert.ok(!/from\s+["'](?:node:)?(?:http|https|http2|net|tls|dgram)["']|["']undici["']|\bnew\s+WebSocket\b|\bXMLHttpRequest\b|\bEventSource\b/.test(text), `${rel(file)} holds an HTTP or socket client other than fetch`);
+    assert.equal(otherClient(text), undefined, `${rel(file)} holds a way to make a request other than fetch`);
     assert.ok(!/[`"']\s*(query|mutation)\s*(\([^)]*\))?\s*\{/.test(text), `${rel(file)} holds a GraphQL document`);
   }
   assert.deepEqual(found, MCP_REQUESTS, "the MCP server makes a request that is not one of the four pinned (or one of them is gone)");
   // The one in mcp/remote.ts is the state feed and nothing else.
-  const feed = code(join(ROOT, "mcp", "remote.ts")).split("\n").filter(line => /(?<![\w$.])fetch\(\s*[^)\s]/.test(line));
+  const remote = code(join(ROOT, "mcp", "remote.ts"));
+  const feed = [...remote.matchAll(/(?<![\w$])fetch\s*\(\s*(?!\))[^\n]*/g)].map(found => found[0]);
   assert.equal(feed.length, 1);
   assert.match(feed[0]!, /\$\{FEED_PATH\}/, "mcp/remote.ts fetches a URL other than the feed");
 });
