@@ -1173,7 +1173,11 @@ async function S1(): Promise<void> {
   const slice = { only: ["web", "api"], volumes: { db: "fork", cache: "fork" } };
   begin("s1.ready", "s1.story");
   await tool("railway_plan", { ...SANDBOX, ...slice }, "first bring-up");
-  const up = await bringUp({ ...SANDBOX, ...slice });
+  // BENCH_SIZE (a trial only: a board on another size is not the board): the sandbox's size, when the story is run to
+  // measure something of the daemon's on a size the board does not use.
+  const size = process.env.BENCH_SIZE?.trim();
+  if (size) facts.size = `${size} (BENCH_SIZE: not the board's size)`;
+  const up = await bringUp({ ...SANDBOX, ...slice, ...(size ? { size } : {}) });
   await mustBeReady(up, "S1's sandbox");
   await check();
   await curl("curl the web's /health and home page", webUrl("/"), got => got.status === 200);
@@ -1183,6 +1187,15 @@ async function S1(): Promise<void> {
   // The loop at realistic length: ten edits in a row, each waited for with railway_status and verified the way the
   // thread did. The mix is the one the feature of last night's run needed (api source, web source, a migration):
   // api ×5, web ×3, migration ×2.
+  // Before the first edit the agent finds where to make it, in the sandbox where the code is: one search for the
+  // api's health answer and one listing of its migrations (ledger rows A15.10 and A15.11 read these two steps by
+  // their tool). In the story, in no edit's measure.
+  if (DOOR === "B") {
+    const searched = await tool("railway_search", { pattern: "return json\\(\\{ ok", globs: ["apps/api/**/*.ts"] }, "verification", "railway_search: where the api answers /health");
+    searched.step.ok = !searched.result.isError && Number(searched.result.structuredContent?.matches ?? 0) >= 1 && (searched.result.structuredContent?.files ?? []).includes("apps/api/src/index.ts");
+    const listed = await tool("railway_list", { glob: "apps/api/migrations/*.sql" }, "verification", "railway_list: the api's migrations");
+    listed.step.ok = !listed.result.isError && Number(listed.result.structuredContent?.entries ?? 0) >= 1;
+  }
   const kinds = ["api", "web", "migration", "api", "api", "web", "api", "migration", "api", "web"] as const;
   // Edit 1 is the first edit after a check (the check above put every service on its production image): it is its own
   // measure already (s1.edit.api), and is named here so the board can set it beside the later api edits.
@@ -1223,6 +1236,21 @@ async function S1(): Promise<void> {
     turns.push({ kind, ms: mine.reduce((sum, step) => sum + step.ms, 0), floorMs: mine.reduce((sum, step) => sum + step.floorMs, 0) });
   }
   end("s1.ten");
+  // What the daemon's refresh of the changes document costs here, with the ten edits in the workspace: the same
+  // function on the same repository, run in the sandbox by its own rlocal five times (the daemon keeps no timing
+  // file, so its own refreshes leave no mark). It runs on the daemon's event loop a moment after a generation is live.
+  if (DOOR === "B") {
+    const base = recordOf(projectDir);
+    const script = `const fs = require("node:fs"); import("/opt/rlocal/src/state-feed.ts").then(feed => { const root = process.cwd(); const inputs = JSON.parse(fs.readFileSync(root + "/.railway/local/changes-inputs.json", "utf8")); let base; try { base = JSON.parse(fs.readFileSync("/work/.rlocal/seed.json", "utf8")).head; } catch {} const each = []; let doc; for (let turn = 0; turn < 5; turn += 1) { const began = performance.now(); doc = feed.changesOf({ ...inputs, ...(base ? { base } : {}) }); each.push(Math.round(performance.now() - began)); } console.log("CHANGES " + JSON.stringify({ each, files: doc.totalFiles, available: doc.available, ref: doc.base && doc.base.ref })); });`;
+    const ran = base?.id ? await execIn(projectDir, boxOf(base.id), `cd /work/${basename(projectDir)} && node --experimental-strip-types --disable-warning=ExperimentalWarning -e '${script}' 2>&1 | tail -n 5`, { timeoutMs: 60_000 }).catch(error => ({ output: String(error) })) : undefined;
+    const said = /^CHANGES (\{.*\})$/m.exec(ran?.output ?? "")?.[1];
+    try {
+      const read = JSON.parse(said ?? "") as { each: number[]; files: number; available: boolean; ref?: string };
+      facts.changesRefreshMs = { ...read, max: Math.max(...read.each), median: [...read.each].sort((a, b) => a - b)[Math.floor(read.each.length / 2)], what: "changesOf on the workspace after the ten edits, five times, in the sandbox (the refresh's work without its two small writes)" };
+    } catch {
+      facts.changesRefreshMs = { notRead: (ran?.output ?? "no sandbox").slice(-300) };
+    }
+  }
   facts.turns = turns;
 
   // Turn 2 (pin a post through the database) and turn 3 (is the wiring still sound).
