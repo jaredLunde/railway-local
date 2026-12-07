@@ -481,7 +481,8 @@ export interface PlanNotes {
 }
 
 export interface Evidence {
-  group: "Reference" | "Route" | "Health" | "Isolation";
+  /** "Page": a page a person would open, asked after the verdict (mcp/pages.ts); only a page that FAILED is a row. */
+  group: "Reference" | "Route" | "Health" | "Isolation" | "Page";
   ok: boolean;
   subject: string;
   what: string;
