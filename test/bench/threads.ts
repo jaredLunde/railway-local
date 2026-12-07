@@ -273,6 +273,9 @@ for (const id of only) {
     model: report?.models ?? report?.model,
     threads: report?.threads,
     harnessWallSeconds: Math.round(wallMs / 1000),
+    // The story's length, as it was run (the ledger's row B2 reads these): threads and turns from the harness's report,
+    // edits and tool calls from the MCP server's own trace (an edit is a railway_edit, a railway_write, or a run that carried edits).
+    counts: { threads: Number(report?.threads ?? 0), ...(typeof report?.turns === "number" ? { turns: report.turns } : {}), edits: stats.workspaceEdits, toolCalls: stats.railwayCalls },
     threadSeconds: seconds,
     threadWallSeconds,
     toolSeconds: Math.round(stats.toolMs / 1000),
