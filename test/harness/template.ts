@@ -135,7 +135,9 @@ async function main(): Promise<void> {
   const stateSql = `select (select count(*) from users) || '|' || (select count(*) from handle_renames) || '|' || (select count(*) from pg_indexes where indexname = 'users_handle_lower_key') || '|' || (select handle from users where id = ${RENAMED.id}) || '|' || (select string_agg(id::text, ',' order by id) from harness_marker)`;
 
   // ---- 1. the cold bring-up: what "minutes to get right" is ---------------------------------------
-  const cold = await cli(author, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE, "--no-watch"], "1-cold-up");
+  // --no-auto-template: this step is the bring-up from nothing (an automatic template of an earlier run with the same
+  // build inputs would start it with its images already built, and there would be no cold time to compare with).
+  const cold = await cli(author, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE, "--no-watch", "--no-auto-template"], "1-cold-up");
   const original = recordOf(author);
   if (original?.id) created.push(original.id);
   const coldTimes = timesOf(cold);
