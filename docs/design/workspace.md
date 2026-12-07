@@ -702,7 +702,7 @@ Words:
   the Railway CLI (through door B), and a sandbox that reaches Backboard, its forks and the user's
   git remote by itself (through door A). Section 16 says which duty goes where.
 
-## 1. What is known
+## 1. What is known: the research
 
 **The two patterns** (LangChain `[reviewer]`): agent in the sandbox, or sandbox as a tool with the
 agent outside. They differ in where the agent's loop runs. The code is in the sandbox in both.
@@ -715,6 +715,21 @@ user's tree alone `[reviewer]`. A disk fork (Vercel's, Railway's) restarts the m
 are not copied (`controllers/sandboxes/CLAUDE.md` `[code]`). Editing locally and syncing in
 (Okteto and others) is the pattern the first build used; directive 7b rules it out. Directive 7c:
 both patterns are supported, seamlessly, on the same sandbox.
+
+Sources for the paragraph above, as the first review listed them (`docs/design/workspace-review.md`,
+"Sources"; by that review's own note it read LangChain, Deep Agents, Docker and Vercel's fork
+directly and the rest through search summaries):
+
+- LangChain, the two patterns: https://www.langchain.com/blog/the-two-patterns-by-which-agents-connect-sandboxes
+- Deep Agents sandboxes: https://docs.langchain.com/oss/python/deepagents/sandboxes
+- Docker Sandboxes, git: https://docs.docker.com/ai/sandboxes/workflows/git/
+- Vercel Sandbox fork: https://vercel.com/changelog/vercel-sandbox-supports-forking
+- OpenAI sandbox agents: https://developers.openai.com/api/docs/guides/agents/sandboxes
+- Cloudflare, coding agent runner: https://developers.cloudflare.com/sandbox/get-started/build-a-coding-agent-runner/
+- Fly.io, background coding agents: https://fly.io/learn/background-coding-agents-pr-workflow/
+
+Railway's own use is read in the monorepo, not on the web: the quick start quoted above and the
+findings under "Read in the code" below.
 
 **What each door costs, measured on raildev.**
 
