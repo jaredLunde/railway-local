@@ -703,3 +703,87 @@ export function predeployHolds(applied: Record<string, unknown> | undefined, des
   };
   return same(key) && same(service);
 }
+
+// ---- the production set, beside the dev servers (src/beside.ts) ----
+
+/** The Compose project of the production set of the project `slug`: its own, so that no listing by project label of the dev project ever sees it. */
+export const besideProject = (slug: string): string => `${slug}-v`;
+/** In the state directory: the production set's own Compose file and its router's files. No hold port and no feed token are ever there. */
+export const BESIDE_DIR = "beside";
+/** On every container of the production set: the dev project it runs beside. */
+export const BESIDE_LABEL = "dev.railway.local.beside";
+
+/** A store: a database, or the bucket storage. One set of them, the dev project's; the production set joins them. */
+export const isStoreKey = (plan: Pick<LocalPlan, "services">, key: string): boolean => key === STORAGE_KEY || plan.services.some(service => service.key === key && service.kind === "database");
+
+/**
+ * The plan of the production set: the same services under the same keys, variables and private names, each on its
+ * image as built (`image` says which: the production image of the tree, where it is not the plan's own), started as
+ * production starts it. Left out: the stores (shared, see `renderBeside`), every published TCP port (the dev
+ * project holds the machine's ports), every dev mount, and a wait on a store. A service that is not a store gets
+ * its volumes fresh: a named volume of this project, never the dev service's and never a mounted directory. Pure.
+ */
+export function besidePlan(plan: LocalPlan, image: (service: LocalService) => string | undefined = () => undefined): LocalPlan {
+  const services = plan.services
+    .filter(service => service.kind !== "database")
+    .map(service => {
+      const { dev: _dev, devFound: _found, ...rest } = service;
+      return {
+        ...rest,
+        image: image(service) ?? service.image,
+        mode: "production image" as const,
+        modeChosen: "the production set: its image as built, beside the dev servers",
+        tcp: [],
+        restart: "no",
+        dependsOn: service.dependsOn.filter(key => !isStoreKey(plan, key)),
+        volumes: service.volumes.map(volume => ({ volume: volume.volume, mountPath: volume.mountPath })),
+      };
+    });
+  const { storage: _storage, ...rest } = plan;
+  return { ...rest, slug: besideProject(plan.slug), services, volumes: [...new Set(services.flatMap(service => service.volumes.map(volume => volume.volume)))].sort() };
+}
+
+export interface BesideRendered extends Rendered {
+  /** The dev project's stores this set uses: each one's Compose key there, and the names it must answer to on this set's network. */
+  stores: Array<{ key: string; name: string; aliases: string[] }>;
+  /** Services that only consume (a worker: no route, no health check, named by no other service's variable, not on a schedule): run for the length of a check only, on the same stores as the dev one. */
+  consumers: string[];
+  /** The router's listen ports, each published on a free loopback port of the machine. */
+  listens: number[];
+  /** This set's own network. */
+  network: string;
+}
+
+/**
+ * The production set as a second Compose project `<slug>-v`, from the same `render`: its own default network and
+ * its own router (the same Caddyfile, with no hold and no feed token, each listen port on a free loopback port:
+ * the dev router keeps the machine's). Not in it: the stores (the dev project's own containers are joined to this
+ * network under the names in `stores`), the cron scheduler (a job on a schedule is created from its production
+ * image and never run here), any restart policy (nothing of it is ever started but by the daemon). Pure but for
+ * `render`'s own reading of the state directory, which here is `<state>/beside` and holds neither file.
+ */
+export function renderBeside(plan: LocalPlan, stateDir: string, options: ContainerNetwork = containerNetwork(plan), image?: (service: LocalService) => string | undefined): BesideRendered {
+  const beside = besidePlan(plan, image);
+  const rendered = render(beside, join(stateDir, BESIDE_DIR), options);
+  const services = rendered.compose.services;
+  delete services[CRON_KEY];
+  const listens = [...new Set([plan.router.port, ...[...plan.router.routes, ...plan.router.canvasSites].map(site => site.listen)])].sort((a, b) => a - b);
+  const router = services[ROUTER_KEY]!;
+  router.ports = listens.map(port => `127.0.0.1:0:${port}`);
+  router.labels = { ...router.labels, "dev.railway.local.kind": "beside-router" };
+  for (const service of Object.values(services)) {
+    service.restart = "no";
+    const { [RESTART_LABEL]: _restart, ...labels } = service.labels ?? {};
+    service.labels = { ...labels, [BESIDE_LABEL]: plan.slug };
+  }
+  const stores = [
+    ...plan.services.filter(service => service.kind === "database").map(service => ({ key: service.key, name: service.name, aliases: [...new Set([service.privateDomain, service.key])] })),
+    ...(plan.storage ? [{ key: STORAGE_KEY, name: plan.buckets.map(bucket => bucket.name).join(", ") || "storage", aliases: ["storage.railway.internal", STORAGE_KEY] }] : []),
+  ];
+  // Nothing asks a consumer anything: no route, no health path, and no other service's variable names it. (Every
+  // service of a plan has a port, declared or the platform's default, so "has no port" cannot be what decides.)
+  const routed = new Set(plan.router.routes.map(route => route.upstream));
+  const named = new Set(plan.services.flatMap(service => service.refs.map(reference => reference.target)));
+  const consumers = beside.services.filter(service => !service.cron && !routed.has(service.key) && !service.healthcheck && !named.has(service.name)).map(service => service.key);
+  return { ...rendered, crontab: "", longRunning: rendered.longRunning.filter(key => key !== CRON_KEY), stores, consumers, listens, network: `${beside.slug}_default` };
+}
