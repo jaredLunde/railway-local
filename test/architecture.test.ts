@@ -347,14 +347,15 @@ test("production is never written, target `railway` included: there rlocal runs 
  *   - a call of an expression that falls back to the global: `(options.fetch ?? fetch)(url)`, `(x || fetch)(url)`.
  * A call with no argument is not a request: a local function may be named `fetch` (mcp/remote.ts has one, which
  * reads containers), and `fetch()` asks for nothing.
+ * A name may hold `$`; one with a letter outside ASCII in it is not taken.
  * Not found: a fetch reached by a name this cannot trace (handed in from another module with no `typeof fetch` on
  * it, `globalThis["fetch"]`, `Reflect.apply`).
  */
 export function requestSites(text: string): string[] {
   const names = new Set<string>(["fetch"]);
-  for (const found of text.matchAll(/\b(\w+)\??\s*:\s*typeof\s+fetch\b/g)) names.add(found[1]!);
-  for (const found of text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=[^;\n]*\bfetch\b/g)) names.add(found[1]!);
-  for (const found of text.matchAll(/\b(\w+)\s*=\s*fetch\b(?!\s*[.(])/g)) names.add(found[1]!);
+  for (const found of text.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\??\s*:\s*typeof\s+fetch\b/g)) names.add(found[1]!);
+  for (const found of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^;\n]*\bfetch\b/g)) names.add(found[1]!);
+  for (const found of text.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*=\s*fetch\b(?!\s*[.(])/g)) names.add(found[1]!);
   for (const found of text.matchAll(/\bfetch\s*:\s*(?!typeof\b)([A-Za-z_$][\w$]*)/g)) names.add(found[1]!);
   const name = `(?<![\\w$])(?:${[...names].map(each => each.replace(/\$/g, "\\$")).join("|")})`;
   const forms = [
@@ -441,13 +442,30 @@ test("the finder of the MCP server's requests sees each form of a fetch call it 
     "async function twice(a: string, b: string) {",
     "  return [await fetch(a), await fetch(b)];",
     "}",
+    "async function dollarTyped(url: string, $go: typeof fetch) {",
+    "  return $go(url);",
+    "}",
+    "async function dollarAfter(url: string, go$: typeof fetch) {",
+    "  return go$(url);",
+    "}",
+    "async function dollarBound(url: string) {",
+    "  const $get = fetch;",
+    "  return $get(url);",
+    "}",
+    "async function dollarBoundAfter(url: string, o: { f?: typeof fetch }) {",
+    "  const get$ = o.f ?? fetch;",
+    "  return get$(url);",
+    "}",
+    "async function dollarDefault(url: string, $ask = fetch) {",
+    "  return $ask(url);",
+    "}",
     "function local() {",
     "  const fetch = () => rows();",
     "  return fetch();",
     "}",
     "const handsOn = (ask: { fetcher?: typeof fetch }) => other(url, ask.fetcher);",
   ].join("\n");
-  assert.deepEqual(requestSites(sample), ["direct", "nextLine", "spaced", "passed", "bound", "member", "fallback", "untyped", "destructured", "called", "applied", "twice", "twice"]);
+  assert.deepEqual(requestSites(sample), ["direct", "nextLine", "spaced", "passed", "bound", "member", "fallback", "untyped", "destructured", "called", "applied", "twice", "twice", "dollarTyped", "dollarAfter", "dollarBound", "dollarBoundAfter", "dollarDefault"]);
   for (const client of [
     'import { request } from "node:https";',
     "import http from 'http';",

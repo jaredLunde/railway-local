@@ -246,6 +246,16 @@
  ],
  [
   "mcp/server.ts",
+  "const edited = await fileTool(\"railway_edit\", { fork, edits: asked.edi",
+  2220
+ ],
+ [
+  "mcp/server.ts",
+  "const internals = server as unknown as { _requestHandlers: Map<string,",
+  3547
+ ],
+ [
+  "mcp/server.ts",
   "const slice = options.slice ?",
   1227
  ],
@@ -1080,6 +1090,16 @@
   24
  ],
  [
+  "src/seed.ts",
+  "export function makeSeed(root: string, from?: { commit: string; branch",
+  94
+ ],
+ [
+  "src/seed.ts",
+  "git(root, [\"bundle\", \"create\", \"-q\", file, refs.base, refs.work]);",
+  119
+ ],
+ [
   "src/state-feed.ts",
   "export async function routerTookUp(port: number, file: string, timeout",
   1961
@@ -1237,12 +1257,12 @@
  [
   "test/architecture.test.ts",
   "/(?:\\?\\?|\\|\\|)\\s*fetch\\s*\\)\\s*\\(/g,",
-  363
+  364
  ],
  [
   "test/architecture.test.ts",
-  "for (const found of text.matchAll(/\\b(?:const|let|var)\\s+(\\w+)\\s*=[^;\\",
-  356
+  "for (const found of text.matchAll(/\\b(?:const|let|var)\\s+([A-Za-z_$][\\",
+  357
  ],
  [
   "test/bench/boards.ts",
