@@ -396,8 +396,8 @@
  ],
  [
   "mcp/server.ts",
-  "const looked = input.view ? { seen: await viewLook(look, () => remote.",
-  1363
+  "const looked = input.view ? { seen: hasKept ? await keptLook() : await look(), limit: false, looks: 0 } : await lookUntil(",
+  1364
  ],
  [
   "mcp/server.ts",
