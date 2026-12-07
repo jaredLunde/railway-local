@@ -29,6 +29,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { preDeployRan } from "./pre-deploy.ts";
 
 process.env.T3_RECORD = "0";
 process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
@@ -563,6 +564,12 @@ interface Step {
   ok: boolean;
   /** Not measured in this run: read from an earlier report. */
   recorded?: boolean;
+  /**
+   * A railway_write call only: did a pre-deploy command run for the generation this call made? From the daemon's
+   * record of that generation in the call's own reply (or in the status that ended its wait), never from the step's
+   * name. Absent when no record of that generation said (the ledger's write bound then fails on the call).
+   */
+  preDeploy?: boolean;
   measures: string[];
   says?: string;
   detail?: Record<string, unknown>;
@@ -908,15 +915,20 @@ function migrationChange(): { table: string; change: Change } {
 /** Each file of the sandbox this replay has read or changed: its text and its hash, as an agent holds them between calls. Keyed by fork and path. */
 const inSandbox = new Map<string, { content: string; hash?: string }>();
 /** One change through the workspace tools: railway_read once per file (for its hash), then railway_edit or railway_write. Each call is a step. */
-async function changeInSandbox(change: Change, name: string, fork?: string): Promise<{ generation?: number; ended: number; ok: boolean; result: Result }> {
+async function changeInSandbox(change: Change, name: string, fork?: string): Promise<{ generation?: number; ended: number; ok: boolean; result: Result; wrote?: Step }> {
   const at = fork ? { fork } : {};
   const key = `${fork ?? ""}|${change.path}`;
   if (change.content !== undefined) {
-    const wrote = await tool("railway_write", { path: change.path, content: change.content, ...at }, "edit→live", `${name}: railway_write`);
+    // Overwriting a file this replay holds needs its hash (the tool's rule); a new file has none.
+    const over = inSandbox.get(key)?.hash;
+    const wrote = await tool("railway_write", { path: change.path, content: change.content, ...(over ? { hash: over } : {}), ...at }, "edit→live", `${name}: railway_write`);
     const said = wrote.result.structuredContent ?? {};
+    // Whether this write's generation ran a pre-deploy, as the reply's own record of that generation says it.
+    const ran = preDeployRan(said.lastLive, said.generation);
+    if (ran !== undefined) wrote.step.preDeploy = ran;
     // The result's structured part carries no hashes (they are in its words): the hash is the daemon's own function of the text.
     inSandbox.set(key, { content: change.content, hash: workspaceHash(change.content) });
-    return { generation: said.generation, ended: wrote.ended, ok: said.ok === true, result: wrote.result };
+    return { generation: said.generation, ended: wrote.ended, ok: said.ok === true, result: wrote.result, wrote: wrote.step };
   }
   let held = inSandbox.get(key);
   if (!held) {
@@ -1071,11 +1083,14 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   let ended = t0;
   const modes: (typeof editModes)[number] = { edit: edit.name };
   const editStates: string[] = [];
+  /** This edit's railway_write steps and the generation each made: one whose reply did not say whether a pre-deploy ran is asked again of the status that ends the wait. */
+  const writes: Array<{ step: Step; generation?: number }> = [];
   editModes.push(modes);
   facts.editModes = editModes;
   try {
     for (const change of edit.changes) {
       const did = await changeInSandbox(change, edit.name, edit.fork);
+      if (did.wrote) writes.push({ step: did.wrote, generation: did.generation });
       modes.atEdit = modesIn(did.result) ?? modes.atEdit;
       // What the edit's own result says of its generation (structuredContent.edit: "live" when every service it
       // touches is confirmed live; "building", "syncing", "unconfirmed" or "failed" otherwise; absent from an older
@@ -1115,6 +1130,11 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
         // The status reads the daemon's last live record, which may still be the generation before this edit's (seen
         // on a new migration file: READY, nothing building, and the record one edit old): then it is not this edit's.
         const last = said.lastLive as { generation?: number } | undefined;
+        // A write whose own reply did not say (it returned before its generation was live): the same record, of exactly its generation.
+        for (const write of writes) {
+          const ran = write.step.preDeploy === undefined ? preDeployRan(last, write.generation) : undefined;
+          if (ran !== undefined) write.step.preDeploy = ran;
+        }
         if (last && (generation === undefined || (last.generation ?? -1) >= generation)) modes.confirmed = last;
         else if (last) modes.confirmedNote = `the status that ended the wait still carried generation ${last.generation}'s record, not generation ${generation}'s; what the verification's answer said of it is under saidAtVerify`;
         if (said.modes && typeof said.modes === "object") modes.detection = Object.fromEntries(Object.entries(said.modes as Record<string, any>).map(([service, mode]) => [service, { mode: mode?.mode, chosen: mode?.chosen, key: mode?.key, found: mode?.found, command: mode?.command }]));
@@ -1568,6 +1588,24 @@ async function S1(): Promise<void> {
     turns.push({ kind, ms: mine.reduce((sum, step) => sum + step.ms, 0), floorMs: mine.reduce((sum, step) => sum + step.floorMs, 0) });
   }
   end("s1.ten");
+  // One whole-file write that runs no migration (the ledger's write bound counts only writes that ran no pre-deploy,
+  // and every write of the ten is a new migration): the api's source as this replay holds it, with a new health
+  // value, overwritten with its hash. Outside the ten; in the story. Whether a pre-deploy ran is read from the
+  // reply's record like any other write's (step.preDeploy), not taken from this step being a source file.
+  if (DOOR === "B") {
+    const path = "apps/api/src/index.ts";
+    const held = inSandbox.get(`|${path}`)?.content;
+    if (held === undefined) note("FINDING: the plain write was not made: this replay holds no text of the api's source after the ten edits");
+    else {
+      const value = nonce();
+      const made = healthChange(value).make!(held);
+      const from = steps.length;
+      await followEdit({ name: "a write that runs no migration, api source (whole file)", write: () => setHealthNonce(value), changes: [{ path, content: held.replace(made.old, () => made.new) }], live: { url: apiUrl("/health"), has: value }, verifyName: "curl the api: the new answer", verify: async () => ((await publicGet(apiUrl("/health"))).body.includes(value) ? { ok: true, says: "the new /health body" } : { ok: false, says: "the old /health body" }) });
+      const wrote = steps.slice(from).find(step => step.tool === "railway_write");
+      facts.plainWrite = { path, bytes: held.length, step: wrote?.n, ms: wrote?.ms, preDeploy: wrote?.preDeploy ?? "not said by the reply or the status" };
+      if (wrote?.preDeploy !== false) note(`FINDING: the write that should run no migration ${wrote?.preDeploy === true ? "ran a pre-deploy, by the daemon's record" : "has no record saying whether a pre-deploy ran"} (step ${wrote?.n})`);
+    }
+  }
   // What the daemon's refresh of the changes document costs here, with the ten edits in the workspace: the same
   // function on the same repository, run in the sandbox by its own rlocal five times (the daemon keeps no timing
   // file, so its own refreshes leave no mark). It runs on the daemon's event loop a moment after a generation is live.

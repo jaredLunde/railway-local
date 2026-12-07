@@ -35,6 +35,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterLive } from "../harness/live.ts";
 import type { Room } from "../harness/live.ts";
+import { threadWall } from "./thread-wall.ts";
 
 const HERE = import.meta.dirname;
 const REPO = join(HERE, "..", "..");
@@ -276,8 +277,9 @@ for (const id of only) {
   rmSync(join(backup, "shots"), { recursive: true, force: true });
   release();
 
-  const seconds: Record<string, number> = Object.fromEntries(Object.entries(report?.timings ?? {}).filter(([name, value]) => typeof value === "number" && /Seconds$/.test(name) && !/BringUp|Wall|Sum|Gone/.test(name)) as Array<[string, number]>);
-  const threadWallSeconds = Math.round(Object.values(seconds).reduce((sum, value) => sum + value, 0));
+  // The thread's own seconds (test/bench/thread-wall.ts): the report's timings, or for a harness that keeps none the
+  // seconds its "the turn completed" check says; null, never 0, when the report says neither.
+  const { seconds, wallSeconds: threadWallSeconds, from: threadWallFrom } = threadWall(report);
   const stats = analyse(trace, report);
   round.boards[id] = {
     board: id,
@@ -297,8 +299,9 @@ for (const id of only) {
     counts: { threads: Number(report?.threads ?? 0), ...(typeof report?.turns === "number" ? { turns: report.turns } : {}), edits: stats.workspaceEdits, toolCalls: stats.railwayCalls },
     threadSeconds: seconds,
     threadWallSeconds,
+    threadWallFrom,
     toolSeconds: Math.round(stats.toolMs / 1000),
-    modelAndOtherSeconds: Math.max(0, threadWallSeconds - Math.round(stats.toolMs / 1000)),
+    modelAndOtherSeconds: threadWallSeconds === null ? null : Math.max(0, threadWallSeconds - Math.round(stats.toolMs / 1000)),
     door: DOOR,
     room: ownRoom ? "the harness's own (a functional slot and the thread lock, test/harness/live.ts)" : "taken by this wrapper for it (a functional slot and the thread lock)",
     timesAre: "under load: measured beside other functional runs, not a quoted timing",
