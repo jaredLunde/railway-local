@@ -645,6 +645,11 @@
   198
  ],
  [
+  "src/link.ts",
+  "if (input.kept?.(cwd)) return { how: \"kept\", root: cwd, target: target",
+  217
+ ],
+ [
   "src/load.ts",
   "state.write(SNAPSHOT_FILE",
   343
@@ -1056,6 +1061,11 @@
  ],
  [
   "src/sandbox.ts",
+  "if (sources.size > 1) return { how: \"ambiguous\", candidates: fits.map(",
+  4145
+ ],
+ [
+  "src/sandbox.ts",
   "parts.push({ name: \"local.env\"",
   1400
  ],
@@ -1221,6 +1231,11 @@
  ],
  [
   "src/workspace-server.ts",
+  "if (!passed) return this.writeVerified({ ...base, failed: true, failur",
+  3142
+ ],
+ [
+  "src/workspace-server.ts",
   "if (route === \"/images\") {",
   2865
  ],
@@ -1233,6 +1248,11 @@
   "src/workspace-server.ts",
   "planChanged(): void {",
   865
+ ],
+ [
+  "src/workspace-server.ts",
+  "private async recordCheck(generation: number, check: CheckAnswer, pass",
+  3137
  ],
  [
   "src/workspace-server.ts",
