@@ -882,7 +882,7 @@ test("forks are named up front: a count up to the limit, or one per name; nothin
   assert.ok(!FORK_BUSY.test("raildev GraphQL (200): Sandbox limit reached for this environment"));
   assert.equal(toSandboxSize("small"), "small");
   assert.equal(toSandboxSize(undefined), undefined);
-  assert.throws(() => toSandboxSize("huge"), /size must be one of "small" \(1 vCPU \/ 2 GB\), "medium" \(2 vCPU \/ 4 GB\), "large" \(4 vCPU \/ 8 GB\)/);
+  assert.throws(() => toSandboxSize("huge"), /size must be one of "small" \(2 vCPU \/ 2 GB\), "medium" \(2 vCPU \/ 4 GB\), "large" \(4 vCPU \/ 8 GB\)/);
 });
 
 test("a command's output arrives whole: a long line is not cut (one line of JSON must parse)", () => {

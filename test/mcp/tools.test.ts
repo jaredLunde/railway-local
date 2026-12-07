@@ -1304,12 +1304,17 @@ test("S3: a wait on a start that has gone quiet returns with what is known after
   // A new line since: silence is counted from it.
   assert.equal(quietStep({ heardAt: 240_000, now: 250_000, building: false, toldAt: 130_000 }).quiet, false);
   // The words: not a verdict, the lines, what is not up, what to do, and what small is on a small sandbox.
-  const said = quietWords({ seconds: 1142, bound: 120, step: "start", lines: ownLines(log, 2) }, [{ name: "web", state: "starting", detail: "waiting for /health" }], "1 vCPU / 2.2 GB");
+  const said = quietWords({ seconds: 1142, bound: 120, step: "start", lines: ownLines(log, 2) }, [{ name: "web", state: "starting", detail: "waiting for /health" }], "2 vCPU / 2.2 GB");
   assert.match(said, /^RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for at least 1142 s \(step: start/);
   assert.match(said, /Not up yet: web \(starting: waiting for \/health\)\./);
   assert.match(said, /Its last lines:\n  Start\n {4}✓  router/);
   assert.match(said, /railway_logs service="web"/);
-  assert.match(said, /This sandbox is small \(1 vCPU \/ 2\.2 GB\)/);
+  assert.match(said, /This sandbox is small \(2 vCPU \/ 2\.2 GB\)/);
+  // Small is told by memory, as reported or as asked for: a medium has the same vCPUs and is not one; a sandbox made at 1 vCPU, when small was that, still is.
+  const { smallSaid } = await import("../../mcp/fanout.ts");
+  assert.deepEqual(["2 vCPU / 2.2 GB", "2 vCPU / 2 GB", "1 vCPU / 2.2 GB", "1 vCPU / 1.0 GB", "2 vCPU / 3.5 GB", "2 vCPU / 4.0 GB", "2 vCPU / 4 GB", "4 vCPU / 7.7 GB", undefined].map(smallSaid), [true, true, true, true, false, false, false, false, false]);
+  assert.match(quietWords({ seconds: 130, bound: 120, step: "start", lines: [] }, [], "1 vCPU / 2.2 GB"), /This sandbox is small \(1 vCPU \/ 2\.2 GB\)/);
+  assert.doesNotMatch(quietWords({ seconds: 130, bound: 120, step: "start", lines: [] }, [], "2 vCPU / 3.5 GB"), /small/);
   assert.match(said, /a larger sandbox, not more waiting/);
   assert.match(said, /Calling railway_status again keeps waiting: it returns when the start ends, or after another 120 s without a new line\./);
   assert.doesNotMatch(quietWords({ seconds: 130, bound: 120, step: "start", lines: [] }, [], "4 vCPU / 8.0 GB"), /small/);
@@ -1323,7 +1328,7 @@ test("S3: a wait on a start that has gone quiet returns with what is known after
 test("S3: a sandbox that answers neither an exec nor any of its addresses is said as ONE fact, with what the platform says, what is and is not saved, and what the person can do; an address that answers is the other fact", async () => {
   const { Unreachable } = await import("../../mcp/remote.ts");
   const { sandboxSilence } = await import("../../mcp/server.ts");
-  const box = { id: "7ec9aaaa-0000-4000-8000-000000000000", name: "launchpad-7ec9", environment: "env", domains: { api: "api-x.example.dev@8080", web: "web-x.example.dev@8081", canvas: "canvas-x.example.dev@8082" }, size: { cpu: 1, memoryMb: 2253 } };
+  const box = { id: "7ec9aaaa-0000-4000-8000-000000000000", name: "launchpad-7ec9", environment: "env", domains: { api: "api-x.example.dev@8080", web: "web-x.example.dev@8081", canvas: "canvas-x.example.dev@8082" }, size: { cpu: 2, memoryMb: 2253 } };
   const error = new Unreachable(box as never, "no answer from the sandbox in 60 s");
   assert.equal(error.box, box);
   const asked: string[] = [];
@@ -1332,7 +1337,7 @@ test("S3: a sandbox that answers neither an exec nor any of its addresses is sai
   assert.deepEqual(asked.sort(), ["https://api-x.example.dev/", "https://web-x.example.dev/"], "the services' addresses, never the canvas page");
   assert.match(said, /^THE SANDBOX ITSELF HAS STOPPED ANSWERING, not one service: sandbox launchpad-7ec9 \(7ec9aaaa\) did not answer the request to look inside it \(no answer from the sandbox in 60 s\), and none of its 2 public addresses gave any HTTP answer \(api: ECONNRESET; web: ECONNRESET\)\./);
   assert.match(said, /The platform still lists it as RUNNING: it exists, and is not answering\./);
-  assert.match(said, /It is small \(1 vCPU \/ 2\.2 GB\)/);
+  assert.match(said, /It is small \(2 vCPU \/ 2\.2 GB\)/);
   assert.match(said, /Running out of memory is the likely cause here; that was not read from the machine/);
   assert.match(said, /What is saved: commits already exported from it .* and the disk the environment holds of it: "before-refactor" \(2026-12-06 04:00 UTC\)\./);
   assert.doesNotMatch(said, /"other"/);
@@ -1360,8 +1365,25 @@ test("S3: where a size is chosen the tool says what small is, what did not fit i
   const { SMALL_IS, SMALL_SEEN } = await import("../../mcp/fanout.ts");
   const { SANDBOX_SIZES } = await import("../../src/sandbox.ts");
   delete process.env.RAILWAY_MCP_WORKSPACE;
-  assert.deepEqual(SANDBOX_SIZES.small, { cpu: 1, memoryGB: 2 });
-  assert.match(SMALL_IS, /small is 1 vCPU \/ 2 GB as asked for \(the machine itself reports about 2\.2 GB\)/);
+  // Decision smallest-sandbox-is-two-vcpu: no size is 1 vCPU; small keeps its memory, so what a host holds is unchanged.
+  assert.deepEqual(SANDBOX_SIZES, { small: { cpu: 2, memoryGB: 2 }, medium: { cpu: 2, memoryGB: 4 }, large: { cpu: 4, memoryGB: 8 } });
+  assert.ok(Object.values(SANDBOX_SIZES).every(size => size.cpu >= 2));
+  assert.match(SMALL_IS, /small is 2 vCPU \/ 2 GB as asked for \(the machine itself reports about 2\.2 GB\)/);
+  assert.doesNotMatch(server, /1 vCPU/, "nothing the server says names a 1 vCPU size");
+  // A size is named by its memory, since small and medium have the same vCPUs: as asked for, and as the machine reports it. One made at 1 vCPU is a small.
+  const { sizeNameOf, forkResources } = await import("../../src/sandbox.ts");
+  assert.deepEqual([{ cpu: 2, memoryGB: 2 }, { cpu: 2, memoryGB: 4 }, { cpu: 4, memoryGB: 8 }, { cpu: 2, memoryMb: 2259 }, { cpu: 2, memoryMb: 3539 }, { cpu: 2, memoryMb: 4051 }, { cpu: 4, memoryMb: 7900 }, { cpu: 1, memoryGB: 2 }, { cpu: 1, memoryMb: 2259 }, { cpu: 1, memoryMb: 990 }, undefined].map(sizeNameOf), ["small", "medium", "large", "small", "medium", "medium", "large", "small", "small", "small", undefined]);
+  // Many forks of a medium or large base are small; of a small base (today's, or one made at 1 vCPU) they are the base's size, which is small.
+  assert.match(server, /const baseSize = sizeNameOf\(saved\.requested \?\? saved\.size\);/);
+  assert.match(server, /const size = given \?\? \(count > 4 && baseSize !== undefined && baseSize !== "small" \? "small" : undefined\);/);
+  // What a fork asks for: the size named; else what its source was asked for; else what its source reported. Never 1 vCPU: a source made at 1 vCPU gives today's small.
+  assert.deepEqual(forkResources("small", { requested: { cpu: 4, memoryGB: 8 } }), { cpu: 2, memoryGB: 2 });
+  assert.deepEqual(forkResources(undefined, { requested: { cpu: 2, memoryGB: 4 }, size: { cpu: 2, memoryMb: 3539 } }), { cpu: 2, memoryGB: 4 });
+  assert.deepEqual(forkResources(undefined, { size: { cpu: 2, memoryMb: 2259 } }), { cpu: 2, memoryGB: 2 });
+  assert.deepEqual(forkResources(undefined, { size: { cpu: 4, memoryMb: 7900 } }), { cpu: 4, memoryGB: 8 });
+  assert.deepEqual(forkResources(undefined, { requested: { cpu: 1, memoryGB: 2 } }), { cpu: 2, memoryGB: 2 });
+  assert.deepEqual(forkResources(undefined, { size: { cpu: 1, memoryMb: 2259 } }), { cpu: 2, memoryGB: 2 });
+  assert.equal(forkResources(undefined, {}), undefined, "nothing known of the source: the platform's own choice, as before");
   assert.match(SMALL_SEEN, /^Seen once in a small sandbox: building a web front end while the other services were running took over 12 minutes/);
   // railway_up's size and railway_fork's size both carry them; the default is said where it is chosen.
   assert.equal(server.split("${SMALL_IS}").length - 1, 2);
@@ -1370,7 +1392,7 @@ test("S3: where a size is chosen the tool says what small is, what did not fit i
   assert.match(server, /A fork in which an edit must REBUILD a front end beside the running services needs medium or more\./);
   assert.doesNotMatch(server, /Use small unless what you run in each fork needs more/);
   const skill = readFileSync(new URL("../../mcp/skill/railway/SKILL.md", import.meta.url), "utf8");
-  assert.match(skill, /`size`: leave it out \(large\); small \(1 vCPU \/ 2 GB\) may not fit a web build\./);
+  assert.match(skill, /`size`: leave it out \(large\); small \(2 vCPU \/ 2 GB\) may not fit a web build\./);
 });
 
 test("the door's local port belongs to the one host identity it was first opened for: the same sandbox reopened keeps its port, a copy never gets a port another identity had, and every copy's open says the host lists it as NEW", async () => {
@@ -1452,7 +1474,7 @@ test("what the daemon says of a sandbox as an agent's home leads railway_open an
   assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text, devSaid\]\.filter\(Boolean\)\.join\("\\n"\);/);
   assert.match(server, /homeSaid = describeHome\(homeStateOf\(state\), "status", ours \? undefined : nameOf\(facts\)\);/);
   // Before a home exists, where the size is chosen: one clause, said as seen once.
-  assert.match(HOME_NEEDS, /^A sandbox that an agent runs inside \(opened with railway_open\) needs medium or more: seen once, 1 vCPU \/ 2\.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU/);
+  assert.match(HOME_NEEDS, /^A sandbox that an agent runs inside \(opened with railway_open\) needs medium or more: seen once, a small \(then 1 vCPU \/ 2\.2 GB\) with T3's server, the agent and a five-service slice ran out of memory and CPU/);
   assert.match(server, /\$\{SMALL_SEEN\}\. \$\{HOME_NEEDS\}\. A size cannot be changed afterwards/);
   // Nothing here assumes the feed's period: a failure is believed on two writes that differ, whatever their distance.
   const { failingStep } = await import("../../mcp/remote.ts");

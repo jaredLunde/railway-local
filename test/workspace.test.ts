@@ -5200,11 +5200,16 @@ test("a turn a host's state shows in flight while its server does not run here i
   assert.equal(homeFitWarning(3539, "sandbox"), undefined);
   assert.equal(homeFitWarning(3000, "sandbox"), undefined);
   assert.match(homeFitWarning(2999, "sandbox")!, /^this small sandbox has 2,999 MB/);
-  // The size's name is the platform's own record when there is one, not a guess from memory: a 2-vCPU sandbox that
-  // reports little is "medium", and is told what it has in megabytes; one with no record is named from memory.
+  // The size's name is told by memory (a small and a medium both have 2 vCPUs): the memory in the sandbox's own record
+  // when there is one, so a medium that reports little now is still "medium" and is told what it has in megabytes; one
+  // with no record is named from what it reports. A record of 1 vCPU is a small made when small was that.
   const { sizeRecord, sandboxSizeOf } = await import("../src/build.ts");
   assert.match(homeFitWarning(2800, "sandbox", { cpu: 2, memoryMb: 4051 })!, /^this medium sandbox has 2,800 MB and an agent lives in it; /);
   assert.deepEqual([sandboxSizeOf(2259, { cpu: 1 }), sandboxSizeOf(3539, { cpu: 2 }), sandboxSizeOf(3539), sandboxSizeOf(2259), sandboxSizeOf(8000, { cpu: 4 }), sandboxSizeOf(8000)], ["small", "medium", "medium", "small", "large", "large"]);
+  // Today's small: 2 vCPU, as the guest reported it on raildev (nproc 2, MemTotal 2,259 MB). Not a medium, with or without the record; and it still gets the memory warnings.
+  assert.deepEqual([sandboxSizeOf(2259, { cpu: 2, memoryMb: 2259 }), sandboxSizeOf(2259, { cpu: 2 }), sandboxSizeOf(2100, { cpu: 2, memoryMb: 2259 }), sandboxSizeOf(3539, { cpu: 2, memoryMb: 4051 }), sandboxSizeOf(4051, { cpu: 1, memoryMb: 990 })], ["small", "small", "small", "medium", "small"]);
+  assert.match(homeFitWarning(2259, "sandbox", { cpu: 2, memoryMb: 2259 })!, /^this small sandbox has 2,259 MB and an agent lives in it; /);
+  assert.match(buildFitWarning(2259, 3, "sandbox", false, { cpu: 2, memoryMb: 2259 })!, /^this small sandbox has 2,259 MB and 3 services running; /);
   assert.deepEqual(sizeRecord("/work/launchpad", path => (assert.equal(path, "/work/.rlocal/size.json"), '{"kind":"rlocal.size","cpu":1,"memoryMb":2259}')), { cpu: 1, memoryMb: 2259 });
   assert.equal(sizeRecord("/work/launchpad", () => { throw new Error("no file"); }), undefined);
   assert.equal(sizeRecord("/work/launchpad", () => '{"cpu":2}'), undefined, "not the record");

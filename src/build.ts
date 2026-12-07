@@ -700,11 +700,17 @@ export function sizeRecord(root: string, read: (path: string) => string = path =
 }
 
 /**
- * A sandbox's size by name: from the platform's own record when there is one (1 vCPU is a small, 2 a medium, more a
- * large), else from the memory it reports (small 2,259 MB, medium 3,539 to 4,051 MB; large is 8 GB). The memory a
- * size reports moves (a resumed medium read 3,539 MB), the record does not.
+ * A sandbox's size by name, told by MEMORY: a small and a medium both have 2 vCPUs (decision
+ * smallest-sandbox-is-two-vcpu), so the vCPUs do not tell them apart. From the memory in the sandbox's own record when
+ * there is one, else from the memory it reports now (small 2,259 MB, medium 3,539 to 4,051 MB; large is 8 GB). The
+ * memory a size reports moves (a resumed medium read 3,539 MB), the record does not. A sandbox whose record says
+ * 1 vCPU was made when small was that: it is a small.
  */
-export const sandboxSizeOf = (memoryMb: number, size?: SizeRecord): "small" | "medium" | "large" => (size?.cpu ? (size.cpu <= 1 ? "small" : size.cpu === 2 ? "medium" : "large") : memoryMb < SMALL_MACHINE_MB ? "small" : memoryMb < 6000 ? "medium" : "large");
+export const sandboxSizeOf = (memoryMb: number, size?: SizeRecord): "small" | "medium" | "large" => {
+  if (size?.cpu !== undefined && size.cpu <= 1) return "small";
+  const mb = size?.memoryMb ?? memoryMb;
+  return mb < SMALL_MACHINE_MB ? "small" : mb < 6000 ? "medium" : "large";
+};
 
 /** "this small sandbox" in a sandbox (the size by name, so the advice never names the size it has); "this machine" elsewhere. */
 const sized = (where: string, memoryMb: number, size?: SizeRecord): string => (where === "sandbox" ? `this ${sandboxSizeOf(memoryMb, size)} sandbox` : `this ${where}`);

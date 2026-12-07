@@ -36,7 +36,7 @@ import type { Loaded, Options } from "../src/load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "../src/plan.ts";
 import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
-import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
+import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, sizeNameOf, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
 import { assign, forksMadeSaid, forksShortSaid, measureTried, ranNothing, sweepForks, sweepForksSaid, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
@@ -100,7 +100,7 @@ const volumesProperty = {
   volumes: { type: "object", additionalProperties: { type: "string", enum: ["fork", "new"] }, description: 'Sandbox only, and only when the sandbox is first created. Which data each stateful service starts on, by service name: {"db": "fork"} mounts a copy-on-write fork of the Railway environment\'s real db volume (its real rows, cheaply; writes stay in the sandbox and never reach the source, and the service uses the credentials that data was created with), {"db": "new"} or leaving it out starts on a new empty volume.' },
 };
 const sizeProperty = {
-  size: { type: "string", enum: ["small", "medium", "large"], description: `Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default, large: builds are several times faster on it, and a build needs memory beside the services already running. ${SMALL_IS}; choose it only for a project with no front-end build, or to run what is already built. ${SMALL_SEEN}. ${HOME_NEEDS}. A size cannot be changed afterwards: a larger one is a new sandbox. Forks do not have to match: railway_fork takes its own size.` },
+  size: { type: "string", enum: ["small", "medium", "large"], description: `Sandbox only, and only on the start that creates the sandbox: small (2 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default, large: builds are several times faster on it, and a build needs memory beside the services already running. ${SMALL_IS}; choose it only for a project with no front-end build, or to run what is already built. ${SMALL_SEEN}. ${HOME_NEEDS}. A size cannot be changed afterwards: a larger one is a new sandbox. Forks do not have to match: railway_fork takes its own size.` },
 };
 const templateProperty = {
   template: { type: "string", description: 'Sandbox only, and only on the start that creates the sandbox. The name of a template saved earlier with railway_save: the new sandbox starts from that template\'s disk (the code as it was, the images already built) and its own copy-on-write fork of the data the template was saved with, so it is ready in about a minute with nothing to build, and holds what had been written when it was saved (a migration applied, rows added). The code in it is the code as it was saved; you go on editing it there. Do not pass volumes with it. railway_plan and railway_status list the saved templates when there is no sandbox.' },
@@ -198,7 +198,7 @@ const TOOLS = [
         count: { type: "number", description: `How many forks to make, 1 to ${MAX_FORKS}. Default 1. One per alternative you want to try; the base itself stays untouched as the reference.` },
         label: { type: "string", description: 'A short name for the fork(s), e.g. "try-index". With count above 1 they are numbered: try-index-1, try-index-2. Default "fork".' },
         labels: { type: "array", items: { type: "string" }, description: 'Instead of count: one fork per name, e.g. the names of the alternatives (["plain-index", "rename-newer"]). Letters, digits and dashes.' },
-        size: { type: "string", enum: ["small", "medium", "large"], description: `The size of each fork: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Left out: the base's size for up to 4 forks, small for more, because every fork is a whole machine and the host they share has to hold them all. ${SMALL_IS}: enough to run a command on what is already built. A fork in which an edit must REBUILD a front end beside the running services needs medium or more. ${SMALL_SEEN}.` },
+        size: { type: "string", enum: ["small", "medium", "large"], description: `The size of each fork: small (2 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Left out: the base's size for up to 4 forks, small for more, because every fork is a whole machine and the host they share has to hold them all. ${SMALL_IS}: enough to run a command on what is already built. A fork in which an edit must REBUILD a front end beside the running services needs medium or more. ${SMALL_SEEN}.` },
       },
       additionalProperties: false,
     },
@@ -1887,10 +1887,10 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   const labels = forkLabels([...(saved.forks ?? []).map(fork => fork.label), ...(saved.forking ?? [])], named.length ? { labels: named } : { count: asked, ...(label ? { label } : {}) });
   const count = labels.length;
   const given = toSandboxSize(input.size);
-  const baseCpu = saved.requested?.cpu ?? saved.size?.cpu ?? 1;
-  const baseSize = (Object.entries(SANDBOX_SIZES).find(([, size]) => size.cpu === baseCpu)?.[0] ?? undefined) as keyof typeof SANDBOX_SIZES | undefined;
+  // The base's size by name, told by its memory (small and medium have the same vCPUs): what it was asked for, else what it reported.
+  const baseSize = sizeNameOf(saved.requested ?? saved.size);
   // Many forks side by side are small unless asked otherwise: each is a whole machine on the host the base runs on.
-  const size = given ?? (count > 4 && baseCpu > 1 ? "small" : undefined);
+  const size = given ?? (count > 4 && baseSize !== undefined && baseSize !== "small" ? "small" : undefined);
   const each = size ?? baseSize;
   // The waits between the tool call and the job's start, each marked in the trace (`fork.beforeStart`).
   const marks: Record<string, number | string> = { siteMs: Date.now() - began };
@@ -1928,7 +1928,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   const lead = [
     `Forking sandbox ${saved.id} ${count === 1 ? "once" : `${count} times at once`} in the background (${labels.length <= 6 ? labels.join(", ") : `${labels[0]} … ${labels.at(-1)}`})${each ? `, each ${each} (${SANDBOX_SIZES[each].cpu} vCPU / ${SANDBOX_SIZES[each].memoryGB} GB)${!given && size ? ", chosen because there are more than 4: pass size to choose" : ""}` : ""}: each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>.${already ? ` ${already} fork${already === 1 ? " was" : "s were"} already being made; these are added.` : ""}`,
     `The platform copies one sandbox at a time (about 2 s each), so the last of ${count} exists after about ${Math.round(1.9 * count + 4)} s; each boots and starts its slice as soon as it exists.`,
-    `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
+    `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
     overAfter,
     waitedFor.length ? `Before starting, this call waited for ${waitedFor.length} fork${waitedFor.length === 1 ? "" : "s"} an earlier call was still making (${waitedFor.join(", ")}): they exist too, and railway_status lists them.` : "",
     "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one." + " railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork.",

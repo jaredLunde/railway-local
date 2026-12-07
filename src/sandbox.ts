@@ -67,9 +67,31 @@ const FIRST_PORT = 8101;
 const RAILDEV_SIZE = { cpu: 4, memoryGB: 8, region: "us-west2" };
 /**
  * The sizes a sandbox can be asked for by name. "large" builds fastest; "small" is what many forks side by side should
- * be: a 1 vCPU / 2 GB fork costs its host about 0.7 GB running Postgres on real data, about 1.4 GB running an api slice (docs/ubersandbox-scope.md, O1 and O6).
+ * be: a 2 GB fork costs its host about 0.7 GB running Postgres on real data, about 1.4 GB running an api slice (docs/ubersandbox-scope.md, O1 and O6;
+ * measured when small was 1 vCPU / 2 GB). No size is 1 vCPU (decision smallest-sandbox-is-two-vcpu): on one the daemon never builds the production
+ * image in the background. Small and medium have the same vCPUs, so a size is told by its memory (`sizeNameOf`), never by its vCPUs.
  */
-export const SANDBOX_SIZES = { small: { cpu: 1, memoryGB: 2 }, medium: { cpu: 2, memoryGB: 4 }, large: { cpu: 4, memoryGB: 8 } } as const;
+export const SANDBOX_SIZES = { small: { cpu: 2, memoryGB: 2 }, medium: { cpu: 2, memoryGB: 4 }, large: { cpu: 4, memoryGB: 8 } } as const;
+/**
+ * A size by name, from what was asked for (GB) or what the machine reported (MB): under 3 GB is a small, under 6 a medium, more a large.
+ * By memory, since small and medium have the same vCPUs; a sandbox made at 1 vCPU, when small was that, is a small whatever its memory. Pure.
+ */
+export function sizeNameOf(size: { cpu?: number; memoryGB?: number; memoryMb?: number } | undefined): SandboxSize | undefined {
+  if (!size) return undefined;
+  if (size.cpu !== undefined && size.cpu <= 1) return "small";
+  const gb = size.memoryGB ?? (size.memoryMb !== undefined ? size.memoryMb / 1000 : undefined);
+  return gb === undefined ? undefined : gb < 3 ? "small" : gb < 6 ? "medium" : "large";
+}
+/**
+ * What a fork asks the platform for: the size named, else what its source was asked for, else what its source reported. A fork does not
+ * inherit a size, so a source with no record of either is left to the platform. A source that is a small made at 1 vCPU asks for today's small. Pure.
+ */
+export function forkResources(named: SandboxSize | undefined, source: { requested?: { cpu: number; memoryGB: number }; size?: { cpu: number; memoryMb: number } }): { cpu: number; memoryGB: number } | undefined {
+  if (named) return { ...SANDBOX_SIZES[named] };
+  const known = source.requested ?? (source.size ? { cpu: source.size.cpu, memoryGB: Math.max(1, Math.round(source.size.memoryMb / 1000)) } : undefined);
+  if (!known) return undefined;
+  return known.cpu <= 1 ? { ...SANDBOX_SIZES.small } : known;
+}
 export type SandboxSize = keyof typeof SANDBOX_SIZES;
 export function toSandboxSize(value: unknown): SandboxSize | undefined {
   if (value === undefined || value === null || value === "") return undefined;
@@ -2304,7 +2326,7 @@ export const answeredSaid = (what: "save" | "copy", then: string): string => `  
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
 
 /**
- * Waits for a copy's Docker engine to answer, for a minute at most. A copy has one vCPU and is busiest just then, and
+ * Waits for a copy's Docker engine to answer, for a minute at most. A copy is busiest just then (it had one vCPU when this was measured), and
  * `docker info` is a process started and a full report asked of an engine that is itself starting: asked four times a
  * second it was near the top of a fork's CPU while it staged. So the engine is asked once a second, with its cheapest
  * question, and only once its socket is there (a test the shell makes itself; where the platform starts the engine
@@ -2953,7 +2975,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   const cwd = loaded.evaluated.root;
   const named = toSandboxSize(flags.size);
   // Size is not inherited by a fork: ask for the one named, else again for what the source was given.
-  const resources = named ? { ...SANDBOX_SIZES[named] } : (source.requested ?? (source.size && source.size.cpu > 1 ? { cpu: source.size.cpu, memoryGB: Math.max(1, Math.round(source.size.memoryMb / 1000)) } : undefined));
+  const resources = forkResources(named, source);
   // Names are taken under the record's lock, so two `sandbox fork` running at once never pick the same.
   let labels: string[] = [];
   updateSaved(loaded, now => {
