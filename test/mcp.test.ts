@@ -1566,6 +1566,8 @@ test("the skill and the server's own text teach the workspace model: the sandbox
   assert.match(skill, /\*\*What is not working in the workspace is yours to fix\*\*: a service, a dev\s+server, a tool missing in the sandbox\. Diagnose it, fix it with the tools\s+you have, say what you changed\. Report it instead only when the cause is\s+outside the sandbox/);
   // The try-it-several-ways job rests on this: forks may differ in code, not only in the command run in them.
   assert.match(skill, /A fork is a workspace too: read, edit and run\s+in it with the same tools, naming the fork\. So alternatives may differ in\s+code as well as in the command you run\./);
+  // After a save the edit's own result is read; status is not called after every save (the laptop baseline).
+  assert.match(skill, /read the edit's result: it names its generation and says, per service,\s+whether the edit is live\. When it is, go on: do not call status after a\s+save\. Status is for starts, builds and failures\./);
   // The rule that was there stays: a start on forked data that fails is fixed or reported, never quietly swapped.
   assert.match(skill, /the start on forked data fails, fix it or say\s+it failed\. Do not quietly start on this machine or on new volumes instead/);
   // The argument is named in the reference section only, and in the words the tool's own description uses.

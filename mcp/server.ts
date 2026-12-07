@@ -336,7 +336,7 @@ export const WORKSPACE_TOOLS = [
     name: "railway_edit",
     title: "Edit files in the sandbox",
     description:
-      `Changes the project's files in the sandbox by exact replacement: each edit names a file, the exact text to replace (old), what to put there (new) and the file's hash. Several edits, across several files, in ONE call. old must occur exactly once unless all=true. ${HASH_RULE} A refusal says which operation and why, with the nearest text of the file. An edit can also delete a file (delete=true) or rename it (rename_to). The result gives each changed file's new hash, the edited region as the file now stands, the generation the edit produced and which services are rebuilding for it; railway_run and railway_check wait for that build, so there is nothing to wait for by hand. This is how you edit in the sandbox: your own file tools change files on this machine, which are not what runs.`,
+      `Changes the project's files in the sandbox by exact replacement: each edit names a file, the exact text to replace (old), what to put there (new) and the file's hash. Several edits, across several files, in ONE call. old must occur exactly once unless all=true. ${HASH_RULE} A refusal says which operation and why, with the nearest text of the file. An edit can also delete a file (delete=true) or rename it (rename_to). The result gives each changed file's new hash, the edited region as the file now stands, the generation the edit produced and, per service it touches, whether the edit is already live (a dev server reloaded it, or the service restarted) or a build was started; when it says live, no railway_status call is needed, and railway_run and railway_check wait for a build, so there is nothing to wait for by hand. This is how you edit in the sandbox: your own file tools change files on this machine, which are not what runs.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -3076,7 +3076,7 @@ async function toolWorkspace(name: string, input: Record<string, unknown>): Prom
       // What runs here could not be read: nothing is claimed about it.
     }
   }
-  return { ...text([answer.text, unrun, behind, note].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
+  return { ...text([answer.text, unrun, behind, note, answer.last].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
 }
 
 const HANDLERS: Record<string, (input: any) => Promise<ToolResult>> = {
@@ -3180,6 +3180,9 @@ export async function sayBuilding(name: string, args: Record<string, unknown>, o
   let where = (output.structuredContent as { where?: Where } | undefined)?.where;
   const asksDaemon = name === "railway_up" || name === "railway_status";
   if (!where && !asksDaemon) return output;
+  // An edit that answered for its own generation (live, not confirmed, or its dev server's failure) has said where it stands: nothing is building.
+  const own = (output.structuredContent as { edit?: unknown } | undefined)?.edit;
+  if (own === "live" || own === "unconfirmed" || own === "failed") return output;
   // A status that found nothing running (no canvas, or a stopped one) has no generation building: no daemon is asked, and none is waited for.
   const phase = (output.structuredContent as { phase?: unknown } | undefined)?.phase;
   if (name === "railway_status" && !where && (phase === undefined || phase === "stopped")) return output;

@@ -58,8 +58,7 @@ scheduled job or function only when the change runs through it; on forked
 data a worker works through the real queue it finds.
 
 Run a service you are not changing from an existing image when you have one.
-Use the whole project only when the job is about all of it. More examples:
-`references/slices.md`.
+More examples: `references/slices.md`.
 
 No `.railway/railway.ts`? A directory linked to a Railway environment still
 works, on this machine only, running what was deployed, not your edits. Say
@@ -110,8 +109,7 @@ must not change (row counts, checksums); report every verdict with its
 numbers and your pick. A candidate that goes green and changes that data is
 out. Keeping one makes it your workspace. `references/parallel.md`.
 
-**Templates.** A sandbox can be saved under a name (disk, built images, data
-so far); a new one started from it is ready in a minute or so, on its own
+**Templates.** A sandbox can be saved under a name; a new one started from it is ready in a minute or so, on its own
 fork of the data. When the person picks work up again ("I'm back on…"),
 call status first, before reading the repo: it lists saved templates.
 Start from one, don't rebuild. `references/templates.md`.
@@ -131,17 +129,17 @@ Start from one, don't rebuild. `references/templates.md`.
    that they can reach each other.
 5. **Exercise what you changed.** The check proves wiring, not your code.
    Verify the page a person would open, not only the API behind it: give
-   `railway_check` its path in `pages` and read the answer. For a migration,
-   look at the result. What the slice does not run by itself (a migration,
+   `railway_check` its path in `pages` and read the answer. What the slice does not run by itself (a migration,
    a script, a query): run it inside the service; in a fork first when it
    could damage data.
-6. **Change, then verify.** Edit where status says the workspace is. The
-   result names its generation and how each service takes it. Until it is
-   live the addresses answer the one before: your own curl reads OLD code.
-   Do not restart the slice: ask through run or check, which wait for it.
-   One call can carry the edit, the command and the check. Then repeat
-   steps 4 and 5. A failed build or dev server comes back with its lines:
-   fix it and run again.
+6. **Change, then verify.** Edit where status says the workspace is, and
+   read the edit's result: it names its generation and says, per service,
+   whether the edit is live. When it is, go on: do not call status after a
+   save. Status is for starts, builds and failures. Until an edit is live
+   the addresses answer the one before: your own curl reads OLD code. Do
+   not restart the slice: run and check wait for it. One call can carry
+   the edit, the command and the check. Then repeat steps 4 and 5. A failed
+   build or dev server comes back with its lines: fix it and run again.
 7. **A slow edit is yours to fix.** A service that restarts or rebuilds on
    every edit when the project has a dev command should run a dev server:
    read what detection found in status, choose a command, set it, and
