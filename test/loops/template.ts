@@ -23,15 +23,25 @@
 // Two threads (one more if a thread never touches a tool), billed to this machine's Claude
 // Code login. Destroys, by id, only the sandboxes its threads created, and deletes only the
 // templates that were not there before.
+//
+// Both threads sit on this machine (door B) and each sandbox is the workspace: the checkout is
+// put in the first one once, when it is created, and the second one starts from the template's
+// disk, code included. Neither thread is asked to change code, and nothing in the checkout on
+// this machine changes. Holds one functional slot and the T3 thread lock for the run
+// (test/harness/live.ts); the two sandboxes are never live at the same time.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deleteTemplate, destroySandbox, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
 import { execIn } from "../../src/sandbox.ts";
-import { REPO, calledRailway, cleanup, dirty, domainOf, feedOf, httpsGet, inputText, inside, newRun, recordOf, sleep, stage } from "./lib.ts";
+import { enterLive } from "../harness/live.ts";
+import { REPO, calledRailway, cleanup, dirty, domainOf, feedOf, head, httpsGet, inputText, inside, newRun, recordOf, sleep, stage } from "./lib.ts";
 import { openSession } from "./lib.ts";
 import type { FrameState, Session, Stage, Step } from "./lib.ts";
 
+const room = await enterLive("test/loops/template.ts: loop S7 Template, two real T3 threads one after the other (three at most) and two sandboxes one after the other (the size the agent asks for; db forked from the fixture, then from the template), one template saved and deleted, no forks", { lock: "thread" });
 const run = newRun("loop-template");
 const PROMPT_1 =
   "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.";
@@ -75,11 +85,13 @@ async function main(): Promise<void> {
   if (!staged) return;
   const { copy, facts } = staged;
   const project = copy.project;
+  const base = head(project);
   templatesBefore = new Set((await listTemplates(facts.environmentId)).map(entry => entry.name));
   run.note("templates in the environment before the run", [...templatesBefore]);
   const environmentVolume = facts.volumes.find(entry => entry.service === "db")!.volumeInstanceId;
   const stateSql = `select (select count(*) from users) || '|' || coalesce((select count(*)::text from pg_tables where tablename = 'handle_renames'), '0') || '|' || (select count(*) from pg_indexes where indexname = 'users_handle_lower_key') || '|' || (select handle from users where id = 4211)`;
 
+  await room.quiet();
   session = await openSession(run, copy);
   if (!session) return;
   const stepLine = (step: Step) => `${step.tool} ${run.oneLine(inputText(step), 150)} → ${run.oneLine(step.output, 130)}`;
@@ -92,7 +104,7 @@ async function main(): Promise<void> {
     // ---- thread 1's work, by the harness: the CLI an agent's tools run, no LLM ------------------------------------
     const rlocal = (args: string[], timeout = 20 * 60_000) => spawnSync(join(REPO, "bin", "rlocal"), args, { cwd: project, encoding: "utf8", timeout, env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "" }).filter(([key]) => key !== "FORCE_COLOR")) });
     const began = Date.now();
-    const up = rlocal(["sandbox", "up", "--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId, "--volume", "db=fork", "--only", "web,api", "--no-watch"]);
+    const up = rlocal(["sandbox", "up", "--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId, "--volume", "db=fork", "--only", "web,api"]);
     stagedCold = Math.round((Date.now() - began) / 100) / 10;
     const made = recordOf(project);
     if (made?.id) created.push(made.id);
@@ -116,6 +128,7 @@ async function main(): Promise<void> {
       }
     };
     for (;;) {
+      await room.quiet();
       t0 = Date.now();
       if (!session.startThread(PROMPT_1)) return;
       outcome = await session.settle("thread 1", 35, during1);
@@ -199,6 +212,7 @@ async function main(): Promise<void> {
   };
   // --model2 <slug>: the second thread runs on another model than the first (the report's `models` says which).
   if (MODEL_2) run.model = MODEL_2;
+  await room.quiet();
   if (!session.startThread(PROMPT_2)) return;
   outcome = await session.settle("thread 2", 25, during2);
   run.model = MODEL_1;
@@ -260,12 +274,18 @@ async function main(): Promise<void> {
   run.check("frame: the bring-up view in thread 2 reached Ready for the new sandbox and says it was started from the template", Boolean(frame && frame.mode === "ready" && frame.sandbox?.id === second!.id && new RegExp(`Started from template ${template!.name}`).test(frame.sandbox.text)), frame ? `"${frame.barState}"; ${run.oneLine(frame.sandbox?.text ?? "", 240)}` : "no ready frame");
   await session.shotOf("up", "loop-template-thread-resume.png", candidate => candidate.mode === "ready");
   await session.shot("loop-template-thread-resume-reply.png", "bottom");
-  run.check("working tree: neither thread changed a file in the checkout", dirty(project).length === 0, dirty(project).join(", ") || "clean");
+  const nativeWrites = [...(RESUME_ONLY ? [] : (run.observations.transcript1 as string[] | undefined) ?? []), ...steps2.map(stepLine)].filter(line => /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch|file_change) /i.test(line));
+  run.check("this machine: neither thread changed a file in the checkout (git status clean, HEAD where it was), and neither transcript has a write by the host's own file tools", dirty(project).length === 0 && head(project) === base && nativeWrites.length === 0, `${dirty(project).join(", ") || "clean"}; HEAD ${head(project) === base ? "unmoved" : "MOVED"}; ${nativeWrites.length} native write call(s)${nativeWrites.length ? `: ${nativeWrites.map(line => run.oneLine(line, 90)).join(" | ")}` : ""}`);
   run.observations.prompts = [PROMPT_1, PROMPT_2];
   if (session.consoleErrors().length > 0) run.note("T3 page console errors", run.oneLine(session.consoleErrors().join(" | "), 300));
 }
 
 let crashed: string | undefined;
+// Told to stop (SIGINT, SIGTERM): the sandboxes the threads created are destroyed, and the templates they saved deleted, before the process leaves.
+room.onStop = async () => {
+  if (staged && templatesBefore && !run.keep) for (const entry of (await listTemplates(staged.facts.environmentId).catch(() => [])).filter(candidate => !templatesBefore!.has(candidate.name))) await deleteTemplate(staged.facts.environmentId, entry.name).catch(() => {});
+  await cleanup(run, staged, session, created);
+};
 try {
   await main();
 } catch (error) {
@@ -279,5 +299,6 @@ try {
     run.check("cleanup: every template the threads saved is deleted", left !== undefined && left.every(entry => templatesBefore!.has(entry.name)), left ? `${now.length - left.length} deleted; ${left.length} left that were there before` : "could not list");
   }
   await cleanup(run, staged, session, created);
+  room.release();
 }
-run.finish({ loop: "S7 Template", models: { thread1: RESUME_ONLY ? "none (staged)" : MODEL_1, thread2: MODEL_2 ?? MODEL_1 }, threads: session?.threads ?? 0, turns: session?.turns ?? 0, prompts: RESUME_ONLY ? [PROMPT_2] : [PROMPT_1, PROMPT_2], ...(RESUME_ONLY ? { firstThread: "staged by the harness through the CLI in this run; the real first thread (it brought the slice up, applied the migration and called railway_save) is test/reports/loop-template-run1.json, whose second thread called no tool" } : {}) }, crashed);
+run.finish({ loop: "S7 Template", door: "B", workspace: "sandbox", models: { thread1: RESUME_ONLY ? "none (staged)" : MODEL_1, thread2: MODEL_2 ?? MODEL_1 }, threads: session?.threads ?? 0, turns: session?.turns ?? 0, prompts: RESUME_ONLY ? [PROMPT_2] : [PROMPT_1, PROMPT_2], ...(RESUME_ONLY ? { firstThread: "staged by the harness through the CLI in this run; the real first thread (it brought the slice up, applied the migration and called railway_save) is test/reports/loop-template-run1.json, whose second thread called no tool" } : {}) }, crashed);

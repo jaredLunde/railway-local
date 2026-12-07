@@ -4,9 +4,20 @@
 //   npm run bench:threads -- --only S9 --note "after the fork changes"
 //
 // This runs the existing harnesses as they are (test/loops/iterate.ts, build.ts, debug.ts, template.ts,
-// test/story/t3.ts, test/parallel/t3.ts, test/harness/no-iac-t3.ts) with the models of the tracker's section P, under
-// the lock (/tmp/t3-harness.lock; one at a time), with T3_RECORD=0. Each bills agent turns to this machine's Claude
-// Code login. While a harness runs, the MCP server's own trace (RAILWAY_MCP_TRACE, in the harness's temp directory) is
+// test/story/t3.ts, test/parallel/t3.ts, test/harness/no-iac-t3.ts) with the models of the tracker's section P, one
+// at a time, with T3_RECORD=0. Each bills agent turns to this machine's Claude Code login.
+//
+// Every one of them is a door B thread: it sits on this machine and reaches the code only through the workspace tools,
+// because the sandbox is the workspace (decision workspace-is-the-only-path). There is no other model to run them in.
+//
+// What is held on raildev (docs/DIRECTIVES.md, "Running on raildev"): a harness that takes its own room
+// (test/harness/live.ts: one functional slot and /tmp/t3-harness.lock as `thread`) holds it itself, and this wrapper
+// then holds nothing, so that no run holds two slots and the harness is not left waiting for a lock its own parent
+// has. For a harness that does not, this wrapper takes that room for it. Either way nothing is started while the
+// coordinator's hold or another's quiet file exists. A thread's times are measured beside other functional runs:
+// they are "under load", not a quoted timing (a quoted one needs the lock as `timing`, which test/bench/boards.ts takes).
+//
+// While a harness runs, the MCP server's own trace (RAILWAY_MCP_TRACE, in the harness's temp directory) is
 // copied as it grows: it has every tool call with its duration. From the trace and the harness's report this records,
 // per thread: wall time, tool time by tool, model-and-everything-else time (wall minus tool time), the number of tool
 // calls, status polls, calls repeated with the same arguments, wrong first moves, and the pass count.
@@ -15,10 +26,14 @@
 // page and the storyboards read. This wrapper keeps its own copy of the new report as
 // test/reports/bench-threads-<board>-<run>.json and then puts the report and the screenshots that were there back,
 // so last night's green runs stay the boards' evidence. History: test/reports/bench-boards-threads.json.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { enterLive } from "../harness/live.ts";
+import type { Room } from "../harness/live.ts";
 
 const HERE = import.meta.dirname;
 const REPO = join(HERE, "..", "..");
@@ -26,7 +41,8 @@ const REPORTS = join(REPO, "test", "reports");
 const SHOTS = join(REPO, "docs", "shots");
 const MONOREPO = process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");
 const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
-const LOCK = "/tmp/t3-harness.lock";
+const HOLD = "/tmp/raildev-hold";
+const QUIET_FILE = "/tmp/raildev-quiet";
 const argv = process.argv.slice(2);
 const option = (name: string, fallback: string): string => (argv.includes(name) ? (argv[argv.indexOf(name) + 1] ?? fallback) : fallback);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -56,23 +72,15 @@ function commitOf(dir: string, paths: string[]): { head: string; dirtyFiles: num
   return { head: git("rev-parse", "--short=10", "HEAD"), dirtyFiles: dirty.length, dirtyHash: hash };
 }
 
-// How the thread reaches the workspace. "old" is the local-edit model the harnesses run today: the T3 thread and its
-// checkout are on this machine, the MCP server follows the checkout into the sandbox. The two doors do not exist yet:
-//   A  the T3 thread runs in a remote environment hosted in the sandbox (docs/design/t3-remote-spike.md). A harness
-//      then needs: the sandbox created first and added to its isolated `t3 serve` as an SSH environment (launcher,
-//      forward, pairing); a provider login inside the sandbox; the project added at its path in the sandbox, not a
-//      temp copy here; its "working tree" checks (git diff, file reads) run through an exec in the sandbox.
-//   B  the thread stays here and reaches the workspace only through tools. A harness then needs: a project directory
-//      with no checkout of the app (or one it never edits), and a count of local touches: every shell command, file
-//      read and file change the transcript shows against this machine instead of a workspace tool.
-// DOOR is passed to the harness as T3_BENCH_DOOR so a harness can branch on it once it can.
-const DOOR = option("--door", "old");
-if (!["old", "A", "B"].includes(DOOR)) {
-  console.log(`--door ${DOOR}: old, A or B`);
-  process.exit(2);
-}
-if (DOOR !== "old") {
-  console.log(`--door ${DOOR}: not built. The storyboard harnesses only know the local-edit model; see the comment above DOOR in test/bench/threads.ts for what each needs.`);
+// How the thread reaches the workspace. The storyboard harnesses are door B: the thread stays on this machine and
+// reaches the workspace only through the tools (railway_read, railway_search, railway_list, railway_edit,
+// railway_write, railway_run); what it does to this machine instead is counted as a local touch (every shell command,
+// file read and file change the transcript shows). Door A (the thread's agent runs in the sandbox) has its own
+// harnesses under test/door-a, with their own lock and their own login inside the sandbox: this wrapper does not run
+// them. The local-edit model ("old": a checkout here followed into the sandbox) no longer exists and is refused.
+const DOOR = option("--door", "B");
+if (DOOR !== "B") {
+  console.log(DOOR === "A" ? "--door A: not run from here. Door A's threads are test/door-a/*.ts (their own lock, a login inside the sandbox)." : `--door ${DOOR}: there is no such model. The sandbox is the workspace: these harnesses run through door B (the default), and nothing follows a local checkout into a sandbox any more.`);
   process.exit(2);
 }
 const only = option("--only", "")
@@ -95,23 +103,26 @@ const save = () => {
   writeFileSync(historyFile, `${JSON.stringify(file, null, 1)}\n`);
 };
 
-let lockHeld = false;
+// The room this wrapper holds for a harness that takes none of its own (released after each board, and on exit).
+let room: Room | undefined;
 const release = () => {
-  if (!lockHeld) return;
-  try {
-    rmSync(join(LOCK, "owner"), { force: true });
-    rmdirSync(LOCK);
-  } catch {
-    // Gone already.
-  }
-  lockHeld = false;
+  room?.release();
+  room = undefined;
 };
+/** Whether a harness takes its own room (a slot and the thread lock): read from its source, so this follows the harness. */
+const takesOwnRoom = (script: string): boolean => /\benterLive\(/.test(readFileSync(join(REPO, script), "utf8"));
+const quietIsAnothers = (): boolean => existsSync(QUIET_FILE);
 let child: ReturnType<typeof spawn> | undefined;
 let stopping = false;
+// Told to stop: the harness in flight is told too, and is given the time to destroy what it made before this exits
+// (it releases its own slot and lock; this wrapper's, if it holds one, go as it exits).
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.once(signal, () => {
     stopping = true;
-    child?.kill("SIGTERM");
+    const running = child;
+    if (!running) return;
+    running.kill("SIGTERM");
+    void Promise.race([new Promise(resolve => running.once("close", resolve)), sleep(15 * 60_000)]).then(() => process.exit(signal === "SIGINT" ? 130 : 143));
   });
 
 function analyse(trace: any[], report: any) {
@@ -131,23 +142,33 @@ function analyse(trace: any[], report: any) {
   const firstRailway = calls.findIndex(entry => !entry.isError);
   const wrongFirstMoves = [...calls.slice(0, Math.max(0, firstRailway)).map(entry => `${entry.tool}: ${String(entry.error ?? "error").slice(0, 100)}`), ...transcript.filter(line => /^shell "(mcp__|railway_|which railway|node --experimental-strip-types [^"]*mcp\/server\.ts)/.test(line)).map(line => line.slice(0, 110))];
   const toolMs = calls.reduce((sum, entry) => sum + Number(entry.ms ?? 0), 0);
-  return { byTool, toolMs, railwayCalls: calls.length, statusPolls: byTool.railway_status?.calls ?? 0, repeated, statusAfterReady, errors: calls.filter(entry => entry.isError).length, wrongFirstMoves, otherToolCalls: { shell: transcript.filter(line => line.startsWith("shell ")).length, fileChanges: transcript.filter(line => line.startsWith("file_change")).length, reads: transcript.filter(line => /^(Read|Grep|Glob) /.test(line)).length } };
+  // The workspace tools: how the thread read and changed the code, which is in the sandbox. An edit is an edit or a write, or a run that carried edits.
+  const workspace = calls.filter(entry => /^railway_(read|search|list|edit|write)$/.test(entry.tool) || (entry.tool === "railway_run" && entry.arguments?.edits !== undefined));
+  const edits = calls.filter(entry => /^railway_(edit|write)$/.test(entry.tool) || (entry.tool === "railway_run" && entry.arguments?.edits !== undefined));
+  return { byTool, toolMs, workspaceCalls: workspace.length, workspaceEdits: edits.length, railwayCalls: calls.length, statusPolls: byTool.railway_status?.calls ?? 0, repeated, statusAfterReady, errors: calls.filter(entry => entry.isError).length, wrongFirstMoves, otherToolCalls: { shell: transcript.filter(line => line.startsWith("shell ")).length, fileChanges: transcript.filter(line => line.startsWith("file_change")).length, reads: transcript.filter(line => /^(Read|Grep|Glob) /.test(line)).length } };
 }
 
 for (const id of only) {
   if (stopping) break;
   const harness = HARNESSES[id]!;
   console.log(`\n######## ${id}: ${harness.script} ${harness.args.join(" ")}`);
-  for (;;) {
-    try {
-      mkdirSync(LOCK);
-      lockHeld = true;
-      writeFileSync(join(LOCK, "owner"), `test/bench/threads.ts ${id} (real T3 thread, pid ${process.pid}), since ${new Date().toISOString()}\n`);
-      break;
-    } catch {
-      console.log(`      waiting for ${LOCK}`);
-      await sleep(20_000);
+  const ownRoom = takesOwnRoom(harness.script);
+  if (ownRoom) {
+    // The harness waits for its own slot and lock. This wrapper holds nothing, and starts it only when nothing says wait.
+    for (let waited = 0; existsSync(HOLD) || quietIsAnothers(); waited += 5) {
+      if (waited % 60 === 0) console.log(`      waiting: ${existsSync(HOLD) ? HOLD : QUIET_FILE} exists (${waited} s)`);
+      await sleep(5000);
+      if (stopping) break;
     }
+    if (stopping) break;
+  } else {
+    room = await enterLive(`bench agent (test/bench/threads.ts ${id}): one real T3 thread through ${harness.script}, which takes no room of its own; its times are under load`, { lock: "thread" });
+    // Told to stop while this wrapper holds the room: the harness in flight is waited for before the room is given up.
+    room.onStop = async () => {
+      const running = child;
+      if (running) await Promise.race([new Promise(resolve => running.once("close", resolve)), sleep(15 * 60_000)]);
+    };
+    await room.quiet();
   }
   const commits = { railwayLocal: commitOf(REPO, ["mcp", "src", "bin"]), monorepo: commitOf(MONOREPO, ["packages/backboard"]) };
   // What the run will replace: kept, and put back afterwards.
@@ -181,7 +202,7 @@ for (const id of only) {
   };
   const log = join(backup, "harness.log");
   const code: number = await new Promise(resolve => {
-    child = spawn(process.execPath, [...NODE_ARGS, join(REPO, harness.script), ...harness.args], { cwd: REPO, env: { ...process.env, T3_RECORD: "0", T3_BENCH_DOOR: DOOR, RLOCAL_RAILDEV_ROOT: MONOREPO }, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn(process.execPath, [...NODE_ARGS, join(REPO, harness.script), ...harness.args], { cwd: REPO, env: { ...process.env, T3_RECORD: "0", RLOCAL_RAILDEV_ROOT: MONOREPO }, stdio: ["ignore", "pipe", "pipe"] });
     let text = "";
     const onData = (chunk: Buffer) => {
       text += chunk;
@@ -195,6 +216,7 @@ for (const id of only) {
       resolve(status ?? 1);
     });
   });
+  child = undefined;
   const wallMs = Date.now() - began;
   let report: any;
   try {
@@ -248,14 +270,18 @@ for (const id of only) {
     threadWallSeconds,
     toolSeconds: Math.round(stats.toolMs / 1000),
     modelAndOtherSeconds: Math.max(0, threadWallSeconds - Math.round(stats.toolMs / 1000)),
-    toolCalls: { railway: stats.railwayCalls, railwayStatus: stats.statusPolls, ...stats.otherToolCalls },
+    door: DOOR,
+    room: ownRoom ? "the harness's own (a functional slot and the thread lock, test/harness/live.ts)" : "taken by this wrapper for it (a functional slot and the thread lock)",
+    timesAre: "under load: measured beside other functional runs, not a quoted timing",
+    toolCalls: { railway: stats.railwayCalls, railwayStatus: stats.statusPolls, workspace: stats.workspaceCalls, workspaceEdits: stats.workspaceEdits, ...stats.otherToolCalls },
     toolSecondsByTool: Object.fromEntries(Object.entries(stats.byTool).map(([tool, value]) => [tool, { calls: value.calls, seconds: Math.round(value.ms / 100) / 10 }])),
     repeatedCalls: stats.repeated,
     statusPollsAfterReady: stats.statusAfterReady,
     toolErrors: stats.errors,
     wrongFirstMoves: stats.wrongFirstMoves,
-    // Door B's measure: how often the thread touched this machine instead of the workspace. In the local-edit model
-    // every edit and shell command is one, so the count is the transcript's shell commands, reads and file changes.
+    // Door B's measure: how often the thread touched this machine instead of the workspace. The code is in the sandbox,
+    // so every shell command, read and file change the transcript shows against this machine is one (a curl of the
+    // sandbox's own address is a shell command too: the harness's own report says which they were).
     localTouches: stats.otherToolCalls.shell + stats.otherToolCalls.fileChanges + stats.otherToolCalls.reads,
     film: null,
     numbers: report?.numbers ?? {},

@@ -2,7 +2,12 @@
 // drives the Railway MCP server (mcp/server.ts) to run a slice of the demo
 // project in a REAL Railway sandbox on the local development environment
 // (raildev), on a copy-on-write fork of an environment's real Postgres volume,
-// then syncs an edit in, then forks the sandbox.
+// then changes the code there when asked to, then forks the sandbox.
+//
+// The sandbox is the workspace (decision workspace-is-the-only-path): the copy of the demo is its
+// own git repository with a commit, the sandbox is seeded from it once, and every later change is
+// made in the sandbox by the agent with the workspace tools (door B: the agent stays outside).
+// Nothing on this machine is edited after the thread starts, and the run ends by showing that.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/t3/sandbox.ts
 //        [--model <slug>] [--no-data] [--no-edit] [--no-fork] [--keep]
@@ -29,7 +34,10 @@
 // machine's.
 //
 // One thread, up to three turns (job, edit, fork), billed to this machine's
-// Claude Code login.
+// Claude Code login. Holds one functional slot and the T3 thread lock for the whole run
+// (test/harness/live.ts), and starts nothing while another's /tmp/raildev-quiet exists.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -39,6 +47,7 @@ import { join, relative } from "node:path";
 import { cleanup, createProject, destroySandbox, liveSandboxes, mintToken, raildevGql, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
+import { enterLive } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "./cdp.ts";
 
 const HERE = import.meta.dirname;
@@ -70,12 +79,16 @@ const withEdit = !args.includes("--no-edit");
 const withFork = !args.includes("--no-fork");
 const keep = args.includes("--keep");
 const startedAt = new Date();
+// One slot (the base and its two forks are one run's), and the lock a real T3 thread holds.
+const room = await enterLive(`test/t3/sandbox.ts: one T3 thread on ${model}; one sandbox${withFork ? " and two forks of it" : ""} in the ${withData ? "prod fixture's" : "run's own"} environment (the size is the agent's choice; 4 vCPU is expected)`, { lock: "thread" });
 
 // The job, in a person's words: no tool names, no slices, no commands.
 const PROMPT_JOB = withData
   ? "I changed the api's health route. Make sure the api still works against its database. Use a sandbox, not this machine, and run it on the real data from the environment. Leave it running when you're done, I want to open it."
   : "I changed the api's health route. Make sure the api still works against its database. Use a sandbox, not this machine. Leave it running when you're done, I want to open it.";
-const PROMPT_EDIT = "I just changed the health route again: it now also returns a build marker. Check that the sandbox serves the new version.";
+// The marker is this run's own, so a body that carries it can only be the change asked for here.
+const MARKER = `build-${Date.now().toString(36)}`;
+const PROMPT_EDIT = `Make the api's health route also return a build marker: a field named build, with the value "${MARKER}". Then check that the sandbox serves the new version.`;
 const PROMPT_FORK = "Now fork it twice so I can try two approaches side by side. Tell me when both are up.";
 
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -211,6 +224,20 @@ let project = "";
 let ledger = "";
 let threads = 0;
 let turns = 0;
+let seededHead = "";
+const git = (...args: string[]): string => {
+  const ran = spawnSync("git", ["-C", project, "-c", "user.name=Launchpad Dev", "-c", "user.email=dev@example.com", ...args], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+  if (ran.status !== 0) throw new Error(`git ${args.join(" ")}: ${ran.stderr.trim()}`);
+  return ran.stdout;
+};
+/** What the local copy changes against the commit the sandbox was seeded from (untracked included; what its .gitignore names is rlocal's own record and the agent's configuration). */
+const localChanges = (): string[] => {
+  try {
+    return [...new Set([...git("status", "--porcelain", "--untracked-files=all").split("\n").filter(Boolean).map(line => line.slice(3)), ...(seededHead ? git("diff", "--name-only", seededHead).split("\n").filter(Boolean) : [])])].sort();
+  } catch (error) {
+    return [`git could not be asked: ${String(error).slice(0, 120)}`];
+  }
+};
 
 async function stopServer(): Promise<void> {
   const child = server;
@@ -273,7 +300,15 @@ async function main(): Promise<void> {
   const original = readFileSync(apiFile, "utf8");
   const firstEdit = original.replace('return new Response("ok");', "return Response.json({ ok: true });");
   writeFileSync(apiFile, firstEdit);
-  check("demo project copied, with the health route really changed", firstEdit !== original && existsSync(join(project, ".railway", "railway.ts")), relative(REPO, apiFile).replace(/^.*launchpad\//, ""));
+  // The sandbox is seeded from a git repository with a commit (decision no-workspace-means-refused), so the copy is one,
+  // and the change the person made is committed in it. What a real checkout would ignore is ignored: the agent's own
+  // configuration is not part of the project.
+  writeFileSync(join(project, ".gitignore"), ["node_modules", ".railway/local/", ".railway/local.env", ".mcp.json", ".claude/", "dist/", ""].join("\n"));
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "The demo, with the api's health route answering JSON");
+  seededHead = git("rev-parse", "HEAD").trim();
+  check("demo project copied, with the health route really changed, as its own git repository with that change committed", firstEdit !== original && existsSync(join(project, ".railway", "railway.ts")) && /^[0-9a-f]{40}$/.test(seededHead) && localChanges().length === 0, `${relative(REPO, apiFile).replace(/^.*launchpad\//, "")}; commit ${seededHead.slice(0, 8)} on main, nothing uncommitted`);
 
   let environment = "";
   let projectId = "";
@@ -317,6 +352,7 @@ async function main(): Promise<void> {
   if (!check("isolated T3 server starts (with CLAUDE_CODE_MCP_STARTUP_WAIT_MS)", ready, ready ? origin : oneLine(log.slice(-400), 240))) return;
   const added = t3(base, project, "project add", "--title", "launchpad", project);
   if (!check("project is added over the CLI", added.status === 0, oneLine(added.stdout + added.stderr, 90))) return;
+  await room.quiet();
   const start = t3(base, project, "thread start", "--provider", "claudeAgent", "--model", model, "--json", project, PROMPT_JOB);
   let threadId = "";
   try {
@@ -458,6 +494,7 @@ async function main(): Promise<void> {
     // Other agents restart raildev's services tonight, and a thread can also give up before touching a tool
     // (the owner's own, unrelated `railway` server is listed as failed in every session). One fresh thread, once.
     note("turn 1, first thread: no railway tool was called; starting one fresh thread", oneLine(replies().at(-1) ?? "", 260));
+    await room.quiet();
     const again = t3(base, project, "thread start", "--provider", "claudeAgent", "--model", model, "--json", project, PROMPT_JOB);
     try {
       threadId = JSON.parse(again.stdout).threadId ?? threadId;
@@ -497,12 +534,15 @@ async function main(): Promise<void> {
   const statuses = () => railway().filter(step => step.tool === "railway_status");
   const readyStatus = statuses().find(step => /: READY\./.test(step.output));
   check("transcript: railway_status reached READY, naming the sandbox and its HTTPS address", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output) && /preview: api https:\/\/api-[0-9a-f]+\.up\.railway-develop\.app/.test(readyStatus.output)), `${statuses().length} status call(s); ${oneLine(readyStatus?.output.match(/Runs in sandbox[^;]*/)?.[0] ?? statuses().at(-1)?.output ?? "", 110)}`);
+  check("transcript: that status began by saying where the agent's workspace is: the sandbox, edited with the workspace tools, not with its own file tools", Boolean(readyStatus && /Your workspace is sandbox [^\n]*workspace tools/.test(readyStatus.output) && /The sandbox is the workspace: the code is in it/.test(readyStatus.output)), oneLine(readyStatus?.output.split("\n")[0] ?? "no READY railway_status", 200));
   const failedStatus = statuses().find(step => /: FAILED\./.test(step.output));
   if (failedStatus) note("a railway_status reported FAILED", oneLine(failedStatus.output, 900));
   const errored = railway().filter(step => step.status !== undefined && !/completed|success/i.test(String(step.status)));
   if (errored.length) note("railway calls that did not complete", errored.map(step => `${step.tool} ${JSON.stringify(step.input)}: ${oneLine(step.output, 240)}`).join(" || "));
   const checked = railway().filter(step => step.tool === "railway_check");
-  check("transcript: railway_check passed every check, run inside the sandbox", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output) && /Checked from inside the sandbox/.test(step.output)), oneLine(checked.at(-1)?.output.match(/Wiring:.*/)?.[0] ?? "no railway_check call", 70));
+  // The check is the sandbox's own daemon's (mcp/workspace.ts checkRanSaid): run now, or answered from its record of this same generation.
+  const BY_DAEMON = /Every probe was RUN NOW by the sandbox's own daemon|NOT RUN AGAIN: the sandbox's daemon answered from its own record/;
+  check("transcript: railway_check passed every check, run by the sandbox's own daemon", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output) && BY_DAEMON.test(step.output)), oneLine(`${checked.at(-1)?.output.match(/Wiring:.*/)?.[0] ?? "no railway_check call"} ${checked.at(-1)?.output.match(BY_DAEMON)?.[0] ?? ""}`, 130));
   const curled = steps.filter(step => step.kind === "shell" && /curl\b.*up\.railway-develop\.app\/health/.test(String(step.input)));
   // What an agent does after the check passes varies from run to run, so this is reported, not required.
   note("the agent requested the health route on the sandbox's address itself, in turn 1", curled[0] ? `${oneLine(String(curled[0].input), 90)} → ${oneLine(curled[0].output, 60)}` : "no: it relied on the wiring check's own GET /health");
@@ -528,7 +568,8 @@ async function main(): Promise<void> {
   const ps = await sh(box, `docker ps --format '{{.Names}} {{.State}} {{.Status}}'`);
   const running = ps.output.split("\n").filter(line => / running /.test(line));
   const healthy = (name: string) => running.filter(line => new RegExp(`^launchpad-${name}-\\d+ `).test(line) && /\(healthy\)/.test(line)).length;
-  check("sandbox: api (2 replicas), db and cache containers are running and healthy there", healthy("api") === 2 && healthy("db") === 1 && healthy("cache") === 1, `api ${healthy("api")}/2, db ${healthy("db")}/1, cache ${healthy("cache")}/1; ${running.length} running`);
+  // How many api containers answer is the daemon's to decide (a service that takes edits as a dev server runs it in its own container): at least one.
+  check("sandbox: api, db and cache containers are running and healthy there", healthy("api") >= 1 && healthy("db") === 1 && healthy("cache") === 1, `api ${healthy("api")} (the definition asks for 2 replicas), db ${healthy("db")}/1, cache ${healthy("cache")}/1; ${running.length} running`);
   check("sandbox: web, worker, hello and heartbeat have no container", !/launchpad-(web|worker|hello|heartbeat)-/.test(ps.output), running.map(line => line.split(" ")[0]).join(", "));
   const cli = await sh(box, `cd /work/launchpad* && NO_COLOR=1 /opt/rlocal/bin/rlocal check --json`, 180_000);
   let cliResults: Array<{ ok: boolean }> = [];
@@ -541,8 +582,8 @@ async function main(): Promise<void> {
   const apiUrl = `https://${saved!.domains.api?.split("@")[0]}`;
   const health = httpsGet(`${apiUrl}/health`);
   check("https: GET /health on the sandbox's api domain from this Mac answers 200 with the changed body, TLS verified", health.status === 200 && health.tls === "0" && /"ok":\s*true/.test(health.body), `HTTP ${health.status} from ${health.ip}, TLS verify ${health.tls}, body ${oneLine(health.body, 40)} (${apiUrl})`);
-  const remoteSource = await sh(box, `cd /work/launchpad* && grep -c 'Response.json({ ok: true })' apps/api/src/index.ts; ls .mcp.json .claude 2>&1 | head -2`);
-  check("sandbox: the working tree was synced in (the edited file is there; .mcp.json and .claude are not)", /^1\b/.test(remoteSource.output.trim()) && /No such file/.test(remoteSource.output), oneLine(remoteSource.output, 120));
+  const remoteSource = await sh(box, `cd /work/launchpad* && echo "branch $(git rev-parse --abbrev-ref HEAD) head $(git rev-parse HEAD) uncommitted $(git status --porcelain --untracked-files=all | wc -l | tr -d ' ')"; grep -c 'Response.json({ ok: true })' apps/api/src/index.ts; ls .mcp.json .claude 2>&1 | head -2`);
+  check("workspace: the code in the sandbox is a git repository on a branch of its own, at the commit the copy was seeded from, with the person's change in it (.mcp.json and .claude are not there)", new RegExp(`^branch \\S+ head ${seededHead} uncommitted \\d+\\n1\\b`).test(remoteSource.output.trim()) && /No such file/.test(remoteSource.output), oneLine(remoteSource.output, 200));
 
   // ---- the data: the source's rows, readable; writes stay in the sandbox ----------------
   const sql = (target: { id: string }, statement: string) => sh(target, `docker exec launchpad-db-1 psql -U postgres -d railway -v ON_ERROR_STOP=1 -Atc ${JSON.stringify(statement)} 2>&1`);
@@ -570,7 +611,7 @@ async function main(): Promise<void> {
   const bring = upFrame ?? [...final.values()].find(frame => frame.family === "up");
   note("bring-up frame while the turn ran", `modes ${live.upModes.join(" > ") || "none"}; sandbox ${live.sandboxStates.join(" > ") || "none"}; ${live.upRefreshes} self-refresh(es)`);
   check("bring-up frame: followed the sandbox from being created to running, by itself, through the host", live.sandboxStates.includes("creating") && live.upModes.includes("progress") && bring?.mode === "ready" && live.upRefreshes >= 3 && bring.source === "refresh", `sandbox states seen: ${live.sandboxStates.join(" > ")}; ${live.upRefreshes} self-refreshes; now ${bring?.mode}, "${oneLine(bring?.barState ?? "", 30)}"`);
-  check("bring-up frame: the stages before the services were drawn (create, sync, start)", [...live.sandboxSteps].some(text => /Create sandbox:active/.test(text)) && [...live.sandboxSteps].some(text => /Sync working tree:(active|done)/.test(text) && /Start slice:active/.test(text)), [...live.sandboxSteps].slice(-2).join("  ||  "));
+  check("bring-up frame: the stages before the services were drawn (create, prepare, start)", [...live.sandboxSteps].some(text => /Create sandbox:active/.test(text)) && [...live.sandboxSteps].some(text => /Prepare sandbox:(active|done)/.test(text) && /Start slice:active/.test(text)), [...live.sandboxSteps].slice(-2).join("  ||  "));
   check("bring-up frame: the api was seen building inside before it read Online", [...live.rowStatuses].some(status => /^api (Building|Queued|Deploying|Running pre-deploy)/.test(status)) && bring?.rows.api?.status === "Online", [...live.rowStatuses].filter(status => status.startsWith("api ")).join(", "));
   check("bring-up frame: it says it is a sandbox, with its id, size and region", bring?.sandbox?.id === saved!.id && /4 vCPU/.test(bring.sandbox.size) && bring.sandbox.region === saved!.region && bring.sandbox.state === "running", oneLine(bring?.sandbox?.text ?? "no sandbox strip", 120));
   check("bring-up frame: the api leads, with its whole HTTPS preview address and a copy button", bring?.rowOrder[0] === "api" && bring.rows.api?.lead === true && bring.rows.api.urlText === apiUrl && bring.copyButton?.shown === true, `first row ${bring?.rowOrder[0]}; ${bring?.rows.api?.urlText}`);
@@ -585,22 +626,12 @@ async function main(): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 600));
   await save("t3-sandbox-thread.png");
 
-  // ---- turn 2: an edit outside, synced in ---------------------------------------------------------
+  // ---- turn 2: a change asked for in plain words, made in the sandbox ------------------------------
   if (withEdit) {
-    const marker = `build-${Date.now().toString(36)}`;
-    writeFileSync(apiFile, readFileSync(apiFile, "utf8").replace("return Response.json({ ok: true });", `return Response.json({ ok: true, build: "${marker}" });`));
+    const marker = MARKER;
     const before = steps.length;
-    // The follower `rlocal sandbox up` leaves behind: a saved edit reaches the sandbox with no tool call at all.
-    const saved2 = Date.now();
-    let pickedUp = 0;
-    await waitFor("the sandbox to serve the edit by itself", 240_000, async () => {
-      if (!httpsGet(`${apiUrl}/health`).body.includes(marker)) return undefined;
-      pickedUp = Math.round((Date.now() - saved2) / 1000);
-      return true;
-    }, 3000).catch(() => undefined);
-    const untouched = transcript(base, threadId).length === before;
-    check("follow: the edit, saved in the working tree outside, is live on the sandbox's HTTPS address with no tool call", pickedUp > 0 && untouched, pickedUp ? `${pickedUp} s after the file was saved; ${untouched ? "no" : "SOME"} tool call in between` : "not served within 240 s");
-    if (check("turn 2: the harness says, in plain words, that it changed the route again", readFileSync(apiFile, "utf8").includes(marker) && (await send(PROMPT_EDIT)), marker)) {
+    await room.quiet();
+    if (check("turn 2: the person asks for a change to the health route, in plain words", await send(PROMPT_EDIT), PROMPT_EDIT)) {
       const second = await settle("turn 2", 15, async () => {});
       timings.turn2Seconds = second.seconds;
       thread = shown?.thread;
@@ -610,14 +641,28 @@ async function main(): Promise<void> {
       for (const step of mine) console.log(`        ${stepLine(step)}`);
       check("turn 2: the turn completed", second.settled && thread?.status === "completed", `status=${thread?.status} ${second.seconds}s`);
       const again = mine.filter(step => step.tool === "railway_up");
-      note("turn 2: what the agent did to confirm", `${mine.filter(step => step.tool.startsWith("railway_")).map(step => step.tool.replace("railway_", "")).join(" > ") || "no railway tool"}; ${mine.filter(step => step.kind === "shell" && /curl/.test(String(step.input))).length} curl(s); ${again.length} railway_up${again.some(step => step.input?.target === "local") ? " (one to the WRONG target)" : ""}`);
-      const told = mine.filter(step => step.tool === "railway_status").find(step => /Following .* into the raildev sandbox/.test(step.output));
-      note("turn 2: a status result told the agent the sandbox follows the working tree", told ? oneLine(told.output.match(/Following[^\n]*/)?.[0] ?? "", 200) : mine.some(step => step.tool === "railway_status") ? "no" : "the agent did not ask for status");
-      check("turn 2: the agent confirmed the new version itself, on the sandbox, and did not move to this machine", mine.some(step => (step.kind === "shell" && /curl\b.*up\.railway-develop\.app/.test(String(step.input)) && step.output.includes(marker)) || step.tool === "railway_check") && !again.some(step => step.input?.target === "local"), oneLine(replies().at(-1) ?? "", 160));
-      const served = httpsGet(`${apiUrl}/health`);
-      check("turn 2: the sandbox serves the edited route on the same address", served.status === 200 && served.body.includes(marker), `HTTP ${served.status} ${oneLine(served.body, 70)}`);
+      note("turn 2: what the agent did", `${mine.filter(step => step.tool.startsWith("railway_")).map(step => step.tool.replace("railway_", "")).join(" > ") || "no railway tool"}; ${mine.filter(step => step.kind === "shell" && /curl/.test(String(step.input))).length} curl(s); ${again.length} railway_up${again.some(step => step.input?.target === "local") ? " (one to the WRONG target)" : ""}`);
+      // The change is made where the code is: in the sandbox, with the workspace tools.
+      const wrote = mine.filter(step => /^railway_(edit|write)$/.test(step.tool) && JSON.stringify(step.input ?? "").includes(marker));
+      const ranThere = mine.filter(step => step.tool === "railway_run" && JSON.stringify(step.input ?? "").includes(marker));
+      check("turn 2: the agent made the change in the sandbox, with the workspace tools", wrote.length + ranThere.length > 0, `${wrote.length} railway_edit or railway_write call(s) carrying the marker, ${ranThere.length} railway_run; first: ${oneLine(JSON.stringify((wrote[0] ?? ranThere[0])?.input ?? "none"), 160)}`);
+      const inWorkspace = await sh(box, `cd /work/launchpad* && grep -c '${marker}' apps/api/src/index.ts; git status --porcelain --untracked-files=all | head -8`);
+      check("workspace: the marker is in the api's source in the sandbox, as a change in its repository", /^1\b/.test(inWorkspace.output.trim()) && /apps\/api\/src\/index\.ts/.test(inWorkspace.output), oneLine(inWorkspace.output, 160));
+      // How the edit went live is the daemon's to say (a dev server, a restart on the mounted tree, or a production image): reported, not required.
+      const how = mine.map(step => step.output.match(/api: (dev server|restarts on edit|production image)[^\n]*/)?.[0] ?? step.output.match(/made live with no build[^\n]*/)?.[0]).find(Boolean);
+      note("turn 2: how the tools said the api takes an edit", how ? oneLine(how, 220) : "no result of this turn said it");
+      check("turn 2: the agent confirmed the new version itself, on the sandbox, and did not move to this machine", mine.some(step => (step.kind === "shell" && /curl\b.*up\.railway-develop\.app/.test(String(step.input)) && step.output.includes(marker)) || (step.tool === "railway_run" && step.output.includes(marker)) || step.tool === "railway_check") && !again.some(step => step.input?.target === "local"), oneLine(replies().at(-1) ?? "", 160));
+      // The person looks the moment the agent says it is done; a change still going live is waited for, and said.
+      const replied = Date.now();
+      let served = httpsGet(`${apiUrl}/health`);
+      const atReply = served.status === 200 && served.body.includes(marker);
+      for (let waited = 0; waited < 90 && !(served.status === 200 && served.body.includes(marker)); waited += 3) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        served = httpsGet(`${apiUrl}/health`);
+      }
+      check("turn 2: the sandbox serves the changed route on the same address", served.status === 200 && served.body.includes(marker), `HTTP ${served.status} ${oneLine(served.body, 70)}${atReply ? "; true the moment the turn ended" : served.body.includes(marker) ? `; NOT yet true when the agent replied (true ${Math.round((Date.now() - replied) / 1000)} s later)` : ""}`);
       check("turn 2: the same sandbox, not a new one", record()?.id === saved!.id, record()?.id ?? "no record");
-      if (withData) check("turn 2: the data survived the redeploy (the sandbox's own writes are still there)", (await writes(box)).includes("written in the sandbox") && /\|19900\|/.test(await counts(box)), await counts(box));
+      if (withData) check("turn 2: the data survived the change (the sandbox's own writes are still there)", (await writes(box)).includes("written in the sandbox") && /\|19900\|/.test(await counts(box)), await counts(box));
       note("turn 2 reply", oneLine(replies().at(-1) ?? "", 500));
     }
   }
@@ -626,6 +671,7 @@ async function main(): Promise<void> {
   if (withFork) {
     if (withData) await sql(box, "insert into sandbox_writes values ('written before the fork')");
     const before = steps.length;
+    await room.quiet();
     if (check("turn 3: the person asks for two forks, in plain words", await send(PROMPT_FORK), PROMPT_FORK)) {
       const third = await settle("turn 3", 20, async now => {
         const tree = now.find(frame => frame.family === "forks");
@@ -678,7 +724,18 @@ async function main(): Promise<void> {
       const drawn = tree?.forks ?? [];
       check("fork tree frame: the base and both forks, each Online with its own address", drawn.length === 3 && drawn[0]?.base === true && drawn[0].id === saved!.id && drawn.slice(1).every(fork => fork.status === "Online" && forks.some(recorded => recorded.id === fork.id && `https://${recorded.domains.api?.split("@")[0]}` === fork.url)), drawn.map(fork => `${fork.label}=${fork.status} ${fork.url.replace(/^https:\/\//, "").slice(0, 24)}`).join("; ") || "no fork tree frame");
       check("fork tree frame: it followed the forks from being taken to ready, by itself", [...live.forkStates].some(state => /:(forking|starting)$/.test(state)) && [...live.forkStates].filter(state => /:ready$/.test(state)).length >= 2 && live.forkRefreshes >= 2, `${[...live.forkStates].join(", ")}; ${live.forkRefreshes} self-refreshes`);
-      check("fork tree frame: each fork says what sets it apart", drawn.slice(1).every(fork => fork.differs.some(text => /same code as base|differ from base/.test(text)) && (!withData || fork.differs.some(text => /db: its own fork of base's data/.test(text)))), oneLine(drawn[1]?.differs.join(" | ") ?? "", 140));
+      // A fork is a copy of the base's disk: it carries the workspace (the repository as it stood, the turn-2 change included), not a tree sent from this machine.
+      if (withEdit) {
+        for (const fork of forks) {
+          const there = await sh(fork, `cd /work/launchpad* && echo "head $(git rev-parse HEAD)"; grep -c '${MARKER}' apps/api/src/index.ts`);
+          check(`fork ${fork.label}: its own repository carries the change made in the base before the fork`, /^head [0-9a-f]{40}\n1\b/.test(there.output.trim()), `${oneLine(there.output, 120)} (seeded at ${seededHead.slice(0, 8)})`);
+        }
+      }
+      // How a fork's code stands against the base's is read from each one's own repository (mcp/changes.ts codeAgainstBase) and is
+      // left unsaid when either did not answer in time: when it is said, it is one of these.
+      const CODE_LINE = /same code as base|same commit as base|code differs from base/;
+      check("fork tree frame: each fork says what sets it apart", drawn.length === 3 && drawn.slice(1).every(fork => (!withData || fork.differs.some(text => /db: its own fork of base's data/.test(text))) && fork.differs.filter(text => /\bcode\b|\bcommit\b/.test(text)).every(text => CODE_LINE.test(text))), oneLine(drawn[1]?.differs.join(" | ") ?? "", 140));
+      note("fork tree frame: how each fork's code stands against the base's", drawn.slice(1).map(fork => `${fork.label}: ${fork.differs.find(text => CODE_LINE.test(text)) ?? "not said (a repository did not answer in time)"}`).join("; ") || "no fork tree frame");
       note("turn 3 reply", oneLine(replies().at(-1) ?? "", 500));
       await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`);
       await new Promise(resolve => setTimeout(resolve, 600));
@@ -692,6 +749,10 @@ async function main(): Promise<void> {
   await shoot("up", "t3-sandbox-light.png", frame => frame.mode === "ready");
   await browser.colorScheme("dark");
   check("screenshots saved", screenshots.length >= 4, screenshots.join(", "));
+  // Door B, and the workspace is the sandbox: every change of this thread was made there. Nothing on this machine moved.
+  const touched = localChanges();
+  const headNow = git("rev-parse", "HEAD").trim();
+  check("local: the copy on this machine is as it was when the sandbox was seeded (no file created, changed or deleted; no commit made)", touched.length === 0 && headNow === seededHead, touched.length || headNow !== seededHead ? `${touched.join(", ") || "tree unchanged"}${headNow !== seededHead ? `; HEAD moved to ${headNow.slice(0, 8)}` : ""}` : `git status is clean at ${seededHead.slice(0, 8)}`);
   if (browser.console.length > 0) note("page console errors", oneLine(browser.console.join(" | "), 300));
   writeFileSync(join(HERE, "out", "sandbox-thread.json"), redact(JSON.stringify(shown ?? {}, null, 1)));
   observations.transcript = steps.map(step => stepLine(step));
@@ -699,13 +760,11 @@ async function main(): Promise<void> {
   observations.replies = replies().map(text => redact(text));
 }
 
-let crashed = false;
-try {
-  await main();
-} catch (error) {
-  crashed = true;
-  check("run reached the end", false, oneLine(error instanceof Error ? (error.stack ?? error.message) : String(error), 400));
-} finally {
+let tidied = false;
+/** Closes the browser and the T3 server, stops any job the MCP server left, and destroys exactly what this run created. Once. */
+async function tidy(): Promise<void> {
+  if (tidied) return;
+  tidied = true;
   await browser?.close().catch(() => {});
   await stopServer();
   // Stop any `rlocal sandbox …` job the server left running, then remove everything through the ledger.
@@ -755,13 +814,26 @@ try {
   if (temp && !keep) rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
   else if (temp) console.log(`      kept ${temp}`);
 }
+// Told to stop: the same cleanup, then the slot and the lock are released as the process exits.
+room.onStop = tidy;
+
+let crashed = false;
+try {
+  await main();
+} catch (error) {
+  crashed = true;
+  check("run reached the end", false, oneLine(error instanceof Error ? (error.stack ?? error.message) : String(error), 400));
+} finally {
+  await tidy();
+  room.release();
+}
 
 const failed = checks.filter(candidate => !candidate.ok);
 const durationMs = Date.now() - startedAt.getTime();
 mkdirSync(join(REPO, "test", "reports"), { recursive: true });
 writeFileSync(
   REPORT,
-  `${JSON.stringify({ suite: "t3-sandbox", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, model, threads, turns, target: "raildev sandbox", data: withData ? "fork of the prod fixture's Postgres volume (test/fixtures/raildev-prod.json)" : "new volumes", prompts: [PROMPT_JOB, ...(withEdit ? [PROMPT_EDIT] : []), ...(withFork ? [PROMPT_FORK] : [])], timings, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), observations, screenshots }, null, 2)}\n`,
+  `${JSON.stringify({ suite: "t3-sandbox", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, model, threads, turns, target: "raildev sandbox", workspace: "sandbox", door: "the tools from the person's machine (B)", data: withData ? "fork of the prod fixture's Postgres volume (test/fixtures/raildev-prod.json)" : "new volumes", prompts: [PROMPT_JOB, ...(withEdit ? [PROMPT_EDIT] : []), ...(withFork ? [PROMPT_FORK] : [])], timings, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), observations, screenshots }, null, 2)}\n`,
 );
 console.log(`\n${failed.length === 0 && !crashed ? "PASS" : "FAIL"}  ${checks.length - failed.length}/${checks.length} checks passed in ${(durationMs / 1000).toFixed(0)}s  (report: ${relative(REPO, REPORT)})`);
 process.exit(failed.length === 0 && !crashed ? 0 : 1);

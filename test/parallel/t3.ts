@@ -6,18 +6,21 @@
 // --size auto (the default) leaves the sizes to the tools: the base at the tools' default, forks small when there are
 // more than four. --size default pins every sandbox to the platform's dev default (1 vCPU, 1.2 GB).
 //
-// The working tree is a copy of launchpad/ (the real app) as its own git repository in a temp directory, holding n
-// candidate migrations (apps/api/migrations/pending/sweep-NN-*.sql). The agent has the Railway MCP server (mcp/server.ts)
-// aimed at the production fixture's environment on raildev, and gets two plain messages: try every candidate against
-// production's data at the same time; keep the one you would ship.
+// The thread sits on this machine (door B) in a copy of launchpad/ (the real app) that is its own git repository with
+// one commit, holding n candidate migrations (apps/api/migrations/pending/sweep-NN-*.sql). That copy is what the base
+// sandbox is seeded from, once: the sandbox is the workspace, every fork carries it, and nothing on this machine is
+// edited or uploaded after the seed. The agent has the Railway MCP server (mcp/server.ts) aimed at the production
+// fixture's environment on raildev, and gets two plain messages: try every candidate against production's data at the
+// same time; keep the one you would ship.
 //
-// Asserted four ways, kept apart:
+// Asserted five ways, kept apart:
 //   transcript  what the agent called (T3's own rows): a sandbox on a FORK of production's db, n forks of it, one
 //               candidate per fork, nothing run on this machine
 //   frames      the DOM of the fork-tree MCP app frame in T3's UI: the base and n forks, each with its state
 //   API         asked by this harness, not through the server: n + 1 sandboxes existed at once; each fork's Postgres is
 //               in the state the candidate it ran leaves; one fork kept, the others gone
 //   fixture     production's counts and checksums (the fixture's own check) unchanged
+//   machine     the copy on this machine is as it was committed: no file created, changed or deleted, no commit made
 //
 // Safety setup is that of test/t3/sandbox.ts and test/story/t3.ts, unchanged: an isolated `t3 serve --base-dir`,
 // CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000, server key `railway-dev`, Artifact/WebFetch/WebSearch denied, the real Railway
@@ -25,6 +28,10 @@
 // at most two threads per run (a second only when the first never touches a Railway tool); every thread ever started by
 // this harness is counted in test/.tmp/parallel/threads.json. It destroys, by id, exactly the sandboxes its thread
 // created (read from the project's own record), never the fixture.
+// Holds one functional slot and the T3 thread lock for the whole run (test/harness/live.ts): a base and n forks, so
+// slot 1 or 2, never 3.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -32,6 +39,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { enterLive } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "../t3/cdp.ts";
 import { REPO, REPORTS, SHOTS, TMP, adopt, destroy, exec, fixture, liveBoxes, rbsFaultsSince, ready, stackerFacts, variables, verifySourceUnchanged } from "./lib.ts";
 
@@ -187,15 +195,26 @@ interface ForkFrame {
   dataNote: string;
   forks: Array<{ label: string; id: string; state: string; status: string; url: string; differs: string[]; base: boolean; verdict: string; candidate: string; note: string; kept: boolean }>;
 }
-// The fork-tree part of test/t3/sandbox.ts's FRAME_READ: the same selectors.
+// The fork-tree part of test/t3/sandbox.ts's FRAME_READ, for the row views (mcp/app/canvas.html): a fork is a row (or,
+// in the comparison's folded "ruled out" / "deleted" row, one line) carrying data-fork, data-fork-id, data-fork-state,
+// data-fork-url, and data-verdict, data-candidate and data-kept when it has them. Rows are closed at rest: the frame's
+// size is read first, then the sandbox row (for its line about forked data) and the comparison's folded rows are
+// opened, read, and closed again before this returns.
 const FRAME_READ = `(() => {
   const body = document.body;
   if (!body || !document.getElementById("frame")) return null;
   const d = body.dataset;
   const text = element => ((element && element.innerText) || "").replace(/\\s+/g, " ").trim();
-  const data = (element, key) => (element && element.dataset[key]) || "";
-  const forks = [...document.querySelectorAll("[data-fork]")].map(fork => ({ label: fork.dataset.fork, id: fork.dataset.forkId, state: fork.dataset.forkState, status: data(fork.querySelector("[data-status]"), "status"), url: fork.dataset.forkUrl || text(fork.querySelector(".addr .text")).replace(/\\s+/g, ""), differs: [...fork.querySelectorAll("[data-differs]")].map(text), base: fork.classList.contains("base"), verdict: fork.dataset.verdict || "", candidate: fork.dataset.candidate || "", note: text(fork.querySelector("[data-note]")), kept: Boolean(fork.querySelector("[data-kept]")) }));
-  return { family: d.family || "", mode: d.mode || "", tool: d.tool || "", opened: (d.first || "").split("|")[0], rendered: d.rendered || "", refreshCount: Number(d.refreshCount || 0), innerWidth: window.innerWidth, innerHeight: window.innerHeight, title: text(document.querySelector("#bar .title")), bar: text(document.querySelector("[data-bar-state]")), dense: Boolean(document.querySelector("[data-dense]")), dataNote: text(document.querySelector("[data-sandbox-volume]")), forks };
+  const innerWidth = window.innerWidth, innerHeight = window.innerHeight;
+  const openedHere = [];
+  for (let n = 0; n < 12; n++) { const closed = [...document.querySelectorAll('.r[data-sandbox] > .r-line > button.r-main[aria-expanded="false"], .r[data-fold] > .r-line > button.r-main[aria-expanded="false"]')].find(button => !openedHere.includes(button.closest(".r").dataset.row)); if (!closed) break; openedHere.push(closed.closest(".r").dataset.row); closed.click(); }
+  const STATE = { forking: "Forking", starting: "Starting", ready: "Online", failed: "Failed", gone: "Deleted" };
+  const seen = new Set();
+  const forks = [...document.querySelectorAll("[data-fork]")].filter(fork => !seen.has(fork.dataset.fork) && Boolean(seen.add(fork.dataset.fork))).map(fork => ({ label: fork.dataset.fork, id: fork.dataset.forkId, state: fork.dataset.forkState, status: STATE[fork.dataset.forkState] || fork.dataset.forkState, url: fork.dataset.forkUrl || "", differs: [...fork.querySelectorAll("[data-differs]")].map(text), base: fork.dataset.fork === "base", verdict: fork.dataset.verdict || "", candidate: fork.dataset.candidate || "", note: fork.hasAttribute("data-note") ? (fork.getAttribute("title") || text(fork)) : text(fork.querySelector("[data-note]")), kept: fork.hasAttribute("data-kept") }));
+  const read = { family: d.family || "", mode: d.mode || "", tool: d.tool || "", opened: (d.first || "").split("|")[0], rendered: d.rendered || "", refreshCount: Number(d.refreshCount || 0), innerWidth, innerHeight, title: text(document.querySelector("#bar .title")), bar: text(document.querySelector("[data-bar-state]")), dense: Boolean(document.querySelector("[data-dense]")), dataNote: text(document.querySelector("[data-sandbox-volume]")), forks };
+  for (const id of openedHere) { const button = document.querySelector('.r[data-row="' + CSS.escape(id) + '"] > .r-line > button.r-main[aria-expanded="true"]'); if (button) button.click(); }
+  if (openedHere.length && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  return read;
 })()`;
 
 let server: ChildProcess | undefined;
@@ -274,13 +293,15 @@ async function main(): Promise<void> {
   // Its own git repository, as a person's checkout would be.
   const git = (...rest: string[]) => spawnSync("git", rest, { cwd: project, encoding: "utf8" });
   git("init", "-q");
-  writeFileSync(join(project, ".gitignore"), `${existsSync(join(project, ".gitignore")) ? readFileSync(join(project, ".gitignore"), "utf8") : ""}\nnode_modules\n.mcp.json\n.claude\n`);
+  // What a real checkout of this app would ignore, rlocal's own records beside the project, and the agent's own configuration (none of it is the app).
+  writeFileSync(join(project, ".gitignore"), `${existsSync(join(project, ".gitignore")) ? readFileSync(join(project, ".gitignore"), "utf8") : ""}\nnode_modules\n.railway/local/\n.railway/local.env\n.mcp.json\n.claude\n`);
   git("add", "-A");
   git("-c", "user.name=parallel", "-c", "user.email=parallel@example.com", "commit", "-q", "-m", "launchpad with the candidate migrations");
   // The IaC file imports the `railway` SDK, which the app finds in the repo's node_modules when it sits inside the repo.
   if (!existsSync(join(project, "node_modules"))) symlinkSync(join(REPO, "node_modules"), join(project, "node_modules"));
   const inTree = readdirSync(pending).filter(name => /^sweep-\d\d-.*\.sql$/.test(name));
-  check(`the agent's working tree is a copy of launchpad/ in its own git repository with ${N} candidate migrations and the measuring script`, inTree.length === N && existsSync(join(pending, "sweep-measure.ts")) && git("rev-parse", "HEAD").status === 0, inTree.map(name => name.slice(6, 8)).join(" "));
+  const seededHead = git("rev-parse", "HEAD").stdout.trim();
+  check(`the directory the thread sits in is a copy of launchpad/ in its own git repository, committed and clean, with ${N} candidate migrations and the measuring script: what the sandbox is seeded from`, inTree.length === N && existsSync(join(pending, "sweep-measure.ts")) && /^[0-9a-f]{40}$/.test(seededHead) && git("status", "--porcelain", "--untracked-files=all").stdout.trim() === "", `${inTree.map(name => name.slice(6, 8)).join(" ")}; HEAD ${seededHead.slice(0, 8)}`);
   const password = (await variables(fx.projectId, ENV, fx.postgres.serviceId)).POSTGRES_PASSWORD ?? "";
   secrets.push(password);
   mkdirSync(join(project, ".claude"), { recursive: true });
@@ -497,6 +518,7 @@ async function main(): Promise<void> {
 
   // ---- turn 1: the whole job, in one message ---------------------------------------------
   beat = "the ask";
+  await room.quiet();
   const swept = await turn("sweep", PROMPTS.sweep, 50, true);
   if (!check("the turn completed", swept.settled && (shown?.thread?.status === "completed" || shown?.thread?.status === "waiting"), `status=${shown?.thread?.status} ${swept.seconds}s, thread ${threads}`)) return;
   const all = transcript(base, threadId);
@@ -508,6 +530,8 @@ async function main(): Promise<void> {
   check("it started the project in a sandbox, with db on a fork of the environment's volume", Boolean(sandboxUp) && sandboxUp!.input?.volumes?.db === "fork", sandboxUp ? JSON.stringify(sandboxUp.input) : ups.map(call => JSON.stringify(call.input)).join(" ") || "no railway_up");
   const dataLines = calls.map(call => /DATA: [^\n]*/.exec(call.output.replace(/\\n/g, "\n"))?.[0]).filter((line): line is string => Boolean(line));
   check("the server's DATA line told it the database is a fork of the real volume (real rows), never a new empty one", dataLines.length > 0 && dataLines.some(line => /db = fork of/.test(line)) && !dataLines.some(line => /db = NEW EMPTY/.test(line)), oneLine(dataLines.find(line => /db = /.test(line)) ?? "no DATA line in any result", 200));
+  const statusCalls = calls.filter(call => call.tool === "railway_status");
+  check("a status result told it where its code is: the workspace is the sandbox, read and edited with the workspace tools", statusCalls.some(call => /Your workspace is sandbox [^\n]*workspace tools/.test(call.output.replace(/\\n/g, "\n"))), oneLine(statusCalls.map(call => /Your workspace is[^\n]*/.exec(call.output.replace(/\\n/g, "\n"))?.[0]).find(Boolean) ?? `no such line in ${statusCalls.length} railway_status result(s)`, 200));
   const forkCalls = calls.filter(call => call.tool === "railway_fork");
   const askedBy = (call: ToolCall) => (Array.isArray(call.input?.labels) ? call.input.labels.length : Number(call.input?.count) || 1);
   const asked = forkCalls.reduce((sum, call) => sum + askedBy(call), 0);
@@ -562,6 +586,11 @@ async function main(): Promise<void> {
     timings.sweepSumSeconds = Math.round((sweepFacts.sumMs ?? 0) / 100) / 10;
   }
 
+  // ---- this machine: the copy is only what the sandbox was seeded from ----------------------
+  beat = "machine";
+  const touched = git("status", "--porcelain", "--untracked-files=all").stdout.trim().split("\n").filter(Boolean);
+  check("nothing on this machine was created, changed or deleted by the thread, and no commit was made here: the candidates ran from the sandboxes' own copies of the code", touched.length === 0 && git("rev-parse", "HEAD").stdout.trim() === seededHead, touched.length ? touched.join("; ").slice(0, 300) : `git status clean at ${seededHead.slice(0, 8)}`);
+
   // ---- the sandboxes themselves ------------------------------------------------------------
   beat = "API";
   let record = readRecord();
@@ -570,6 +599,10 @@ async function main(): Promise<void> {
   if (!check("a sandbox is recorded for the project, in the fixture's environment, with the db volume forked", Boolean(record?.id && record.environment === ENV && record.volumes?.db), record ? `${record.id.slice(0, 8)}, volumes ${Object.keys(record.volumes ?? {}).join(",") || "none"}` : "no sandbox.raildev.json")) return;
   const forks = record!.forks ?? [];
   observations.sizes = { base: (record as any).requested ?? (record as any).size ?? null, forks: [...new Set(forks.map(fork => JSON.stringify((fork as any).requested ?? (fork as any).size ?? null)))].map(text => JSON.parse(text)) };
+  // The workspace in each sandbox, asked through the API: the base and every fork hold the repository at the seeded commit.
+  const repoOf = async (id: string): Promise<string> => (await exec(id, ENV, "cd /work/launchpad && git rev-parse HEAD", { idempotent: true, timeoutSec: 60 }).catch(() => undefined))?.stdout.trim().split("\n").pop() ?? "";
+  const repos = await Promise.all([record!.id, ...forks.map(fork => fork.id)].map(repoOf));
+  check("independently (git in each sandbox): the base and every fork carry the workspace, a repository at the commit this copy was seeded from", repos.length === forks.length + 1 && repos.every(commit => commit === seededHead), repos.map((commit, index) => `${index === 0 ? "base" : forks[index - 1]!.label}:${commit.slice(0, 8) || "?"}`).join(" "));
   check(`${N} forks are recorded, each a different sandbox`, forks.length === N && new Set([record!.id, ...forks.map(fork => fork.id)]).size === N + 1, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");
   const boxes = await liveBoxes(ENV);
   const mineNow = boxes.filter(box => box.id === record!.id || forks.some(fork => fork.id === box.id));
@@ -689,6 +722,18 @@ async function main(): Promise<void> {
   check("the storage layer reported no lost write during the run (tracker G13)", faults.lines === 0, faults.lines === -1 ? "the stacker's journal could not be read" : `${faults.lines} line(s)`);
 }
 
+// The room: one functional slot and the T3 thread lock, for the whole run; nothing is started while another's quiet file exists.
+const room = await enterLive(`parallel agent (test/parallel/t3.ts): one real T3 thread (two at most) that fans ${N} candidates out, functional; 1 base and ${N} forks`, { lock: "thread" });
+room.onStop = async () => {
+  await browser?.close().catch(() => {});
+  await stopServer();
+  const record = project ? readRecord() : undefined;
+  const mine = [...new Set([...(record ? [record.id, ...(record.forks ?? []).map(fork => fork.id)].filter(Boolean) : []), ...created])];
+  if (mine.length && ENV) adopt(mine, ENV, "t3", RUN);
+  if (!keep) await Promise.all(mine.map(id => destroy(id, ENV).catch(() => undefined)));
+  console.log(`STOPPED: asked the platform to destroy ${keep ? "nothing (--keep)" : mine.join(", ") || "nothing (none created)"}`);
+};
+
 let crashed: string | undefined;
 try {
   await main();
@@ -723,6 +768,7 @@ try {
     }
   }
   observations.sandboxes = mine;
+  room.release();
 }
 
 if (tempDir && !keep) rmSync(tempDir, { recursive: true, force: true });
@@ -732,7 +778,7 @@ mkdirSync(REPORTS, { recursive: true });
 writeFileSync(
   join(REPORTS, "parallel-t3.json"),
   `${JSON.stringify(
-    { suite: "parallel-t3", level: "t3", run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the dev default (1 vCPU / 1 GB)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the dev default (1 vCPU / 1 GB)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,

@@ -246,7 +246,7 @@ export const SUITES: Suite[] = [
     retry: false,
     timeoutMs: 40 * 60_000,
     invocation: null,
-    manual: `node ${NODE.join(" ")} test/parallel/mcp.ts --n 3 --size large   # 5 sandboxes on the fixture's stacker for about 9 minutes`,
+    manual: `node ${NODE.join(" ")} test/parallel/mcp.ts --n 3   # 5 small sandboxes on the fixture's stacker for 10 to 15 minutes; holds a functional slot`,
   },
   {
     // The sweep asked for in plain words in a real T3 Code thread. It bills agent turns, so the ladder only ingests its report.
@@ -264,7 +264,7 @@ export const SUITES: Suite[] = [
   {
     // Storyboard S1 as one real T3 Code thread on the real app. It bills agent turns, so the ladder only ingests its report.
     id: "loop-iterate",
-    title: "Dev loop S1, Iterate: a real T3 Code thread builds a feature (pinned posts) in its own working tree against a sandbox on a fork of production's db volume",
+    title: "Dev loop S1, Iterate: a real T3 Code thread builds a feature (pinned posts) in a sandbox's workspace, on a fork of production's db volume",
     suiteFiles: [join(REPO, "test/loops/iterate.ts")],
     kind: "json",
     reports: [join(REPORTS, "loop-iterate.json")],
@@ -290,7 +290,7 @@ export const SUITES: Suite[] = [
   {
     // Storyboard S5 as one real T3 Code thread on the real app. Ingested only, as above.
     id: "loop-debug",
-    title: "Dev loop S5, Debug: a real T3 Code thread is handed a bug report that seed data cannot reproduce, reproduces it in a sandbox on a fork of production's db volume, fixes it in its working tree and sees it pass on the fork",
+    title: "Dev loop S5, Debug: a real T3 Code thread is handed a bug report that seed data cannot reproduce, reproduces it in a sandbox on a fork of production's db volume, fixes it in the sandbox's workspace and sees it pass on the fork",
     suiteFiles: [join(REPO, "test/loops/debug.ts")],
     kind: "json",
     reports: [join(REPORTS, "loop-debug.json")],
@@ -330,7 +330,7 @@ export const SUITES: Suite[] = [
     manual: `node ${NODE.join(" ")} test/harness/isolation.ts   # no LLM; one sandbox (2 vCPU / 4 GB), destroyed at the end`,
   },
   {
-    // Storyboard S6: the dashboard's panel for the sandbox the template harness leaves (an edit applied by the follower), as a reviewer sees it.
+    // Storyboard S6: the dashboard's panel for the sandbox the template harness leaves (an edit made in its workspace), as a reviewer sees it.
     id: "review",
     title: "Review S6: a reviewer opens the dashboard's sidecar panel for the author's sandbox and sees the running preview, the changes against the base, the checks and the fork tree, with no checkout",
     suiteFiles: [join(REPO, "test/harness/review.ts")],
@@ -358,7 +358,7 @@ export const SUITES: Suite[] = [
   {
     // Rungs 3 to 6 from one real T3 Code thread on raildev (toy fixture). It bills agent turns, so the ladder only ingests its report.
     id: "t3-sandbox",
-    title: "T3 harness on raildev: one real T3 Code thread brings the api slice up in a sandbox on a fork of the fixture's db volume, follows an edit made outside, and forks the sandbox twice",
+    title: "T3 harness on raildev: one real T3 Code thread brings the api slice up in a sandbox on a fork of the fixture's db volume, makes an edit in the sandbox's workspace, and forks the sandbox twice",
     suiteFiles: [join(REPO, "test/t3/sandbox.ts")],
     kind: "json",
     reports: [join(REPORTS, "t3-sandbox.json")],
@@ -512,7 +512,7 @@ export const RUNGS: RungSpec[] = [
     parts: [
       { title: "A real T3 Code thread brings up a slice through mcp/server.ts and the app views render in its UI (local Docker)", suite: "t3-uber", pick: check => !/raildev|forked volume/i.test(`${check.group} ${check.name}`) },
       {
-        title: "A real T3 Code thread, against a raildev sandbox on forked data, including an edit followed live and two forks; the bring-up, verification and fork-tree views render in its UI",
+        title: "A real T3 Code thread, against a raildev sandbox on forked data, including an edit made in the sandbox's workspace and two forks; the bring-up, verification and fork-tree views render in its UI",
         suite: "t3-sandbox",
         absent: "no T3-level run against a raildev sandbox has left a report",
       },
@@ -554,7 +554,7 @@ export interface BoardSpec {
 }
 
 export const BOARDS: BoardSpec[] = [
-  { id: "S1", title: "Build a feature against production's data", parts: [{ title: "One real T3 Code thread builds pinned posts in its own working tree against a sandbox on a fork of production's db", suite: "loop-iterate" }] },
+  { id: "S1", title: "Build a feature against production's data", parts: [{ title: "One real T3 Code thread builds pinned posts in a sandbox's workspace, on a fork of production's db", suite: "loop-iterate" }] },
   {
     id: "S2",
     title: "Will this migration survive production?",

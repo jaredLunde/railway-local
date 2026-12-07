@@ -119,16 +119,26 @@ export async function demoSuite(report: Report): Promise<void> {
     report.check("the change is reverted by running the file again", restored.status === 0 && apiCount(ids()) === 2, "api back to 2 replicas");
 
     report.suite("demo: a code change");
+    // The project directory is the workspace on this machine, and the daemon `rlocal up` started watches it: a saved
+    // edit reaches the service with no command (a dev server's reload, a restart on the mounted source, or a rebuilt
+    // image; the daemon chooses). No `rlocal up` is run here: an explicit rebuild after an edit was the old model.
     const source = project.path("apps", "web", "index.html");
     const original = readFileSync(source, "utf8");
-    writeFileSync(source, original.replace("<h1>Launchpad</h1>", "<h1>Launchpad, edited</h1>"));
     const idsPre = ids();
-    const rebuilt = project.cli("up");
+    const savedAt = performance.now();
+    writeFileSync(source, original.replace("<h1>Launchpad</h1>", "<h1>Launchpad, edited</h1>"));
+    const served = await until(async () => (await project.http("web", "/").catch(() => ({ text: "" }))).text, text => text.includes("Launchpad, edited"), 120_000);
+    report.check("saving one service's source puts the new code live with no command", served.includes("Launchpad, edited"), served.includes("Launchpad, edited") ? `<h1>Launchpad, edited</h1> after ${seconds(performance.now() - savedAt)}` : "not served after 120 s");
     const idsPost = ids();
-    const changed = Object.keys(idsPre).filter(name => idsPre[name] !== idsPost[name]);
-    report.check("editing one service's source rebuilds and replaces only it", rebuilt.status === 0 && changed.length === 1 && changed[0] === container("web"), `replaced: ${changed.join(", ") || "none"}`);
-    report.check("the new code is being served", (await project.http("web", "/")).text.includes("Launchpad, edited"), "<h1>Launchpad, edited</h1>");
-    report.check("up names what changed", rebuilt.out.includes("rebuilt from changed source"), "web  rebuilt from changed source");
+    const disturbedByEdit = Object.keys(idsPre).filter(name => name !== container("web") && idsPre[name] !== idsPost[name]);
+    report.check("the edit replaced no other service's container", disturbedByEdit.length === 0, disturbedByEdit.length ? `replaced: ${disturbedByEdit.join(", ")}` : `${Object.keys(idsPre).length - 1} other containers kept (web ${idsPre[container("web")] === idsPost[container("web")] ? "kept its container: reloaded or restarted in place" : "was replaced: rebuilt"})`);
+    // Live is not verified: a check runs on the production image of the tree as it is now.
+    const checkedEdit = project.cli("check", "--json");
+    let editChecks: Array<{ ok: boolean }> = [];
+    try {
+      editChecks = JSON.parse(checkedEdit.out);
+    } catch {}
+    report.check("rlocal check passes on the edited tree, and the edit is still what is served", checkedEdit.status === 0 && editChecks.length > 0 && editChecks.every(result => result.ok) && (await project.http("web", "/")).text.includes("Launchpad, edited"), `${editChecks.filter(result => result.ok).length} of ${editChecks.length} passed`);
 
     report.suite("demo: data survives a restart");
     const notesBefore = (await status()).postgres.notes;

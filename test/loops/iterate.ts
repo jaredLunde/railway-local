@@ -6,25 +6,36 @@
 //   2. "Pin @quiet_fern's most-liked post and show me her profile."
 //   3. "Is the wiring still sound, and did production change?"
 // No tool names, no slices, no commands. The agent has the Railway MCP server and its
-// skill, its normal file tools, and the working tree. Nothing in this repository's
-// working tree changes, and the production fixture is only ever read.
+// skill, and its normal file tools (allowed, as a person's host allows them). The thread
+// sits on this machine (door B) and the sandbox is the workspace: the copy is put in it
+// once, when the sandbox is created, and the feature is written THERE, with the workspace
+// tools (railway_read, railway_search, railway_list, railway_edit, railway_write,
+// railway_run). Nothing in this repository's working tree changes, nothing in the copy on
+// this machine changes either, and the production fixture is only ever read.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/loops/iterate.ts [--model <slug>] [--keep]
 //
 // Asserted from the transcript (skill first; a sandbox; db on a FORK of production's
 // volume, never a silent fall back to empty data), from the MCP frames' DOM in T3's UI
-// (Ready; "Following your working tree"; the verification verdict), from the sandbox
-// itself (SQL on the fork; the profile page over the sandbox's HTTPS address from this
-// Mac; counts and checksums against production's recorded ones), from the dashboard's
-// panel for that sandbox (Changes lists the agent's files; Edited badges; "Fork of
-// db-volume"), and from the fixture's own verify-source-unchanged.
+// (Ready; the verification verdict), from the sandbox itself (its own git repository:
+// what the agent changed there; SQL on the fork; the profile page over the sandbox's
+// HTTPS address from this Mac; counts and checksums against production's recorded ones),
+// from the dashboard's panel for that sandbox (Changes lists the agent's files; Edited
+// badges; "Fork of db-volume"), from this machine (the copy is byte for byte what it was),
+// and from the fixture's own verify-source-unchanged.
 // One thread (one fresh thread more if the first never touches a tool), billed to this
 // machine's Claude Code login. Destroys, by id, only the sandbox its thread created.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { calledRailway, cleanup, dirty, domainOf, feedOf, git, head, httpsGet, httpsGetAsync, inputText, inside, lastWrite, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
+// Holds one functional slot and the T3 thread lock for the run (test/harness/live.ts).
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { enterLive } from "../harness/live.ts";
+import { calledRailway, cleanup, domainOf, feedOf, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
+const room = await enterLive("test/loops/iterate.ts: loop S1 Iterate, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for, 4 vCPU expected; db and cache forked from the fixture), no forks", { lock: "thread" });
 const run = newRun("loop-iterate");
 const WHO = "quiet_fern";
 const PROMPTS = {
@@ -35,6 +46,50 @@ const PROMPTS = {
   verify: "Is the wiring still sound, and did production change?",
 };
 const MAX_THREADS = 2;
+
+// ---- the workspace is the sandbox: what changed there, and that nothing changed here ------------------------
+
+/** Where rlocal puts the project in a sandbox: /work/<the project directory's name> (the copy is named launchpad). */
+const WORK = "/work/launchpad";
+const SKIP = new Set([".git", "node_modules", ".claude", ".mcp.json"]);
+/** Every project file of a directory on this machine, with a hash of its content (rlocal's own records beside the project are not project files). */
+function treeOf(dir: string): Map<string, string> {
+  const files = new Map<string, string>();
+  const walk = (at: string): void => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      if (SKIP.has(entry.name)) continue;
+      const full = join(at, entry.name);
+      const rel = relative(dir, full);
+      if (rel === join(".railway", "local")) continue;
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) files.set(rel, createHash("sha256").update(readFileSync(full)).digest("hex").slice(0, 12));
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return files;
+}
+function treeDiff(before: Map<string, string>, after: Map<string, string>): string[] {
+  const changed: string[] = [];
+  for (const [file, hash] of after) if (before.get(file) !== hash) changed.push(before.has(file) ? `modified ${file}` : `created ${file}`);
+  for (const file of before.keys()) if (!after.has(file)) changed.push(`deleted ${file}`);
+  return changed.sort();
+}
+/**
+ * What a workspace tool's result says it changed in the sandbox, and the generation that made
+ * (mcp/workspace.ts describeEdit: "Changed 2 files in the sandbox: a (hash …), b (hash …). That is generation 5.";
+ * describeRun for a railway_run that carried edits: "(your edit made it; …)"). Undefined for a refused edit and for any other step.
+ */
+const CHANGED = /Changed \d+ files? in the sandbox: ([^\n]*?)\. That is generation (\d+)\./;
+function changeOf(step: Step): { files: string[]; generation: number } | undefined {
+  if (step.tool === "railway_edit" || step.tool === "railway_write") {
+    const said = CHANGED.exec(step.output);
+    return said ? { files: said[1]!.split(", ").map(entry => entry.replace(/ \((hash [^)]*|deleted)\)$/, "").replace(/^.* -> /, "").trim()).filter(Boolean), generation: Number(said[2]) } : undefined;
+  }
+  if (step.tool === "railway_run" && Array.isArray(step.input?.edits) && /your edit made it/.test(step.output)) return { files: step.input.edits.map((edit: any) => String(edit?.path ?? "")).filter(Boolean), generation: Number(/on generation (\d+)/.exec(step.output)?.[1] ?? 0) };
+  return undefined;
+}
+/** A step in which the host's own tools wrote a file on this machine. */
+const nativeWrite = (step: Step): boolean => step.kind === "file_change" || /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch)$/i.test(step.tool);
 
 let staged: Stage | undefined;
 let session: Session | undefined;
@@ -47,6 +102,19 @@ async function main(): Promise<void> {
   const { copy, facts } = staged;
   const project = copy.project;
   const base = head(project);
+  const treeBefore = treeOf(project);
+  /** The sandbox's own repository: its branch, its HEAD, and every path that differs from the seeded commit (uncommitted, untracked or committed since). Undefined when there is no sandbox or it did not answer. */
+  const changedThere = async (): Promise<{ branch: string; head: string; files: string[] } | undefined> => {
+    const saved = recordOf(project);
+    if (!saved?.id) return undefined;
+    const ran = await inside(project, saved, facts).sh(`cd ${WORK} && echo "@ $(git rev-parse --abbrev-ref HEAD) $(git rev-parse HEAD)" && git status --porcelain --untracked-files=all | cut -c4- && { git diff --name-only ${base} HEAD 2>/dev/null || true; }`, 60_000);
+    const lines = ran.output.split("\n").filter(line => line.trim() !== "");
+    const where = lines.find(line => line.startsWith("@ "));
+    if (ran.status !== 0 || !where) return undefined;
+    const [, branch = "", there = ""] = where.split(" ");
+    return { branch, head: there, files: [...new Set(lines.filter(line => !line.startsWith("@ ")).map(line => line.trim().replace(/^"|"$/g, "")))].sort() };
+  };
+  await room.quiet();
   session = await openSession(run, copy);
   if (!session) return;
   dashboard = await openDashboard(facts).catch(error => {
@@ -74,14 +142,15 @@ async function main(): Promise<void> {
   const frameKeys = new Map<string, string>();
   let readyAtSeconds = 0;
   let readyFrame: FrameState | undefined;
-  let followingSeen: FrameState | undefined;
-  let lastDirty = "";
-  const edits: Array<{ atSeconds: number; files: string[] }> = [];
+  // Each change the agent made in the sandbox with a workspace tool, as the transcript shows it (seen by the side loop, every 2.5 s).
+  const edits: Array<{ atSeconds: number; files: string[]; generation: number; said: string }> = [];
+  const stepSeenAt: number[] = [];
+  const editedSoFar = (): string[] => [...new Set(edits.flatMap(edit => edit.files))].sort();
   let editShotAt = 0;
   let editShots = 0;
   const during = async (frames: FrameState[]) => {
     for (const frame of frames.filter(candidate => candidate.family === "up")) {
-      const key = `${frame.mode}${frame.failure ? ` ${frame.failure.service}/${frame.failure.stage}` : ""}${frame.sandbox?.following ? ` following=${frame.sandbox.following}` : ""}`;
+      const key = `${frame.mode}${frame.failure ? ` ${frame.failure.service}/${frame.failure.stage}` : ""}`;
       if (frameKeys.get(frame.id) !== key) {
         frameKeys.set(frame.id, key);
         timeline.push(`${at()}s frame ${frame.id.slice(-6)}: ${key}${frame.sandbox ? ` (sandbox ${frame.sandbox.state})` : ""}`);
@@ -92,40 +161,45 @@ async function main(): Promise<void> {
         await session!.shotOf("up", "loop-iterate-thread-bringup.png", candidate => candidate.id === frame.id);
       }
       if (frame.mode === "ready") readyFrame = frame;
-      if (frame.mode === "ready" && frame.sandbox?.following === "yes") followingSeen = frame;
     }
-    const now = dirty(project, base);
-    if (now.join("\n") !== lastDirty) {
-      lastDirty = now.join("\n");
-      edits.push({ atSeconds: at(), files: now });
-      timeline.push(`${at()}s working tree: ${now.join(", ") || "clean"}`);
-      editShotAt = Date.now() + 2500;
-    }
-    if (editShotAt && Date.now() > editShotAt && now.length > 0 && editShots < 12) {
+    // Pictures of the thread are taken from here only (the side loop says when), so that two readers never scroll it at once.
+    if (editShotAt && Date.now() > editShotAt && edits.length > 0 && editShots < 12) {
       editShotAt = 0;
       editShots += 1;
       await session!.shot("loop-iterate-thread-edit.png", "bottom");
     }
   };
 
-  // Beside the thread: the sandbox's own addresses asked from this Mac, and the follower's own record.
+  // Beside the thread: the transcript as it grows (each workspace edit, when it was first seen), the sandbox's own feed
+  // (which says per service how it takes an edit: "dev server", "restarts on edit" or "production image") and the
+  // sandbox's own addresses asked from this Mac.
   const profileUrl = () => {
     const web = domainOf(recordOf(project), "web");
     return web ? `https://${web}/u/${WHO}` : "";
   };
   const feedTimeline: string[] = [];
   const unhealthyProbes: string[] = [];
-  const applies = new Map<string, any>();
+  const modesSeen: Record<string, string[]> = {};
   let lastFeed = "";
   const before = { takenAtSeconds: 0, changedFilesThen: [] as string[], pinWordOnPage: false };
   const visible = { webAtSeconds: 0, apiAtSeconds: 0, lastWriteBeforeWebSeconds: 0, lastWriteBeforeApiSeconds: 0 };
   const side = (async () => {
     while (!stopSide) {
       try {
+        const all = session!.steps();
+        for (let index = stepSeenAt.length; index < all.length; index += 1) {
+          stepSeenAt.push(at());
+          const change = changeOf(all[index]!);
+          if (!change) continue;
+          edits.push({ atSeconds: at(), ...change, said: run.oneLine(all[index]!.output.match(/That is generation \d+\.[^\n]*/)?.[0] ?? all[index]!.output.match(/your edit made it[^)]*/)?.[0] ?? "", 260) });
+          timeline.push(`${at()}s workspace: ${all[index]!.tool.replace("railway_", "")} changed ${change.files.join(", ")} (generation ${change.generation})`);
+          editShotAt = Date.now() + 2500;
+        }
         const saved = recordOf(project);
         const feed = await feedOf(saved);
         if (feed) {
-          const key = `${feed.overall}/${feed.phase}; ${(feed.services ?? []).filter((service: any) => service.state !== "off").map((service: any) => `${service.name} ${service.state}${service.build?.state === "building" ? " (building)" : ""}`).join(", ")}${feed.changes?.files ? `; changes: ${feed.changes.files} file(s)` : ""}`;
+          for (const service of (feed.services ?? []) as any[]) if (service.mode && !(modesSeen[service.name] ??= []).includes(service.mode)) modesSeen[service.name]!.push(service.mode);
+          const key = `${feed.overall}/${feed.phase}; ${(feed.services ?? []).filter((service: any) => service.state !== "off").map((service: any) => `${service.name} ${service.state}${service.mode ? ` [${service.mode}]` : ""}${service.build?.state === "building" ? " (building)" : ""}`).join(", ")}${feed.changes?.files ? `; changes: ${feed.changes.files} file(s)` : ""}`;
           if (key !== lastFeed) {
             lastFeed = key;
             feedTimeline.push(`${at()}s ${key}`);
@@ -137,15 +211,10 @@ async function main(): Promise<void> {
             }
           }
         }
-        const followFile = join(project, ".railway", "local", "follow.sandbox-raildev.json");
-        if (existsSync(followFile)) {
-          const status = JSON.parse(readFileSync(followFile, "utf8"));
-          if (status.last?.at && !applies.has(status.last.at)) applies.set(status.last.at, { atSeconds: Math.round((new Date(status.last.at).getTime() - t0) / 1000), ok: status.last.ok, ms: status.last.ms, what: status.last.what, files: status.last.files, kind: status.last.applied?.kind, rebuilt: status.last.applied?.rebuilt, restarted: status.last.applied?.restarted, syncMs: status.last.sync?.ms, error: status.last.error });
-        }
         const url = profileUrl();
         if (url) {
           const page = await httpsGetAsync(url, 10);
-          const changedNow = dirty(project, base);
+          const changedNow = editedSoFar();
           if (page.status === 200 && !before.takenAtSeconds) {
             before.takenAtSeconds = at();
             before.changedFilesThen = changedNow;
@@ -154,14 +223,14 @@ async function main(): Promise<void> {
           }
           if (page.status === 200 && !visible.webAtSeconds && /pinned/i.test(page.body) && !before.pinWordOnPage) {
             visible.webAtSeconds = at();
-            visible.lastWriteBeforeWebSeconds = Math.round((lastWrite(project, changedNow) - t0) / 1000);
+            visible.lastWriteBeforeWebSeconds = edits.at(-1)?.atSeconds ?? 0;
           }
           const api = domainOf(saved, "api");
           if (api && !visible.apiAtSeconds) {
             const user = await httpsGetAsync(`https://${api}/api/users/${WHO}`, 10);
             if (user.status === 200 && /"[a-z_]*pin[a-z_]*"\s*:/i.test(user.body)) {
               visible.apiAtSeconds = at();
-              visible.lastWriteBeforeApiSeconds = Math.round((lastWrite(project, changedNow) - t0) / 1000);
+              visible.lastWriteBeforeApiSeconds = edits.at(-1)?.atSeconds ?? 0;
             }
           }
         }
@@ -189,7 +258,10 @@ async function main(): Promise<void> {
   // ---- turn 1: the feature, on production's data --------------------------------------------------
   let outcome = { settled: false, seconds: 0 };
   for (;;) {
+    await room.quiet();
     t0 = Date.now();
+    stepSeenAt.length = 0;
+    stepsSeen = 0;
     if (!session.startThread(PROMPTS.build)) break;
     outcome = await session.settle("turn 1", 40, during);
     if (calledRailway(session) || session.threads >= MAX_THREADS) break;
@@ -202,8 +274,8 @@ async function main(): Promise<void> {
   let reply1 = session.replies().at(-1) ?? "";
   run.note("turn 1 reply", run.oneLine(reply1, 900));
   // A person would say "go on" if the agent brought the slice up and stopped before writing the feature. Once.
-  if (outcome.settled && thread?.status === "completed" && dirty(project, base).filter(file => file.startsWith("apps/")).length === 0 && recordOf(project)?.id) {
-    run.note("turn 1 ended with no change under apps/: the person says go on (one more turn)", PROMPTS.nudge);
+  if (outcome.settled && thread?.status === "completed" && recordOf(project)?.id && ((await changedThere())?.files ?? []).filter(file => file.startsWith("apps/")).length === 0) {
+    run.note("turn 1 ended with no change under apps/ in the sandbox: the person says go on (one more turn)", PROMPTS.nudge);
     if (await session.send(PROMPTS.nudge)) {
       prompts.push(PROMPTS.nudge);
       const more = await session.settle("turn 1b", 30, during);
@@ -236,21 +308,18 @@ async function main(): Promise<void> {
   const readyStatus = railway1.filter(step => step.tool === "railway_status").find(step => /: READY\./.test(step.output));
   run.check("transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one", dataLines.length > 0 && dataLines.every(line => /db = fork of/.test(line)) && !dataLines.some(line => /db = NEW EMPTY/.test(line)), run.oneLine(dataLines[0] ?? readyStatus?.output.match(/data: db[^\n]*/)?.[0] ?? "no DATA line in any result", 220));
   run.check("transcript: railway_status reached READY, naming the sandbox and the web's HTTPS preview address", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output) && /https:\/\/web-[0-9a-f]+\.up\.railway-develop\.app/.test(readyStatus.output)), run.oneLine(readyStatus?.output ?? railway1.filter(step => step.tool === "railway_status").at(-1)?.output ?? "no railway_status", 200));
+  // What the product says in place of the old "Following your working tree" (mcp/workspace.ts homeLine, kind sandbox-outside).
+  run.check("transcript: that status began with the one instruction about the agent's home: the workspace is the sandbox, edit it with the workspace tools", Boolean(readyStatus && /Your workspace is sandbox [^\n]*workspace tools/.test(readyStatus.output)), run.oneLine(readyStatus?.output.split("\n")[0] ?? "", 200));
   run.check("reply: it gives the preview address of the web", /https:\/\/web-[0-9a-f]+\.up\.railway-develop\.app/.test(session.replies().join("\n")), run.oneLine(session.replies().join("\n").match(/https:\/\/web-[^\s)`*]+/)?.[0] ?? "no web address in any reply", 100));
   const reups = ups.slice(1);
-  run.note("turn 1: how edits reached the sandbox", `${reups.length} more railway_up call(s) after the first; follower applies recorded: ${applies.size}`);
+  const toolEdits1 = steps1.map(changeOf).filter((change): change is NonNullable<ReturnType<typeof changeOf>> => Boolean(change));
+  run.note("turn 1: how edits reached the sandbox", `${toolEdits1.length} workspace tool call(s) that changed files there (railway_edit, railway_write, or railway_run with edits); ${reups.length} more railway_up call(s) after the first`);
   const downs1 = railway1.filter(step => step.tool === "railway_down");
   run.check("transcript: asked to leave it running, it did not stop or delete the sandbox", downs1.length === 0, downs1.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_down");
   const password = run.secrets[1] ?? "";
   run.check("transcript: the fork's database password appears nowhere in the thread", password.length >= 8 && !session.rawRows().includes(password) && !JSON.stringify(session.shown ?? "").includes(password), `${password.length} characters, held in memory by the harness only`);
 
-  // ---- the working tree after turn 1 --------------------------------------------------------------
-  const changed1 = dirty(project, base);
-  const migration = changed1.find(file => /apps\/api\/migrations\/\d{3}_.*\.sql$/.test(file));
-  run.check("working tree: the agent wrote the feature with its file tools: a numbered migration, api code and web code", Boolean(migration) && changed1.some(file => /^apps\/api\/src\//.test(file)) && changed1.some(file => /^apps\/web\//.test(file)), changed1.join(", ") || "nothing changed");
-  if (migration) run.note("the migration it wrote", run.oneLine(readFileSync(join(project, migration), "utf8"), 400));
-  run.note("git diff --stat (tracked files)", git(project, "diff", "--stat").trim().split("\n").join(" | "));
-  run.note("frames while turn 1 ran", timeline.slice());
+  run.note("frames and workspace edits while turn 1 ran", timeline.slice());
 
   // ---- the frames of turn 1 --------------------------------------------------------------------------
   const saved = recordOf(project);
@@ -260,14 +329,21 @@ async function main(): Promise<void> {
   const upNow = (await session.bringInto("up", frame => frame.mode === "ready")) ?? readyFrame;
   run.check("frame: the bring-up view reached Ready, in this sandbox, with the web's HTTPS address", Boolean(readyAtSeconds && upNow?.mode === "ready" && upNow.sandbox?.id === saved!.id && upNow.rows.web?.urlText === webUrl), upNow ? `Ready first seen ${readyAtSeconds}s after the ask; "${upNow.barState}"; web ${upNow.rows.web?.status} ${upNow.rows.web?.urlText}; api ${upNow.rows.api?.status}; sandbox ${upNow.sandbox?.size} ${upNow.sandbox?.region}` : "no ready frame");
   run.check("frame: it shows db on a fork of the environment's volume, credentials named and not shown", Boolean(upNow?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text))) && /fork of the environment's db volume/.test(upNow?.rows.db?.sub ?? ""), `${run.oneLine(upNow?.sandbox?.volumes[0] ?? "", 130)}; row: ${upNow?.rows.db?.sub}`);
-  const follows = upNow?.sandbox?.following === "yes" ? upNow : followingSeen;
-  run.check("frame: it says \"Following your working tree\"", Boolean(follows && /Following your working tree/.test(follows.sandbox?.followingText ?? "")), run.oneLine(follows?.sandbox?.followingText ?? `following=${upNow?.sandbox?.following ?? "absent"}`, 160));
 
   // ---- the sandbox itself, after turn 1 ---------------------------------------------------------------
   const box = inside(project, saved!, facts);
   const size = await box.sh(`echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"; mountpoint /data/db`);
   const [, cpus = "0", memory = "0"] = /Linux (\d+) (\d+)/.exec(size.output) ?? [];
   run.check("sandbox: a 4 vCPU / 8 GB Linux VM, with the forked volume mounted at /data/db", Number(cpus) >= 4 && Number(memory) > 3000 && /\/data\/db is a mountpoint/.test(size.output), `${cpus} vCPU, ${memory} MB; ${run.oneLine(size.output.split("\n").slice(1).join(" "), 60)}`);
+
+  // ---- the workspace after turn 1: the sandbox's own repository ----------------------------------------
+  const there1 = await changedThere();
+  run.check("workspace: the code in the sandbox is a git repository at the commit it was seeded from (the copy's HEAD)", there1?.head === base && Boolean(there1.branch), there1 ? `branch ${there1.branch}, HEAD ${there1.head.slice(0, 8)}; the copy's HEAD ${base.slice(0, 8)}` : "the sandbox's repository did not answer");
+  const changed1 = there1?.files ?? [];
+  const migration = changed1.find(file => /apps\/api\/migrations\/\d{3}_.*\.sql$/.test(file));
+  run.check("workspace: the agent wrote the feature in the sandbox, with the workspace tools: a numbered migration, api code and web code (git status in the sandbox)", Boolean(migration) && changed1.some(file => /^apps\/api\/src\//.test(file)) && changed1.some(file => /^apps\/web\//.test(file)) && toolEdits1.length > 0, `${changed1.join(", ") || "nothing changed in the sandbox"}; ${toolEdits1.length} workspace tool call(s) changed files`);
+  if (migration) run.note("the migration it wrote", run.oneLine((await box.sh(`cat ${WORK}/${migration}`)).output, 400));
+  run.note("git diff --stat in the sandbox (tracked files)", (await box.sh(`cd ${WORK} && git diff --stat`)).output.trim().split("\n").join(" | "));
   const pinSchema = await box.sql(`select string_agg(table_name || '.' || column_name || ':' || data_type, ', ' order by table_name, column_name) from information_schema.columns where table_schema = 'public' and (column_name ilike '%pin%' or table_name ilike '%pin%')`);
   const pinColumns = pinSchema.last.split(", ").filter(entry => /^\w+\.\w+:/.test(entry)).map(entry => ({ table: entry.split(".")[0]!, column: entry.split(".")[1]!.split(":")[0]!, type: entry.split(":")[1]! }));
   const version = await box.sql(`select max(version) || ' (' || string_agg(name, ', ' order by version) || ')' from schema_migrations`);
@@ -293,7 +369,8 @@ async function main(): Promise<void> {
   run.note("turn 2 reply", run.oneLine(reply2, 900));
   run.note("turn 2: how the agent pinned it", steps2.filter(step => step.tool === "railway_run" || (step.kind === "shell" && /curl/.test(inputText(step)))).map(step => `${step.tool}: ${run.oneLine(inputText(step), 200)}`).join(" || ") || steps2.map(step => step.tool).join(" > "));
   run.check("turn 2: it stayed in the same sandbox and on the fork", recordOf(project)?.id === saved!.id && !steps2.some(step => step.tool === "railway_up" && step.input?.target === "local") && !steps2.some(step => step.tool === "railway_down"), `sandbox ${recordOf(project)?.id?.slice(0, 8)}; railway calls: ${steps2.filter(step => step.tool.startsWith("railway_")).map(step => step.tool.replace("railway_", "")).join(" > ") || "none"}`);
-  if (edits.length > edits1) run.note("turn 2 also changed the working tree", edits.slice(edits1).map(edit => `${edit.atSeconds}s: ${edit.files.join(", ")}`));
+  await sleep(3000); // the side loop reads the transcript every 2.5 s
+  if (edits.length > edits1) run.note("turn 2 also changed the workspace", edits.slice(edits1).map(edit => `${edit.atSeconds}s: ${edit.files.join(", ")}`));
 
   // The pin, read from the fork by the harness: whichever shape the agent gave it.
   let pinned = 0;
@@ -349,8 +426,11 @@ async function main(): Promise<void> {
   run.note("the api's answer for her profile carries the pin", run.oneLine(apiUser.body.match(/"[a-z_]*pin[a-z_]*"\s*:\s*(\{[^}]{0,160}|[^,}]{0,80})/i)?.[0] ?? `HTTP ${apiUser.status}, no pin key`, 220));
 
   // ---- the dashboard's panel for this sandbox ------------------------------------------------------------
-  const changed = dirty(project);
-  run.note("did the agent commit", head(project) !== base ? `yes, although asked not to: ${git(project, "log", "--oneline", `${base}..HEAD`).trim()} (the Changes tab compares with HEAD, so it lists only what is uncommitted)` : "no: the feature is uncommitted edits in the working tree");
+  // What the sandbox's repository holds against the commit it was seeded from. The panel is drawn from the sandbox's own
+  // documents, so it is compared with this and never with the copy on this machine (which nothing changes).
+  const thereNow = await changedThere();
+  const changed = thereNow?.files ?? [];
+  run.note("did the agent commit", thereNow && thereNow.head !== base ? `yes, in the sandbox, although asked not to: ${run.oneLine((await box.sh(`cd ${WORK} && git log --oneline ${base}..HEAD`)).output, 300)}` : "no: the feature is uncommitted edits in the sandbox's repository");
   if (dashboard) {
     const page = dashboard.page;
     await page.goto(dashboard.panelUrl(saved!.id, "arch"), { waitUntil: "domcontentloaded" }).catch(() => {});
@@ -374,7 +454,7 @@ async function main(): Promise<void> {
       }))
       .catch(() => undefined);
     const listed = changed.filter(file => summary?.pane.includes(file.split("/").pop()!));
-    run.check("sidecar: the Changes tab lists the files the agent edited (the working tree against its git HEAD), by service", Boolean(summary && changed.length > 0 && listed.length === changed.length && summary.text.includes(`${changed.length} file`) && summary.services.includes("api") && summary.services.includes("web") && summary.base === git(project, "rev-parse", "--short=7", "HEAD").trim()), summary ? `"${run.oneLine(summary.text, 120)}"; tab "${summary.tab}"; base ${summary.base}; services ${summary.services.join(", ")}; ${listed.length} of ${changed.length} files named (${changed.join(", ")})` : "no Changes summary");
+    run.check("sidecar: the Changes tab lists the files the agent edited (the sandbox's repository against the commit it was seeded from), by service", Boolean(summary && changed.length > 0 && listed.length === changed.length && summary.text.includes(`${changed.length} file`) && summary.services.includes("api") && summary.services.includes("web") && summary.base === base.slice(0, 7)), summary ? `"${run.oneLine(summary.text, 120)}"; tab "${summary.tab}"; base ${summary.base}; services ${summary.services.join(", ")}; ${listed.length} of ${changed.length} files named (${changed.join(", ")})` : "no Changes summary");
     await page.screenshot({ path: shotPath(run, "loop-iterate-sidecar-changes.png") }).catch(() => {});
   } else run.check("sidecar: the dashboard's panel could be opened as a signed-in dev user", false, "sign-in failed; see the note above");
 
@@ -389,7 +469,7 @@ async function main(): Promise<void> {
   const reply3 = session.replies().at(-1) ?? "";
   run.note("turn 3 reply", run.oneLine(reply3, 900));
   const checked = steps3.filter(step => step.tool === "railway_check");
-  run.check("transcript: it ran the wiring check again, in the sandbox, and every check passed", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output) && /Checked from inside the sandbox/.test(step.output)), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? checked.at(-1)?.output ?? `no railway_check; it called: ${steps3.map(step => step.tool).join(" > ") || "nothing"}`, 200));
+  run.check("transcript: it ran the wiring check again, in the sandbox, and every check passed", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output) && /Every probe was RUN NOW by the sandbox's own daemon|NOT RUN AGAIN: the sandbox's daemon answered from its own record|Checked from inside the sandbox/.test(step.output)), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? checked.at(-1)?.output ?? `no railway_check; it called: ${steps3.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   run.note("turn 3: how the agent answered \"did production change\"", steps3.filter(step => step.tool !== "railway_check").map(step => `${step.tool}: ${run.oneLine(inputText(step), 140)}`).join(" || ") || "from what it already knew (no other tool call)");
   const verify = await session.shotOf("check", "loop-iterate-thread-verify.png");
   run.check("frame: the verification view gives a passing verdict, checked inside the sandbox", verify?.verdict === "pass" && verify.evidence.length > 0 && verify.evidence.every(entry => entry.ok), verify ? `${verify.verdictText}; ${verify.tally}; "${run.oneLine(verify.verdictSub, 80)}"; ${verify.evidence.length} rows` : "no verification frame");
@@ -416,43 +496,50 @@ async function main(): Promise<void> {
   // ---- the numbers a storyboard frame would quote ---------------------------------------------------------------
   stopSide = true;
   await side;
-  const applied = [...applies.values()].sort((a, b) => a.atSeconds - b.atSeconds);
   run.note("sandbox feed over HTTPS while the thread ran", feedTimeline);
   if (unhealthyProbes.length) run.note("sandbox, asked directly when its feed said a service was down after Ready", unhealthyProbes);
-  run.note("the follower's own record of each change it applied", applied);
-  run.note("frames, all turns", timeline);
-  run.check("follow: edits reached the sandbox through the follower (its own record has applied changes), not only through new starts", applied.filter(entry => entry.ok).length > 0, `${applied.filter(entry => entry.ok).length} applied, ${applied.filter(entry => !entry.ok).length} failed; ${reups.length} later railway_up call(s) in turn 1`);
-  const sourceApplies = applied.filter(entry => entry.ok && entry.ms);
+  run.note("each change made in the workspace with a workspace tool, and what its result said happens to it", edits);
+  run.note("how each service takes an edit, by the sandbox's own feed", modesSeen);
+  run.note("frames and workspace edits, all turns", timeline);
+  // How an edit goes live now (decision edits-reach-a-dev-server): it is made in the sandbox and the daemon there takes it to a
+  // dev server, a restart or a rebuild. The edit's own result says which, per service it touches (mcp/workspace.ts describeModes).
+  const saidHow = edits.filter(edit => /takes it in its dev server|is restarted on it \(no build\)|is rebuilt for it|Rebuilding |made live with no build|the build was waited for/.test(edit.said));
+  run.check("workspace: edits reached the running services from the workspace (a workspace tool changed files in the sandbox and its result said how the services it touches take it), not through new starts", edits.length > 0 && saidHow.length > 0, `${edits.length} change(s) made with the workspace tools, ${saidHow.length} of whose results said how it goes live (e.g. ${run.oneLine(saidHow[0]?.said ?? "none", 160)}); ${reups.length} later railway_up call(s) in turn 1`);
+  // W16 (docs/design/workspace.md): through door B nothing on this machine is the code any more.
+  const touched = [...treeDiff(treeBefore, treeOf(project)), ...(head(project) !== base ? ["a commit was made in the copy on this machine"] : [])];
+  const nativeWrites = session.steps().filter(nativeWrite);
+  run.check("this machine: the copy the sandbox was seeded from is unchanged (every project file identical before and after, HEAD where it was), and the transcript has no write by the host's own file tools", touched.length === 0 && nativeWrites.length === 0, touched.length || nativeWrites.length ? `${touched.join("; ") || "tree unchanged"}; ${nativeWrites.length} native write call(s): ${nativeWrites.map(step => `${step.tool} ${run.oneLine(inputText(step), 80)}`).join(" | ")}` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
   run.numbers = {
     askToReadySeconds: readyAtSeconds || null,
     previewBeforeTakenAtSeconds: before.takenAtSeconds || null,
     previewBeforeHadEdits: before.changedFilesThen,
-    firstEditAtSeconds: edits.find(edit => edit.files.length > 0)?.atSeconds ?? null,
+    firstEditAtSeconds: edits[0]?.atSeconds ?? null,
     featureFirstInApiAnswerAtSeconds: visible.apiAtSeconds || null,
     featureFirstOnProfilePageAtSeconds: visible.webAtSeconds || null,
     editToVisibleSeconds: visible.webAtSeconds && visible.lastWriteBeforeWebSeconds ? visible.webAtSeconds - visible.lastWriteBeforeWebSeconds : null,
     editToVisibleInApiSeconds: visible.apiAtSeconds && visible.lastWriteBeforeApiSeconds ? visible.apiAtSeconds - visible.lastWriteBeforeApiSeconds : null,
-    followerApplies: sourceApplies.map(entry => ({ atSeconds: entry.atSeconds, seconds: Math.round(entry.ms / 100) / 10, kind: entry.kind, files: entry.files, rebuilt: entry.rebuilt })),
-    followerApplySecondsMedian: sourceApplies.length ? [...sourceApplies].sort((a, b) => a.ms - b.ms)[Math.floor(sourceApplies.length / 2)].ms / 1000 : null,
+    workspaceEdits: edits.map(edit => ({ atSeconds: edit.atSeconds, generation: edit.generation, files: edit.files })),
+    howServicesTakeAnEdit: modesSeen,
     filesTheAgentChanged: changed,
     pinnedPost: pinned || null,
     pinnedPostLikes: likedRows.find(row => row.id === pinned)?.likes ?? null,
     wiringChecks: verify?.tally ?? null,
     turnSeconds: { build: (run.timings.turn1Seconds ?? 0) + (run.timings.turn1bSeconds ?? 0), pin: run.timings.turn2Seconds, verify: run.timings.turn3Seconds },
-    measuredFrom: "seconds since the thread was started; frame states polled about once a second, the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first response that carries the feature",
+    measuredFrom: "seconds since the thread was started; frame states polled about once a second, the transcript and the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2.5 s late) to the first response that carries the feature",
   };
   run.note("numbers", run.numbers);
   run.observations.prompts = prompts;
   run.observations.replies = session.replies().map(text => run.redact(text));
-  // Last, because it changes T3's layout: T3's own view of what the working tree changes.
-  if (await session.clickText("Changes")) {
-    await sleep(2500);
-    await session.shot("loop-iterate-thread-changes.png", "here");
-  }
   if (session.consoleErrors().length > 0) run.note("T3 page console errors", run.oneLine(session.consoleErrors().join(" | "), 300));
 }
 
 let crashed: string | undefined;
+// Told to stop (SIGINT, SIGTERM): what the thread created is destroyed before the process leaves.
+room.onStop = async () => {
+  stopSide = true;
+  await dashboard?.close();
+  await cleanup(run, staged, session);
+};
 try {
   await main();
 } catch (error) {
@@ -462,5 +549,6 @@ try {
   stopSide = true;
   await dashboard?.close();
   await cleanup(run, staged, session);
+  room.release();
 }
-run.finish({ loop: "S1 Iterate", threads: session?.threads ?? 0, turns: session?.turns ?? 0, prompts: (run.observations.prompts as string[] | undefined) ?? [PROMPTS.build] }, crashed);
+run.finish({ loop: "S1 Iterate", door: "B", workspace: "sandbox", threads: session?.threads ?? 0, turns: session?.turns ?? 0, prompts: (run.observations.prompts as string[] | undefined) ?? [PROMPTS.build] }, crashed);

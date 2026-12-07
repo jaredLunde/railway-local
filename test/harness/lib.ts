@@ -116,9 +116,10 @@ export class Project {
   }
 
   /**
-   * Leave `rlocal up`'s follower on (src/watch.ts). Off by default here: these
-   * suites assert what each explicit command did, and a follower applying the
-   * same edit first would take that away.
+   * No longer changes what runs. It once left `rlocal up`'s follower of this directory on (src/watch.ts); since the
+   * workspace became the only path the daemon every `rlocal up` starts watches the project whatever this says, and
+   * RLOCAL_NO_WATCH only keeps a follower from being left behind. A suite that saves a file must expect the daemon
+   * to make it live by itself (test/harness/demo.ts "a code change", test/harness/scenarios.ts "an edit goes live by itself").
    */
   follow = false;
 

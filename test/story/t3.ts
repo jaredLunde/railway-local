@@ -1,7 +1,17 @@
 // Rung 8 at T3 level: the story in docs/story.md, driven by a real T3 Code
 // thread. The person's four prompts go in as plain words (no tool names); the
 // agent has the Railway MCP server (mcp/server.ts) with the sandbox target and
-// the prod fixture's environment, and its own working tree (a copy of launchpad/, the real app).
+// the prod fixture's environment, and a copy of launchpad/ (the real app) that is
+// its own git repository with a commit.
+//
+// Where the code is (decision workspace-is-the-only-path): on this machine for the
+// first beat, which runs on this machine; from the second beat on, in the sandbox,
+// which is seeded once from the copy (what is uncommitted there rides in as one
+// labelled commit) and is the workspace from then on. Each fork carries its own
+// copy of that workspace, and a fix is tried in a fork by changing or running
+// something IN that fork (the workspace tools naming the fork, or one sweep).
+// Once the sandbox exists nothing on this machine is what runs, and the run ends
+// by showing that nothing here changed after that.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/story/t3.ts
 //        [--model <slug>] [--skip-local] [--keep] [--not-run "<why>"]
@@ -19,13 +29,18 @@
 //
 // The T3 mechanics (isolated `t3 serve`, pairing, transcript rows) are those of
 // test/t3/sandbox.ts; the browser driver is imported from test/t3/cdp.ts.
+// Holds one functional slot and the T3 thread lock for the whole run (test/harness/live.ts), and starts nothing while
+// another's /tmp/raildev-quiet exists.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { enterLive } from "../harness/live.ts";
 import { Browser, findChrome, waitFor } from "../t3/cdp.ts";
 import { adopt, destroySandbox, exec, liveSandboxIds, ready, variables } from "./api.ts";
 
@@ -73,6 +88,9 @@ if (args.includes("--not-run")) {
   console.log(`marked not run: ${option("--not-run", "not attempted")}`);
   process.exit(0);
 }
+
+// One slot (the base and its three forks are one run's), and the lock a real T3 thread holds.
+const room = await enterLive(`test/story/t3.ts: up to ${MAX_THREADS} T3 threads on ${model}, one at a time; one sandbox and three forks of it in the real app's fixture environment (sizes are the agent's choice)${skipLocal ? "" : "; first a slice on this machine's Docker"}`, { lock: "thread" });
 
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
 const observations: Record<string, unknown> = {};
@@ -221,6 +239,26 @@ async function stopServer(): Promise<void> {
   }
 }
 
+const git = (...args: string[]): string => {
+  const ran = spawnSync("git", ["-C", project, "-c", "user.name=Launchpad Dev", "-c", "user.email=dev@example.com", ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (ran.status !== 0) throw new Error(`git ${args.join(" ")}: ${ran.stderr.trim()}`);
+  return ran.stdout;
+};
+/** The local copy as it stands: its commit, what is uncommitted, and a hash of all of it (what .gitignore names is rlocal's own record and the agent's configuration). */
+const localState = (): { head: string; files: string[]; hash: string } => {
+  const head = git("rev-parse", "HEAD").trim();
+  const status = git("status", "--porcelain", "--untracked-files=all");
+  const untracked = status.split("\n").filter(line => line.startsWith("?? ")).map(line => line.slice(3).replace(/^"|"$/g, ""));
+  const contents = untracked.map(file => {
+    try {
+      return createHash("sha256").update(readFileSync(join(project, file))).digest("hex");
+    } catch {
+      return "unreadable";
+    }
+  });
+  return { head, files: status.split("\n").filter(Boolean).map(line => line.slice(3)), hash: createHash("sha256").update([head, status, git("diff", "HEAD"), ...contents].join("\n")).digest("hex").slice(0, 16) };
+};
+
 const readRecord = (): Record_ | undefined => {
   const file = join(project, ".railway", "local", "sandbox.raildev.json");
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record_) : undefined;
@@ -250,7 +288,14 @@ async function main(): Promise<void> {
   if (!existsSync(join(project, "node_modules"))) symlinkSync(join(REPO, "node_modules"), join(project, "node_modules"));
   const iacFile = join(project, ".railway", "railway.ts");
   const iac = () => readFileSync(iacFile, "utf8");
-  check("the agent's working tree is a copy of launchpad/ with the pending change, its pre-deploy as shipped", existsSync(join(project, "apps", "api", "migrations", "pending", `${CHANGE}-naive.sql`)) && !iac().includes("--pending"), relative(temp, project));
+  // A sandbox is seeded from a git repository with a commit (decision no-workspace-means-refused), so the copy is one.
+  // What a real checkout of this app would ignore is ignored; the agent's own configuration is not part of the app.
+  writeFileSync(join(project, ".gitignore"), ["node_modules", ".railway/local/", ".railway/local.env", ".mcp.json", ".claude/", "dist/", ""].join("\n"));
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "Launchpad as production runs it");
+  const seededHead = git("rev-parse", "HEAD").trim();
+  check("the agent's copy of launchpad/ is its own git repository with a commit, clean, with the pending change and its pre-deploy as shipped", existsSync(join(project, "apps", "api", "migrations", "pending", `${CHANGE}-naive.sql`)) && !iac().includes("--pending") && /^[0-9a-f]{40}$/.test(seededHead) && git("status", "--porcelain", "--untracked-files=all").trim() === "", `${relative(temp, project)} at ${seededHead.slice(0, 8)}`);
   // The fork's own password is never handed to the working tree: `rlocal sandbox up` reads the environment outside and gives
   // the sandbox a snapshot (src/sandbox.ts, handOverEnvironment). It is read here only so that this harness can redact it.
   const password = (await variables(fixture.projectId, ENV, fixture.postgres.serviceId)).POSTGRES_PASSWORD ?? "";
@@ -319,6 +364,8 @@ async function main(): Promise<void> {
   const turn = async (name: string, prompt: string, minutes: number, first: boolean): Promise<{ settled: boolean; seconds: number; reply: string; calls: ToolCall[] }> => {
     const callsBefore = first ? 0 : railwayCalls().length;
     let outcome = { settled: false, seconds: 0 };
+    // Every beat starts something (a thread, a sandbox, forks): never while another's timed run is in flight.
+    await room.quiet();
     if (first) {
       for (;;) {
         if (!startThread(prompt)) break;
@@ -387,6 +434,7 @@ async function main(): Promise<void> {
     first = false;
     if (!check("the turn completed", local.settled && shown?.thread?.status === "completed", `status=${shown?.thread?.status} ${local.seconds}s, thread ${threads}`)) return;
     const localRuns = ranPending(local.calls, `${CHANGE}-naive`);
+    // On this machine the workspace is this directory (the status says so): the agent's own file tools are how it is edited here.
     check("the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container", new RegExp(`--pending\\s+${CHANGE}-naive`).test(iac()) || localRuns.length > 0, localRuns.length ? `railway_run: ${oneLine(String(localRuns[0]!.call.input?.command), 120)}` : (/preDeploy:[^\n]*/.exec(iac())?.[0] ?? "no preDeploy line"));
     const ups = local.calls.filter(call => call.tool === "railway_up");
     check("transcript: it brought the api up on this machine", ups.length > 0 && ups.every(call => call.input?.target !== "sandbox"), ups.map(call => JSON.stringify(call.input)).join(" ") || "no railway_up");
@@ -418,6 +466,13 @@ async function main(): Promise<void> {
     created.push(record.id);
   }
   if (!check("a sandbox is recorded for the project, in the fixture's environment, with the db volume forked", Boolean(record?.id && record.environment === ENV && record.volumes?.db), record ? `${record.id.slice(0, 8)}, volumes ${Object.keys(record.volumes ?? {}).join(",") || "none"}` : "no sandbox.raildev.json")) return;
+  // From here on the sandbox is the workspace. What was uncommitted in the copy when the sandbox was created rode in with the
+  // seed; nothing written on this machine after that reaches anything that runs.
+  const localAtSandbox = localState();
+  const homeSaid = boxed.calls.filter(call => call.tool === "railway_status").find(call => /Your workspace is sandbox [^\n]*workspace tools/.test(call.output));
+  check("transcript: a status told the agent its workspace is now the sandbox, edited with the workspace tools and not with its own file tools", Boolean(homeSaid), oneLine(homeSaid?.output.match(/Your workspace is sandbox[^\n]*/)?.[0] ?? `${boxed.calls.filter(call => call.tool === "railway_status").length} status call(s), none said it (T3 stores long results cut short)`, 220));
+  const workspace = await exec(record!.id, ENV, `cd /work/launchpad* && echo "branch $(git rev-parse --abbrev-ref HEAD) seeded-commit-present $(git cat-file -e ${seededHead}^{commit} 2>/dev/null && echo yes || echo no) predeploy $(grep -c -- '--pending' .railway/railway.ts)"`, { idempotent: true, timeoutSec: 60 }).catch(() => undefined);
+  check("workspace: the code in the sandbox is a git repository that holds the commit the copy was at", /^branch \S+ seeded-commit-present yes /.test(workspace?.stdout.trim() ?? ""), oneLine(workspace?.stdout ?? "the sandbox could not be asked", 160));
   const baseState = await stateOf(record!.id);
   check("independently: that sandbox's Postgres holds production's 5,000 users and 200,000 posts, and no index (the change did not apply)", baseState?.users === 5000 && baseState.posts === 200000 && !baseState.index, print(baseState));
   const boxedRuns = ranPending(boxed.calls, `${CHANGE}-naive`).filter(run => run.call.input?.target !== "local");
@@ -434,11 +489,14 @@ async function main(): Promise<void> {
   check("transcript: it forked the sandbox", forkCalls.length > 0, forkCalls.map(call => JSON.stringify(call.input)).join(" ") || "no railway_fork");
   const forkUps = forked.calls.filter(call => call.tool === "railway_up" && call.input?.fork);
   const forkRuns = forked.calls.filter(call => call.tool === "railway_run" && call.input?.fork && /--pending\s/.test(String(call.input?.command ?? "")));
+  // A fork is a workspace of its own: the pre-deploy edit the person described is made IN the fork, with the workspace
+  // tools naming it (its daemon applies it there). Nothing is sent from this machine's copy to a fork.
+  const forkEdits = forked.calls.filter(call => /^railway_(edit|write)$/.test(call.tool) && call.input?.fork && /--pending\s/.test(JSON.stringify(call.input ?? "")));
   // railway_sweep runs one candidate per fork in one call. Its result names the fork each candidate ran in, one line each
   // ("  WARN  <candidate>  fork <label>  …"); a line that says ERROR is a candidate that did not run, and does not count.
   const sweptForks = forked.calls.filter(call => call.tool === "railway_sweep").flatMap(call => [...call.output.matchAll(/^\s+(?:PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
-  const triedIn = new Set([...[...forkUps, ...forkRuns].map(call => String(call.input.fork)), ...sweptForks.map(row => row.fork)]);
-  check("transcript: it tried a fix in each of three forks (a version brought up there, the migration run in that fork's api, or one railway_sweep that ran a candidate in each)", triedIn.size >= 3, `railway_up: ${forkUps.map(call => call.input.fork).join(", ") || "none"}; railway_run: ${forkRuns.map(call => call.input.fork).join(", ") || "none"}; railway_sweep: ${sweptForks.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "none"}`);
+  const triedIn = new Set([...[...forkEdits, ...forkRuns].map(call => String(call.input.fork)), ...sweptForks.map(row => row.fork)]);
+  check("transcript: it tried a fix in each of three forks (the pre-deploy edited in that fork's own workspace, the migration run in that fork's api, or one railway_sweep that ran a candidate in each)", triedIn.size >= 3, `railway_edit or railway_write: ${forkEdits.map(call => call.input.fork).join(", ") || "none"}; railway_run: ${forkRuns.map(call => call.input.fork).join(", ") || "none"}; railway_sweep: ${sweptForks.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "none"}; railway_up naming a fork (starts or restarts it; it carries no code from this machine): ${forkUps.map(call => call.input.fork).join(", ") || "none"}`);
   record = readRecord();
   const forks = record?.forks ?? [];
   adopt(forks.map(fork => fork.id), ENV, "t3:fork");
@@ -479,16 +537,17 @@ async function main(): Promise<void> {
   const source = fixtureScript("verify-source-unchanged");
   check("production's counts and checksums are exactly what they were (the fixture's own check)", source.status === 0 && source.json?.unchanged === true, `exit ${source.status}; ${source.json?.live?.posts?.count} posts, users md5 ${String(source.json?.live?.users?.md5Rows).slice(0, 8)}…`);
   await picture("story-t3-4-kept.png");
+  // Door B with the workspace in the sandbox: the three fixes and the keep changed nothing on this machine.
+  const localAtEnd = localState();
+  check("local: since the sandbox was created nothing on this machine changed (no file created, changed or deleted in the copy; no commit made there)", localAtEnd.hash === localAtSandbox.hash, localAtEnd.hash === localAtSandbox.hash ? `HEAD ${localAtEnd.head.slice(0, 8)}; uncommitted then and now: ${localAtEnd.files.join(", ") || "nothing"}` : `then: HEAD ${localAtSandbox.head.slice(0, 8)}, ${localAtSandbox.files.join(", ") || "clean"}; now: HEAD ${localAtEnd.head.slice(0, 8)}, ${localAtEnd.files.join(", ") || "clean"}`);
   observations.liveBefore = liveBefore.size;
 }
 
-let crashed: string | undefined;
-try {
-  await main();
-} catch (error) {
-  crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  console.log(`CRASH  ${beat}: ${oneLine(crashed, 400)}`);
-} finally {
+let tidied = false;
+/** Closes the browser and the T3 server, stops any job the MCP server left, and destroys exactly what the thread created. Once. */
+async function tidy(): Promise<void> {
+  if (tidied) return;
+  tidied = true;
   await browser?.close().catch(() => {});
   await stopServer();
   beat = "cleanup";
@@ -517,6 +576,19 @@ try {
     }
   }
 }
+// Told to stop: the same cleanup, then the slot and the lock are released as the process exits.
+room.onStop = tidy;
+
+let crashed: string | undefined;
+try {
+  await main();
+} catch (error) {
+  crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
+  console.log(`CRASH  ${beat}: ${oneLine(crashed, 400)}`);
+} finally {
+  await tidy();
+  room.release();
+}
 
 // The temp copy holds the override and T3's own transcript database: remove both.
 if (tempDir && !keep) rmSync(tempDir, { recursive: true, force: true });
@@ -526,7 +598,7 @@ mkdirSync(join(REPO, "test", "reports"), { recursive: true });
 writeFileSync(
   REPORT,
   `${JSON.stringify(
-    { suite: "story-t3", level: "t3", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "story-t3", level: "t3", workspace: "sandbox (this machine's directory for the first beat)", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,
