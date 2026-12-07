@@ -5400,3 +5400,151 @@ check moved beside; the dev loop on local Docker as a measure; the first edit af
 bring-up, 32.5 s once and unexplained. Git LFS is unknown and submodules are not carried.
 
 **2026-12-07 verdict on v28 (`docs/design/workspace.md` at commit `b87290b17d33d3b2a319afda989450a13c25dcd1`): passes; 0 open blocker, 0 open major, 3 open minor.**
+
+## Review of v29 (round 24)
+
+By the reviewer of rounds 22 and 23. 2026-12-07.
+
+**Reviewed**: `docs/design/workspace.md` at commit
+`6903b186d6a0555f5cd79cfebe8d0234e4345fec` (v29), as it stands on local main at the merge
+`3622471`. The design says it describes main at `fb849eb`; nothing under `src/` or `mcp/`
+differs between `fb849eb` and `3622471` (read: `git diff --stat`), so the code read here is
+the code the design names.
+
+**Read whole**: every line the design gained or changed since `b87290b` (177 lines added:
+the status line, the new bullets of 0.2, 0.3, 0.6, 0.8 and 0.13, the notes in 0.15, all of
+0.16, 7.3's note, section 8's S6 row, section 10's paragraph, section 15's line); the whole
+diff of `src/` and `mcp/` over the same range (15 files, 371 lines added); the decision
+`set-follows-the-slice` in `docs/decisions.md`. **Not read again**: the lines of the design
+that did not change since round 23. **Reports read**: `test/reports/bench-boards.json`
+(rounds `r2612070825`, `r2612070848`, `r2612070859`, and `r2612070735` beside the second,
+step by step); `test/reports/whole-app-small.json`, `whole-app-large.json`,
+`whole-app-small-cold.json`. **Run**: `node --test test/architecture.test.ts`, 22 of 22
+pass. Nothing else: no other test, no sandbox, no Docker.
+
+**Verdict: passes.** Round 23's three minors are closed. What v29 says of the third code
+round is in the code where it says, with four places where the sentence is narrower or
+surer than what stands behind it. None of the four misleads a reader about what a person or
+an agent does.
+
+### Round 23's findings, each opened
+
+| | Closed? | The sentence now | Behind it (read) |
+|---|---|---|---|
+| i1 | **Closed** | 0.8, S6: "By an edit only ... a start from a checkout does not install in place. It builds the image, or reuses one whose build context is the same. So a reviewer's wait for a teammate's branch is the bring-up". Section 8, S6: the same, and the wait column "the bring-up alone" | `classifyEdit` has one caller, the daemon's sync of an edit (round 23); `reuseBuild`, `src/build.ts` |
+| i2 | **Closed** | 0.16's table, cited to three report files | Every cell is in the files: 2,259, 7,891 and 2,259 MB; ready 84.5, 67.3 and 484.0 s (builds 318.2 s); first check 82.0, 51.3 and 108.4 s (the set 63.3, 37.5 and 81.0 s); again 11.4, 1.7 and 2.5 s; the edit after 1.5, 1.8 and 3.4 s, each "reload seen"; least free 979, 5,141 and 781 MB; no container marked killed for memory; web and api built and the worker reused in each first check. Each file's note says code `c8c85ed`, as the design does |
+| i3 | **Closed** | 7.3 names `describeShip`, `mcp/workspace.ts`; 0.13 says 40.2 s after the fork call returned, 43.8 s from the ask | as round 23 read them |
+
+### What v29 added, against the code at `fb849eb`
+
+All as the design says unless a finding says otherwise.
+
+| Claim | Where | Found |
+|---|---|---|
+| `railway_edit` carries the lockfile sentence, in the service's line and again in the last line | 0.2 | `lockfileLeft` and `editOutcome`, `mcp/workspace.ts`: the words quoted are the code's; the last line adds "Before railway_check: update ...". Both tests named exist |
+| a plan handed over takes down the set of the plan before; that plan's record does not answer | 0.3 | `planChanged`, `recordOfPlanBefore`, `checkFromRecord`, `src/workspace-server.ts`; see j2 |
+| a start that fails still hands its plan over | 0.3 | `src/cli.ts`, the `!outcome.ok` branch of `apply`: `writeAppliedPlan`, then `POST /plan` |
+| a set with a service not healthy is kept, checked, fails with that sentence first, then taken down | 0.3 | `besideUp` returns `notHealthy` with the set described; the daemon keeps `besideNow` for it; `run` puts the sentence first, with `failed` at least 1, and ends the set |
+| a set that cannot start still asks isolation alone | 0.3 | `run`: `check({ groups: ["Isolation"] })`, the rows after the failed start's own; the words quoted are the code's |
+| a dead reference fails the start after 30 s of failing answers; only for the bring-up's own HTTP request, on Linux, with a health path; the dev command is not given up; the set waits 30 s | 0.3 | `DEAD_REFERENCE_START_MS`, `follow` and `apply` in `src/cli.ts`; `deadReferences`, `src/plan.ts`; `failingSince` and `httpProbe`'s `answered`, `src/probe.ts`. 857 s is in the decision |
+| the feed token is made at the router's render | 0.6 | `feedToken`, now in `src/compose.ts`: read or made, 32 random bytes, mode 0600; the comment gives the 401 |
+| pages after a check: four at a time; no answer or 502, 503, 504 asked again after 2, 4, then every 8 s, to 60 s; slow listed, not failed; a 500 not asked again | 0.13 | `requestSettled`, `unsettled`, `SETTLE_MS`, `PAGES_AT_ONCE`, `describePages`, `mcp/pages.ts`; the test of that name scripts each case |
+| a failed page is a failed check in the words, the structured result, the trace and the frame | 0.13 | `recordPages`, `pageEvidence`; `traceOf`, `mcp/server.ts`; see j4 |
+| `railway_up` says how the start will begin, by the start's own rule; 1.5 s; neither claimed when not read | 0.16 | `startChoice`, `automaticOf`, `mcp/remote.ts`; `chooseStart`, `src/sandbox.ts`; `passedBySaves`, `mcp/server.ts`, with its three cases tested by name |
+| the lean rows carry `differs` and `forksReadAt`; what every fork shares is said once | 0.16 | `leanStatus` and `describeForks`, `mcp/model.ts`. The writer flagged that `differs` may have no unit test: it has one (`test/mcp.test.ts`, the assertions on `leanForks.forks[1].differs[0]` and `forksReadAt`; found, not run) |
+| the boards on the frozen commit | 0.16, 0.8 | S1 135.6, 144.8, 139.5 s; ready 68.6 to 73.7 s; ten edits 30.4 to 37.1 s; api 4.0 to 7.7, web 4.4 to 5.6, migration 2.3 to 4.8 s. S2 145.6, 152.6, 191.3 s; forks 54.7 to 65.8 s; next edit 2.4 to 3.0 s. S9 119.8, 139.7, 142.6 s; forks 46.5 to 54.7 s; sweep 18.7 to 23.6 s; next 2.1 to 2.8 s. Every run marked ok. All as said |
+
+### Findings
+
+**Blocker**: none. **Major**: none.
+
+**Minor**
+
+**j1. Two figures of 0.3's fourth bullet are in no file** ("a bring-up without the database
+fails in 64.7 s ... the half of the isolation harness that runs without the database passed
+13 of 13. The writer did not find the 64.7 s or the 13 of 13 written in a file"). Searched:
+`docs/speed/`, `docs/decisions.md`, `test/reports/isolation.json` (that file is of the first
+snapshot commit and is not this run). As with round 23's i2: honestly marked, nothing rests
+on them, acceptable for a pass, and a finding until they are on record. They are the only
+evidence in the document that the 30 s rule was run at all; everything else in the four
+bullets is "read; not run by the writer". *Corrected sentence, if no file is written*:
+"Reported by the fix's builder and on no record: such a bring-up now fails in about a
+minute (857 s before, by the decision), and the harness's legs without the database
+passed."
+
+**j2. 0.3's first bullet is narrower than the code.** "A sandbox's plan can change: an `up`
+there with another slice hands the daemon a new plan (`/plan`). The daemon then takes down
+a set that was made for the plan before. That plan's check record does not answer for the
+new one". In the code every `up` that applies posts `/plan`, the same slice or another
+(`src/cli.ts:2187`, and `:2143` after a failed start), and every hand-over calls
+`core.planChanged()` with no comparison of the two plans (`src/cli.ts:1461`;
+`src/workspace-server.ts:856`). So any `up` on a running sandbox takes a set down and makes
+the next check a real run, not only an `up` that changes the slice. The decision's own
+words are the wider ones ("A plan handed to the daemon ... at whatever generation").
+*Corrected sentence*: "Every `up` that applies hands its plan to the daemon (`/plan`),
+whether or not it differs from the one in force. Each hand-over takes down a set that is
+up, and the last check's record stops answering until a check has run since; so the first
+check after any `up` is a real run."
+
+**j3. 0.16 says of S2's slower round what the file it cites does not bear out.** "These are
+slower than the rounds of `f97604d` in 0.15 (126 to 139 s). The file does not say why, and
+the writer does not know: the host's load differs between rounds." The file does say
+where, step by step (`test/reports/bench-boards.json`, `r2612070848` against
+`r2612070735`): in the second run the step "railway_run fork=<label> ×3, at once: one fix
+in each fork" took 32.3 s against 3.9 s, which is 28 s of that run's 191.3 s; "3 forks
+online" took 56.3 s against 41.9 s in that run, and the forks measure is 54.7 to 65.8 s
+against 46.6 to 53.7 s over the three; `railway_up` to the start job's end was 43.0 and
+46.1 s against 36.8 and 35.7 s in the first two runs. "The host's load differs" is offered
+as the reason and nothing I read shows it. The question put to this round was whether the
+document must carry what the bench has since read: yes, as where the time is, since it is
+in the file the paragraph cites; the cause stays unknown. *Corrected sentence*: "These are
+slower than the rounds of `f97604d` (126 to 139 s). Where, by the file's steps: in the
+second run the fixes run in the three forks took 32.3 s against 3.9 s, 28 s of that run's
+191.3 s; the forks were online 8 to 12 s later (54.7 to 65.8 s against 46.6 to 53.7 s);
+and the bring-up was 6 to 10 s longer in two runs. Why is not known: nothing in the file
+ties it to the code between the two commits or to the host."
+
+**j4. Two limits of 0.13's last bullet are not said, and one change is not listed.** "A
+page that fails is a failed check. It is counted with the other failures in the words, in
+the structured result, in the trace and in the frame, and the verdict begins 'Not
+verified'." (a) From inside a sandbox, when the tool could not read which services the
+sandbox runs, the pages are listed and not judged: `recordPages(ran.structured, askedPages,
+"after the check", inSlice.known)` (`mcp/server.ts:2896`), and with `judged` false no page
+is a failure (`mcp/pages.ts:114`). (b) "Not verified" is written into the result's
+`checks.verdict`, which the canvas result carries; the workspace reply's `check` gets the
+count and the failure lines and no verdict string (`recordPages`). (c) The third round also
+changed the hand-over note, which now says its last check is "a copy of the last verified
+record as it was read at <time> ... the note is not updated afterwards" (`handoverNote`,
+`mcp/open.ts`); 0.16 lists what the round "changed in behaviour" and does not have it.
+*Corrected sentence*: "A page that fails is a failed check, except where the tool could not
+read which services the sandbox runs: there the pages are listed and not judged. It is
+counted with the other failures in the words, the structured result and the trace; where
+the result draws a frame its verdict begins 'Not verified'."
+
+### Not checked
+
+- The unchanged lines of the design; the history, "Words" and section 15's older lists.
+- Anything live. No figure was measured again; each was found in the file cited, or is
+  said in j1 to be in none.
+- Whether a ship still goes on a commit verified under the plan before: `recordOfPlanBefore`
+  is read only by `checkFromRecord`, and I did not trace the ship's reading of the record.
+  Nor what becomes of that flag when the daemon is replaced (it is held in memory).
+- That a check with a service not healthy writes its record as failed: I read `failed` set
+  to at least 1 and did not follow it into `recordCheck`.
+- The tests the design names, beyond finding each by name; only the architecture file was
+  run.
+- The platform's monorepo.
+- Whether the dead-reference rule's 30 s can fail a healthy but slow service on its
+  production image in such a slice. The design says the set "waits 30 s for health, not the
+  whole budget", which is the code (`Math.min(budget, DEAD_REFERENCE_START_MS)` when any
+  service of the plan has a dead reference); what that does to a slow starter beside the
+  dead one was not run by anyone I read.
+
+### What stands open after a pass
+
+As round 23 listed, less the whole app, which has now been run once at each size. Added by
+this round: the four cases of 0.3's new bullets are read and unit-tested and, by the
+design's own word, not run by its writer; j1's two figures are the only report that any of
+them ran.
+
+**2026-12-07 verdict on v29 (`docs/design/workspace.md` at commit `6903b186d6a0555f5cd79cfebe8d0234e4345fec`): passes; 0 open blocker, 0 open major, 4 open minor.**
