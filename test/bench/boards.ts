@@ -799,6 +799,9 @@ async function bringUp(input: Record<string, unknown>, options: { pole?: Pole; a
     throw new Error(`railway_up refused: ${words(started).slice(0, 400)} (step ${failed.n})`);
   }
   const settled = await statusUntil(`${options.as ?? "railway_up"}: READY or FAILED`, options.minutes ?? 30, options.statusInput ?? {}, SETTLED);
+  // What the person is told of the data, word for word (the status's own lines), kept with the run.
+  const dataSaid = words(settled.result).split("\n").filter(line => /^\s*data: |^DATA: /.test(line)).map(line => line.trim().slice(0, 600));
+  if (dataSaid.length) ((facts.dataLines ??= []) as string[]).push(...dataSaid);
   track();
   await sleep(250);
   const marks = hostMarks(t0);
@@ -1887,7 +1890,10 @@ async function S9(): Promise<void> {
   await mustBeReady(up, "S9's sandbox");
   await execFloor();
   begin("s9.forks");
-  await forksOnline({ labels });
+  // BENCH_FORK_SIZE (a trial, not the board): the forks' size by name; the board leaves it to the base's size, which is what a person gets.
+  const forkSize = process.env.BENCH_FORK_SIZE?.trim();
+  if (forkSize) facts.forkSize = `${forkSize} (BENCH_FORK_SIZE: not the board's size)`;
+  await forksOnline({ labels, ...(forkSize ? { size: forkSize } : {}) });
   end("s9.forks");
   begin("s9.sweep");
   const swept = await tool("railway_sweep", { service: "api", candidates, command: "bun run migrations/pending/sweep-measure.ts {candidate}", measure: `psql -U postgres -d railway -X -Atc "select 'users ' || count(*) from users union all select 'posts ' || count(*) from posts"`, measure_service: "db" }, "sweep", `railway_sweep (${candidates.length} candidates)`);
