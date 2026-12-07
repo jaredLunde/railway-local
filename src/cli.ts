@@ -1231,6 +1231,15 @@ async function serve(flags: Flags): Promise<void> {
       const service = first.plan.services.find(candidate => candidate.name === where.service || candidate.key === where.service);
       return service ? { argv: ["docker", "exec", containerName(first.plan, service.key), "sh", "-c"] } : { error: `no service named ${where.service} in this slice` };
     },
+    // Docker's own word for the service's container, for a command asked while a generation is failed.
+    serviceRunning: async name => {
+      const service = first.plan.services.find(candidate => candidate.name === name || candidate.key === name);
+      if (!service) return undefined;
+      const asked = await docker(["inspect", "--format", "{{.State.Running}} {{.State.Status}} {{.State.ExitCode}}", containerName(first.plan, service.key)]);
+      if (asked.status !== 0) return { running: false, why: "it has no container" };
+      const [running, status, code] = asked.stdout.trim().split(" ");
+      return running === "true" ? { running: true } : { running: false, why: `its container is ${status}${status === "exited" ? `, exit ${code}` : ""}` };
+    },
     // The commit the workspace was seeded from: the sandbox's own record, written at the seed (src/seed.ts) beside the workspace.
     base: () => {
       try {

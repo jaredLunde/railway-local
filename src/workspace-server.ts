@@ -370,6 +370,8 @@ export interface CoreOptions {
   publish?: (applied: number, pending: number | undefined, services: Record<string, number>) => void;
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
   runner?: (where: { workspace?: boolean; service?: string }) => { argv: string[] } | { error: string };
+  /** Whether a service's container is running now, and why not when it is not. Asked only for a command in a service while a generation is failed. Undefined: not known, and the command is tried. */
+  serviceRunning?: (service: string) => Promise<{ running: boolean; why?: string } | undefined>;
   /** Proves the wiring (`rlocal check`). */
   check?: () => Promise<{ passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> }>;
   /**
@@ -3146,7 +3148,23 @@ export class WorkspaceCore {
       if (!edit.ok) return { where: this.where(), edit, output: "" };
     }
     const passed = await this.barrier(Math.max(request.needs ?? 0, edit?.generation ?? 0));
-    if (passed.buildFailed) return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: passed.buildFailed };
+    // A failed generation does not refuse a command (ruled on the debug loop: a migration failed and `psql` in db was
+    // refused, which stops the very inspection that fixes it). The command runs wherever its service is running,
+    // against what was running before the failed edit, and the reply says so first. Refused only: a check (there is
+    // nothing to check), and a command in a service that is itself not running.
+    let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;
+    if (passed.buildFailed) {
+      const failed = passed.buildFailed;
+      if (!request.command || request.check) return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: failed };
+      const service = request.in?.service;
+      const state = service ? await this.options.serviceRunning?.(service).catch(() => undefined) : undefined;
+      if (service && state && !state.running) {
+        const said = `Nothing was run: ${service} is not running${state.why ? ` (${state.why})` : ""}, and generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}. Fix the edit and it is started again; its output is in its logs. A command in a service that is running, or in the workspace, still runs.`;
+        return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: failed, notRunning: { service, said } };
+      }
+      // Not as `buildFailed`: that field means nothing ran.
+      beside = { generation: failed.generation, ...(failed.service ? { service: failed.service } : {}), lines: failed.lines, said: `Generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}: this command ran against what was running before the failed edit (generation ${this.applied}).` };
+    }
     if (passed.timedOut) return { where: this.where(), ...(edit ? { edit } : {}), output: "", error: "the build of this generation is still running" };
     const ranOn = this.applied;
     const waited = passed.heldMs ? { waitedBehindHold: { ms: passed.heldMs, why: "a save of this sandbox was being taken: the build this command needed started when it was done" } } : {};
@@ -3193,7 +3211,7 @@ export class WorkspaceCore {
       }
     }
     const seen = await this.seen();
-    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
+    return { where: this.where(), ...(beside ? { ranBesideFailure: beside } : {}), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }
