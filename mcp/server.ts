@@ -2167,7 +2167,7 @@ function channelFor(input: Record<string, unknown>): (Channel & { sandboxId?: st
     try {
       const options = toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS);
       if (targetOf(input as SliceInput, options) !== "sandbox" || remote.sandboxBackend() !== "raildev") return undefined;
-      const site = remote.siteFor(options);
+      const site = remote.siteForChannel(options);
       const fork = typeof input.fork === "string" && input.fork.trim() && input.fork !== "base" ? input.fork.trim() : undefined;
       const box = remote.boxOf(site, fork);
       const environment = box?.environment ?? remote.record(site)?.environment;

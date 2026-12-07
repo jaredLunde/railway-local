@@ -1263,6 +1263,37 @@ async function callBreakdown(rounds: number): Promise<void> {
       record(`calls ${round}.${turn}: railway_edit ${edit.ms} ms, curl ${curl.totalMs} ms, railway_run ${query.ms} ms, railway_read ${floor.ms} ms`, "edit→live", edit.ms + (curl.totalMs ?? 0) + query.ms + floor.ms, { ok: said.ok === true && said.edit === "live" && got.body.includes(value) && query.ok && floor.ok });
     }
   }
+  // What the ~315 ms of each exchange is (cheap reads, no product code). (a) One curl, the same URL twice: the second
+  // transfer rides the first's connection, so the handshake and the request are told apart. (b) The same GET from
+  // inside the sandbox to its own router on localhost: what the app and the router take with no path at all.
+  const twice = (url: string): Promise<Array<Record<string, number>>> =>
+    new Promise(resolve => {
+      const child = spawn("curl", ["-s", "-o", "/dev/null", "-o", "/dev/null", "--max-time", "30", "-w", "%{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{num_connects}\\n", url, url], { stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      child.stdout.on("data", chunk => (out += chunk));
+      child.on("close", () =>
+        resolve(
+          out.trim().split("\n").map(line => {
+            const [dns = 0, tcp = 0, tls = 0, first = 0, total = 0, connects = 0] = line.trim().split(/\s+/).map(Number);
+            return { newConnections: connects, dnsMs: Math.round(dns * 1000), tcpMs: Math.round(tcp * 1000), tlsDoneMs: Math.round(tls * 1000), firstByteMs: Math.round(first * 1000), totalMs: Math.round(total * 1000) };
+          }),
+        ),
+      );
+      child.on("error", () => resolve([]));
+    });
+  const reused: Array<Array<Record<string, number>>> = [];
+  for (let turn = 0; turn < 10; turn += 1) reused.push(await twice(apiHealth));
+  const host = new URL(apiHealth).host;
+  const inside = await execIn(projectDir, boxOf(base.id), `for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null --max-time 10 -w '%{time_connect} %{time_starttransfer} %{time_total} %{http_code}\\n' -H 'Host: ${host}' http://127.0.0.1:80/health; done`, { timeoutMs: 60_000 }).catch(error => ({ output: `not read: ${String(error).slice(0, 160)}` }));
+  const insideRows = inside.output.split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(row => row.length === 4 && row.every(Number.isFinite)).map(([tcp, first, total, status]) => ({ tcpMs: Math.round(tcp! * 10000) / 10, firstByteMs: Math.round(first! * 10000) / 10, totalMs: Math.round(total! * 10000) / 10, status: status! }));
+  const mid = (values: number[]): number | null => (values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]! : null);
+  facts.path = {
+    what: "one curl, the same URL twice (first transfer on a new connection, second on the same one), ten times; and the same GET from inside the sandbox to its own router on 127.0.0.1:80, ten times; medians in ms",
+    newConnection: { tlsDoneMs: mid(reused.map(pair => pair[0]?.tlsDoneMs ?? NaN).filter(Number.isFinite)), firstByteMs: mid(reused.map(pair => pair[0]?.firstByteMs ?? NaN).filter(Number.isFinite)), totalMs: mid(reused.map(pair => pair[0]?.totalMs ?? NaN).filter(Number.isFinite)) },
+    sameConnection: { newConnections: mid(reused.map(pair => pair[1]?.newConnections ?? NaN).filter(Number.isFinite)), firstByteMs: mid(reused.map(pair => pair[1]?.firstByteMs ?? NaN).filter(Number.isFinite)), totalMs: mid(reused.map(pair => pair[1]?.totalMs ?? NaN).filter(Number.isFinite)) },
+    insideTheSandbox: { n: insideRows.length, firstByteMs: mid(insideRows.map(row => row.firstByteMs)), totalMs: mid(insideRows.map(row => row.totalMs)), status: insideRows[0]?.status, ...(insideRows.length ? {} : { notRead: inside.output.slice(-200) }) },
+    each: { reused, inside: insideRows },
+  };
   const median = (values: number[]): number | null => (values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]! : null);
   const of = (pick: (row: any) => unknown): number[] => all.map(pick).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   const perRound = (pick: (row: any) => unknown) => Array.from({ length: rounds }, (_, index) => median(all.filter(row => row.round === index + 1).map(pick).filter((value): value is number => typeof value === "number")));
