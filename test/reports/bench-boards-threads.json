@@ -2382,6 +2382,132 @@
      "report": "test/reports/bench-threads-S8-t2612071239.json",
      "boardReport": "test/reports/no-iac-t3.json is this run",
      "log": "./test/.tmp/bench/threads-t2612071239-S8/harness.log"
+    },
+    "S3": {
+     "board": "S3",
+     "story": "one turn: does the branch build and boot; fix it",
+     "harness": "test/loops/build.ts",
+     "startedAt": "2026-12-07T12:41:12.863Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "d5c7156cef",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "36/39",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 368,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 1,
+      "toolCalls": 10
+     },
+     "threadSeconds": {
+      "turn1Seconds": 236
+     },
+     "threadWallSeconds": 236,
+     "toolSeconds": 196,
+     "modelAndOtherSeconds": 40,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 10,
+      "railwayStatus": 2,
+      "workspace": 3,
+      "workspaceEdits": 1,
+      "shell": 5,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 1.6
+      },
+      "railway_up": {
+       "calls": 2,
+       "seconds": 0.6
+      },
+      "railway_status": {
+       "calls": 2,
+       "seconds": 179.6
+      },
+      "railway_read": {
+       "calls": 2,
+       "seconds": 1
+      },
+      "railway_edit": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 3.2
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 9.1
+      }
+     },
+     "frameRefreshes": {
+      "calls": 56,
+      "seconds": 13.1,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 5,
+     "film": null,
+     "numbers": {
+      "askToBuildFailureSeconds": 93,
+      "askToCrashSeconds": null,
+      "askToGreenSeconds": 216,
+      "lastFixSavedAtSeconds": 106,
+      "lastFixToGreenSeconds": 110,
+      "firstEditAtSeconds": 106,
+      "workspaceEdits": [
+       {
+        "atSeconds": 106,
+        "generation": 2,
+        "files": [
+         "apps/api/src/server.ts",
+         ".railway/railway.ts"
+        ],
+        "said": "That is generation 2. api is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.\\"
+       }
+      ],
+      "failuresShown": [
+       "api build at 93s"
+      ],
+      "filesTheAgentChanged": [
+       ".railway/railway.ts",
+       "apps/api/src/server.ts"
+      ],
+      "threadSeconds": 236,
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second; fix time is when the last workspace edit before green was first seen in the transcript (read every 1.5 s, so up to 1.5 s late)"
+     },
+     "failedChecks": [
+      "transcript: a tool result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)",
+      "frame: after the first fix it showed a second FAILED state, the api crashing on start, with the service's own log line",
+      "sandbox: its own feed said the api's build failed, then that the api crashed, then ready"
+     ],
+     "report": "test/reports/bench-threads-S3-t2612071239.json",
+     "boardReport": "test/reports/loop-build.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612071239-S3/harness.log"
     }
    }
   }
