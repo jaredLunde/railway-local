@@ -2564,7 +2564,7 @@ before the first edit (in the story, in no edit's measure).
 | a new SQL migration, save → verified | 7.8 to 11.2 | 2.3 to 4.4 |
 | of the ten: `railway_status` calls, and their seconds | 10 a run; 41.3 / 39.7 / 37.3 | 1 a run (edit 1); 0.6 / 0.6 / 0.2 after the address had it |
 | of the ten: the read and edit calls (the edit call now holds the wait) | 5.8 / 5.5 / 5.8 | 12.0 / 11.9 / 13.1 |
-| of the ten: edit made → live on the address | 21.6 / 25.1 / 16.8 | 16.0 / 15.0 / 19.6 (edit 1 is 12 to 16 of it) |
+| of the ten: edit made → live on the address | 21.6 / 25.1 / 16.8 | 16.0 / 15.0 / 19.6 (edit 1 is 13.3 / 11.7 / 16.1 of it) |
 | of the ten: the verifying request or query | 10.5 / 9.2 / 9.6 | 8.6 / 9.2 / 9.0 |
 | ask → running on forks of production and checked | 73.2 / 68.2 / 66.1 | 80.5 / 67.5 / 68.3 |
 | the whole story | 184.1 / 178.8 / 169.0 | 154.7 / 139.0 / 143.5 |
@@ -2583,7 +2583,7 @@ once (4 vCPU; it runs in a process of its own).
 What is left in a turn that is not the first after a check (about 2.4 s): the edit call with its wait (about 0.8 s
 for a source edit, 2 s for a migration), the verifying request (0.7 s for the api, 1.2 s for the web page, 0.7 to
 1.3 s for the query) and up to 0.9 s more before a web edit shows on the public address after the daemon has said
-"reload seen" (an api edit shows at once). The first edit after a check is now 38 to 43% of the ten: ours, the
+"reload seen" (an api edit shows at once). The first edit after a check is now 39 to 43% of the ten: ours, the
 switch back from the production image.
 
 Paces at each sandbox's own first start: 21.2 / 20.9 / 21.4 ms (4 vCPU). No run marked; all judged late.
