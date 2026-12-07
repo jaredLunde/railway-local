@@ -1354,6 +1354,11 @@ export interface SnapshotInput {
   /** The fork tree refreshing itself: the mounts are not asked again for a picture that does not show them. */
   light?: boolean;
   withForks?: boolean;
+  /**
+   * A view that has waited long enough: the answer is made from what this server last read in the sandbox (containers,
+   * mounts), and nothing is waited for there. A new look is started beside it, for the next call.
+   */
+  kept?: boolean;
   /** For a plan: nothing is read from the sandbox. */
   planOnly?: boolean;
   firstRun?: boolean;
@@ -1377,7 +1382,7 @@ export async function snapshot(input: SnapshotInput): Promise<Canvas> {
   let containers: Container[] | undefined;
   if (!input.planOnly) {
     try {
-      containers = box ? await containersIn(site, box, { fresh: input.fresh === true || job?.state !== "running", strict: input.strict === true && job?.state !== "running" }) : [];
+      containers = box ? await containersIn(site, box, input.kept ? {} : { fresh: input.fresh === true || job?.state !== "running", strict: input.strict === true && job?.state !== "running" }) : [];
     } catch (error) {
       // Gone is the platform's own answer and is reported as such; anything else is "could not be asked".
       const live = error instanceof Unreachable ? await liveIds(saved?.environment) : undefined;
@@ -1392,7 +1397,7 @@ export async function snapshot(input: SnapshotInput): Promise<Canvas> {
   let data: DataTruth[] | undefined;
   let guard: GuardTruth | undefined;
   if (!input.light && box && containers?.some(row => row.state === "running") && job?.state !== "running") {
-    const mounted = await mountedIn(site, box);
+    const mounted = input.kept ? mountedCache.get(box.id)?.mounted : await mountedIn(site, box);
     guard = mounted?.guard;
     data = truthOf(site, plan, saved, mounted, input.fork);
     for (const entry of data.filter(candidate => candidate.on === "new" || candidate.on === "unmounted")) {

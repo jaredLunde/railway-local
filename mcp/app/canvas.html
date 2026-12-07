@@ -350,6 +350,8 @@
     }
   });
 
+  // Older than this, a result the host hands a frame is one it kept from an earlier mount, not one that was just made.
+  const OLD_RESULT_MS = 30000;
   function accept(result, source) {
     const data = result && result.structuredContent;
     if (!data || data.view !== "railway-canvas" || !Array.isArray(data.nodes)) {
@@ -379,10 +381,18 @@
     }
     S.data = data;
     S.received = Date.now();
-    S.stale = false;
+    // A frame the host mounts again is handed its FIRST result again, however old (seen live: a bring-up's frame read
+    // "creating" ten minutes after its sandbox was running). An old result from the host is shown as what it is, a
+    // snapshot from then, and the server is asked again at once, whatever phase the old result says.
+    const old = source === "host" && Boolean(data.capturedAt) && Date.now() - Date.parse(data.capturedAt) > OLD_RESULT_MS;
+    S.stale = old;
     document.body.dataset.source = source;
+    document.body.dataset.asOf = old ? data.capturedAt : "";
     render();
-    schedulePoll();
+    if (old && S.caps.serverTools && (S.family === "up" || S.family === "show" || S.family === "forks")) {
+      clearTimeout(S.pollTimer);
+      refresh(false).then(ok => { if (!ok) schedulePoll(); });
+    } else schedulePoll();
     return true;
   }
 
@@ -446,7 +456,7 @@
     const active = data.nodes.filter(node => !node.off);
     const job = data.job;
     if (mode === "superseded") return { title: "Replaced further down" };
-    if (mode === "progress") return S.stale ? { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` } : { title: "Starting", sub: `<span class="num" data-elapsed>${clock(elapsed())}</span>` };
+    if (mode === "progress") return S.stale ? { title: "Snapshot", sub: `${document.body.dataset.asOf ? "as of" : "from"} ${timeOf(data.capturedAt)}` } : { title: "Starting", sub: `<span class="num" data-elapsed>${clock(elapsed())}</span>` };
     if (mode === "ready") return { title: "Ready", sub: job && job.progress && job.progress.readyIn ? `in ${span(job.elapsedMs)}` : "" };
     if (mode === "failure") return { title: "Failed", sub: job && job.state === "failed" ? `after ${span(job.elapsedMs)}` : "" };
     if (mode === "plan") return { title: "Plan", num: String(active.length), unit: `of ${data.slice.total} in this slice` };
@@ -456,7 +466,7 @@
       const forks = (data.forkTree && data.forkTree.forks) || [];
       const there = forks.filter(fork => fork.state !== "gone"), ready = there.filter(fork => fork.state === "ready").length;
       const busy = forks.some(fork => fork.state === "forking" || fork.state === "starting");
-      if (S.stale && busy) return { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` };
+      if (S.stale && busy) return { title: "Snapshot", sub: `${document.body.dataset.asOf ? "as of" : "from"} ${timeOf(data.capturedAt)}` };
       if (compares(data) && !busy) return { title: "Comparison", num: `${forks.filter(fork => fork.result && fork.result.verdict === "pass").length} of ${forks.filter(fork => fork.result).length}`, unit: "passed", tally: true };
       return { title: "Forks", num: busy || ready !== there.length ? `${ready} of ${there.length}` : String(there.length), unit: "ready" };
     }

@@ -3244,3 +3244,43 @@ test("loop faults: a request to localhost that did not get there from a service'
   assert.deepEqual([canvas.failure!.service, canvas.failure!.stage, canvas.failure!.title, canvas.failure!.reason], ["api", "deploy", "api crashed", "Exited 1"]);
   assert.deepEqual([api.state, api.status], ["starting", { label: "Crashed", tone: "danger" }]);
 });
+
+test("a view's look at a busy sandbox is bounded and answered from the last look; an old first result is shown as a snapshot 'as of' its time and asked again at once; status says what the daemon is doing for a service while an edit is made live", async () => {
+  const { viewLook, VIEW_LOOK_MS } = await import("../../mcp/server.ts");
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  // The look answers in time: its answer, and the kept one is never made.
+  let keptAsked = 0;
+  const kept = async () => (keptAsked += 1, "kept");
+  assert.equal(await viewLook(async () => "fresh", kept, true, 50), "fresh");
+  // The look is slow (the sandbox is building for a check): the view is answered from the last look, at the bound, not after the look.
+  const began = Date.now();
+  let lookEnded = false;
+  assert.equal(await viewLook(async () => (await sleep(400), (lookEnded = true), "fresh"), kept, true, 30), "kept");
+  assert.ok(Date.now() - began < 300 && !lookEnded, "answered before the look ended");
+  assert.equal(keptAsked, 1);
+  // Nothing was ever read there: there is nothing to answer from, so the look is waited for.
+  assert.equal(await viewLook(async () => (await sleep(60), "fresh"), kept, false, 10), "fresh");
+  // A look that fails in time is the view's failure, as before; one that fails after the bound does not reach anyone.
+  await assert.rejects(viewLook(async () => { throw new Error("gone"); }, kept, true, 50), /gone/);
+  assert.equal(await viewLook(async () => { await sleep(40); throw new Error("late"); }, kept, true, 10), "kept");
+  await sleep(60);
+  assert.ok(VIEW_LOOK_MS < 25_000 - 10_000, "well under the view's limit for one answer");
+  // Wired: a view's status call uses it, and the kept answer asks nothing in the sandbox. Status and the workspace tools never take the queue a check could hold.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /const looked = input\.view \? \{ seen: await viewLook\(look, \(\) => remote\.snapshot\(\{[^\n]*kept: true \}\), Boolean\(remote\.boxOf\(site, fork\) && remote\.lookedAt\(/);
+  assert.match(server, /const alone = workspace \|\| name === "railway_status" \|\| name === "railway_sweep" \|\|/);
+  const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(remoteSource, /containersIn\(site, box, input\.kept \? \{\} : \{ fresh:/);
+  assert.match(remoteSource, /const mounted = input\.kept \? mountedCache\.get\(box\.id\)\?\.mounted : await mountedIn\(site, box\);/);
+  // The view: a result from the host older than 30 s is a snapshot, titled so with its time, and the server is asked again at once whatever its phase.
+  const app = readFileSync(new URL("../../mcp/app/canvas.html", import.meta.url), "utf8");
+  assert.match(app, /const OLD_RESULT_MS = 30000;/);
+  assert.match(app, /const old = source === "host" && Boolean\(data\.capturedAt\) && Date\.now\(\) - Date\.parse\(data\.capturedAt\) > OLD_RESULT_MS;\n    S\.stale = old;/);
+  assert.match(app, /if \(old && S\.caps\.serverTools && \(S\.family === "up" \|\| S\.family === "show" \|\| S\.family === "forks"\)\) \{\n      clearTimeout\(S\.pollTimer\);\n      refresh\(false\)\.then\(ok => \{ if \(!ok\) schedulePoll\(\); \}\);/);
+  assert.equal(app.split('{ title: "Snapshot", sub: `${document.body.dataset.asOf ? "as of" : "from"} ${timeOf(data.capturedAt)}` }').length - 1, 2);
+  // Status: what the daemon is doing for a service while an edit is being made live there.
+  const { describeDev, devOf } = await import("../../mcp/workspace.ts");
+  const said = describeDev(devOf({ modes: { api: { mode: "dev server", command: "bun --hot src/index.ts", doing: { what: "installing dependencies in the dev container", since: "2026-12-07T06:01:09.000Z" } }, web: { mode: "restarts on edit" } } }));
+  assert.match(said, /  api: dev server \(bun --hot src\/index\.ts\)\.\n    RIGHT NOW: installing dependencies in the dev container \(since 06:01:09 UTC\)\. An edit is being made live here: railway_run and railway_check wait for it\.\n  web: restarts on edit\.$/);
+});
+

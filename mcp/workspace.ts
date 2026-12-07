@@ -726,6 +726,8 @@ export interface DevMode {
   command?: string;
   reloadSeenAt?: string;
   failed?: { at?: string; lines?: string[] };
+  /** While an edit is being made live in the service, what the daemon is doing for it and since when; absent otherwise. */
+  doing?: { what?: string; since?: string };
   /** What detection found for the service: the public program `launch`'s whole answer, and the candidates tried. */
   found?: Found;
 }
@@ -797,6 +799,8 @@ export function describeDev(dev: { modes?: Record<string, DevMode>; lastLive?: L
   const lines = ["How each service takes an edit (this is not a check: only railway_check verifies):"];
   for (const [name, row] of rows) {
     lines.push(`  ${name}: ${row.mode}${row.command ? ` (${row.command})` : ""}.${row.chosen ? ` ${row.chosen.trim()}` : ""}`);
+    // An edit being made live right now: said under the service, in the daemon's words, with when it began.
+    if (row.doing?.what) lines.push(`    RIGHT NOW: ${row.doing.what}${row.doing.since ? ` (since ${row.doing.since.slice(11, 19)} UTC)` : ""}. An edit is being made live here: railway_run and railway_check wait for it.`);
     lines.push(...describeFound(row.found));
     if (row.failed) lines.push(`  ${name}'s DEV SERVER FAILED${row.failed.at ? ` at ${row.failed.at.slice(11, 19)} UTC` : ""}:`, ...(row.failed.lines ?? []).slice(0, 12).map(line => `    ${line}`));
   }

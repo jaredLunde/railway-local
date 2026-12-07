@@ -976,3 +976,23 @@ From `test/reports/loop-debug.json`, `loop-build.json` and `loop-iterate.json` (
   question was not answered while the agent's check was in flight. Second round: a first result that is old is shown
   as old ("as of") and asked again at once, and why the host did not answer in 25 s is found.
 
+## The view back at "creating": why, and what was built (2026-12-07, branch `view-asof`)
+
+**Read** and **unit**; not run in a host.
+
+- The server does not put a status call behind a check: `railway_status`, `railway_check` and the workspace tools
+  never take the queue (`alone` in `callTool`). What a view's status call did wait for is one look inside the sandbox,
+  which is an exec there: once the start has ended, the look is asked fresh (up to 20 s, and the mounts another 20 s
+  when they were last read more than 15 s before). A sandbox building its production images for a check answers an
+  exec slowly, and the view gives one answer 25 s. That is the read explanation of 637 s to 666 s; no trace of that
+  call was kept, so it is not proven.
+- Built: a view's look is bounded (`viewLook`, 6 s). Past the bound the view is answered from what this server last
+  read in the sandbox (`snapshot` with `kept`: the containers and mounts as last read, nothing asked now), while the
+  look goes on for the next call. With nothing read there yet, the look is waited for as before.
+- Built, in the view: a result the host hands a frame that is more than 30 s old is one it kept from an earlier
+  mount. It is titled "Snapshot, as of <time>", nothing in it spins, and the server is asked again at once, whatever
+  phase the old result says (before, a remounted frame showed its first result as current and asked after 3 s).
+- Status says, under a service, what the daemon is doing for it while an edit is being made live there
+  (`modes[svc].doing`: "RIGHT NOW: … (since …)"). Not in the view: a view stops asking once the slice is ready, and an
+  edit is made live after that, so there is no call of the view's to carry it. `plan` in `/state` is not shown.
+
