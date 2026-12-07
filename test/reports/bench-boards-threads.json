@@ -1733,6 +1733,136 @@
      "report": "test/reports/bench-threads-S5-t2612071059.json",
      "boardReport": "test/reports/loop-debug.json put back as it was (this run was not green)",
      "log": "./test/.tmp/bench/threads-t2612071059-S5/harness.log"
+    },
+    "S7": {
+     "board": "S7",
+     "story": "two threads: save the state; another day, pick it up",
+     "harness": "test/loops/template.ts --model2 claude-sonnet-5-5",
+     "startedAt": "2026-12-07T11:25:14.619Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "eeaa1143d0",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "35/37",
+     "green": false,
+     "model": {
+      "thread1": "claude-sonnet-5-5",
+      "thread2": "claude-sonnet-5-5"
+     },
+     "threads": 2,
+     "harnessWallSeconds": 362,
+     "counts": {
+      "threads": 2,
+      "turns": 2,
+      "edits": 0,
+      "toolCalls": 24
+     },
+     "threadSeconds": {
+      "thread1Seconds": 173,
+      "thread2Seconds": 100
+     },
+     "threadWallSeconds": 273,
+     "toolSeconds": 184,
+     "modelAndOtherSeconds": 89,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 24,
+      "railwayStatus": 4,
+      "workspace": 8,
+      "workspaceEdits": 0,
+      "shell": 3,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 2,
+       "seconds": 6.4
+      },
+      "railway_status": {
+       "calls": 4,
+       "seconds": 96.2
+      },
+      "railway_up": {
+       "calls": 2,
+       "seconds": 3.2
+      },
+      "railway_search": {
+       "calls": 2,
+       "seconds": 0.9
+      },
+      "railway_list": {
+       "calls": 3,
+       "seconds": 1.1
+      },
+      "railway_read": {
+       "calls": 3,
+       "seconds": 1.1
+      },
+      "railway_run": {
+       "calls": 4,
+       "seconds": 6.8
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 3.4
+      },
+      "railway_check": {
+       "calls": 2,
+       "seconds": 38.1
+      },
+      "railway_save": {
+       "calls": 1,
+       "seconds": 27.4
+      }
+     },
+     "frameRefreshes": {
+      "calls": 21,
+      "seconds": 9.7,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 3,
+     "film": null,
+     "numbers": {
+      "coldBringUpSeconds": 39.5,
+      "fromTemplateBringUpSeconds": 35,
+      "ratio": 1.1,
+      "coldJob": {
+       "sandbox": "12.4s",
+       "ready": "12.7s"
+      },
+      "fromTemplateJob": {
+       "sandbox": "7.5s",
+       "ready": "12.4s"
+      },
+      "askToReadySecondsThread2": 77.8,
+      "thread1Seconds": 173,
+      "thread2Seconds": 100,
+      "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+     },
+     "failedChecks": [
+      "thread 2: a tool result told the agent a saved template exists, by name, before it started anything",
+      "time: the start from the template was ready in less than half the time the first bring-up took"
+     ],
+     "report": "test/reports/bench-threads-S7-t2612071059.json",
+     "boardReport": "test/reports/loop-template.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612071059-S7/harness.log"
     }
    }
   }

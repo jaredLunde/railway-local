@@ -242,8 +242,12 @@ async function main(): Promise<void> {
   run.note("frames while thread 2 ran", frames2);
   const railway2 = steps2.filter(step => step.tool.startsWith("railway_"));
   const ups2 = railway2.filter(step => step.tool === "railway_up");
-  const told = railway2.find(step => step.output.includes("Saved templates in this environment") && step.output.includes(template!.name));
-  run.check("thread 2: a tool result told the agent a saved template exists, by name, before it started anything", Boolean(told) && (ups2.length === 0 || railway2.indexOf(told!) < railway2.indexOf(ups2[0]!)), told ? `${told.tool}: ${run.oneLine(told.output.match(/Saved templates[^\n]*\n[^\n]*/)?.[0] ?? "", 220)}` : `tools called: ${railway2.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
+  // The purpose: before it started anything, a railway tool's own result gave the new thread the saved template's name
+  // (it knows nothing of thread 1, so the name can come from nowhere else). The words around the name are the
+  // product's to choose and have changed (once "Saved templates in this environment", now "YOUR WORK WAS SAVED as …"
+  // and "this checkout's own save …", mcp/remote.ts and mcp/server.ts passedBySaves), so the check reads the name, not a heading.
+  const told = railway2.find(step => step.tool !== "railway_up" && step.output.includes(template!.name));
+  run.check("thread 2: a tool result told the agent a saved template exists, by name, before it started anything", Boolean(told) && (ups2.length === 0 || railway2.indexOf(told!) < railway2.indexOf(ups2[0]!)), told ? `${told.tool}: ${run.oneLine(told.output.slice(Math.max(0, told.output.indexOf(template!.name) - 160), told.output.indexOf(template!.name) + template!.name.length + 120), 320)}; its first words: ${run.oneLine(told.output, 140)}` : `tools called: ${railway2.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
   const fromTemplate = ups2.find(step => step.input?.template === template!.name);
   run.check("thread 2: it started from the template: railway_up with the template's name, and no volumes", Boolean(fromTemplate) && !fromTemplate!.input?.volumes && !ups2.some(step => step.input?.volumes), ups2.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_up");
   run.check("thread 2: it rebuilt nothing by hand and applied no migration again", !railway2.some(step => step.tool === "railway_run" && /migrate/.test(inputText(step))), railway2.map(step => step.tool.replace("railway_", "")).join(" > "));
