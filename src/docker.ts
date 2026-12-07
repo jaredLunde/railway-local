@@ -503,6 +503,11 @@ export class WaveRetries {
   private readonly due = new Map<string, number>();
   /** Containers whose policy is being read: not "dead" while the answer is on its way. */
   private readonly asking = new Set<string>();
+  /**
+   * Containers this started again whose next exit has not been reported yet. One that exits at once is listed as
+   * exited before its `die` event is read: it is not "dead" until that event says which exit this was.
+   */
+  private readonly started = new Set<string>();
   private readonly run_: DockerRun;
 
   constructor(run: DockerRun = docker) {
@@ -511,6 +516,7 @@ export class WaveRetries {
 
   /** A new container of the wave exited non-zero: `crashed` such exits of its service so far, of `limit` allowed. True when it will be started again. Docker is asked without holding this process. */
   async died(id: string, code: number, crashed: number, limit: number, now = Date.now()): Promise<boolean> {
+    this.started.delete(id);
     if (crashed >= limit) return false;
     this.asking.add(id);
     try {
@@ -525,7 +531,12 @@ export class WaveRetries {
 
   /** True while a container's restart is still to come: it is not "dead". */
   has(id: string): boolean {
-    return this.due.has(id) || this.asking.has(id);
+    return this.due.has(id) || this.asking.has(id) || this.started.has(id);
+  }
+
+  /** A container's exit was reported (any exit code): what `has` says of it is from its policy again. */
+  exited(id: string): void {
+    this.started.delete(id);
   }
 
   /** Starts each container whose time has come; returns those started. */
@@ -534,7 +545,9 @@ export class WaveRetries {
     for (const [id, at] of [...this.due]) {
       if (now < at) continue;
       this.due.delete(id);
-      if ((await this.run_(["start", id])).status === 0) started.push(id);
+      if ((await this.run_(["start", id])).status !== 0) continue;
+      started.push(id);
+      this.started.add(id);
     }
     return started;
   }

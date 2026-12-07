@@ -2288,6 +2288,7 @@ async function follow(
     const now = Date.now();
     const drained = events.drain();
     for (const event of drained) {
+      if (event.action === "die") retrying.exited(event.id);
       // A new container of this wave exiting non-zero is a crash, known the moment it happens.
       if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) {
         crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
@@ -2337,7 +2338,9 @@ async function follow(
         }
         const dead = mine.find(row => (row.state === "exited" || row.state === "dead") && !retrying.has(row.id));
         // When Compose itself failed, its own last word is the reason (a container it could not start is left exited).
-        if (dead && upResult) return fail(key, dead, upResult.status !== 0 ? `exited ${dead.exitCode}; docker compose up said: ${composeSaid(upResult.output)}` : `exited ${dead.exitCode}`);
+        // A service that has used up its tries is said below as what it is ("keeps crashing"), not as one exit.
+        const spent = crashLimit > 1 && (crashes.get(key) ?? 0) >= crashLimit;
+        if (dead && upResult && !spent) return fail(key, dead, upResult.status !== 0 ? `exited ${dead.exitCode}; docker compose up said: ${composeSaid(upResult.output)}` : `exited ${dead.exitCode}`);
         // Docker's "unhealthy" is as old as its last check (after a thaw it stands until the next one, ten seconds
         // at most): the container's own check is run now, and only a failure of that is a failure.
         const unhealthy = mine.find(row => row.health === "unhealthy" && probes.get(row.id)?.passed !== true);
