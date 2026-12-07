@@ -907,7 +907,7 @@ test("nothing but status is public: no log line, build output, check detail, var
   const { mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { publish, publishChanges, publicChanges, publicFeed, feedToken, FEED_FILE, FULL_FEED_FILE, CHANGES_FILE, FULL_CHANGES_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
-  const { caddyfile, FEED_TOKEN_FILE, FULL_FEED_DIR, FULL_FEED_PREFIX } = await import("../src/compose.ts");
+  const { caddyfile, render: renderStack, FEED_TOKEN_FILE, FULL_FEED_DIR, FULL_FEED_PREFIX } = await import("../src/compose.ts");
   const { spawnSync } = await import("node:child_process");
   const root = scratchDir("rlocal-public-");
   const dir = join(root, ".railway", "local");
@@ -997,6 +997,23 @@ test("nothing but status is public: no log line, build output, check detail, var
   assert.ok(caddy.includes(`header Authorization "Bearer ${token}"`) && caddy.includes(`path ${FULL_FEED_PREFIX}/*`));
   assert.match(caddy, /root \* \/etc\/caddy\/site\n/);
   assert.match(caddy, /respond @fullRefused 401/);
+  // The router's file is rendered with the token whichever came first, the render or the feed: a first up rendered
+  // it before the feed began, and the full documents answered 401 to their own token (found live, a failed first up).
+  const first = mkdtempSync(join(tmpdir(), "rlocal-first-up-"));
+  try {
+    assert.ok(!existsSync(join(first, FEED_TOKEN_FILE)));
+    const rendered = renderStack(plan, first).caddyfile;
+    const made = readFileSync(join(first, FEED_TOKEN_FILE), "utf8").trim();
+    assert.match(made, /^[0-9a-f]{64}$/);
+    assert.equal(statSync(join(first, FEED_TOKEN_FILE)).mode & 0o077, 0);
+    assert.ok(rendered.includes(`header Authorization "Bearer ${made}"`), "the render made the token and gates the full documents with it");
+    assert.equal(feedToken(first), made, "and the feed reads the same one");
+    // No state directory: nothing is made, and the full documents are refused to everyone, as before.
+    const nowhere = join(first, "not-there");
+    assert.ok(!renderStack(plan, nowhere).caddyfile.includes("Bearer") && !existsSync(nowhere));
+  } finally {
+    rmSync(first, { recursive: true, force: true });
+  }
   const without = caddyfile(plan);
   assert.ok(!without.includes("@fullAllowed") && without.includes("respond @fullRefused 401"), "with no token nothing serves the full documents at all");
   for (const text of served.map(path => readFileSync(path, "utf8"))) assert.ok(!text.includes(token), "the token is never in the site");

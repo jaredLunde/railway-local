@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { ISOLATED_RESOLVERS, hostResolvConf, privateNetwork, resolveAttached } from "./isolation.ts";
@@ -25,10 +26,26 @@ export const FEED_TOKEN_FILE = "feed-token";
 export const FULL_FEED_PREFIX = "/_rlocal/full";
 export const FULL_FEED_DIR = "router/full";
 
-function feedToken(stateDir: string): string | undefined {
+/**
+ * The stack's token for the full documents: read, or made on first use (32 random bytes; mode 0600). Undefined only
+ * where there is no state directory to keep it in, or it cannot be written. Made HERE too, not only when the feed
+ * begins: the router's file is rendered with it, and a first `up` rendered that file before the feed had made the
+ * token (found live on a first up whose build failed: the token was on the disk, the router's file had none, and
+ * the full documents answered 401 to their own token until the next apply, which a failed up never reaches).
+ */
+export function feedToken(stateDir: string): string | undefined {
+  const file = join(stateDir, FEED_TOKEN_FILE);
   try {
-    const token = readFileSync(join(stateDir, FEED_TOKEN_FILE), "utf8").trim();
-    return /^[A-Za-z0-9_-]{32,}$/.test(token) ? token : undefined;
+    const have = readFileSync(file, "utf8").trim();
+    if (/^[A-Za-z0-9_-]{32,}$/.test(have)) return have;
+  } catch {}
+  try {
+    if (!existsSync(stateDir)) return undefined;
+    const token = randomBytes(32).toString("hex");
+    const partial = `${file}.${process.pid}.tmp`;
+    writeFileSync(partial, `${token}\n`, { mode: 0o600 });
+    renameSync(partial, file);
+    return token;
   } catch {
     return undefined;
   }

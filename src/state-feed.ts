@@ -1,5 +1,4 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import type { FSWatcher } from "node:fs";
@@ -9,7 +8,7 @@ import type { CheckResult } from "./check.ts";
 import { guardState } from "./isolation.ts";
 import type { Container } from "./docker.ts";
 import type { Resource } from "./graph.ts";
-import { FEED_TOKEN_FILE, FULL_FEED_DIR, FULL_FEED_PREFIX } from "./compose.ts";
+import { FULL_FEED_DIR, FULL_FEED_PREFIX, feedToken } from "./compose.ts";
 import { ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE } from "./preview-headers.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
@@ -34,7 +33,7 @@ export const FEED_FILE = "router/site/_rlocal/state.json";
 /**
  * The whole document, with what must not be public (log lines, build output, check details, variable names): outside
  * the site's root, served by the router at FULL_FEED_PATH only to a request that carries the stack's token
- * (`Authorization: Bearer <token>`; the token is in FEED_TOKEN_FILE in the state directory, mode 0600).
+ * (`Authorization: Bearer <token>`; the token is in src/compose.ts `FEED_TOKEN_FILE` in the state directory, mode 0600).
  */
 export const FULL_FEED_FILE = `${FULL_FEED_DIR}/state.json`;
 export const FULL_FEED_PATH = `${FULL_FEED_PREFIX}/state.json`;
@@ -1436,21 +1435,9 @@ export function publicChanges(doc: ChangesDocument): ChangesDocument & { redacte
   };
 }
 
-/** The stack's token for the full documents: read, or made on first use (32 random bytes; mode 0600). Undefined only if the state directory cannot be written. */
-export function feedToken(stateDir: string): string | undefined {
-  const file = join(stateDir, FEED_TOKEN_FILE);
-  try {
-    const have = readFileSync(file, "utf8").trim();
-    if (/^[A-Za-z0-9_-]{32,}$/.test(have)) return have;
-  } catch {}
-  try {
-    const token = randomBytes(32).toString("hex");
-    writeAtomic(file, `${token}\n`, 0o600);
-    return token;
-  } catch {
-    return undefined;
-  }
-}
+// The stack's token for the full documents is src/compose.ts `feedToken` (read, or made on first use): the router's
+// file is rendered with it there.
+export { feedToken };
 
 /**
  * Writes the changes document: in full where only a holder of the token reads it, and its public summary in the
