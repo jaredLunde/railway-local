@@ -946,3 +946,33 @@ What is so now:
   an earlier check into a new one was never switched on: every check ran every probe); the plain mode's list of twelve
   tools; the tests of each. The server the sandbox runs inside itself is no longer given `RAILWAY_MCP_WORKSPACE=1`.
 
+## Faults from three live loop runs (2026-12-07, branch `loop-faults`)
+
+From `test/reports/loop-debug.json`, `loop-build.json` and `loop-iterate.json` (commit 9298cbf). Everything below is
+**unit**; none of it has been run against a sandbox.
+
+- **A request to a route.** In the debug loop the model asked for the failing page three ways from the api's container
+  (curl, node's `fetch`, node's `http` module); curl is not in that image and the other two did not connect, so it
+  never saw its 500. `railway_run` now looks at a command that ran in a service and printed that it did not get there
+  (no such program, connection refused, fetch failed): when it is a request to localhost, the same request is made
+  again from the sandbox itself, where curl is, at the service's in-VM address (`http://<key>.localhost:<router port>`),
+  and the result says so and gives the command. curl keeps what it was given; the node forms become one `curl -s -i`
+  GET; a request with a method or body is given as a command, not run. A request that got there is untouched, and the
+  project is not read for it. Not shown live: that `curl` at that address answers from the sandbox's own shell is the
+  skill's existing claim for an agent inside, and was not run again here.
+- **"api: Queued" beside "Exited 1".** The start had said api failed in deploy, and the row was read between two tries
+  (the container up for a moment, health starting), so its label was the one for a service waiting its turn. A row the
+  failure names now reads Crashed, Pre-deploy failed or Build failed.
+- **"NOT RUN" cut short.** The line that begins NOT RUN now carries what failed, the first line of why (whole) and what
+  to do; a failed pre-deploy command is called that, not a failed build. The daemon refuses a command in ANY service
+  while a generation is failed (the debug loop's `psql` in db was refused for api's migration): that is the daemon's
+  barrier, said in the line, not changed here.
+- **The daemon's seventh way, "not loaded"** (a file no running service loads): its sentence is shown as given, and it
+  does not make an edit "NOT CONFIRMED".
+- **The bring-up view back at "creating" at 637 s** (iterate): read, not fixed. A view stops asking once it is ready
+  (211 s). The frame at 637 s has the same first result as at 42 s, which is what a frame shows when the host mounts it
+  again (the thread was scrolled or redrawn): the original railway_up result, "creating". Being "starting" again it
+  asks for status after 3 s; 666 s is 637 + 25 + 3, the view's 25 s limit for one answer and one more try, so its first
+  question was not answered while the agent's check was in flight. Second round: a first result that is old is shown
+  as old ("as of") and asked again at once, and why the host did not answer in 25 s is found.
+

@@ -1102,6 +1102,15 @@ function sandboxResult(canvas: Canvas, site: remote.Site, lead = "", full = fram
 export const askedFromInside = (id: string, caller: string | undefined, self: string | undefined): boolean => Boolean(id) && (caller === id || (caller === undefined && self === id));
 
 /** The services a sandbox slice would run, or an error in the planner's own words when the slice names something that is not there. */
+/** The same for a tool call's directory: empty when the project cannot be read from here (the request is then left as it was made). */
+function addressesFor(cwd: string, input: Record<string, unknown>): InsideAddress[] {
+  try {
+    return addressesInside(remote.siteFor(toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS)));
+  } catch {
+    return [];
+  }
+}
+
 /** The in-VM addresses of the slice running in this checkout's sandbox; empty when the plan cannot be made here. */
 function addressesInside(site: remote.Site): InsideAddress[] {
   try {
@@ -3000,7 +3009,7 @@ async function toolWorkspace(name: string, input: Record<string, unknown>): Prom
   const channel = reached?.channel ?? channelFor(input);
   if (!channel) return { content: [{ type: "text", text: NO_CHANNEL }], isError: true };
   const keyed = channel.sandboxId ? { ...input, sandbox: channel.sandboxId, fork: undefined } : input;
-  const answer = name === "railway_run" ? await runTool(keyed, channel, seenNow(), output => maskUrlPasswords(tailOf(output))) : await fileTool(name, keyed, channel, seenNow());
+  const answer = name === "railway_run" ? await runTool(keyed, channel, seenNow(), output => maskUrlPasswords(tailOf(output)), () => addressesFor(cwd, input)) : await fileTool(name, keyed, channel, seenNow());
   // The agent runs in the sandbox this acted on: what it is told to fix, it fixes with its own file tools.
   const self = selfOf();
   if (askedFromInside(channel.sandboxId ?? "", calls.getStore()?.caller, self?.id) || (self && calls.getStore()?.caller === undefined && !reached && !input.fork && !input.sandbox)) answer.text = forInsideHome(answer.text);

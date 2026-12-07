@@ -956,6 +956,9 @@ export function buildCanvas(input: CanvasInput): Canvas {
       tries: suggestions({ ...(broken ? { service: broken.name } : {}), stage, reason }, broken),
     };
     if (broken && !broken.log && lines.length) broken.log = lines.slice(-14);
+    // The start said this service failed, and its row is caught between two tries (its container is up for a moment, or
+    // not there yet): the row says what the failure says, never "Queued" or "Deploying" beside a failure of its own.
+    if (broken && !["failed", "crashed", "unhealthy", "stopped"].includes(broken.state)) broken.status = stage === "build" ? { label: "Build failed", tone: "danger" } : stage === "pre-deploy" ? { label: "Pre-deploy failed", tone: "danger" } : { label: "Crashed", tone: "danger" };
   }
 
   // The plan in words a person can decide on.

@@ -675,6 +675,49 @@ export function devFailure(failed: { lines?: string[] } | undefined): string | u
   return first && /'s dev server failed after /.test(first) ? first : undefined;
 }
 
+/** The daemon's own sentence for a generation that failed without a build failing: a dev server that broke, or a pre-deploy command that failed. Pure. */
+export function daemonFailure(failed: { lines?: string[] } | undefined): string | undefined {
+  const first = failed?.lines?.[0]?.trim();
+  return first && /'s (dev server|pre-deploy command) failed\b/.test(first) ? first.replace(/[.:]\s*$/, "") : undefined;
+}
+
+/** The first line of why, whole: the first of the output's lines that reads as an error, else its last line. "" when there is none. Pure. */
+export function whyOf(lines: string[]): string {
+  const kept = lines.map(line => line.trim()).filter(Boolean);
+  return (kept.find(line => /error|fail|fatal|exception|denied|not found|cannot|can't|unable|already exists|does not exist|invalid|refused/i.test(line)) ?? kept.at(-1) ?? "").replace(/[.:]\s*$/, "");
+}
+
+/**
+ * An HTTP request to the machine's own loopback, in the forms an agent tries first in a service: curl, wget, or node
+ * (fetch, or the http module). `path` is what it asked for ("" when it cannot be read); `plain` is true when it is a
+ * request that can be repeated with curl as it stands (curl itself, or a GET with nothing else said). Pure.
+ */
+export function localRequestOf(command: string): { tool: "curl" | "wget" | "node"; path: string; plain: boolean } | undefined {
+  const tool = /(^|[\s;&|(])curl\s/.test(command) ? "curl" : /(^|[\s;&|(])wget\s/.test(command) ? "wget" : /\b(node|bun|deno)\b/.test(command) && /\bfetch\s*\(|require\(\s*['"`](node:)?https?['"`]\s*\)|from\s+['"`](node:)?https?['"`]/.test(command) ? "node" : undefined;
+  if (!tool) return undefined;
+  const url = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(\/[^\s"'`\\)]*)?/.exec(command);
+  const host = /\b(?:hostname|host)\s*:\s*['"`](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"`]/.test(command);
+  if (!url && !host) return undefined;
+  const path = url ? (url[1] ?? "/") : (/\bpath\s*:\s*['"`]([^'"`]+)['"`]/.exec(command)?.[1] ?? "");
+  const plain = tool === "curl" || (tool === "wget" ? !/--post|--method|--body/.test(command) : !/\bmethod\s*:|\bbody\s*:|\.request\s*\(/.test(command));
+  return { tool, path, plain };
+}
+
+/**
+ * The same request as a command that works: from the sandbox itself (where curl is), at the service's in-VM address.
+ * curl keeps everything it was given, with the loopback address replaced; anything else becomes one curl GET. Undefined when the path cannot be read. Pure.
+ */
+export function requestFromWorkspace(command: string, address: string): string | undefined {
+  const local = localRequestOf(command);
+  if (!local) return undefined;
+  const base = address.replace(/\/+$/, "");
+  if (local.tool === "curl") return command.replace(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?/g, base);
+  return local.path ? `curl -s -i "${base}${local.path}"` : undefined;
+}
+
+/** What a request made inside a service's container prints when it did not get there: no such program in the image, or nothing answered. */
+const REQUEST_DID_NOT_ARRIVE = /: not found|command not found|fetch failed|ECONNREFUSED|EADDRNOTAVAIL|ENOTFOUND|Connection refused|Couldn't connect|Failed to connect|can't connect|bad address/i;
+
 /** A service's dev mode, as the daemon's /state gives it under `modes` (the names are the daemon's). */
 export interface DevMode {
   mode: string;
@@ -890,6 +933,8 @@ export function editOutcome(reply: EditReply): EditOutcome {
   if (synced.length) {
     const said = synced.map(([name, row]) => {
       const took = typeof row.ms === "number" ? ` in ${row.ms} ms` : "";
+      // No running service loads the file (documentation): nothing was waited for or restarted, and the daemon's sentence is shown as it is.
+      if (row.how === "not loaded") return `${name}: ${row.said ?? "not loaded: no running service loads the file; nothing was waited for or restarted"}`;
       if (row.confirmed === false || row.how === "not confirmed") return `${name}: NOT CONFIRMED live${took} (the file may not be one the server loads)`;
       return row.how === "reload seen"
         ? `${name}: live, reload seen${took}`
@@ -904,7 +949,10 @@ export function editOutcome(reply: EditReply): EditOutcome {
                 : `${name}: ${row.said ?? row.how ?? "live"}`;
     });
     const live = Object.fromEntries(synced.map(([name, row]) => [name, { how: row.how ?? "", confirmed: row.confirmed !== false && row.how !== "not confirmed", ...(typeof row.ms === "number" ? { ms: row.ms } : {}), ...(row.said ? { said: row.said } : {}) }]));
-    const all = Object.values(live).every(row => row.confirmed);
+    // A file no service loads has nothing to confirm: it does not make the edit unconfirmed, and by itself it is not "live" either.
+    const loaded = Object.values(live).filter(row => row.how !== "not loaded");
+    const all = loaded.every(row => row.confirmed);
+    if (!loaded.length) return { state: "live", how: `Saved; nothing had to reload: ${said.join("; ")}.`, last: "No running service loads what this edit changed, so there is nothing to request and no railway_status call is needed.", live };
     return {
       state: all ? "live" : "unconfirmed",
       how: `Made live with no build: ${said.join("; ")}.`,
@@ -968,8 +1016,17 @@ export function describeList(reply: { where: Where; entries: Entry[]; truncated?
 export function describeRun(reply: RunReply, tail: (output: string) => string = output => output): string {
   const lines = [whereLine(reply.where)];
   if (reply.edit && !reply.edit.ok) return [describeEdit(reply.edit, []), "The command was NOT run."].join("\n");
-  if (reply.buildFailed && devFailure(reply.buildFailed)) return [...lines, `NOT RUN: ${devFailure(reply.buildFailed)}`, `So there is no running code for generation ${reply.buildFailed.generation}. This is the dev server failing, not your command:`, ...reply.buildFailed.lines.slice(1).slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for it."].join("\n");
-  if (reply.buildFailed) return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service}), so there is no running code for it. This is the build failing, not your command:`, ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
+  // The refusal's own line carries all of it (a reader that keeps one line still has why and what to do): what failed, the first line of why, whole, and the remedy.
+  const said = daemonFailure(reply.buildFailed);
+  if (reply.buildFailed && said) {
+    const what = /'s pre-deploy command failed/.test(said) ? "pre-deploy command" : "dev server";
+    const why = /: \S/.test(said) ? "" : whyOf(reply.buildFailed.lines.slice(1));
+    return [...lines, `NOT RUN: ${said}${why ? `: ${why}` : ""}. Generation ${reply.buildFailed.generation} is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit (${what === "pre-deploy command" ? "the file it ran, or what it needs" : "the code it could not start on"}) and run this again.`, `This is the ${what} failing, not your command:`, ...reply.buildFailed.lines.slice(1).slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for it."].join("\n");
+  }
+  if (reply.buildFailed) {
+    const why = whyOf(reply.buildFailed.lines);
+    return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service})${why ? `: ${why}` : ""}. There is no running code for it, so no command runs, in any service, until it builds: fix the code with railway_edit and run this again.`, "This is the build failing, not your command:", ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
+  }
   if (reply.unknown) return [...lines, `NOT RUN: "${reply.unknown.name}" was started at ${reply.unknown.startedAt} and its outcome is not known (no session, no recorded result). It may have run in part. Look at what it changed before deciding; it runs again only with rerun="${reply.unknown.name}", and only when the person says so.`].join("\n");
   if (reply.running) return [...lines, `Still running as "${reply.running.name}" (since ${reply.running.since}); this call's time ran out, the command did not stop. Read it later: railway_run name="${reply.running.name}".`, tail(reply.output) || "(no output yet)"].join("\n");
   const head = reply.recorded ? `"${reply.recorded.name}" had already run (at ${reply.recorded.at}); it was not run again. Its recorded result: exit ${reply.exitCode}` : `exit ${reply.exitCode}`;
@@ -1112,7 +1169,7 @@ export const HASH_RULE = "Every edit REQUIRES hash: the file's hash as you last 
 export const EDIT_ITEM = { type: "object", properties: { path: { type: "string" }, old: { type: "string", description: "The exact text to replace, whitespace included." }, new: { type: "string" }, hash: { type: "string", description: HASH_PARAM }, all: { type: "boolean", description: "Replace every occurrence." }, delete: { type: "boolean", description: "Delete the file." }, rename_to: { type: "string", description: "Rename the file to this path." } }, required: ["path", "hash"] } as const;
 
 export const RUN_PROPERTIES = {
-  where: { type: "string", description: 'Where the command runs. "workspace": in the sandbox itself, in the project\'s repository (tests, git, a script). A service name (e.g. "api", "db"): inside that service\'s container. Default: service when given, else "workspace".' },
+  where: { type: "string", description: 'Where the command runs. "workspace": in the sandbox itself, in the project\'s repository (tests, git, a script). A service name (e.g. "api", "db"): inside that service\'s container. Default: service when given, else "workspace". To request a route, a service\'s image often has no curl: a curl, wget or node fetch to localhost that does not get there from a service is made again for you from the sandbox itself, at the service\'s in-VM address, and the result gives that command.' },
   edits: { type: "array", description: "Edits to apply first, exactly as in railway_edit (each with path, old, new and hash: the file's hash as you last saw it), in the same call: the command runs on the code they produce, after its build. If an edit is refused, nothing is run.", items: EDIT_ITEM },
   check: { type: "boolean", description: "Also run the wiring check on the same generation and return its result." },
   once: { type: "string", description: 'For a command that must not run twice (a migration): a name for it. A second call with the same name returns the first run\'s result, or reattaches to it; it never runs it again.' },
@@ -1346,7 +1403,7 @@ function noteEdit(seen: Seen, key: string, reply: EditReply): void {
 }
 
 /** railway_run in the workspace model: one request (the edits, the barrier, the command and the check all happen behind it). */
-export async function runTool(input: Record<string, unknown>, channel: Channel, seen: Seen, tail?: (output: string) => string): Promise<ToolText> {
+export async function runTool(input: Record<string, unknown>, channel: Channel, seen: Seen, tail?: (output: string) => string, addresses: () => InsideAddress[] = () => []): Promise<ToolText> {
   const key = targetKey(input);
   // dev: not a run. One request sets how a service takes an edit, and the daemon's answer is said whole.
   if (typeof input.dev === "string") {
@@ -1378,9 +1435,26 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   if (reply.edit) noteEdit(seen, key, reply.edit);
   const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
   const refusedEdit = reply.edit && !reply.edit.ok;
+  // A request to the service's own loopback, made in its container, that did not get there (its image has no curl, or
+  // nothing answers on that port there): the same request is made from the sandbox itself, at the service's in-VM
+  // address, and the result says so with the command. One that cannot be repeated as it stands is given, not run.
+  const asked = where !== "workspace" && !notRun && !reply.running && reply.exitCode !== undefined && REQUEST_DID_NOT_ARRIVE.test(reply.output) ? localRequestOf(command) : undefined;
+  // Only then is the project read for the service's address; a service the router does not route to has none, and nothing is added.
+  const address = asked ? addresses().find(each => each.service === where)?.url : undefined;
+  const local = address ? asked : undefined;
+  const instead = local ? requestFromWorkspace(command, address!) : undefined;
+  let again: RunReply | undefined;
+  if (local?.plain && instead) again = (await channel.request("/run", { command: instead, in: { workspace: true }, timeoutSec: seconds }, { timeoutMs: (seconds + 30) * 1000 }).catch(() => undefined)) as RunReply | undefined;
+  const naming = `railway_run where="workspace" command=${JSON.stringify(instead ?? `curl -s -i "${(address ?? "").replace(/\/+$/, "")}/<path>"`)}`;
+  const requestSaid = !local
+    ? []
+    : again && again.exitCode !== undefined
+      ? [`THAT REQUEST WAS MADE INSIDE ${where}'s CONTAINER AND DID NOT GET THERE (its image may have no curl, and nothing may answer on that port inside it). The same request was made from the sandbox itself, where curl is, at ${where}'s in-VM address (${address}). To ask again: ${naming}`, `exit ${again.exitCode}.`, (tail ?? (output => output))(again.output) || "(no output)"]
+      : [`THAT REQUEST WAS MADE INSIDE ${where}'s CONTAINER AND DID NOT GET THERE (its image may have no curl, and nothing may answer on that port inside it). Make it from the sandbox itself, where curl is, at ${where}'s in-VM address (${address}): ${naming}${local.plain ? "" : " (add the method, headers and body your request had: -X, -H, -d)"}`];
   return {
-    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? [])].join("\n"),
-    structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed, ...(reply.check.failures?.length ? { failures: reply.check.failures } : {}) } } : {}), ...(notRun ? { ran: false } : {}) },
+    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...requestSaid, ...(settled?.notes ?? [])].join("\n"),
+    structured: {
+      ...(local ? { requestInstead: { where: "workspace", command: instead ?? null, address, ...(again && again.exitCode !== undefined ? { exitCode: again.exitCode } : {}) } } : {}), where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed, ...(reply.check.failures?.length ? { failures: reply.check.failures } : {}) } } : {}), ...(notRun ? { ran: false } : {}) },
     ...(notRun ? { isError: true } : {}),
   };
 }
