@@ -2607,6 +2607,6 @@ test("warm starts: eight slices keep a template; the one evicted is the slice le
   assert.equal(touchWanted([at("pinned-posts", 300)], "launchpad", "pinned-posts", now), false);
   // The start says the save, and the job is told it is one: in the code's own text.
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  assert.match(source, /else if \(automatic && began\.path === "automatic-template" && began\.template === automatic && began\.data !== "template" && touchWanted\(listedAtStart, loaded\.plan\.slug, automatic\)\) saveAutomaticLater\(loaded, automatic, true\);/);
+  assert.match(source, /else if \(automatic && began\.path === "automatic-template" && began\.template === automatic && began\.data !== "template" && touchWanted\(listedAtStart \?\? \[\], loaded\.plan\.slug, automatic\)\) saveAutomaticLater\(loaded, automatic, true\);/);
   assert.match(source, /if \(!touch && \(await listTemplates\(saved\.environment\)/, "a job that saves it again is not stopped by \"saved already\"");
 });
