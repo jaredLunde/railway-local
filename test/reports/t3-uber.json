@@ -1,8 +1,8 @@
 {
   "suite": "t3-uber",
-  "commit": "ab9a8b62b6e585b34a105ca3f6a5b0ac92119934",
-  "startedAt": "2026-12-07T08:56:18.083Z",
-  "durationMs": 772680,
+  "commit": "61b3ef6ee902509911eb64b77894b54db11c0164",
+  "startedAt": "2026-12-07T14:28:13.818Z",
+  "durationMs": 817456,
   "result": "PASS",
   "passed": 46,
   "total": 46,
@@ -10,7 +10,7 @@
   "model": "claude-sonnet-5-5",
   "threads": 1,
   "prompt": "Use the railway-dev tools to bring up just the api and whatever data it needs, on this machine. Wait until it's healthy, verify the wiring, and show me the architecture. Don't change any files, and leave it running when you're done: I want to look at it.",
-  "instance": "t34de2ef",
+  "instance": "t3caac38",
   "checks": [
     {
       "name": "t3 CLI is installed",
@@ -30,7 +30,7 @@
     {
       "name": "demo project copied and .mcp.json points at mcp/server.ts",
       "result": "PASS",
-      "detail": "instance t34de2ef, compose project launchpad-t34de2ef"
+      "detail": "instance t3caac38, compose project launchpad-t3caac38"
     },
     {
       "name": "server lists the railway_ tools (plan, up, status, check, show, fork, run, logs, env, down)",
@@ -50,22 +50,22 @@
     {
       "name": "app document is served as text/html;profile=mcp-app, under 5 MB",
       "result": "PASS",
-      "detail": "text/html;profile=mcp-app, 181 KB"
+      "detail": "text/html;profile=mcp-app, 182 KB"
     },
     {
       "name": "isolated T3 server starts",
       "result": "PASS",
-      "detail": "http://127.0.0.1:53045"
+      "detail": "http://127.0.0.1:63490"
     },
     {
       "name": "project is added over the CLI",
       "result": "PASS",
-      "detail": "Added project a7510fe0-ffba-4e78-8723-dbc57ab907c4 (launchpad) at /private/var/folders/xt/"
+      "detail": "Added project 443ae1de-2697-40cb-ae82-26c5e9f683e2 (launchpad) at /private/var/folders/xt/"
     },
     {
       "name": "thread starts over the CLI",
       "result": "PASS",
-      "detail": "mcp:4c6ca052-a254-447d-9ae6-ec29c6965d7c model=claude-sonnet-5-5"
+      "detail": "mcp:b576f01e-7e31-4843-a6b0-6ec47d3461e4 model=claude-sonnet-5-5"
     },
     {
       "name": "pairing link is minted over the CLI",
@@ -80,12 +80,12 @@
     {
       "name": "`t3 thread show` reports the turn completed",
       "result": "PASS",
-      "detail": "status=completed pending=0 28.4s model=claude-sonnet-5-5"
+      "detail": "status=completed pending=0 29.4s model=claude-sonnet-5-5"
     },
     {
       "name": "agent replied",
       "result": "PASS",
-      "detail": "The api is up on this machine with its three dependencies (Postgres, Redis and the S3 bucket), and all 8 wirin"
+      "detail": "`api` and the three resources it reads (`db`, `cache`, `uploads`) are up on this machine and healthy, and I le"
     },
     {
       "name": "skill: the agent read skill://railway/SKILL.md from the server before its first railway tool call",
@@ -130,7 +130,7 @@
     {
       "name": "docker: api, db and cache containers are running and healthy",
       "result": "PASS",
-      "detail": "api 2 (the definition asks for 2 replicas), db 1/1, cache 1/1 healthy in compose project launchpad-t34de2ef"
+      "detail": "api 2 (the definition asks for 2 replicas), db 1/1, cache 1/1 healthy in compose project launchpad-t3caac38"
     },
     {
       "name": "docker: web, worker, hello and heartbeat have no container",
@@ -140,12 +140,12 @@
     {
       "name": "http: GET /health on the api through the router answers 200",
       "result": "PASS",
-      "detail": "HTTP 200 from api.launchpad-t34de2ef.localhost:8080 ok"
+      "detail": "HTTP 200 from api.launchpad-t3caac38.localhost:8080 ok"
     },
     {
       "name": "rlocal check, run by the harness itself, passes",
       "result": "PASS",
-      "detail": "8/8"
+      "detail": "9/9"
     },
     {
       "name": "thread shows one sandboxed frame per framed tool result, and they all rendered",
@@ -180,7 +180,7 @@
     {
       "name": "bring-up: the api's public URL is whole, visible and copyable",
       "result": "PASS",
-      "detail": "http://api.launchpad-t34de2ef.localhost:8080"
+      "detail": "http://api.launchpad-t3caac38.localhost:8080"
     },
     {
       "name": "bring-up: only the slice is listed; what it leaves off is on the plan, not here",
@@ -225,7 +225,7 @@
     {
       "name": "the agent's reply is short and does not restate what the frames show: at most 12 lines and 1500 characters, and no list of each service with its state",
       "result": "PASS",
-      "detail": "841 chars, 5 lines, 0 service(s) listed with a state"
+      "detail": "1164 chars, 7 lines, 0 service(s) listed with a state"
     },
     {
       "name": "the frame's text is set in Inter, Railway's face, loaded from inside the document",
@@ -240,27 +240,27 @@
     {
       "name": "teardown: rlocal down --volumes leaves no container or volume",
       "result": "PASS",
-      "detail": "0 containers, 0 volumes left in launchpad-t34de2ef"
+      "detail": "0 containers, 0 volumes left in launchpad-t3caac38"
     }
   ],
   "observations": {
-    "other tools the agent used": "ToolSearch, ReadMcpResourceTool",
+    "other tools the agent used": "ToolSearch, ReadMcpResourceTool, Read",
     "skill files read": "skill://railway/SKILL.md",
     "railway tool calls in the transcript": "railway_plan > railway_up > railway_status > railway_check > railway_show",
     "tool calls in the server trace": "railway_plan(planned) > railway_up(starting) > railway_status(starting) > railway_status(starting) > railway_status(starting) > railway_status(ready) > railway_status(ready) > railway_check(ready) > railway_show(ready)",
     "frames in the thread": "plan:plan@644x489  up:ready@644x182  check:verify@644x150  show:canvas@644x468",
-    "agent's final reply": "841 chars, 5 lines, 2 URL(s) or ports repeated; services listed one to a line with their state: none",
+    "agent's final reply": "1164 chars, 7 lines, 2 URL(s) or ports repeated; services listed one to a line with their state: none",
     "host": "t3-code theme=dark capabilities=openLinks,serverTools,serverResources,logging,message,updateModelContext,downloadFile,sandbox",
     "content policy T3 injects into the app document": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
     "data: image inside the frame": "allowed",
     "Inter, inlined as a data: font": "loaded",
     "size-changed": "frames asked for plan 489px, up 182px, check 150px, show 468px; host gave 489px, 182px, 150px, 468px",
     "live while the turn ran": "views seen: plan:plan, up:progress, up:ready, check:verify, show:canvas; bring-up refreshed itself 4 time(s) through the host",
-    "copy button": "the click changed nothing",
-    "app->host tools/call (Check again)": "no answer within 40s",
-    "refreshWorks": false,
+    "copy button": "copied localhost:15432",
+    "app->host tools/call (Check again)": "ok; \"8 of 8 checks passed\" -> \"8 of 8 checks passed\", verdict pass",
+    "refreshWorks": true,
     "host theme change reaches the frames": "frames switched to light",
-    "ui/request-display-mode fullscreen": "no change within 8s ",
+    "ui/request-display-mode fullscreen": "mode=fullscreen, frame 1280x860, scale 1.681578947368421, every card visible: true, edges behind cards: 0",
     "transcriptCalls": [
       {
         "tool": "ToolSearch",
@@ -282,17 +282,26 @@
         "output": "{\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"---\\nname: railway\\ndescription: Develop against a Railway project by running the part the job needs with the railway_"
       },
       {
+        "tool": "Read",
+        "input": {
+          "file_path": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad/.railway/railway.ts"
+        },
+        "framed": false,
+        "outputChars": 2634,
+        "output": "{\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad/.railway/railway.ts\",\"content\":\"import { bucket, defineRailway, fn, postgres, prese"
+      },
+      {
         "tool": "railway_plan",
         "input": {
           "only": [
             "api"
           ],
           "target": "local",
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
         "framed": true,
         "outputChars": 1973,
-        "output": "launchpad (instance t34de2ef): PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api planned railpack 0/2 replicas http://api.launchpad-t34de2ef.local"
+        "output": "launchpad (instance t3caac38): PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api planned railpack 0/2 replicas http://api.launchpad-t3caac38.local"
       },
       {
         "tool": "railway_up",
@@ -301,53 +310,53 @@
             "api"
           ],
           "target": "local",
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
         "framed": true,
         "outputChars": 1447,
-        "output": "Started in the background (job 1a2e33be). Builds can take minutes. launchpad (instance t34de2ef): STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api building r"
+        "output": "Started in the background (job 7250c4b5). Builds can take minutes. launchpad (instance t3caac38): STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api building r"
       },
       {
         "tool": "railway_status",
         "input": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
         "framed": false,
         "outputChars": 4112,
-        "output": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad on this machine: edit it with your own file tools. The workspace tools wo"
+        "output": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad on this machine: edit it with your own file tools. The workspace tools wo"
       },
       {
         "tool": "railway_check",
         "input": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
         "framed": true,
         "outputChars": 2647,
-        "output": "In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not being exported), generation 1 (live). The check below ran on generation 1. launchpad (instance t34"
+        "output": "In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not being exported), generation 1 (live). The check below ran on generation 1. launchpad (instance t3c"
       },
       {
         "tool": "railway_show",
         "input": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
         "framed": true,
         "outputChars": 1419,
-        "output": "launchpad (instance t34de2ef): READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api healthy railpack 2/2 replicas http://api.launchpad-t34de2ef.localhost:8080 db healthy postgres "
+        "output": "launchpad (instance t3caac38): READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api healthy railpack 2/2 replicas http://api.launchpad-t3caac38.localhost:8080 db healthy postgres "
       }
     ],
-    "reply": "The api is up on this machine with its three dependencies (Postgres, Redis and the S3 bucket), and all 8 wiring checks passed. I changed no files and left it running for you.\n\n- **Where to look:** the api is at http://api.launchpad-t34de2ef.localhost:8080 and the architecture canvas is at http://launchpad-t34de2ef.localhost:8080. I didn't request the api route myself, but the check got `/health` 200 through the router.\n- **Data:** db and cache are on this machine's own new volumes, not the environment's real data. They hold only what runs here have written.\n- **Dangling references:** `WEB_ORIGIN` and `HELLO_URL` don't resolve, because web and hello are off in this slice. The api starts and passes health anyway, but anything that uses those two variables is unverified.\n- **To stop it:** `railway_down`. That keeps the data volumes.",
+    "reply": "`api` and the three resources it reads (`db`, `cache`, `uploads`) are up on this machine and healthy, and I left them running. The wiring check passed 8 of 8, and `curl http://api.launchpad-t3caac38.localhost:8080/health` returned `200 ok`. I didn't change any files.\n\n- **Wiring:** the check logged in to Postgres and Redis from inside `api`'s container and connected to the bucket. It also confirmed 2/2 `api` replicas healthy and the migration pre-deploy ran.\n- **Data:** `db` and `cache` are on new, empty volumes local to this machine. They hold nothing from the real environment, so none of this says anything about production data.\n- **Not verified:** `WEB_ORIGIN` and `HELLO_URL` don't resolve, because `web` and `hello` are off and you asked for the api alone. I haven't tested any route that depends on them. `worker` and `heartbeat` are off too.\n- **Replicas:** `api` runs 2 replicas here, not the 3 declared for Railway.\n- **Architecture:** the canvas is on screen, and also at http://launchpad-t3caac38.localhost:8080.\n- **Stopping it:** call `railway_down`, which keeps the data. Passing `volumes: true` would delete it, so I only do that if you ask.",
     "serverTrace": [
       {
-        "at": "2026-12-07T09:07:13.443Z",
+        "at": "2026-12-07T14:40:39.766Z",
         "tool": "railway_plan",
         "arguments": {
           "only": [
             "api"
           ],
           "target": "local",
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
-        "ms": 195,
+        "ms": 157,
         "isError": false,
         "framed": true,
         "mode": "plan",
@@ -365,16 +374,16 @@
         "chars": 6745
       },
       {
-        "at": "2026-12-07T09:07:19.810Z",
+        "at": "2026-12-07T14:40:45.835Z",
         "tool": "railway_up",
         "arguments": {
           "only": [
             "api"
           ],
           "target": "local",
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
-        "ms": 3172,
+        "ms": 3178,
         "isError": false,
         "framed": true,
         "mode": "progress",
@@ -393,15 +402,15 @@
         "chars": 6068
       },
       {
-        "at": "2026-12-07T09:07:22.069Z",
+        "at": "2026-12-07T14:40:48.070Z",
         "tool": "railway_status",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad",
-          "instance": "t34de2ef",
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad",
+          "instance": "t3caac38",
           "wait_seconds": 0,
           "view": true
         },
-        "ms": 172,
+        "ms": 151,
         "isError": false,
         "framed": false,
         "mode": "progress",
@@ -417,18 +426,18 @@
           "cache": "starting",
           "uploads": "healthy"
         },
-        "chars": 5841
+        "chars": 5923
       },
       {
-        "at": "2026-12-07T09:07:24.198Z",
+        "at": "2026-12-07T14:40:50.314Z",
         "tool": "railway_status",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad",
-          "instance": "t34de2ef",
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad",
+          "instance": "t3caac38",
           "wait_seconds": 0,
           "view": true
         },
-        "ms": 110,
+        "ms": 225,
         "isError": false,
         "framed": false,
         "mode": "progress",
@@ -447,15 +456,15 @@
         "chars": 6038
       },
       {
-        "at": "2026-12-07T09:07:26.304Z",
+        "at": "2026-12-07T14:40:52.421Z",
         "tool": "railway_status",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad",
-          "instance": "t34de2ef",
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad",
+          "instance": "t3caac38",
           "wait_seconds": 0,
           "view": true
         },
-        "ms": 88,
+        "ms": 90,
         "isError": false,
         "framed": false,
         "mode": "progress",
@@ -471,15 +480,15 @@
           "cache": "healthy",
           "uploads": "healthy"
         },
-        "chars": 6196
+        "chars": 6197
       },
       {
-        "at": "2026-12-07T09:07:27.555Z",
+        "at": "2026-12-07T14:40:53.743Z",
         "tool": "railway_status",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
-        "ms": 5729,
+        "ms": 6555,
         "isError": false,
         "framed": false,
         "phase": "ready",
@@ -487,15 +496,15 @@
         "chars": 1987
       },
       {
-        "at": "2026-12-07T09:07:28.522Z",
+        "at": "2026-12-07T14:40:54.645Z",
         "tool": "railway_status",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad",
-          "instance": "t34de2ef",
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad",
+          "instance": "t3caac38",
           "wait_seconds": 0,
           "view": true
         },
-        "ms": 202,
+        "ms": 207,
         "isError": false,
         "framed": false,
         "mode": "ready",
@@ -514,12 +523,12 @@
         "chars": 6270
       },
       {
-        "at": "2026-12-07T09:07:30.509Z",
+        "at": "2026-12-07T14:40:56.205Z",
         "tool": "railway_check",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
-        "ms": 775,
+        "ms": 911,
         "isError": false,
         "framed": true,
         "mode": "verify",
@@ -542,12 +551,12 @@
         "chars": 9847
       },
       {
-        "at": "2026-12-07T09:07:32.814Z",
+        "at": "2026-12-07T14:40:58.341Z",
         "tool": "railway_show",
         "arguments": {
-          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-QE4EpM/launchpad"
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-y49avW/launchpad"
         },
-        "ms": 238,
+        "ms": 225,
         "isError": false,
         "framed": true,
         "mode": "canvas",
@@ -566,7 +575,7 @@
         "chars": 6775
       }
     ],
-    "turnSeconds": 28
+    "turnSeconds": 29
   },
   "screenshots": [
     "docs/shots/t3-bringup-live.png",
@@ -578,6 +587,7 @@
     "docs/shots/t3-thread-end.png",
     "docs/shots/t3-light.png",
     "docs/shots/t3-light-bringup.png",
-    "docs/shots/t3-light-architecture.png"
+    "docs/shots/t3-light-architecture.png",
+    "docs/shots/t3-fullscreen.png"
   ]
 }

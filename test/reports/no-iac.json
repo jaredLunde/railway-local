@@ -1,7 +1,7 @@
 {
   "target": "no-iac",
-  "startedAt": "2026-12-07T08:24:51.517Z",
-  "finishedAt": "2026-12-07T08:27:21.397Z",
+  "startedAt": "2026-12-07T14:25:20.373Z",
+  "finishedAt": "2026-12-07T14:27:07.277Z",
   "environment": {
     "os": "darwin 25.6.0 arm64",
     "node": "v22.22.1",
@@ -9,8 +9,11 @@
     "dockerOs": "OrbStack / overlayfs",
     "compose": "5.5.0"
   },
+  "commit": "9194d8d1ac1491a8cb02d216ceb6a09525fd6fc0",
+  "result": "PASS",
   "passed": 71,
   "failed": 0,
+  "total": 71,
   "checks": [
     {
       "suite": "Setup: a copy of the real app with no IaC file, and the fixture as it is now",
@@ -34,7 +37,7 @@
       "suite": "Setup: a copy of the real app with no IaC file, and the fixture as it is now",
       "name": "the copy has the app's code and no .railway directory at all",
       "ok": true,
-      "detail": "test/.tmp/no-iac-noiac-08nr1: apps/, seed/"
+      "detail": "test/.tmp/no-iac-noiac-d48ol: apps/, seed/"
     },
     {
       "suite": "Setup: a copy of the real app with no IaC file, and the fixture as it is now",
@@ -46,7 +49,7 @@
       "suite": "Setup: a copy of the real app with no IaC file, and the fixture as it is now",
       "name": "the copy's api is edited (GET / names a marker), so a build from the tree can be told from the deployed image",
       "ok": true,
-      "detail": "tree-noiac-08nr1"
+      "detail": "tree-noiac-d48ol"
     },
     {
       "suite": "Nothing linked: the error says how to fix it",
@@ -70,7 +73,7 @@
       "suite": "rlocal link, then no source flags: plan",
       "name": "rlocal link <project>/<environment> --target raildev records the link",
       "ok": true,
-      "detail": "Linked /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof/test/.tmp/no-iac-noiac-08nr1 to environm"
+      "detail": "Linked /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof3/test/.tmp/no-iac-noiac-d48ol to environ"
     },
     {
       "suite": "rlocal link, then no source flags: plan",
@@ -82,7 +85,7 @@
       "suite": "rlocal link, then no source flags: plan",
       "name": "rlocal plan with no flags succeeds",
       "ok": true,
-      "detail": "exit 0 in 3.3s"
+      "detail": "exit 0 in 2.0s"
     },
     {
       "suite": "rlocal link, then no source flags: plan",
@@ -154,7 +157,7 @@
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
       "name": "rlocal up --only api succeeds with no source flag",
       "ok": true,
-      "detail": "exit 0 in 18.8s"
+      "detail": "exit 0 in 13.1s"
     },
     {
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
@@ -166,13 +169,13 @@
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
       "name": "nothing was built: api, db and cache are images the environment deployed",
       "ok": true,
-      "detail": "Images the environment deployed ✓ api oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 203ms ✓ cache redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 99ms ✓ db"
+      "detail": "Images the environment deployed ✓ api oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 137ms ✓ cache redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 78ms ✓ db"
     },
     {
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
       "name": "Docker: api, db and cache run, each on a digest-pinned image; web, worker and the functions do not",
       "ok": true,
-      "detail": "railway-router running caddy:2-alpine; api running oven/bun@sha256:3aa040e5…; api-predeploy exited oven/bun@sha256:3aa040e5…; cache running redis@sha256:b5f8ef9a…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…"
+      "detail": "railway-router running caddy:2-alpine; api running oven/bun@sha256:3aa040e5…; api-predeploy exited oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…"
     },
     {
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
@@ -202,7 +205,7 @@
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
       "name": "rlocal status needs no token afterwards (what was read is kept)",
       "ok": true,
-      "detail": "api image healthy http://api.launchpad-app-prod-e5f075c1-noiac-08nr1.localhost:8080 cache redis healthy localhost:16379 db postgres healthy localhost:"
+      "detail": "api image healthy http://api.launchpad-app-prod-e5f075c1-noiac-d48ol.localhost:8080 cache redis healthy localhost:16379 db postgres healthy localhost:"
     },
     {
       "suite": "One command: rlocal up --only api, on the environment's images and credentials",
@@ -214,7 +217,7 @@
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
       "name": "rlocal up --only api --tree api succeeds",
       "ok": true,
-      "detail": "exit 0 in 15.5s"
+      "detail": "exit 0 in 10.9s"
     },
     {
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
@@ -232,13 +235,13 @@
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
       "name": "the api was built (Railpack), db and cache were not",
       "ok": true,
-      "detail": "Build ✓ api railpack · bun 1.4, node 26.13 built in 5.7s"
+      "detail": "Build ✓ api railpack · bun 1.4, node 26.13 built in 3.2s"
     },
     {
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
       "name": "Docker: api runs the image built here; db and cache are the same containers on the deployed images",
       "ok": true,
-      "detail": "api rlocal/launchpad-app-prod-e5f075c1-noiac-08nr1-api:7e63b11a0915; db 4e48930e69e3 and cache b186e6865f47 unchanged"
+      "detail": "api rlocal/launchpad-app-prod-e5f075c1-noiac-d48ol-api:a248e2134248; db d099dc91c723 and cache b8b45c146e1f unchanged"
     },
     {
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
@@ -250,13 +253,13 @@
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
       "name": "HTTP: the api now serves the copy's edit (the marker), and is healthy",
       "ok": true,
-      "detail": "GET / {\"app\":\"launchpad\",\"tree\":\"tree-noiac-08nr1\",\"service\":\"api\",\"docs\":\"GET /api/status\"}; /health 200"
+      "detail": "GET / {\"app\":\"launchpad\",\"tree\":\"tree-noiac-d48ol\",\"service\":\"api\",\"docs\":\"GET /api/status\"}; /health 200"
     },
     {
       "suite": "Editing: rlocal up --only api --tree api builds the api from the copy's apps/api",
       "name": "rlocal check passes on the tree build with the environment's credentials",
       "ok": true,
-      "detail": "6 of 6 checks passed"
+      "detail": "7 of 7 checks passed"
     },
     {
       "suite": "The workspace is watched: with no Railway file, an edit saved after up goes live by itself",
@@ -280,37 +283,37 @@
       "suite": "The workspace is watched: with no Railway file, an edit saved after up goes live by itself",
       "name": "HTTP: the saved edit is live on /health, with no command run",
       "ok": true,
-      "detail": "after 1.3s"
+      "detail": "after 1.1s"
     },
     {
       "suite": "The workspace is watched: with no Railway file, an edit saved after up goes live by itself",
       "name": "the daemon records it: the api made live by its dev server or a restart, or by a build that ended ok",
       "ok": true,
-      "detail": "edit-live: api restarted, 1228 ms"
+      "detail": "edit-live: api restarted, 1068 ms"
     },
     {
       "suite": "The workspace is watched: with no Railway file, an edit saved after up goes live by itself",
       "name": "the file put back is live again the same way, for the scenarios that follow",
       "ok": true,
-      "detail": "after 1.5s"
+      "detail": "after 1.1s"
     },
     {
       "suite": "A second run needs no flags at all",
       "name": "rlocal plan, no flags: the same slice, api from ./apps/api, db and cache deployed",
       "ok": true,
-      "detail": "Plan | api service railpack ./apps/api · health /health http://api.launchpad-app-prod-e5f075c1-noiac-08nr1.localhost:8080 | cache redis deployed redis:8.2@b5f8ef9acac8 · volume /data localhost:16379 | db postgres deploye"
+      "detail": "Plan | api service railpack ./apps/api · health /health http://api.launchpad-app-prod-e5f075c1-noiac-d48ol.localhost:8080 | cache redis deployed redis:8.2@b5f8ef9acac8 · volume /data localhost:16379 | db postgres deploye"
     },
     {
       "suite": "A second run needs no flags at all",
       "name": "rlocal up, no flags: succeeds, rebuilds nothing, replaces no data container",
       "ok": true,
-      "detail": "exit 0 in 4.6s; api railpack no change, not rebuilt, 47ms"
+      "detail": "exit 0 in 2.9s; api railpack no change, not rebuilt, 33ms"
     },
     {
       "suite": "A second run needs no flags at all",
       "name": "rlocal check, no flags: passes",
       "ok": true,
-      "detail": "6 of 6 checks passed"
+      "detail": "7 of 7 checks passed"
     },
     {
       "suite": "Two directories could be the api: stop, list them, take the flag, remember it",
@@ -358,7 +361,7 @@
       "suite": "The link removed: the helpful error again; then the Railway CLI's own link",
       "name": "rlocal unlink removes the link and the environment it kept",
       "ok": true,
-      "detail": "Unlinked /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof/test/.tm"
+      "detail": "Unlinked /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof3/test/.t"
     },
     {
       "suite": "The link removed: the helpful error again; then the Railway CLI's own link",
@@ -370,19 +373,19 @@
       "suite": "The link removed: the helpful error again; then the Railway CLI's own link",
       "name": "the real Railway CLI (HOME in a temp directory, RAILWAY_ENV=dev) links the copy",
       "ok": true,
-      "detail": "railway link wrote test/.tmp/no-iac-noiac-08nr1-cli-home/.railway/config-dev.json"
+      "detail": "railway link wrote test/.tmp/no-iac-noiac-d48ol-cli-home/.railway/config-dev.json"
     },
     {
       "suite": "The link removed: the helpful error again; then the Railway CLI's own link",
       "name": "the CLI's link for the copy names the fixture's project and environment",
       "ok": true,
-      "detail": "projects[\"test/.tmp/no-iac-noiac-08nr1\"]"
+      "detail": "projects[\"test/.tmp/no-iac-noiac-d48ol\"]"
     },
     {
       "suite": "The link removed: the helpful error again; then the Railway CLI's own link",
       "name": "rlocal plan from a directory inside the copy, no source flags, plans all 7 services from the CLI's link and says so",
       "ok": true,
-      "detail": "Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (the Railway CLI's link for /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof/test/.tmp/no-iac-noiac-08nr1, /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d"
+      "detail": "Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (the Railway CLI's link for /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/reproof3/test/.tmp/no-iac-noiac-d48ol, /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2"
     },
     {
       "suite": "The link removed: the helpful error again; then the Railway CLI's own link",
@@ -428,23 +431,22 @@
     },
     {
       "suite": "The fixture and the owner's CLI config are as they were",
-      "name": "timings: plan 3.3s; up --only api 18.8s; up --tree api 15.5s; up again 4.6s",
+      "name": "timings: plan 2s; up --only api 13.1s; up --tree api 10.9s; up again 2.9s",
       "ok": true,
-      "detail": "{\"planSeconds\":3.3,\"upDeployedSeconds\":18.8,\"upTreeSeconds\":15.5,\"editLiveSeconds\":1.3,\"upAgainSeconds\":4.6}"
+      "detail": "{\"planSeconds\":2,\"upDeployedSeconds\":13.1,\"upTreeSeconds\":10.9,\"editLiveSeconds\":1.1,\"upAgainSeconds\":2.9}"
     },
     {
       "suite": "Cleanup",
       "name": "nothing of this instance is left: containers, volumes, built images, the copy",
       "ok": true,
-      "detail": "launchpad-app-prod-e5f075c1-noiac-08nr1"
+      "detail": "launchpad-app-prod-e5f075c1-noiac-d48ol"
     }
   ],
-  "commit": "ab9a8b62b6e585b34a105ca3f6a5b0ac92119934",
   "timings": {
-    "planSeconds": 3.3,
-    "upDeployedSeconds": 18.8,
-    "upTreeSeconds": 15.5,
-    "editLiveSeconds": 1.3,
-    "upAgainSeconds": 4.6
+    "planSeconds": 2,
+    "upDeployedSeconds": 13.1,
+    "upTreeSeconds": 10.9,
+    "editLiveSeconds": 1.1,
+    "upAgainSeconds": 2.9
   }
 }
