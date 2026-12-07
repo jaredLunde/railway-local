@@ -13,6 +13,12 @@ quoted or closely paraphrased from the owner.
 2. **Every job as fast as possible.** Every long pole in every job gets cut. Theory of
    constraints and Amdahl's law: measure where the time goes, cut the constraint, re-measure,
    take the next. (2026-12-05)
+2a. **No number is the target.** (Owner, 2026-12-07: "we don't have to be locked in on a specific
+   number. What we need is to ensure we've removed all of the long poles in the parts we own
+   without sacrificing correctness.") A fixed bound in the ledger (1 s, 60 s, one exec) is an
+   instrument for finding a pole, never the bar. The bar per job: its time broken down by pole
+   and owner; every pole that is ours is either removed or kept for a stated correctness reason;
+   what remains is the platform's or the real build or command itself.
 3. **Provably.** Every speed claim has a before and after measured on raildev, and every path
    has a stated floor: the time that remains, with evidence that it is the platform or the real
    build or command itself. (2026-12-05)
