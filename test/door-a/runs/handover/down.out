@@ -1,0 +1,12 @@
+{
+  "door base": "signalled",
+  "desktop": "signalled",
+  "sandboxes": {
+    "asked": [
+      "295326a5-58bd-40d3-80e5-e3277c2e3fbf"
+    ],
+    "stillListed": [],
+    "capturesLeft": []
+  },
+  "sshKeyDeleted": true
+}

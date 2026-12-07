@@ -118,6 +118,13 @@
       "run": "s2-door-a-20261207T011311Z",
       "sha256": "d66e9e52d3c198df679b0e9167f1bbd048aa087cd37669aabf50b24c5434b102",
       "size": 20117771
+    },
+    {
+      "file": "docs/video/handover-door-a.mp4",
+      "report": "test/reports/door-handover.json",
+      "run": "handover-door-a-20261207T033201Z",
+      "sha256": "1f3f59d76e28cca7e7e37d46692f61e368b4125a334a7aae277aae8a7be8e1a9",
+      "size": 4815445
     }
   ]
 }

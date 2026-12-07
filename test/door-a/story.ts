@@ -103,6 +103,7 @@ export async function openStoryA(id: string, options: { suite?: string } = {}): 
   const localState = (): string => spawnSync("git", ["-C", copy.project, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" }).stdout + spawnSync("git", ["-C", copy.project, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout;
   const localBefore = localState();
   const liveBefore = await live();
+  const liveIdsBefore = new Set((await liveSandboxes(facts.environmentId).catch(() => [])).map(sandbox => sandbox.id));
   const repoHead = async (): Promise<string> => (await box.sh(`cd /work/${state.slug} && git rev-parse HEAD`)).output.trim().split("\n").at(-1)!;
   const repoChanged = async (): Promise<string[]> => (await box.sh(`cd /work/${state.slug} && git status --porcelain --untracked-files=all`)).output.split("\n").filter(line => /^.{2} \S/.test(line)).map(line => line.slice(3));
   const headBefore = await repoHead();
@@ -254,7 +255,11 @@ export async function openStoryA(id: string, options: { suite?: string } = {}): 
       // nothing. Only a call that made a sandbox counts (S4 run 1 was misjudged by the older rule).
       const started = steps.filter(step => step.tool === "railway_fork" || (step.tool === "railway_up" && /creating a sandbox/i.test(String(step.output ?? ""))));
       const liveNow = await live();
-      if (!options.mayStartSandboxes) run.check("door A: the agent worked at home: it started no other sandbox and no local stack", started.length === 0 && liveNow <= liveBefore, started.length ? started.map(step => `${step.tool} ${inputText(step).slice(0, 120)}`).join(" | ") : `no railway_up, no railway_fork; sandboxes live in the environment: ${liveBefore} before, ${liveNow} after (other owners' runs come and go)`);
+      // The fixture's environment is shared: other owners' sandboxes come and go during a thread. What counts against
+      // this thread is a sandbox that is new since it began AND is this home's (forked from it, or named after it).
+      const fresh = (await liveSandboxes(facts.environmentId).catch(() => [])).filter(sandbox => !liveIdsBefore.has(sandbox.id));
+      const ours = fresh.filter(sandbox => (sandbox as any).sourceSandboxId === state.sandbox!.id || String((sandbox as any).name ?? "").startsWith(state.sandbox!.name));
+      if (!options.mayStartSandboxes) run.check("door A: the agent worked at home: it started no other sandbox and no local stack", started.length === 0 && ours.length === 0, started.length ? started.map(step => `${step.tool} ${inputText(step).slice(0, 120)}`).join(" | ") : `no railway_up, no railway_fork; sandboxes live in the environment: ${liveBefore} before, ${liveNow} after; new since the thread began: ${fresh.length}, of which forked from this home or named after it: ${ours.length}${ours.length ? ` (${ours.map(sandbox => sandbox.id).join(", ")})` : ""} (the rest are other owners' runs, which come and go)`);
     },
     finish: async (loop, outcome, crashed, extra = {}) => {
       let filmFile = "";

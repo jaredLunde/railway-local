@@ -1,0 +1,4 @@
+gate 1 of hand-over run 2 failed one check, 'nothing of the owner's was written'.
+The keychain list is as it was. What changed is ~/.t3/userdata/settings.json, modified 2026-12-07T03:32:17Z.
+The owner's own T3 Code app was running at the time (a T3 Code process with no debugging port, started Tue Dec 1 19:16:24 2026); this run's isolated app has its own data directory and was launched (see gate-1.out).
+Recorded as: the owner's own app in use. The check is unchanged.

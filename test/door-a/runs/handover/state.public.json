@@ -1,0 +1,59 @@
+{
+  "label": "handover",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-PlOkcR",
+  "startedAt": "2026-12-07T03:28:15.988Z",
+  "commit": "46930c5",
+  "gitStatus": [
+    "M docs/video/films.json",
+    " M test/door-a/s1.ts",
+    " M test/door-a/story.ts",
+    " M test/reports/strays.json",
+    "?? .claude/",
+    "?? test/door-a/runs/handover/",
+    "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+    "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4",
+    "?? test/reports/door-handover.json"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "295326a5-58bd-40d3-80e5-e3277c2e3fbf"
+  ],
+  "doors": {
+    "base": {
+      "pid": 27539,
+      "localPort": 59988,
+      "remotePort": 3773,
+      "sandboxId": "295326a5-58bd-40d3-80e5-e3277c2e3fbf",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-PlOkcR/door-base.link",
+      "log": "~/Code/railway-local/test/door-a/runs/handover/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-GczwUn",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-GczwUn/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-GczwUn/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-GczwUn/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "295326a5-58bd-40d3-80e5-e3277c2e3fbf",
+    "name": "launchpad-56c9",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-PlOkcR/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-PlOkcR/known_hosts",
+    "keyId": "c9004b09-c5df-49ea-ac87-30647f0d81ee"
+  },
+  "desktop": {
+    "pid": 2983,
+    "debugPort": 60247,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-handover-PlOkcR/desktop-home"
+  }
+}
