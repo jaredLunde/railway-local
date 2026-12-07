@@ -96,7 +96,9 @@ const TARGET = { sandboxId: "4aa004c5-b4df-44a2-8b7a-9afeac89ec7d", environmentI
 test("door A, the remote environment: railway_open prepares the sandbox in one idempotent script (the login-shell guard, this server for the agent inside with the sandbox as its home, the hand-over note) and starts nothing of the host's", () => {
   const note = handoverNote({ sandbox: "pinned-posts (4aa004c5)", asked: "pin a post's title; it's urgent", changes: "Changes: branch pinned-posts at 11111111.", from: "the person's machine", at: "2026-12-05 23:00:00 UTC" });
   assert.match(note, /## What the person asked for\npin a post's title; it's urgent\n/);
-  assert.match(note, /## Last check\nNo passing railway_check is on record\./);
+  assert.match(note, /## Last check\nNo passing railway_check is on record\. \(As read at 2026-12-05 23:00:00 UTC, when this note was written\.\)/);
+  // The last check in the note is a copy, and says so with when it was read.
+  assert.match(handoverNote({ sandbox: "pinned-posts (4aa004c5)", check: "railway_check passed at 2026-12-05 22:58:10 UTC on generation 4: commit 11111111.", from: "the person's machine", at: "2026-12-05 23:00:00 UTC" }), /## Last check\nrailway_check passed at 2026-12-05 22:58:10 UTC on generation 4: commit 11111111\.\n\(A copy of the last verified record as it was read at 2026-12-05 23:00:00 UTC, when this note was written: the note is not updated afterwards\. railway_status and railway_check say what holds now\.\)\n/);
   assert.match(note, /edit the code here with your own file tools and shell\. Reach any fork or other sandbox through the railway_\* workspace tools, naming it\. To ship, call railway_ship/);
   const script = prepareScript(TARGET, note);
   assert.ok(script.includes(PROFILE_GUARD));
@@ -1858,9 +1860,27 @@ test("saves say whose they are: this checkout's own by its own record, first; an
   assert.equal(remote.describeSaves([auto]), "");
   assert.match(remote.describeSaves([auto, own]), /Automatic templates of built images \(nobody's work.*: "auto\.launchpad\.abc"\.\nTo come back to this checkout's work: railway_up target="sandbox" template="resume-day1"/);
   // railway_up: a start from nothing names this checkout's own as the way back; a start from another's save says whose it is.
-  assert.match(server.passedBySaves([withSource, own]), /it does not use this checkout's own save "resume-day1", nor the save of another checkout or machine "inside-save"\. If the person is coming back to their saved work, that is template="resume-day1" \(this checkout's newest own save\)\.$/);
-  assert.match(server.passedBySaves([withSource]), /This checkout has saved nothing itself: none of those is known to be the person's earlier work\.$/);
+  assert.match(server.passedBySaves([withSource, own], { path: "cold" }), /^ Note: this start builds from nothing, on the environment's data as it is now; it does not use this checkout's own save "resume-day1", nor the save of another checkout or machine "inside-save"\. If the person is coming back to their saved work, that is template="resume-day1" \(this checkout's newest own save\)\.$/);
+  assert.match(server.passedBySaves([withSource], { path: "cold" }), /This checkout has saved nothing itself: none of those is known to be the person's earlier work\.$/);
   assert.equal(server.passedBySaves([auto]), "");
+  // What the note says is the start's own decision. From an automatic template it says so, and never "builds from nothing".
+  const autoListed = remote.ownedView({ name: "auto-launchpad-dabd9526-173cc421", createdAt: "2026-12-06T09:30:00.000Z", volumeMountPaths: [] }, undefined, undefined);
+  const fromAuto = server.passedBySaves([withSource, autoListed], { path: "automatic-template", template: "auto-launchpad-dabd9526-173cc421", data: "environment" });
+  assert.match(fromAuto, /^ Note: this start uses the automatic template "auto-launchpad-dabd9526-173cc421" \(a disk saved by an earlier bring-up with the same dependency files and recipes: the image of each service is reused where its build context is what that image was built from, and rebuilt there where it differs\)\. The code is this checkout's, put in fresh; the data is a fresh fork of the environment's volumes as they are now, nothing of the template's\. Nobody's work is in that template\. It does not use the save of another checkout or machine "inside-save"\./);
+  assert.doesNotMatch(fromAuto, /builds from nothing/);
+  assert.doesNotMatch(fromAuto, /does not use[^.]*auto-launchpad/, "an automatic template is never listed among the saves passed by");
+  assert.match(server.passedBySaves([], { path: "automatic-template", template: "auto-launchpad-dabd9526-0000aaaa", data: "none", nearest: true }), /^ Note: this start uses the automatic template "auto-launchpad-dabd9526-0000aaaa" \(the latest saved disk of this slice, built from other dependency files or recipes: the image of each service is reused where its build context is what that image was built from, and rebuilt there where it differs\)\. The code is this checkout's, put in fresh; no volume is forked\. Nobody's work is in that template\.$/);
+  // Another checkout's automatic template, of which this checkout holds no record, is not "a save of another checkout" either.
+  assert.equal(server.passedBySaves([autoListed], { path: "cold" }), "");
+  // The decision is not known (the list was not read in time): neither is claimed.
+  const unknown = server.passedBySaves([withSource, own]);
+  assert.match(unknown, /^ Note: this start is on the environment's data as it is now; it does not use this checkout's own save "resume-day1", nor the save of another checkout or machine "inside-save"\. Whether it builds from nothing or starts from an automatic template of images built earlier was not read in time: railway_status says how it began\. If the person is coming back/);
+  assert.doesNotMatch(unknown, /builds from nothing,/);
+  // The decision itself is the start's: the same rule (chooseStart) over the same name (autoTemplateName), from the arguments this server sends.
+  const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(remoteSource, /return chooseStart\(\{ automatic, listed: templateCache\.facts, wantsVolumes: Object\.values\(volumes\)\.some\(how => how === "fork"\), templateData: false, nearest: nearestWanted\(\) \}\);/);
+  assert.match(remoteSource, /return autoTemplateName\(\{ evaluated: site\.evaluated, plan: \{ slug: site\.slug \} \} as Parameters<typeof autoTemplateName>\[0\], toUpArgs\(\{ \.\.\.options, instance: undefined \} as Options\)\.slice\(1\), wanted\);/);
+  assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const passedBy = passedBySaves\(unused, began\);/);
   assert.match(server.borrowedSave("inside-save", [withSource, own]), /"inside-save" was NOT saved by this checkout \(it is another checkout's or machine's, from sandbox inside-story\): the sandbox will hold that save's code and data, not this checkout's earlier work\. This checkout's own newest save is "resume-day1"\. Tell the person which one was started\.$/);
   assert.match(server.borrowedSave("inside-save", [withSource]), /This checkout has no save of its own\./);
   assert.equal(server.borrowedSave("resume-day1", [withSource, own]), "");
@@ -3011,6 +3031,12 @@ test("an edit answers for its own generation: live per service from the daemon's
   // Stage 3's two ways: an install, and a pre-deploy run to its end (a migration answers in its own time, no reload waited for).
   const installed = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 9000, synced: { api: { how: "installed", confirmed: true, said: "dependencies installed in the dev container; the production image is rebuilt before a check", ms: 8800 } } } });
   assert.equal(installed.how, "Made live with no build: api: live, dependencies installed in its dev container and restarted in 8800 ms (the production image is rebuilt before a check).");
+  // A lockfile the install left behind (the daemon's lockfileNotChanged) is in the edit's OWN text, and the last line does not hide it.
+  const stale = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 3000, synced: { web: { how: "installed", confirmed: true, said: "dependencies installed in the dev container; the production image is rebuilt before a check. package-lock.json was not changed by this edit", ms: 2625, lockfileNotChanged: "package-lock.json" } } } });
+  assert.equal(stale.how, "Made live with no build: web: live, dependencies installed in its dev container and restarted in 2625 ms (the production image is rebuilt before a check). package-lock.json was NOT changed by this edit: if the edit changed the dependencies, the production image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update package-lock.json in the same tree.");
+  assert.match(stale.last, /no railway_status call is needed\. Before railway_check: update package-lock\.json \(web\) in the same tree, or the production image's build will refuse the dependencies as they now are\. Request what you changed now/);
+  assert.equal(stale.live!.web!.lockfileNotChanged, "package-lock.json");
+  assert.doesNotMatch(installed.how + installed.last, /NOT changed by this edit|Before railway_check/, "nothing is said of a lockfile when the daemon did not say one was left");
   const migrated = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 700, synced: { api: { how: "pre-deploy run", confirmed: true, said: "pre-deploy run: migrations/0007_pins.sql", ms: 640 } } } });
   assert.deepEqual([migrated.state, migrated.how], ["live", "Made live with no build: api: pre-deploy run: migrations/0007_pins.sql, to its end in 640 ms (no reload to wait for)."]);
   // Still being made live at the reply's bound: said, and what waits for it.

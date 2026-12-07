@@ -214,7 +214,15 @@ try {
   run.check("after: the pages went out beside the check at least once, and stood by the daemon's word", rows["check after"]!.some(row => row.picture.pagesAsked === "with the check"), JSON.stringify(rows["check after"]!.map(row => row.picture.pagesAsked)));
 
   // ---- the two pictures: the daemon's look against the exec's --------------------------------------------------------
-  const pictureKey = (row: Row): string => JSON.stringify({ phase: row.picture.phase, nodes: row.picture.nodes, data: row.picture.data, guard: row.picture.guard });
+  // The words on the data changed at 51b1668 (after a start from an automatic template the db is said to be a fork of
+  // the environment's volume, which it is; before, of the data "saved in the template"). A before-commit older than that
+  // says the old words by design: then what each service is ON is compared (fork, new, where it is mounted), with the
+  // states, the guard and the cache, and the words on whose data it is are compared only from 51b1668 on.
+  const DATA_WORDS_SINCE = "51b1668";
+  const sameDataWords = spawnSync("git", ["-C", String(BEFORE), "merge-base", "--is-ancestor", DATA_WORDS_SINCE, "HEAD"], { encoding: "utf8" }).status === 0;
+  run.note("the words on the data are compared", sameDataWords ? `yes: the before-commit is at or after ${DATA_WORDS_SINCE}` : `no: the before-commit is older than ${DATA_WORDS_SINCE}, which changed them by design; what each service is on (fork or new, its mount) is still compared`);
+  const dataOf = (data: unknown): unknown => (sameDataWords || !Array.isArray(data) ? data : data.map(row => ({ service: (row as { service?: unknown }).service, on: (row as { on?: unknown }).on, mountPath: (row as { mountPath?: unknown }).mountPath })));
+  const pictureKey = (row: Row): string => JSON.stringify({ phase: row.picture.phase, nodes: row.picture.nodes, data: dataOf(row.picture.data), guard: row.picture.guard });
   {
     const old = rows["check before"]!.at(-1)!;
     const now = rows["check after"]!.at(-1)!;
@@ -223,7 +231,17 @@ try {
   }
   {
     // A status's structured result is lean (no rows), so its words are compared: every service's line, the data, and the guard's sentence.
-    const plain = (text: string): string => text.replace(/\b\d+(\.\d+)? ?(ms|s|seconds?|minutes?)\b( ago)?/g, "<t>");
+    const timeless = (text: string): string => text.replace(/\b\d+(\.\d+)? ?(ms|s|seconds?|minutes?)\b( ago)?/g, "<t>");
+    // Without the same words on the data, the two lines that say whose data it is are left out of the word-for-word comparison (the picture above compares what each service is on).
+    // So are the words after "data: fork of" on a service's row, and the fork's source in the PRODUCTION line.
+    const plain = (text: string): string =>
+      sameDataWords
+        ? timeless(text)
+        : timeless(text)
+            .split("\n")
+            .filter(line => !/^\s*(data|DATA): /.test(line))
+            .map(line => line.replace(/(data: fork of ).*$/, "$1<whose>").replace(/(is a copy-on-write fork)( of volume instance [0-9a-f-]+, forked [^:]+(:\d\d)? UTC)?:/, "$1:"))
+            .join("\n");
     const old = plain(rows["status before"]!.at(-1)!.text);
     const now = plain(rows["status after"]!.at(-1)!.text);
     const first = old.split("\n").findIndex((line, index) => line !== now.split("\n")[index]);

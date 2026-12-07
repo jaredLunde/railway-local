@@ -805,7 +805,7 @@ export interface LastLive {
   kind?: string;
   ms?: number;
   at?: string;
-  synced?: Record<string, { how?: string; confirmed?: boolean; said?: string; ms?: number; preDeploy?: string }>;
+  synced?: Record<string, { how?: string; confirmed?: boolean; said?: string; ms?: number; preDeploy?: string; lockfileNotChanged?: string }>;
 }
 
 /** `modes` and `lastLive` out of a /state or /dev reply, whatever else it holds; absent from a daemon without a dev loop. Pure. */
@@ -947,7 +947,7 @@ export interface EditOutcome {
   /** The result's last line: whether a status call is needed. "" when nothing is known. */
   last: string;
   /** Per service, for structuredContent.live. */
-  live?: Record<string, { how: string; confirmed: boolean; ms?: number; said?: string }>;
+  live?: Record<string, { how: string; confirmed: boolean; ms?: number; said?: string; lockfileNotChanged?: string }>;
 }
 
 /**
@@ -957,6 +957,12 @@ export interface EditOutcome {
  * with its lines. A build that was started is not waited for: the result ends, as before, with the line that the generation is building and what waits for it (buildingLine). "Live" here is never
  * "verified": only a check verifies. Pure.
  */
+/**
+ * The daemon's word that an in-place install left the service's lockfile unchanged (`lockfileNotChanged`, src/dev-mode.ts),
+ * as the edit's own text says it: the dev container has the new dependencies and the production image's build will not. Pure.
+ */
+export const lockfileLeft = (lockfile: string): string => `${lockfile} was NOT changed by this edit: if the edit changed the dependencies, the production image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update ${lockfile} in the same tree`;
+
 export function editOutcome(reply: EditReply): EditOutcome {
   const broke = devFailure(reply.buildFailed);
   if (broke) return { state: "failed", how: [`THE EDIT IS SAVED BUT NOT LIVE: ${broke}`, ...(reply.buildFailed!.lines ?? []).slice(1).slice(-14).map(line => `  ${line}`)].join("\n"), last: "Fix the code with another edit: the next edit clears it, and its result says whether it is live. No railway_status call is needed for this." };
@@ -975,20 +981,23 @@ export function editOutcome(reply: EditReply): EditOutcome {
           : row.how === "served on request"
             ? `${name}: live, served on the next request (nothing to reload)`
             : row.how === "installed"
-              ? `${name}: live, dependencies installed in its dev container and restarted${took} (the production image is rebuilt before a check)`
+              ? `${name}: live, dependencies installed in its dev container and restarted${took} (the production image is rebuilt before a check)${row.lockfileNotChanged ? `. ${lockfileLeft(row.lockfileNotChanged)}` : ""}`
               : row.how === "pre-deploy run"
                 ? `${name}: ${row.said ?? "pre-deploy run"}, to its end${took} (no reload to wait for)`
                 : `${name}: ${row.said ?? row.how ?? "live"}`;
     });
-    const live = Object.fromEntries(synced.map(([name, row]) => [name, { how: row.how ?? "", confirmed: row.confirmed !== false && row.how !== "not confirmed", ...(typeof row.ms === "number" ? { ms: row.ms } : {}), ...(row.said ? { said: row.said } : {}) }]));
+    const live = Object.fromEntries(synced.map(([name, row]) => [name, { how: row.how ?? "", confirmed: row.confirmed !== false && row.how !== "not confirmed", ...(typeof row.ms === "number" ? { ms: row.ms } : {}), ...(row.said ? { said: row.said } : {}), ...(row.lockfileNotChanged ? { lockfileNotChanged: row.lockfileNotChanged } : {}) }]));
     // A file no service loads has nothing to confirm: it does not make the edit unconfirmed, and by itself it is not "live" either.
     const loaded = Object.values(live).filter(row => row.how !== "not loaded");
     const all = loaded.every(row => row.confirmed);
+    // A lockfile the edit left behind is said again in the last line: "no railway_status call is needed" must not read as "nothing more to do".
+    const left = Object.entries(live).filter(([, row]) => row.lockfileNotChanged).map(([name, row]) => `${row.lockfileNotChanged} (${name})`);
+    const owed = left.length ? ` Before railway_check: update ${left.join(", ")} in the same tree, or the production image's build will refuse the dependencies as they now are.` : "";
     if (!loaded.length) return { state: "live", how: `Saved; nothing had to reload: ${said.join("; ")}.`, last: "No running service loads what this edit changed, so there is nothing to request and no railway_status call is needed.", live };
     return {
       state: all ? "live" : "unconfirmed",
       how: `Made live with no build: ${said.join("; ")}.`,
-      last: all ? `Generation ${reply.lastLive!.generation ?? reply.generation} is live in every service this edit touches: no railway_status call is needed. Request what you changed now; live is not verified, only railway_check verifies.` : "Not everything is confirmed live: request what you changed and read the answer (railway_logs shows the dev server's own output). A railway_status call would not tell you more.",
+      last: all ? `Generation ${reply.lastLive!.generation ?? reply.generation} is live in every service this edit touches: no railway_status call is needed.${owed} Request what you changed now; live is not verified, only railway_check verifies.` : `Not everything is confirmed live: request what you changed and read the answer (railway_logs shows the dev server's own output). A railway_status call would not tell you more.${owed}`,
       live,
     };
   }

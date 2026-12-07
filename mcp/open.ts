@@ -541,7 +541,7 @@ export function handoverNote(input: { sandbox: string; asked?: string; changes?:
     input.running?.trim() || "(not read)",
     "",
     "## Last check",
-    input.check?.trim() || "No passing railway_check is on record.",
+    input.check?.trim() ? `${input.check.trim()}\n(A copy of the last verified record as it was read at ${input.at}, when this note was written: the note is not updated afterwards. railway_status and railway_check say what holds now.)` : `No passing railway_check is on record. (As read at ${input.at}, when this note was written.)`,
     "",
     "You are in the sandbox: edit the code here with your own file tools and shell. Reach any fork or other sandbox through the railway_* workspace tools, naming it. To ship, call railway_ship: this repository has no remote of its own.",
     "",
