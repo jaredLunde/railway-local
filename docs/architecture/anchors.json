@@ -772,37 +772,37 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1930
+  1933
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3186
+  3193
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a seal\")",
-  1644
+  1647
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1847
+  1850
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1847
+  1850
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3155
+  3158
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  753
+  756
  ],
  [
   "test/bench/boards.ts",
