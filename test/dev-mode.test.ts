@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
 import type { LaunchSaid } from "../src/dev-command.ts";
-import { annotateDev, classifyEdit, devTrialVerdict, modeRows, modesApplied, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { annotateDev, classifyEdit, devTrialVerdict, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { diffApplied } from "../src/diff.ts";
@@ -397,6 +397,49 @@ test("dev mode: rlocal's record of it is a file in its own state in the workspac
 });
 
 // ---- the daemon's pump: a sync is run as the build in hand ----
+test("dev mode: a file the program reads and does not import is not followed by a runtime's own watch form: no reload in 1.5 s and the service is restarted, and said so; a framework's dev server, a test and a README restart nothing", async () => {
+  // Which commands: rlocal's own watch forms, whoever chose them; never a framework's dev server or a script.
+  for (const command of ["node --watch server.js", "bun --watch run src/index.ts", "deno run --watch main.ts"]) assert.equal(ownWatchForm(command), true, command);
+  for (const command of ["npm run dev", "next dev", "vite", "python manage.py runserver", "uvicorn main:app --reload", "node server.js", undefined]) assert.equal(ownWatchForm(command), false, String(command));
+  for (const path of ["README.md", "docs/README", "LICENSE", "CHANGELOG.md", "src/app.test.ts", "src/app.spec.js", "test/helpers.js", "src/__tests__/a.js", "tests/fixtures/page.html"]) assert.equal(neverLoaded(path), true, path);
+  for (const path of ["index.html", "content/post.md", "templates/home.ejs", "src/index.ts", "data/seed.json", "latest/app.js", "src/contest.js"]) assert.equal(neverLoaded(path), false, path);
+  // classifyEdit marks the target from the command the service runs.
+  const made = planDev(plan(), devInputs());
+  const edit = classifyEdit(["web/index.html", "api/src/index.ts"], made, ".railway");
+  assert.deepEqual(edit.targets.map(each => [each.name, each.command, each.own]), [["api", "bun --watch run src/index.ts", true], ["web", "node --watch server.js", true]]);
+  // A framework's dev server, or a script: not marked.
+  of(made, "web").dev!.command = "npm run dev";
+  assert.deepEqual(classifyEdit(["web/index.html"], made, ".railway").targets.map(each => [each.command, each.own]), [["npm run dev", undefined]]);
+
+  // The page: nothing printed in 1.5 s, the service is healthy, and it is restarted.
+  const page = fakeDocker({ reloadsAt: {} });
+  const went = await syncEdit([target("web", { paths: ["index.html"], command: "node --watch server.js", own: true })], page.deps, { since: () => 1100 });
+  assert.deepEqual([went.ok, went.synced.web!.how, went.synced.web!.confirmed, went.notSeen, page.did], [true, "restarted", true, [], ["wait p-web-1 since 1100 settle 0", "restart p-web-1"]]);
+  assert.match(went.synced.web!.said, /^restarted: the file is not one the watcher follows \(node --watch server\.js follows the files it imports, and printed nothing in 1\.5 s after the write\)/);
+  assert.equal(page.now(), 1000 + 1500, "restarted 1.5 s after the wait began, not after 5 s");
+  // A file it does import: its reload is seen, and nothing is restarted.
+  const module = fakeDocker({ reloadsAt: { web: 1300 } });
+  const seen = await syncEdit([target("web", { paths: ["server.js"], command: "node --watch server.js", own: true })], module.deps, { since: () => 1100 });
+  assert.deepEqual([seen.synced.web!.how, module.did], ["reload seen", ["wait p-web-1 since 1100 settle 0"]]);
+  // A test and a README under the service: no running service loads them. Nothing restarted; said after the short wait.
+  const papers = fakeDocker({ reloadsAt: {} });
+  const left = await syncEdit([target("web", { paths: ["README.md", "src/app.test.js"], command: "node --watch server.js", own: true })], papers.deps, { since: () => 1100 });
+  assert.deepEqual([left.synced.web!.how, left.synced.web!.confirmed, left.notSeen, papers.did, papers.now()], ["not confirmed", false, ["web"], ["wait p-web-1 since 1100 settle 0"], 1000 + 1500]);
+  assert.match(left.synced.web!.said, /printed nothing in 1\.5 s after the write/);
+  // One of them beside a file that may be read: restarted.
+  const mixed = fakeDocker({ reloadsAt: {} });
+  assert.equal((await syncEdit([target("web", { paths: ["README.md", "index.html"], command: "node --watch server.js", own: true })], mixed.deps, { since: () => 1100 })).synced.web!.how, "restarted");
+  // A framework's dev server (the platform's rule) keeps its behaviour: five seconds, "not confirmed", nothing restarted.
+  const vite = fakeDocker({ reloadsAt: {} });
+  const kept = await syncEdit([target("web", { paths: ["index.html"], command: "npm run dev" })], vite.deps, { since: () => 1100 });
+  assert.deepEqual([kept.synced.web!.how, vite.did, vite.now()], ["not confirmed", ["wait p-web-1 since 1100 settle 0"], 1000 + 5000]);
+  assert.match(kept.synced.web!.said, /printed nothing in 5 s after the write/);
+  // A newer edit while the short wait is on: superseded, nothing restarted.
+  const aborted = new AbortController();
+  const newer = fakeDocker({ reloadsAt: {} });
+  const superseded = await syncEdit([target("web", { paths: ["index.html"], command: "node --watch server.js", own: true })], { ...newer.deps, outputSince: async (names, sinceMs, options) => (aborted.abort(), newer.deps.outputSince(names, sinceMs, options)) }, { since: () => 1100, signal: aborted.signal });
+  assert.deepEqual([superseded.superseded, newer.did], [true, ["wait p-web-1 since 1100 settle 0"]]);
+});
 
 async function daemon(options: { syncMs?: number; classify: (paths: string[]) => "sync" | "build"; fail?: () => boolean; finishes?: boolean }) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
@@ -977,6 +1020,7 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   const broken = fakeDocker({ broken: { api: "what it printed since the edit reads as an error" } });
   const down = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...broken.deps, install: async () => ({ ok: true, lines: [] }) }, { since: () => 1100 });
   assert.deepEqual([down.ok, down.service, down.lines![0]], [false, "api", "api failed after its dependencies were installed: what it printed since the edit reads as an error"]);
+});
 
 test("dev mode: the file rendered in the modes it was applied in differs in nothing from what was applied (rlocal plan after an up says no changes)", () => {
   const stateDir = mkdtempSync(join(tmpdir(), "rlocal-plan-modes-"));
