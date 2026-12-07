@@ -204,7 +204,7 @@ export function parseUpLog(log: string): JobProgress {
     const ready = /^Ready in (.+)$/.exec(line);
     if (ready) {
       progress.step = "ready";
-      progress.readyIn = ready[1]!;
+      progress.readyIn = tidyDuration(ready[1]!);
       section = "Ready";
       continue;
     }
@@ -450,6 +450,8 @@ export interface ForkView {
 export interface ForkTree {
   base: ForkView;
   forks: ForkView[];
+  /** A railway_sweep is in flight in this server, from the moment it was asked for: how many candidates, since when, and how many verdicts have landed. */
+  running?: { what: "sweep"; candidates: number; since: string; landed: number };
   /** The last railway_sweep over these forks: what was run, and the measurement taken in the base to compare with. */
   sweep?: { at: string; service: string; command: string; question?: string; measure?: { service: string; command: string; base: string }; wallMs: number; sumMs: number };
 }
@@ -1144,6 +1146,13 @@ export function forkState(input: { created: boolean; log?: string; exitCode?: nu
 export function maskUrlPasswords(text: string): string {
   return text.replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']*):([^\s@/"']{3,})@/gi, (_all, head: string) => `${head}:•••••@`);
 }
+
+/**
+ * A duration as rlocal printed it, with a minute's worth of seconds carried: its own rounding (src/ui.ts `duration`:
+ * the minutes floored, the seconds rounded) prints 179.6 s as "2m60s", and the rlocal inside a sandbox made from an
+ * older save prints it so whatever this checkout's does. Pure.
+ */
+export const tidyDuration = (said: string): string => said.replace(/\b(\d+)m60s\b/, (_all, minutes: string) => `${Number(minutes) + 1}m0s`);
 
 /** What a tool that draws no frame hands the model: the facts, without the drawing data. */
 export function leanStatus(canvas: Canvas): Record<string, unknown> {

@@ -7,10 +7,11 @@
 //
 // Speaks MCP over stdio. Planning, status, check and env call rlocal's modules
 // in this process; `up` and `down` run `bin/rlocal` so a long build never
-// blocks a tool call. Four tools carry an MCP App (`ui://railway-dev/canvas.html`),
+// blocks a tool call. Six tools carry an MCP App (`ui://railway-dev/canvas.html`),
 // one document with a view per job: plan draws the slice against the project,
-// up draws a bring-up that keeps itself current, check draws its evidence and
-// show draws the architecture. Status, logs, env and down answer in text, so
+// up draws a bring-up that keeps itself current, check draws its evidence,
+// show draws the architecture, fork draws the fork tree and sweep the
+// comparison. Status, logs, env and down answer in text, so
 // polling never stacks frames in the conversation (mcp/app/DESIGN.md).
 // Nothing is written to stdout except the protocol.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1259,14 +1260,23 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   if (resume && (fork || template)) throw new Error("resume carries on in a sandbox by its name; it cannot be combined with fork or template.");
   if (resume && saved?.id && !(await remote.isGone(site))) throw new Error(`This checkout already has a running sandbox (${saved.name ?? saved.id}). To work in another one, name it on the workspace tools (sandbox="${resume}"); resume is for a checkout that has none.`);
   const job = remote.startUp(site, { ...options, ...(slice ? { slice } : {}) }, { ...(Object.keys(carried).length ? { volumes: carried } : {}), ...(fork ? { fork } : {}), ...(template ? { template } : {}), ...(size ? { size } : {}), ...(resume ? { resume } : {}) });
-  const canvas = await remote.snapshot({ tool: "railway_up", site, ...(fork ? { fork } : {}) });
+  // The record can still name a sandbox that is gone (deleted, or idled out): the job writes the new one's only when
+  // it has made it. Until then nothing of the old one (its id, where it came from, its addresses) is this start's to
+  // say (S7, a new start from a named save: the first reply printed the destroyed sandbox's). Asked after the start, beside it.
+  const lost = Boolean(saved?.id) && !fork && (await remote.isGone(site, 8000));
+  if (lost) remote.noteRecordGone(site, saved!.id);
+  const there = Boolean(saved?.id) && !lost;
+  // With the old record set aside, the data this start was asked to run on is said from the start's own choice.
+  const canvas = await remote.snapshot({ tool: "railway_up", site, ...(fork ? { fork } : {}), ...(lost && Object.keys(carried).length ? { volumes: carried } : {}) });
   // A template asked for over a record that names another sandbox got past the refusal above only because that sandbox is gone.
-  const reused = Boolean(saved?.id) && !(asked && existing?.template !== asked);
+  const reused = there && !(asked && existing?.template !== asked);
   const how = reused
-    ? WORDS().upReused(fork ?? saved.id)
+    ? WORDS().upReused(fork ?? saved!.id)
     : template
       ? WORDS().upTemplate(template)
-      : WORDS().upNew;
+      : lost
+        ? upOverGone(saved!.id)
+        : WORDS().upNew;
   // Building from nothing while a saved state exists is a choice the agent should know it made.
   const unused = !saved?.id && !template && !fork ? await remote.templates(site, 1500) : [];
   // How it will begin is the start's own decision, asked of the same rule over the same list (remote.startChoice): never a second guess.
@@ -1279,31 +1289,15 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   return sandboxResult(canvas, site, `Started in the background (job ${job.id})${how}${passedBy}${notOwn}`, true, fork);
 }
 
+/** What a start says of itself when the sandbox the record names is gone and no save was named: only what is known then. Pure. */
+export const upOverGone = (id: string): string => `: sandbox ${id}, where this checkout last ran, no longer exists, so a new one is being created in its place (its addresses no longer answer). railway_status says how the new one began and when it is READY.`;
+
 /** Starts (by job id) that a status call reported as failing while they were still retrying: the next status says how that ended. */
 const reportedFailing = new Map<string, string>();
 /** The services of that report, by job id: a later wait on the same start does not return for the same failure again. */
 const reportedNames = new Map<string, { names?: string }>();
 /** When a wait on a start (by job id) last returned because the start had gone quiet: the next wait on it sits a whole bound again. */
 const quietTold = new Map<string, { toldAt?: number }>();
-
-/** How long a view's own status call waits for a look inside the sandbox before it answers from the last one. Under the view's limit for one answer (25 s), with room for the rest of the call. */
-export const VIEW_LOOK_MS = 6000;
-
-/**
- * A view's look at a sandbox. One look is an exec there, and a sandbox that is busy (building the production images
- * for a check, say) can take longer to answer it than the view waits for one answer: seen live, a view asked while a
- * check was in flight and got nothing in 25 s. So the look is given a bound, and past it the view is answered from
- * what this server last read there (the look goes on, and the next call has it). With nothing read there yet there is
- * nothing to answer from, and the look is waited for. `ms` is for tests.
- */
-export async function viewLook<T>(look: () => Promise<T>, kept: () => Promise<T>, hasKept: boolean, ms = VIEW_LOOK_MS): Promise<T> {
-  const asked = look();
-  if (!hasKept) return asked;
-  asked.catch(() => {});
-  const late = Symbol("late");
-  const first = await Promise.race([asked, new Promise<typeof late>(resolve => setTimeout(() => resolve(late), ms).unref?.())]);
-  return first === late ? kept() : (first as T);
-}
 
 async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
@@ -1360,7 +1354,14 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   };
   // The start has ended but a service has not passed its ready probe: that is still what the caller waits for, so it
   // is looked at again until it changes or the wait asked for is over (S5: such a wait came back unchanged, early).
-  const looked = input.view ? { seen: await viewLook(look, () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, light: forksView, kept: true }), Boolean(remote.boxOf(site, fork) && remote.lookedAt(remote.boxOf(site, fork)!))), limit: false, looks: 0 } : await lookUntil(await look(), look, stillStarting, deadline, 3000, seen => progress(`waiting for ${seen.nodes.filter(node => !node.off && node.state === "starting").map(node => node.name).join(", ") || "the services"} to pass the ready probe`));
+  // A view never waits for a look inside the sandbox once there is one to answer from: it is answered from what this
+  // server last read there, and a new look is started beside it for the next call (at once while something moves,
+  // every LOOK_AGAIN_RESTING_MS while nothing does). Measured in real threads on 8419664: each refresh waited for an
+  // exec in the base (2.4 to 6.5 s a call once the start had ended; 478 s of a 760 s thread at four forks).
+  const resting = remote.pendingOf(site, fork).length === 0 && !remote.sweepAsked(site);
+  const keptLook = () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, light: forksView, kept: true, resting });
+  const hasKept = Boolean(remote.boxOf(site, fork) && remote.lookedAt(remote.boxOf(site, fork)!));
+  const looked = input.view ? { seen: hasKept ? await keptLook() : await look(), limit: false, looks: 0 } : await lookUntil(await look(), look, stillStarting, deadline, 3000, seen => progress(`waiting for ${seen.nodes.filter(node => !node.off && node.state === "starting").map(node => node.name).join(", ") || "the services"} to pass the ready probe`));
   const canvas = looked.seen;
   const notReady = input.view ? "" : notReadyWords(canvas.job?.state, canvas.nodes, { seconds: Math.round((Date.now() - began) / 1000), limit: looked.limit && looked.looks > 0 });
   // Seen failing while `up` still retries: the first line stays STARTING (it has not ended), and what was seen leads the rest.
@@ -1394,6 +1395,9 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     savedTemplates(savesNow),
     idle && (gone || !canvas.sandbox?.id) ? await environmentListing(options) : "",
   ].filter(Boolean).join("\n");
+  // The sandbox is gone: the answer is that, and what there is to come back to. Nothing of the record's (a home to
+  // edit in, addresses, services "stopped", a start that "finished") is said as though it were still there.
+  if (gone) return goneResult(canvas, [remote.ownSaveLead(savesNow), comeBack]);
   const failedEarly = early ? failingNow(early, settled.seenAt, maskUrlPasswords) : "";
   const forkNews = settled.forkFailed?.length && settled.pending.length ? `Returned early: fork${settled.forkFailed.length === 1 ? "" : "s"} ${settled.forkFailed.join(", ")} failed while the others are still coming up.` : "";
   // The first line stays the state of the slice; what the forks are doing, and what there is to come back to, follow it.
@@ -1457,6 +1461,16 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
   }
   return answer;
+}
+
+/**
+ * The status of a checkout whose recorded sandbox no longer exists. The words are the lines given (the save that leads,
+ * the sentence that it is gone, what can be come back to); the facts name the sandbox as gone, with no address, no
+ * service and no job, so nothing reads as a place that can still be reached. Pure.
+ */
+export function goneResult(canvas: Canvas, lines: string[]): ToolResult {
+  const body = lines.filter(Boolean).join("\n");
+  return text(body, { phase: "stopped", ready: false, project: canvas.project, ...(canvas.instance ? { instance: canvas.instance } : {}), services: [], off: canvas.slice.off, target: canvas.target, sandbox: { id: canvas.sandbox?.id ?? "", state: "gone", previews: [] } });
 }
 
 /** What a sandbox's daemon answers to `/state` asked with `look` and `git`: its state, and beside it what runs there and its repository's facts. */
@@ -2099,7 +2113,29 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
 }
 
 /** One candidate per fork, all at once, and the comparison. */
-async function toolSweep(input: SliceInput & { service?: string; candidates?: unknown; command?: string; measure?: string; measure_service?: string; question?: string; timeout_seconds?: number }): Promise<ToolResult> {
+/** How many candidates a sweep was asked for: a list of names, or an object of name to command. Pure. */
+export const candidateCount = (given: unknown): number => (Array.isArray(given) ? given.length : given && typeof given === "object" ? Object.keys(given).length : 0);
+
+type SweepInput = SliceInput & { service?: string; candidates?: unknown; command?: string; measure?: string; measure_service?: string; question?: string; timeout_seconds?: number };
+
+/**
+ * The sweep, said to be under way from the moment it is asked for until it answers. Its result (and so its own frame)
+ * exists only at the end, and most of its time is the forks being taken: the view already open asks this server again
+ * meanwhile, and the fork tree it is handed says a sweep is running (`running`), so it draws the forks as they are
+ * asked for, taken and started, and each verdict as it lands. (Real threads, S9 at four: 102 s with nothing on screen.)
+ */
+async function toolSweep(input: SweepInput): Promise<ToolResult> {
+  let site: remote.Site | undefined;
+  try {
+    const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+    site = targetOf({}, options, { only: true }) === "sandbox" ? remote.siteFor(options) : undefined;
+  } catch {
+    // What is wrong with the request is the sweep's own to say.
+  }
+  return site ? remote.noteSweepAsked(site, candidateCount(input.candidates), () => sweepNow(input)) : sweepNow(input);
+}
+
+async function sweepNow(input: SweepInput): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
   if (targetOf({}, options, { only: true }) !== "sandbox") throw new Error('A sweep runs in forks of a sandbox, and this project is not running in one. Start it there (railway_up target="sandbox", with volumes={"<database>": "fork"} when the question is about the environment\'s real data), wait for READY, railway_fork with count = the number of candidates, then sweep.');
   const site = remote.siteFor(options);
@@ -3485,7 +3521,16 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
       return { content: [{ type: "text", text: failureWords(name, input, error) }], isError: true };
     }
   }
-  const workspace = (WORKSPACE_TOOLS.some(tool => tool.name === name) || name === "railway_check" || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
+  // Which place a railway_run is for is asked of the records, and that can be a question back to the agent (both a
+  // local slice and a sandbox, and nothing chooses): it is a tool result like any other refusal, never an exception.
+  let workspace: boolean;
+  try {
+    workspace = Boolean(WORKSPACE_TOOLS.some(tool => tool.name === name) || name === "railway_check" || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
+  } catch (error) {
+    const message = otherCopyWords(failureWords(name, input, error));
+    trace({ tool: name, arguments: input, ms: 0, isError: true, error: message.slice(0, 300) });
+    return { content: [{ type: "text", text: message }], isError: true };
+  }
   const handler = workspace ? (args: Record<string, unknown>) => toolWorkspace(name, args) : HANDLERS[name];
   if (!handler) return { content: [{ type: "text", text: `Unknown tool ${name}.` }], isError: true };
   const started = Date.now();
