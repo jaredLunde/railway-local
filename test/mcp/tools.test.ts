@@ -3499,7 +3499,14 @@ test("a status asks the sandbox's daemon ONCE for its state, the look and the re
   assert.match(source, /const just = name === "railway_status" && channel\.sandboxId \? stateKept\.get\(channel\.sandboxId\) : undefined;\n  let state = just && Date\.now\(\) - just\.at < STATE_KEPT_MS \? \(just\.state as Said\) : await ask\(\);/);
   // Which was used is on the result, and said in words when the daemon was asked and did not answer.
   assert.match(status, /answer\.structuredContent\.lookedBy = lookedBy;/);
-  assert.match(status, /What runs was read by an exec in the sandbox: its daemon did not answer in \$\{STATE_LOOK_MS \/ 1000\} s\./);
+  assert.match(status, /What runs was read by an exec in the sandbox: its daemon did not answer in \$\{silentAfterMs \/ 1000\} s\./);
+  // The first answer from a sandbox's daemon opens the connection to it: that call is given the time the connection
+  // needs, and every call after one answer has the short bound (found live: the first status fell back at 4 s).
+  assert.deepEqual([server.STATE_FIRST_MS, server.STATE_LOOK_MS, server.stateBound("never-answered")], [10_000, 4000, 10_000]);
+  assert.match(status, /const bound = stateBound\(channel\.sandboxId\);\n    const said = await stateWithLook\(channel, bound\);\n    daemonSilent = !said;\n    silentAfterMs = bound;\n    if \(said\) stateAnswered\.add\(channel\.sandboxId\);/);
+  sent.length = 0;
+  await server.stateWithLook({ request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => (sent.push({ route, body, ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) }), { where }) } as never, server.STATE_FIRST_MS);
+  assert.equal(sent[0]!.timeoutMs, 10_000);
   // A view, and a start that is still running, are never the daemon's to answer this way.
   assert.match(status, /const box = input\.view \? undefined : remote\.boxOf\(site, fork\);\n    const channel = box && remote\.readJob\(site, fork\)\?\.job\.state !== "running" \? channelFor/);
 });

@@ -1071,8 +1071,32 @@ loaded by other runs; the exchange counts are what load cannot change.
   daemon takes containers. Nothing was run`, and the file was not there.
 - An earlier run the same morning (07:12 to 07:14Z) had a Backboard restart inside it; its round 2 is disturbed (a
   check before made six execs, 18.5 s) and is not quoted. Its other samples agree with the table.
-- Found: a server's FIRST status after it starts falls back to the exec, because opening the connection takes longer
-  than the 4 s bound; the result then says the daemon did not answer in 4 s. True, and it reads like a fault. Open.
+- Found, and changed after the run (ruled by the coordinator; **unit**, not live): a server's FIRST status after it
+  starts fell back to the exec, because opening the connection takes longer than the 4 s bound, and the result said
+  the daemon had not answered, which read like a fault. The first answer from a sandbox's daemon now has 10 s
+  (`STATE_FIRST_MS`); every call after one answer keeps 4 s; the line is still said, with the bound that was used,
+  when it falls back all the same.
+
+### Next to remove: the isolation probes and the references set a check's length
+
+Measured live in the run above, by the daemon's own stamps (`check.results[].ms`, when each row's answer was in,
+from the check's start; `checkMs`, the whole check in the daemon). Not optimised on this branch (ruled).
+
+| Group | Rows | Answer in by (four checks) | What it is |
+|---|---|---|---|
+| Health | 4 | 10 to 30 ms | the daemon asks each service's health |
+| Route | 4 | 47 to 140 ms | a request through the router per public service |
+| Reference | 13 | 2.3 to 5.7 s (first to last row of a check: 2326 to 3368, 4603 to 5749, 3471 to 3887, 3372 to 4527) | a connection made from a probe container on the consumer's network |
+| Isolation | 2 | 5.7 to 6.8 s (5740, 6825, 6154, 6439) | that the sandbox cannot reach the environment |
+| the whole check (`checkMs`) | 23 | 6588, 8176, 7055, 7468 ms | loading the project, the container list, every probe |
+
+- Isolation is the last answer in every check: the check is as long as it is, and 0.6 to 1.4 s more (the load of the
+  project and the listing, before and after the probes).
+- The references are second: without isolation a check would end at 3.4 to 5.7 s.
+- Health and routes together are under 0.15 s: nothing to gain there.
+- So the order of work is isolation first (why two rows take about 6 s; whether they wait on a timeout by design, a
+  connection that must be refused or time out), then the references (thirteen rows, made from probe containers;
+  how their time divides between starting the containers and the connections is not split yet). Both are in `src/check.ts` and `src/isolation.ts`, the daemon's side.
 
 ### railway_plan says when the sandbox's Railway file differs (decision `client-plans-from-the-checkouts-file`)
 

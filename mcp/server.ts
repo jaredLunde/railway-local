@@ -1309,13 +1309,17 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   let daemonSaid: StateWithLook | undefined;
   let lookedBy: "daemon" | "exec" = "exec";
   let daemonSilent = false;
+  let silentAfterMs = STATE_LOOK_MS;
   const look = async (): Promise<Canvas> => {
     const box = input.view ? undefined : remote.boxOf(site, fork);
     const channel = box && remote.readJob(site, fork)?.job.state !== "running" ? channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }) : undefined;
     lookedBy = "exec";
     if (!box || !channel?.sandboxId) return byExec();
-    const said = await stateWithLook(channel);
+    const bound = stateBound(channel.sandboxId);
+    const said = await stateWithLook(channel, bound);
     daemonSilent = !said;
+    silentAfterMs = bound;
+    if (said) stateAnswered.add(channel.sandboxId);
     if (said) {
       daemonSaid = said;
       stateKept.set(channel.sandboxId, { at: Date.now(), state: said });
@@ -1414,7 +1418,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   // The start has gone quiet: said first among what follows the state, with the last lines, what is not up, and what to do.
   const wentQuiet = settled.quiet && canvas.job?.state === "running" ? quietWords(settled.quiet, canvas.nodes.filter(node => !node.off && !["healthy", "running", "scheduled", "completed"].includes(node.state)).map(node => ({ name: node.name, state: node.state, detail: node.detail })), canvas.sandbox?.size) : "";
   // Said only when the daemon was asked and did not answer: the exec that answered in its place is the slower way.
-  const byExecSaid = daemonSilent && lookedBy === "exec" && !input.view ? `What runs was read by an exec in the sandbox: its daemon did not answer in ${STATE_LOOK_MS / 1000} s.` : "";
+  const byExecSaid = daemonSilent && lookedBy === "exec" && !input.view ? `What runs was read by an exec in the sandbox: its daemon did not answer in ${silentAfterMs / 1000} s.` : "";
   if (!input.view && answer.structuredContent && canvas.sandbox?.id) answer.structuredContent.lookedBy = lookedBy;
   const more = [wentQuiet, notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, byExecSaid, failedEarly, recovered, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early && !wentQuiet ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
@@ -1435,10 +1439,19 @@ type StateWithLook = { where: Where; look?: { output?: string; error?: string };
 
 /** The longest a status waits for the daemon's one answer before it asks the sandbox by an exec. */
 export const STATE_LOOK_MS = 4000;
+/**
+ * The same, for the first answer this server has from a sandbox's daemon: the connection to it is opened by that
+ * request, which takes longer than the bound of a call on an open one (found live: a server's first status fell back
+ * to the exec at 4 s and said the daemon had not answered, which read like a fault).
+ */
+export const STATE_FIRST_MS = 10_000;
+const stateAnswered = new Set<string>();
+/** How long a status waits for a sandbox's daemon: the first answer's bound until it has answered once, then the short one. */
+export const stateBound = (sandboxId: string): number => (stateAnswered.has(sandboxId) ? STATE_LOOK_MS : STATE_FIRST_MS);
 
 /** One exchange: the daemon's state, with the look in this server's own command and the repository's facts. Undefined when it did not answer in the bound. */
-export async function stateWithLook(channel: Channel): Promise<StateWithLook | undefined> {
-  const said = (await within(channel.request("/state", { look: remote.LOOK_NAME, git: true }, { timeoutMs: STATE_LOOK_MS }).catch(() => undefined), STATE_LOOK_MS + 500, undefined)) as StateWithLook | undefined;
+export async function stateWithLook(channel: Channel, boundMs = STATE_LOOK_MS): Promise<StateWithLook | undefined> {
+  const said = (await within(channel.request("/state", { look: remote.LOOK_NAME, git: true }, { timeoutMs: boundMs }).catch(() => undefined), boundMs + 500, undefined)) as StateWithLook | undefined;
   return said?.where ? said : undefined;
 }
 
