@@ -15,6 +15,7 @@
 //
 // Writes test/reports/s1-door-a.json and, when filming, docs/video/s1-door-a.mp4.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domainOf, fixture, httpsGet, inside, newRun, recordOf, verifySourceRetried } from "../loops/lib.ts";
@@ -132,6 +133,55 @@ let wiring = "";
 let productionChanged: boolean | null = null;
 let furtherChangesVerified = 0;
 const beats: Array<Record<string, unknown>> = [];
+// The edit loop, in the daemon's own words. /state of the workspace daemon in the sandbox carries `modes` (per service:
+// "dev server", "restarts on edit" or "production image", and how that was chosen) and `lastLive` (the last edit made
+// live: its generation, whether by a sync with no image build or by a build, and per service how it was confirmed).
+// It is read before each turn, at every poll while the turn runs, and after it: each generation seen is one edit.
+interface DevSaid {
+  modes: Record<string, { mode?: string; chosen?: string; command?: string }>;
+  lastLive: { generation?: number; kind?: string; ms?: number; at?: string; synced?: Record<string, { how?: string; confirmed?: boolean; said?: string; ms?: number }> } | null;
+}
+interface EditSeen {
+  turn: string;
+  generation: number;
+  madeLive: string;
+  ms: number | null;
+  at: string | null;
+  firstAfterACheck: boolean;
+  services: Record<string, { mode: string; confirmed: string }>;
+}
+const editsSeen: EditSeen[] = [];
+const checkTimes: number[] = [];
+let modesAtStart: Record<string, string> = {};
+const devState = async (): Promise<DevSaid | undefined> => {
+  const ran = await sshScript(state, `cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "/state", {}, "s1-dev-" + Date.now()); const r = a?.reply ?? {}; console.log("__dev " + JSON.stringify({ modes: r.modes ?? {}, lastLive: r.lastLive ?? null }));' 2>&1 | tail -n 1\n`, { timeoutMs: 30_000 }).catch(() => ({ stdout: "" }));
+  const found = /__dev (\{.*\})/.exec(ran.stdout)?.[1];
+  try {
+    return found ? (JSON.parse(found) as DevSaid) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const modeNames = (dev: DevSaid | undefined): Record<string, string> => Object.fromEntries(Object.entries(dev?.modes ?? {}).map(([service, row]) => [service, String(row?.mode ?? "")]));
+/** Keeps a generation the daemon says it made live, once: the mode each service was in when it was seen, and how the daemon says the edit was confirmed. */
+const keepEdit = (turn: string, dev: DevSaid | undefined, after: number): void => {
+  const last = dev?.lastLive;
+  if (!last || typeof last.generation !== "number" || last.generation <= after || editsSeen.some(edit => edit.generation === last.generation)) return;
+  const modes = modeNames(dev);
+  const names = [...new Set([...Object.keys(modes), ...Object.keys(last.synced ?? {})])];
+  editsSeen.push({
+    turn,
+    generation: last.generation,
+    madeLive: last.kind === "sync" ? "no image build (synced into the running services)" : last.kind === "build" ? "an image build" : String(last.kind ?? "not said"),
+    ms: typeof last.ms === "number" ? last.ms : null,
+    at: last.at ?? null,
+    firstAfterACheck: false,
+    services: Object.fromEntries(names.map(service => {
+      const row = last.synced?.[service];
+      return [service, { mode: modes[service] || "not said", confirmed: row ? `${row.how ?? "how not said"}${row.confirmed === undefined ? "" : row.confirmed ? " (confirmed)" : " (not confirmed)"}${row.said ? `: ${row.said}` : ""}${typeof row.ms === "number" ? ` [${row.ms} ms]` : ""}` : last.kind === "build" ? "rebuilt and redeployed" : "not part of this edit" }];
+    })),
+  });
+};
 const counts = { localTouches: 0, ownWrites: 0, ownReads: 0, ownShells: 0, workspaceEditCalls: 0, railwayCalls: 0 };
 
 async function main(): Promise<void> {
@@ -165,6 +215,8 @@ async function main(): Promise<void> {
   const turn = async (name: string, prompt: string, minutes: number): Promise<{ ok: boolean; steps: Step[]; reply: string; seconds: number; endedAt: number }> => {
     console.log(`\n== ${name}: ${prompt.slice(0, 110)}`);
     const before = threadId ? await threadSteps(state, threadId) : [];
+    const devBefore = await devState();
+    const generationBefore = Math.max(devBefore?.lastLive?.generation ?? -1, ...editsSeen.map(edit => edit.generation));
     const last = before.at(-1)?.ordinal ?? -1;
     const sentAt = Date.now();
     // Sent the way a person sends it: typed into the desktop app's composer and submitted with its button. If the
@@ -198,14 +250,18 @@ async function main(): Promise<void> {
     sentBy.push(sentWith);
     console.log(`   sent with ${sentWith}`);
     await sleep(3000);
-    const settled = await threadSettle(state, threadId, minutes);
+    const settled = await threadSettle(state, threadId, minutes, undefined, async () => keepEdit(name, await devState(), generationBefore));
     const endedAt = Date.now();
+    const devAfter = await devState();
+    keepEdit(name, devAfter, generationBefore);
     const steps = await threadSteps(state, threadId, last);
+    for (const step of steps) if (step.tool === "railway_check" && typeof (step as any).at === "number") checkTimes.push((step as any).at);
     const thread = settled.shown?.thread;
     const ok = settled.settled && thread?.status === "completed";
     const reply = repliesOf(settled.shown).at(-1) ?? "";
     const kinds = steps.map(ownKind);
     const beat = { turn: name, wallSeconds: Math.round((endedAt - sentAt) / 1000), steps: steps.length, ownWrites: kinds.filter(kind => kind === "write").length, ownReads: kinds.filter(kind => kind === "read").length, ownShells: kinds.filter(kind => kind === "shell").length, railwayCalls: steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool), sequence: sequenceOf(steps).slice(0, 900) };
+    Object.assign(beat, { modesBefore: modeNames(devBefore), modesAfter: modeNames(devAfter), edits: editsSeen.filter(edit => edit.turn === name).map(edit => ({ generation: edit.generation, madeLive: edit.madeLive, ms: edit.ms, services: edit.services })) });
     beats.push(beat);
     counts.ownWrites += beat.ownWrites;
     counts.ownReads += beat.ownReads;
@@ -218,6 +274,8 @@ async function main(): Promise<void> {
     return { ok, steps, reply, seconds: beat.wallSeconds, endedAt };
   };
 
+  modesAtStart = modeNames(await devState());
+  run.note("edit loop at the start (the daemon's /state, per service)", modesAtStart);
   // ---- turn 1: build -----------------------------------------------------------------------------------------------
   const repoState = async (): Promise<string[]> => (await box.sh(`cd /work/${state.slug} && git status --porcelain --untracked-files=all`)).output.split("\n").filter(Boolean).map(line => line.slice(3));
   let first = await turn("turn 1 build", PROMPTS.build, 25);
@@ -328,6 +386,17 @@ async function main(): Promise<void> {
   const localAfter = spawnSync("git", ["-C", copy.project, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" }).stdout + spawnSync("git", ["-C", copy.project, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout;
   counts.localTouches = localAfter === localBefore ? 0 : localAfter.split("\n").filter(line => !localBefore.split("\n").includes(line)).length;
   run.check("local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread", counts.localTouches === 0, counts.localTouches === 0 ? "git status and HEAD of the seed checkout are as before the thread" : localAfter.slice(0, 300));
+  // The edit loop through door A: what the daemon said of each edit it made live during the thread.
+  editsSeen.sort((a, b) => a.generation - b.generation);
+  for (const [index, edit] of editsSeen.entries()) {
+    const at = edit.at ? Date.parse(edit.at) : NaN;
+    const previous = index > 0 && editsSeen[index - 1]!.at ? Date.parse(editsSeen[index - 1]!.at!) : 0;
+    edit.firstAfterACheck = checkTimes.some(time => time < at && time > previous);
+  }
+  const noBuild = editsSeen.filter(edit => edit.madeLive.startsWith("no image build"));
+  const devServed = noBuild.filter(edit => Object.values(edit.services).some(service => service.mode === "dev server" || service.mode === "restarts on edit"));
+  run.check("edit loop (door A): the daemon in the sandbox says how each service takes an edit, and edits the agent made with its own file tools were made live with no image build, by a service on its dev server or restarted on the edit", Object.keys(modesAtStart).length > 0 && devServed.length > 0, `modes at the start: ${Object.entries(modesAtStart).map(([service, mode]) => `${service}: ${mode}`).join(", ") || "none said"}; ${editsSeen.length} edit(s) seen made live: ${noBuild.length} with no image build (${devServed.length} of them with a service on a dev server or restarted), ${editsSeen.length - noBuild.length} by a build`);
+  run.note("edits made live, one per generation the daemon recorded (read at each poll of the thread, so an edit replaced by the next within one poll is not seen)", editsSeen.map(edit => `${edit.turn}: generation ${edit.generation}, ${edit.madeLive}${edit.ms === null ? "" : ` in ${edit.ms} ms`}${edit.firstAfterACheck ? " [first edit after a check]" : ""}; ${Object.entries(edit.services).map(([service, row]) => `${service} (${row.mode}): ${row.confirmed}`).join("; ")}`));
   const daemon = await sshScript(state, `cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "/alive", {}, "s1-" + Date.now()); console.log(JSON.stringify(a?.reply ?? null));' 2>&1 | tail -n 1; tail -n 6 /root/.t3/door-a/keeper.log\n`, { timeoutMs: 60_000 }).catch(() => ({ stdout: "" }));
   run.note("the daemon's account of work in hand, and the keeper's log, at the end", daemon.stdout.trim().split("\n"));
   run.numbers = {
@@ -355,6 +424,13 @@ if (page && filming) {
       // The film's file time is later than the run's start, which is what the ledger's film check asks.
       copyFileSync(made.out, join(REPO, filmFile));
       run.note("film", `${made.frames} frames over ${made.seconds} s; ${made.out.replace(`${REPO}/`, "")} copied to ${filmFile}`);
+      // The ledger's film check reads the film's run, hash and size from this record (films are not in git).
+      const listFile = join(REPO, "docs", "video", "films.json");
+      const bytes = readFileSync(join(REPO, filmFile));
+      const list: { films: Array<{ file: string; report: string; run: string; sha256?: string; size?: number }> } = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : { films: [] };
+      const entry = { file: filmFile, report: "test/reports/s1-door-a.json", run: runId, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
+      list.films = list.films.some(film => film.file === filmFile) ? list.films.map(film => (film.file === filmFile ? entry : film)) : [...list.films, entry];
+      writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`);
     }
   } catch (error) {
     run.note("film", `not made: ${error instanceof Error ? error.message : String(error)}`);
@@ -381,6 +457,12 @@ run.finish(
     furtherChangesVerified,
     ...counts,
     outcome: { pinnedPostId: pinned || null, pinShownOnProfile: pinShown, wiringChecksPassed: wiring ? Number(wiring) : null, productionChanged },
+    editLoop: {
+      modesAtStart,
+      edits: editsSeen,
+      readFrom: "the workspace daemon's /state in the sandbox (modes, lastLive), before each turn, at each poll of the thread and after it",
+      known: ["the first edit after a check takes about 23 s (the service is switched in place from its production image back to its dev server)", "a check after edits builds the production images (about 80 s on 1 vCPU)"],
+    },
     beats,
     ...(filmFile ? { film: { file: filmFile, of: "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread" } } : {}),
   },
