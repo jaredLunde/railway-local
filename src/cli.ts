@@ -972,6 +972,8 @@ async function serve(flags: Flags): Promise<void> {
   };
   void armDev();
   /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
+  /** Per service key: what the sync in flight is doing there now (src/dev-mode.ts `SYNC_STEP`). */
+  const syncDoing = new Map<string, { what: string; since: string }>();
   const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
     const plan = devPlan();
     const edit = classifyEdit(paths, plan, definitionDir());
@@ -997,6 +999,7 @@ async function serve(flags: Flags): Promise<void> {
           overlap: context.generations > 1 || Date.now() - lastSyncEnd < 1000,
           startMs: key => stages.startBudget(plan.services.find(service => service.key === key), { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000,
           onReady: key => core.serviceReady(key),
+          onStep: (key, what) => void (what ? syncDoing.set(key, { what, since: new Date().toISOString() }) : syncDoing.delete(key)),
         });
         lastSyncEnd = Date.now();
         const commandOf = (name: string) => plan.services.find(service => service.name === name)?.dev?.command ?? "";
@@ -1136,6 +1139,8 @@ async function serve(flags: Flags): Promise<void> {
         else if (service.build) each.image = recordedImage(service, current.state) ?? each.image;
       }
       for (const [name, failed] of devFailed) if (said[name]) said[name] = { ...said[name]!, failed };
+      // What a sync in flight is doing in each service (an install can take seconds: said while it runs).
+      for (const each of Object.values(said)) if (syncDoing.has(each.key)) each.doing = syncDoing.get(each.key)!;
       return said;
     },
     // The production gate. A promotion is the daemon's own apply with every service on its image as built: the

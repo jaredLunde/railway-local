@@ -154,7 +154,17 @@ export interface ModeSaid {
   reloadSeenAt?: string;
   /** Its dev server failed after an edit (it exited, or what it printed reads as an error): when, and its last lines. */
   failed?: { at: string; lines: string[] };
+  /** While an edit is being made live in it with no build: what is being done now (`SYNC_STEP`'s words), and since when. Absent otherwise. */
+  doing?: { what: string; since: string };
 }
+
+/** What a sync is doing in a service, in the words /state says while it does it. */
+export const SYNC_STEP = {
+  preDeploy: "running the pre-deploy command",
+  install: "installing dependencies in the dev container",
+  reload: "waiting for the dev server to reload",
+  restart: "restarting on the edit",
+} as const;
 
 export function modesOf(plan: LocalPlan, state: DevState): Record<string, ModeSaid> {
   const said: Record<string, ModeSaid> = {};
@@ -364,6 +374,8 @@ export interface SyncOptions {
   /** Edits arrived close together: a reload seen may be of the edit before, so output must also have gone quiet. */
   overlap?: boolean;
   onReady?: (key: string) => void;
+  /** Told what is being done in a service as it begins (`SYNC_STEP`), and undefined when the service is done or has failed. */
+  onStep?: (key: string, what: string | undefined) => void;
 }
 
 export const RELOAD_WAIT_MS = 5000;
@@ -396,6 +408,11 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
   const fail = (service: string, lines: string[]) => {
     if (outcome.ok) Object.assign(outcome, { ok: false, service, lines });
   };
+  const step = (key: string, what: string | undefined) => {
+    try {
+      options.onStep?.(key, what);
+    } catch {}
+  };
   /** True when healthy; false at the bound; the reason when the service is seen broken first (asked from `BROKEN_AFTER_MS` on). */
   const untilHealthy = async (key: string, names: string[], ms: number, since?: number): Promise<true | false | { why: string; lines: string[]; exited?: boolean }> => {
     const began = deps.now();
@@ -418,6 +435,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         options.onReady?.(target.key);
       };
       if (target.preDeploy) {
+        step(target.key, SYNC_STEP.preDeploy);
         const ran = await deps.preDeploy(target.key);
         if (!ran.ok) return fail(target.name, [`${target.name}'s pre-deploy command failed on this edit`, ...ran.lines.slice(-12)]);
       }
@@ -431,6 +449,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         // A manifest or a lockfile changed: the same install, in the dev containers' own dependency directory, then a
         // restart (a watcher does not watch its dependencies). The production image is of the old manifest until it
         // is built, which the gate does before a check, a fork or a save (and the quiet period, where it builds).
+        step(target.key, SYNC_STEP.install);
         const installed = deps.install ? await deps.install(target.key, names, target.install) : { ok: false, lines: ["this daemon cannot run an install in a container"] };
         if (!installed.ok) return void (outcome.buildInstead ??= `${target.name}: \`${target.install}\` did not succeed in its dev container (${installed.lines.slice(-1)[0] ?? "no output"}), so its image is built`);
         const bounced = await deps.restart(names);
@@ -453,6 +472,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       const reloadMs = own ? Math.min(options.reloadMs ?? RELOAD_WAIT_MS, OWN_RELOAD_WAIT_MS) : options.reloadMs ?? RELOAD_WAIT_MS;
       let restartedFor: string | undefined;
       if (target.reload === "watches") {
+        step(target.key, SYNC_STEP.reload);
         const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: reloadMs, settleMs: options.overlap ? 300 : 0, ...(options.signal ? { signal: options.signal } : {}) });
         if (at !== undefined) {
           const up = await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS, options.since(target.key));
@@ -486,6 +506,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         }
         if (late && !late.exited) return fail(target.name, [`${target.name}'s dev server failed after the edit: ${late.why}`, ...late.lines.slice(-12)]);
       }
+      step(target.key, SYNC_STEP.restart);
       const restarted = await deps.restart(names);
       if (!restarted.ok) return fail(target.name, [`${target.name} could not be restarted${restarted.detail ? `: ${restarted.detail}` : ""}`]);
       const restartedAt = restarted.at ?? deps.now();
@@ -494,6 +515,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       done("restarted", true, restartedFor ? restartedFor : target.reload === "watches" ? "its dev server was not healthy after the edit and no reload was seen, so its containers were restarted and are healthy" : "its containers were restarted on the edit and are healthy");
     }),
   );
+  for (const target of targets) step(target.key, undefined);
   if (!outcome.ok) delete outcome.superseded;
   return outcome;
 }
