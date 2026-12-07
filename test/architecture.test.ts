@@ -34,7 +34,78 @@ function sourceFiles(dir: string): string[] {
 const rel = (file: string): string => relative(ROOT, file).split("\\").join("/");
 const read = (file: string): string => readFileSync(file, "utf8");
 /** A file's text with comments taken out, so a rule is about code and not about what a comment mentions. */
-const code = (file: string): string => read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+/**
+ * A file's text without its comments: block comments anywhere in the code, and lines that are only a `//` comment.
+ * It reads strings, template literals and regular expressions as what they are, so a slash and a star inside one (a
+ * shell line's glob under /data) is text and not the start of a comment. Before this it was two patterns over the raw
+ * text, and everything from such a glob to the end of the file's next block comment was unseen by every test that
+ * reads code.
+ */
+export function stripComments(text: string): string {
+  let out = "";
+  // What we are inside: a template's text, or the code of one of its `${ }` (with its open braces). Empty: plain code.
+  const inside: Array<{ template: true } | { template: false; braces: number }> = [];
+  const regexMayStart = (): boolean => {
+    const before = out.trimEnd();
+    return before === "" || /[(,=:[!&|?{};+\-*%<>~^]$/.test(before) || /\b(return|typeof|case|in|of|void|delete|throw)$/.test(before);
+  };
+  let at = 0;
+  while (at < text.length) {
+    const char = text[at]!;
+    const next = text[at + 1];
+    const top = inside.at(-1);
+    if (top?.template) {
+      if (char === "\\") (out += text.slice(at, at + 2)), (at += 2);
+      else if (char === "`") inside.pop(), (out += char), (at += 1);
+      else if (char === "$" && next === "{") inside.push({ template: false, braces: 0 }), (out += "${"), (at += 2);
+      else (out += char), (at += 1);
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      const end = text.indexOf("*/", at + 2);
+      at = end < 0 ? text.length : end + 2;
+    } else if (char === "/" && next === "/") {
+      const end = text.indexOf("\n", at);
+      const stop = end < 0 ? text.length : end;
+      // A line that is only a comment goes; a comment after code stays, as it always did.
+      if (out.slice(out.lastIndexOf("\n") + 1).trim() === "") out = out.slice(0, out.lastIndexOf("\n") + 1);
+      else out += text.slice(at, stop);
+      at = stop;
+    } else if (char === '"' || char === "'") {
+      let end = at + 1;
+      while (end < text.length && text[end] !== char && text[end] !== "\n") end += text[end] === "\\" ? 2 : 1;
+      out += text.slice(at, end + 1);
+      at = end + 1;
+    } else if (char === "`") {
+      inside.push({ template: true });
+      out += char;
+      at += 1;
+    } else if (char === "/" && regexMayStart()) {
+      let end = at + 1;
+      let inClass = false;
+      while (end < text.length && text[end] !== "\n" && (inClass || text[end] !== "/")) {
+        if (text[end] === "\\") end += 1;
+        else if (text[end] === "[") inClass = true;
+        else if (text[end] === "]") inClass = false;
+        end += 1;
+      }
+      out += text.slice(at, end + 1);
+      at = end + 1;
+    } else {
+      if (top && !top.template) {
+        if (char === "{") top.braces += 1;
+        else if (char === "}") {
+          if (top.braces === 0) inside.pop();
+          else top.braces -= 1;
+        }
+      }
+      out += char;
+      at += 1;
+    }
+  }
+  return out;
+}
+const code = (file: string): string => stripComments(read(file));
 
 interface Import {
   from: string;
@@ -152,7 +223,8 @@ test("mcp/ starts the rlocal CLI from the pinned files only, and always as bin/r
  * The count per file is today's; it may go down.
  */
 const MCP_DIRECT_DOCKER: Record<string, number> = { "mcp/server.ts": 2 };
-const MCP_GUARD_REIMPLEMENTED = ["mcp/fanout.ts"];
+/** Where the guard's table is named in a command besides src/isolation.ts: the daemon's own look (`LOOK_MOUNTED`), which the MCP server takes from there. */
+const GUARD_READ_BY_NAME = ["src/docker.ts"];
 
 test("known exception: mcp/ runs docker itself only at the pinned sites", () => {
   const actual: Record<string, number> = {};
@@ -163,9 +235,21 @@ test("known exception: mcp/ runs docker itself only at the pinned sites", () => 
   for (const [file, count] of Object.entries(actual)) assert.ok(count <= (MCP_DIRECT_DOCKER[file] ?? 0), `${file} runs docker directly ${count} time(s); pinned: ${MCP_DIRECT_DOCKER[file] ?? 0}`);
 });
 
-test("known exception: the guard's table is read by name outside src/isolation.ts only in the pinned file", () => {
+test("known exception: the guard's table is read by name outside src/isolation.ts only in the pinned file, and never in mcp/", () => {
   const actual = [...SRC, ...MCP].filter(file => rel(file) !== "src/isolation.ts" && /\bnft\b[^\n]*rlocal_guard|rlocal_guard[^\n]*\bnft\b/.test(code(file))).map(rel);
-  assert.deepEqual(actual.filter(file => !MCP_GUARD_REIMPLEMENTED.includes(file)), []);
+  // Exactly the pinned file: the literal is seen where it is (a pin that matches nothing is a test that looks at nothing).
+  assert.deepEqual(actual, GUARD_READ_BY_NAME);
+  // The MCP server names the table nowhere: it takes the look's text from the daemon's source and reads its output.
+  assert.deepEqual(MCP.filter(file => /rlocal_guard/.test(code(file))).map(rel), []);
+  assert.ok(importsOf(join(ROOT, "mcp", "fanout.ts")).some(imported => imported.to === "src/docker.ts" && imported.names.includes("LOOK_MOUNTED")), "mcp/fanout.ts takes LOOK_MOUNTED from src/docker.ts");
+});
+
+test("the comment stripper reads a slash and a star inside a string as text: what follows it in the file is still seen", () => {
+  const glob = 'const look = `for d in /data/*; do echo "$d"; done; nft list table inet rlocal_guard`;';
+  assert.equal(stripComments(`${glob}\n/** A comment. */\nconst after = 1;\n`), `${glob}\n\nconst after = 1;\n`);
+  assert.equal(stripComments('const a = "/*"; const b = \'*/\'; /* gone */ const c = /[/*]+/;\n  // gone too\nconst d = `${`/*${1 /* gone */}`}*/`; // kept\n'), 'const a = "/*"; const b = \'*/\';  const c = /[/*]+/;\n\nconst d = `${`/*${1 }`}*/`; // kept\n');
+  // The line this was found on: the daemon's look is read whole.
+  assert.match(code(join(ROOT, "src", "docker.ts")), /export const LOOK_MOUNTED = [^\n]*\/data\/\*[^\n]*nft list table inet rlocal_guard/);
 });
 
 /**
@@ -199,10 +283,10 @@ test("production is never written: every GraphQL mutation rlocal sends is in src
   assert.match(raildev, /async function gql[\s\S]{0,200}assertRaildev\(ENDPOINT\)/);
 });
 
-test("production is never written, target `railway` included: there rlocal runs the railway CLI for sandbox create, list, exec and destroy only, and its GraphQL client refuses a host that is not raildev before anything is sent", () => {
+test("production is never written, target `railway` included: there rlocal runs the railway CLI for sandbox create, exec and list only (a sandbox is destroyed through raildev's API), and its GraphQL client refuses a host that is not raildev before anything is sent", () => {
   // On target `railway` the only thing rlocal has that can write is the `railway` CLI. It is run from one file, and only for
-  // a sandbox: made, listed, executed in, destroyed. Nothing sets a variable, deploys, or touches a service or a volume.
-  // (What the CLI itself does with those four commands is the CLI's and is not tested here.)
+  // a sandbox: made, listed, executed in. Nothing sets a variable, deploys, or touches a service or a volume.
+  // (What the CLI itself does with those three commands is the CLI's and is not tested here.)
   const users = [...SRC, ...MCP].filter(file => /\bbackend\.bin\b/.test(code(file))).map(rel);
   assert.deepEqual(users, ["src/sandbox.ts"]);
   const client = code(join(ROOT, "src", "sandbox.ts"));

@@ -15,6 +15,11 @@
   44
  ],
  [
+  "mcp/fanout.ts",
+  "export function parseMounted",
+  47
+ ],
+ [
   "mcp/model.ts",
   "export const FRAME_TOOLS",
   560
@@ -68,6 +73,11 @@
   "mcp/remote.ts",
   "export async function feedOf",
   679
+ ],
+ [
+  "mcp/remote.ts",
+  "export async function mountedIn",
+  550
  ],
  [
   "mcp/remote.ts",
@@ -171,6 +181,16 @@
  ],
  [
   "mcp/server.ts",
+  "export async function daemonCheck",
+  2808
+ ],
+ [
+  "mcp/server.ts",
+  "export async function stateWithLook",
+  1476
+ ],
+ [
+  "mcp/server.ts",
   "export const WORKSPACE_TOOLS",
   303
  ],
@@ -218,6 +238,11 @@
   "mcp/skill/railway/SKILL.md",
   "In a sandbox, the sandbox is the workspace",
   15
+ ],
+ [
+  "mcp/skill/railway/SKILL.md",
+  "On this machine, this directory is the workspace",
+  21
  ],
  [
   "mcp/workspace.ts",
@@ -316,6 +341,11 @@
  ],
  [
   "src/cli.ts",
+  "part of a check: the daemon was not asked",
+  2698
+ ],
+ [
+  "src/cli.ts",
   "request.url === \"/plan\"",
   1447
  ],
@@ -363,6 +393,16 @@
   "src/dev-mode.ts",
   "export interface Synced",
   380
+ ],
+ [
+  "src/docker.ts",
+  "export const LOOKS",
+  144
+ ],
+ [
+  "src/docker.ts",
+  "export const LOOK_MOUNTED",
+  143
  ],
  [
   "src/environment.ts",
@@ -491,6 +531,11 @@
  ],
  [
   "src/sandbox.ts",
+  "  environmentData?: true;",
+  149
+ ],
+ [
+  "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
   2759
  ],
@@ -508,6 +553,11 @@
   "src/sandbox.ts",
   "The largest sandbox raildev places today",
   65
+ ],
+ [
+  "src/sandbox.ts",
+  "async function adoptedCredentials",
+  1232
  ],
  [
   "src/sandbox.ts",
@@ -656,6 +706,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export function smallerAfterNoRoom",
+  99
+ ],
+ [
+  "src/sandbox.ts",
   "export function treeDifference",
   1054
  ],
@@ -693,6 +748,11 @@
   "src/sandbox.ts",
   "function writeHanded",
   1199
+ ],
+ [
+  "src/sandbox.ts",
+  "if (credentials) recordCredentialNames",
+  1528
  ],
  [
   "src/sandbox.ts",
@@ -791,6 +851,11 @@
  ],
  [
   "src/workspace-server.ts",
+  "export function lookNamed",
+  359
+ ],
+ [
+  "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
   3308
  ],
@@ -812,7 +877,7 @@
  [
   "test/loops/lib.ts",
   "cpSync(source, project",
-  233
+  239
  ],
  [
   "test/parallel/mcp.ts",
