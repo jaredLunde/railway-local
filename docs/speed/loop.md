@@ -2664,3 +2664,180 @@ Rows: `run19.jsonl`. One small sandbox, one daemon by `ps`, this run's own quiet
 
 Still there: reloads of 1.0 to 1.5 s among the ordinary ones with nothing building (601 to 610: 1523, 474, 1249,
 520, 1557, 521, 1048, 538, 494, 756), on a host at load 12 to 15.
+
+## Bring-up: where ask → running and checked goes
+
+Measure and proposal only: nothing in `src/` or `mcp/` was changed for this section. The subject is the S1 measure
+`s1.ready` ("ask → running on forks of production and checked") of round `r2612070454` (door B, 4 vCPU, started from
+an automatic template, railway-local at `c7921d7`): **80.5 / 67.5 / 68.3 s** in its three runs, about half of the
+whole story (154.7 / 139.0 / 143.5 s). A laptop's `docker compose up` on built images is a few seconds.
+
+Where each figure comes from, said once and then by letter:
+
+- **R** read in `test/reports/bench-boards.json`, round `r2612070454`, `boards.S1.runs[0..2].steps[0..5]` (`ms`,
+  `detail`, `floor`) and `measures["s1.ready"]`.
+- **M** read in the bench's own timing-marks files of those three runs (`RLOCAL_TIMING_FILE`, written by `mark(` on
+  the client and the MCP server: `gql`, `exec`, `stream:reply`, `create:*`, `vm:*`, `remote:*`, `seed:*`,
+  `durable:started`, `copy:ready`, `preview:probed`, `cli:exit`). The bench leaves them in the system's temporary
+  directory (`bench-boards-marks-*/marks.jsonl`); they are not in the repository and the report does not carry them.
+  All three were still there and were matched to the runs by their sandbox ids.
+- **L** one live sitting for what R and M do not split (inside the sandbox): one sandbox of the default size, one
+  bring-up, two checks (the second with `fresh: true`), through the MCP server's own handlers as the bench calls
+  them, on main at `7d8b115`, 2026-12-07 06:06 to 06:08 UTC, slot 2, under this run's own quiet file. Kept from it:
+  the sandbox's `events.ndjson`, the marks of the `rlocal up` inside it (`/work/.rlocal-timing.jsonl`), and the
+  host marks. HOST SHARED: another agent's small sandbox was alive. It is ONE sample on a later commit than the
+  round, so its figures are used to split a step, never to replace the round's.
+- **C** read in the code, not timed.
+
+### The breakdown (seconds; three runs of the round unless marked L)
+
+| # | What | Run 1 | Run 2 | Run 3 | Source | Whose |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `railway_plan` (two reads of the checkpoints, side by side) | 0.68 | 0.64 | 0.68 | R step 1 | ours (tool); one round trip is its floor |
+| 2 | `railway_up` → the start job has exited | 37.65 | 37.69 | 37.85 | R step 2 | split in 2a to 2l |
+| 2a | handler → `rlocal sandbox up` process → loaded and aimed | 0.4 | 0.4 | 0.4 | M `cli:start` (`sinceProcessStartMs` 140 to 170), `cli:target-ready` | ours |
+| 2b | checkpoints list and volumes read (two reads side by side) → create asked | 0.69 | 0.63 | 0.67 | M `create:request` | ours; one round trip |
+| 2c | `sandboxCreate` answers (it forks two volumes and creates the machine before it returns, C) | 4.47 | 4.12 | 4.84 | M `gql sandboxCreate.ms` | Backboard's mutation over the platform; not split |
+| 2d | CREATING → RUNNING (seven or eight polls, 0.5 s each plus 0.25 s apart) | 5.21 | 5.64 | 4.94 | M `vm:running` | platform |
+| 2e | the template's record read, one exec of its own (`template:read how: exec`) | 2.97 | 2.90 | 2.91 | M | ours: the exec is avoidable; its 2.3 s floor is the platform's |
+| 2f | the bring-up's exec asked → its first line | 2.52 | 2.72 | 2.58 | M `remote:exec-start` → `vm:reachable` | platform (one exec's floor) |
+| 2g | staged on the machine: disk check 0.1 to 0.2; the first answer from Docker and the seed (72 KB, uploaded in 4.1 s on its own channel, ending 1.3 to 1.5 s after the first line) 3.7 to 3.9; data cleared and seed applied 0.45 to 0.6 | 4.20 | 4.37 | 4.34 | M `vm:reachable` → `remote:staged` | mixed: Docker's start on a copied machine is the platform's; which of the two the stage waited for is not split |
+| 2h | the daemon's durable session started | 1.09 | 1.07 | 1.11 | M `durable:started` | ours |
+| 2i | daemon asked until ready: `/state` 503, wait, `/state` 200 "preparing", `/ready` (0.8) | 2.48 | 2.43 | 2.49 | M `copy:ready` | ours: three round trips and a poll gap around about 1 s of real preparing |
+| 2j | `rlocal up` inside the sandbox | 11.95 | 11.84 | 11.81 | M `copy:ready` → `remote:exec-end` | split below (L) |
+| 2k | one HTTPS request per public address (frame header) | 1.08 | 0.99 | 1.07 | M `preview:probed` | ours to ask; the edge's round trip |
+| 2l | job ended → process exit | 0.49 | 0.48 | 0.48 | M `sandbox-up:end` → `cli:exit` | ours |
+| 3 | `railway_status` answers READY after the job exited: the rest of an exec (the look at the containers, 2.5 to 3.0 s, begun as the exec ended), then `sandboxes`, `/git`, `/state`, `/state` one after the other | 3.59 | 2.80 | 2.83 | R step 3; M | ours (tool) |
+| 4 | `railway_check`, in all | 37.22 | 25.25 | 25.61 | R steps 4 + 5 | split in 4a to 4e |
+| 4a | `/wait` | 0.39 | 0.50 | 0.45 | M `stream:reply /wait` | ours; one round trip |
+| 4b | inside `/run`: promotion, the dev servers of ten seconds earlier put on their production images, **nothing built** (`built: false` for both) | 22.78 | 13.97 | 14.06 | R step 5 (`promotion.ms`) | ours |
+| 4c | inside `/run`: the probes themselves (17 checks) | 6.67 | 6.14 | 6.60 | M `/run` ms minus 4b | ours; not split |
+| 4d | an exec after the verdict (the look for the canvas), then `/git` | 3.59 | 3.18 | 2.87 | M | ours (tool) |
+| 4e | the rest: the pages requested from this machine (side by side, C) and the answer put together | 3.8 | 1.5 | 1.6 | R minus M | ours to ask; the edge's round trip |
+| 5 | the agent's own request of the web's page | 1.34 | 1.16 | 1.38 | R step 6 | the edge's round trip |
+| | **sum** | **80.5** | **67.5** | **68.3** | R `s1.ready` | |
+
+Inside 2j, from the sitting (L; 12.6 s there against 11.8 to 11.95 in the round):
+
+| What | Seconds | Source |
+| --- | --- | --- |
+| process start, plugins asked (`docker compose version`, `buildx version`: 0.38), file loaded, launch binary (0.00: already on the template's disk), run begun | 1.0 | marks `up:start` … `up:feed-begun` |
+| isolation guard | 0.03, state on, before any container | `up:isolation-guard` |
+| images checked (0.30; both pinned images of the data services on the disk), builds (0.1: both "cached, skipped"), router served (0.45) | 1.0 | `up:deployed-images-checked` … `up:copy-start`; events `image`, `built` |
+| data wave: `docker compose up` exits after 2.5; storage healthy at 2.2, cache at 2.4, **db at 4.7** | 4.7 | `up:wave-start 0` → `up:wave-end 0`; events `healthy.ms` |
+| pre-deploy wave: `docker compose up` 0.7, then the command and its exit seen 1.3 | 2.1 | `up:wave-start 1` → `up:wave-end 1` |
+| services wave (containers already created during the data wave): `docker compose up` 2.4, then healthy 0.4 to 0.8 | 3.2 | `up:wave-start 2` → `up:wave-end 2` |
+| state saved, plan handed to the daemon (0.27), feed, changes, prune, exit | 0.7 | `up:state-saved` … `up:exit` |
+
+Inside the check, from the sitting (L): the first check 23.4 s = `/wait` 0.4, `/run` 15.6 (promotion 7.5, probes
+8.1), exec 3.8, `/git` 0.4, pages and the rest 3.0. The promotion by the sandbox's events: 1.2 before `up-start`,
+"built" skipped 0.4, **the pre-deploy command run again 2.2** (same image, same command, on the data it ran on 17 s
+before), old containers replaced 0.8, web healthy 1.5 and api 2.6 after their start. The second check, with nothing
+to promote: **12.0 s** = `/wait` 0.35, `/run` 6.7 (probes only), exec 2.7, `/git` 0.5, pages and the rest 1.6.
+
+### Round trips
+
+Each exchange with the far host is about 315 ms; a GraphQL request measured 0.45 to 0.65 s; a request on the held
+stream 0.32 to 0.50 s; an exec 2.3 to 3.0 s before its command runs. Counted in M, ask → checked, per run: the start
+job made 12 or 13 GraphQL requests (5 before the machine exists, 7 or 8 polls), 2 execs and 3 stream requests; the
+MCP server made 6 GraphQL requests, 3 execs of its own (3 more in the same process are the bench's, off the clock)
+and 8 stream requests. Those on the critical path, one after another and not waiting on the platform: 4 GraphQL
+(about 2.0 s), 7 stream requests that carry no work of their own (about 2.6 s), and 3 execs that need not be execs
+(2e, 3, 4d: 7 to 8.7 s). So about **12 s of the 67.5 s is round-trip floor multiplied by calls** that are serial or
+need not be made.
+
+### What is ours, by seconds (rlocal, the MCP server, Backboard), largest first
+
+Savings are stated against run 2 (67.5 s). None is built; each needs its own before and after.
+
+1. **The promotion inside the first check: 14.0 to 22.8 s in the round (7.5 s in the sitting).** What: the bring-up
+   starts web and api as dev servers; the check, ten seconds later and with nothing edited, replaces them in place
+   with the images the template already held, running the pre-deploy command again. Evidence: 4b; the sitting's
+   events. Change, in two sizes. (a) Small: hold the pre-deploy command at a promotion when the image, the command
+   and the data are the ones it last ran on, the rule `predeploysHeld` already applies to a fork and to a start
+   after a seal: about 2.2 s (L). It touches the decision that a pre-deploy is not skipped on a guess about its
+   inputs; here nothing is guessed (same image id, same command, same volume, same generation), but it is the
+   coordinator's ruling to make. (b) Whole: the production containers beside the dev ones (already named in "Dev
+   mode" above as being designed), started at the end of the bring-up from the images already there, so the first
+   check promotes nothing: 7.5 to 14 s here, and the 9 to 17 s of the first edit after a check with it. Risk:
+   memory on a small sandbox with two sets of containers; which set the router and the public address serve; the
+   pre-deploy still runs once per generation. Owner: `src/workspace-server.ts` (`promote`), `src/cli.ts` (the
+   promotion's apply, `applyMode`), `src/compose.ts`.
+2. **The check outside the daemon: 4.9 to 7.8 s in the round, 5.3 s of the 12.0 s check that promotes nothing.**
+   What: `/wait`, then after the verdict one exec whose only job is the container list and the mounts for the
+   canvas (2.5 to 3.8 s), then `/git`, then the pages. Evidence: 4a, 4d, 4e. Change: the daemon is on the machine
+   and already holds the container list: its `/run` reply for a check carries the look (containers, mounts, guard)
+   and the verified record, and the server's `sandboxCheck` takes them instead of an exec and a `/git`; the pages
+   are asked while `/run` is in flight once the generation is known. Expected: 3.5 to 5 s off every check (S1 has
+   two; every story checks). Risk: low; it moves a fact to the one process that owns it. Owner: `mcp/server.ts`
+   (`workspaceCheck`, `sandboxCheck`), `mcp/remote.ts` (`LOOK_COMMAND`, `noteLook`), `src/workspace-server.ts`
+   (the `/run` reply).
+3. **The probes of a check: 6.1 to 6.7 s for 17 checks, not split.** `src/check.ts` has marks (`check:start`,
+   `check:reference`, `check:isolation-*`, `check:end`) but the daemon that runs the check writes no timing file.
+   First step is the measurement: let the daemon write marks when the client's timing is on (`src/sandbox.ts`,
+   where the durable session is started). A guess, not a finding: most of it is `docker run --rm` of the probe
+   image, once per network and once more for isolation. Owner: `src/check.ts`.
+4. **The template's record read by an exec of its own: 2.9 to 3.0 s, serial, before the bring-up's exec** (3.6 s
+   in the sitting). `docs/speed/sandbox.md` section 8 lists it at 3.1 s. Change: either the stage prints the record
+   as its first line and what depends on it (the slug check, the arguments, the sync key) is settled on the stream
+   that exec opens, or the record's few fields are kept with the checkpoint in Backboard and arrive with the
+   checkpoints list already read in 2b. Expected: 2.9 s. Risk: the record decides the arguments of the exec that
+   would now carry it (a second step on the held stream, 0.3 s, if they differ); a template of another project is
+   found one step later, and must still be destroyed. Owner: `src/sandbox.ts` (`readTemplateInside` and its caller);
+   Backboard's checkpoint if the second form is chosen.
+5. **`railway_status` after the job is done: 2.8 to 3.6 s** (4.2 s in the sitting), and about 3 s on every later
+   status ("Ours, the tools'" above). What: an exec for the container list, then four requests in series. Change:
+   on the workspace path the status reads the daemon's `/state` (one request, 0.33 s; mounts and guard added to
+   it), asks `/git` beside it, and asks `/state` once. Expected: 2.3 to 3.0 s here and per status call. With it,
+   the wait can end when the daemon says ready instead of when the start job's process has exited: the frame
+   probes (2k) and the exit (2l) leave the path, 1.5 s more. Risk: READY said before the public addresses have
+   answered once; the answer already names them and the check asks them. Owner: `mcp/remote.ts` (`containersIn`,
+   `mountedIn`), `mcp/server.ts` (status), `src/workspace-server.ts` (`/state`).
+6. **Daemon started → ready: 3.5 to 3.6 s (2h + 2i), about 1 s of it real work.** Change: `/ready` waits on the
+   daemon's side for the preparing to end (one request instead of `/state`, a gap, `/state`, `/ready`), sent as
+   soon as the session is up. Expected: 0.7 to 1.0 s. Risk: low. Owner: `src/sandbox.ts` (the `copy:lock-before`
+   loop), `src/workspace-server.ts` (`/ready`).
+7. **Compose's own time inside `rlocal up`: 5.6 s of CLI in three calls (2.5 + 0.7 + 2.4), plus 0.38 s asking the
+   plugins' versions.** L only, one sample. The services wave is the odd one: its containers were created during
+   the data wave and `docker compose up` still took 2.4 s before the first probe. Change to try: start the
+   containers already created with Docker directly, and keep "plugins present" in the record a template carries.
+   Expected: 1 to 1.5 s, a guess until tried. Risk: Compose's ordering and network work done by hand. The merge of
+   the pre-deploy and services waves was tried and rejected earlier (section 2) and is not proposed again. Owner:
+   `src/cli.ts` (the waves), `src/compose.ts`.
+8. **The poll for RUNNING: 0.75 s a turn**, so about 0.4 s late on average. Small; a wait on Backboard's side
+   (the query answering at the change) would remove it. Owner: `src/sandbox.ts`, Backboard.
+9. **`sandboxCreate` holds 4.1 to 4.8 s before it answers.** Read in Backboard's create: the volume forks and the
+   machine's creation are awaited before the mutation returns. Nothing of ours waits idle meanwhile (the
+   environment is read beside it), so returning earlier saves nothing unless the forks and the machine can be
+   started side by side there. Not split: it needs Backboard's own timing per step. Owner: Backboard.
+
+Together, 1(b), 2, 4, 5 and 6 are 18 to 27 s of run 2's 67.5 s, by the figures above; with 1(a) instead of 1(b),
+11 to 15 s.
+
+### What is the platform's or the workload's, and stays
+
+VM create to RUNNING (2d, 4.9 to 5.6 s; by standing rule not optimised around, no warm pool); whatever of 2c is the
+volume fork and the machine's creation; one exec's floor for the bring-up's own exec (2f, 2.5 to 2.7 s); Docker's
+start on a copied machine (inside 2g); the database coming up on a forked volume (healthy 3.6 s after its start,
+which sets the data wave's 4.7 s); the migration command itself (about 1.3 s with its container); the edge's round
+trip for each public request (2k, 4e, 5). In run 2 these are about 22 to 24 s.
+
+### A correction to a floor on the scoreboard
+
+The round's step 2 states "pre-deploy of api 6.0 s" as floor (`detail.preDeployMs` 5990, 6064, 5950). In the
+sitting the same event said 6876 ms while the pre-deploy wave took 2.1 s by the marks around it: at a first
+bring-up the event's `ms` is counted from the start of the waves, so it includes the data wave. The command and
+its container are about 2 s; the floor of step 2 is overstated by about 4 s (the same event in the promotion,
+with no data wave before it, said 2279 ms for 2.2 s). Not changed here: the bench is another owner's.
+
+### Not split, and why
+
+- The probes of a check (4c): no marks from the daemon; see item 3.
+- `sandboxCreate` (2c): Backboard's steps are not timed anywhere this side can read.
+- In 2g, whether the stage waited for Docker or for the seed.
+- Why the round's promotion took 14.0 to 22.8 s and the sitting's 7.5 s: another commit (fourteen product commits
+  later), one sample, a shared host. The split of the promotion above is the sitting's only.
+- The pages in 4e are not timed apart from putting the answer together.
+- The sitting's bring-up was 42.6 s against the round's 37.6 to 37.8 s: the tool's tree had changed since the
+  template was made (287 KB sent, staged in 8.0 s against 6.8 to 7.2), the record's exec took 3.6 s, the daemon
+  was asked twice while preparing (4.0 s against 2.4 to 2.5). Not a regression finding: one sample, host shared.
