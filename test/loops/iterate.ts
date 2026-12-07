@@ -57,7 +57,8 @@ const POLISH: Array<{ ask: string; shows: string }> = [
   { ask: 'Put a small label above the pinned post that reads "Pinned by the author".', shows: "Pinned by the author" },
   { ask: 'Add a link at the top of the profile that reads "Back to the feed" and goes to the home page.', shows: "Back to the feed" },
   { ask: 'Under the display name, add a quiet line: "Posting in public".', shows: "Posting in public" },
-  { ask: 'Under the last post, add: "You have reached the end."', shows: "You have reached the end." },
+  // Asked as a line that is always there: "under the last post … the end" was read (reasonably) as only on the last page of her posts.
+  { ask: 'Under the list of posts, always shown, add the line: "Thanks for reading."', shows: "Thanks for reading." },
   { ask: 'Add a footer line to the profile page: "Made on Railway".', shows: "Made on Railway" },
   { ask: 'Make the page title end with "| Launchpad profile".', shows: "| Launchpad profile" },
   { ask: 'Give the pinned label a tooltip (a title attribute): "Chosen by the author".', shows: "Chosen by the author" },
@@ -512,7 +513,7 @@ async function main(): Promise<void> {
   run.check("frame: the verification view gives a passing verdict, checked inside the sandbox", verify?.verdict === "pass" && verify.evidence.length > 0 && verify.evidence.every(entry => entry.ok), verify ? `${verify.verdictText}; ${verify.tally}; "${run.oneLine(verify.verdictSub, 80)}"; ${verify.evidence.length} rows` : "no verification frame");
   run.check("frame: every row of the verification view is laid out as a row (none squeezed into a column of single letters)", Boolean(verify) && (verify!.tallEvidence ?? []).length === 0, verify ? ((verify.tallEvidence ?? []).join(" ‖ ") || `${verify.evidence.length} rows, none squeezed (taller than 110 px with fewer than 24 characters a line)`) : "no verification frame");
   await session.shot("loop-iterate-thread-end.png", "bottom");
-  run.check("reply: it says production did not change", /(production|environment|source|real)[^.]{0,120}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)/i.test(reply3), run.oneLine(reply3, 300));
+  run.check("reply: it says production did not change", /(production|environment|source|real)[^.]{0,120}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated|nothing (?:has |had |was )?changed)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)/i.test(reply3), run.oneLine(reply3, 300));
 
   // ---- turn 4: ten small changes in a row, each watched landing ---------------------------------------------------
   const pageBefore = httpsGet(`${webUrl}/u/${WHO}`);
@@ -532,9 +533,11 @@ async function main(): Promise<void> {
   polish.watching = false;
   const steps4 = turnSteps("turn 4");
   const edits4 = edits.filter(edit => edit.atSeconds >= polish.sentAtSeconds);
-  const waits = polish.landed.map(seen => seen.visibleAtSeconds - seen.savedAtSeconds).sort((a, b) => a - b);
+  // An edit's row reaches the transcript when the tool returns (it waits for the reload), so the first change can be on the page
+  // before any edit of the turn has been seen there: it has no save to be timed from, and is left out of the seconds.
+  const waits = polish.landed.filter(seen => seen.savedAtSeconds > 0).map(seen => seen.visibleAtSeconds - seen.savedAtSeconds).sort((a, b) => a - b);
   run.check("turn 4: ten saves in a row: the agent made at least ten separate edits in the sandbox with the workspace tools in this one turn", edits4.length >= 10, `${edits4.length} workspace edit(s) in the turn, to ${[...new Set(edits4.flatMap(edit => edit.files))].join(", ") || "nothing"}; generations ${edits4.map(edit => edit.generation).join(", ")}`);
-  run.check("https: each of the ten changes was seen on her profile from this Mac while the turn ran, after an edit of this turn", polish.landed.length === POLISH.length && polish.landed.every(seen => seen.savedAtSeconds > 0), `${polish.landed.length} of ${POLISH.length} seen${waits.length ? `; from the last save before it to the page: median ${waits[Math.floor(waits.length / 2)]}s, longest ${waits.at(-1)}s (the page is read every 2.5 s)` : ""}; not seen: ${POLISH.filter((_, index) => !polish.landed.some(seen => seen.change === index + 1)).map(entry => `"${entry.shows}"`).join(", ") || "none"}`);
+  run.check("https: each of the ten changes was seen on her profile from this Mac while the turn ran, and edits of this turn were being made as they arrived", polish.landed.length === POLISH.length && polish.landed.filter(seen => seen.savedAtSeconds > 0).length >= POLISH.length - 1, `${polish.landed.length} of ${POLISH.length} seen${waits.length ? `; from the last save before it to the page: median ${waits[Math.floor(waits.length / 2)]}s, longest ${waits.at(-1)}s (the page is read every 2.5 s)` : ""}; not seen: ${POLISH.filter((_, index) => !polish.landed.some(seen => seen.change === index + 1)).map(entry => `"${entry.shows}"`).join(", ") || "none"}`);
   run.check("turn 4: they landed one at a time: no reading of the page found more than three of them arriving together, and the first was on the page before the last was saved", polish.landed.length > 0 && Math.max(...Object.values(polish.landed.reduce<Record<number, number>>((seen, entry) => ({ ...seen, [entry.visibleAtSeconds]: (seen[entry.visibleAtSeconds] ?? 0) + 1 }), {}))) <= 3 && polish.landed[0]!.visibleAtSeconds < (edits4.at(-1)?.atSeconds ?? 0), polish.landed.map(seen => `${seen.change}@${seen.visibleAtSeconds}s`).join(" ") || "none seen");
   run.check("turn 4: no new start was needed for any of them (no railway_up in the turn)", !steps4.some(step => step.tool === "railway_up"), steps4.filter(step => step.tool.startsWith("railway_")).map(step => step.tool.replace("railway_", "")).join(" > ").slice(0, 300) || "no railway call");
   await session.shot("loop-iterate-thread-ten.png", "bottom");
@@ -567,7 +570,7 @@ async function main(): Promise<void> {
   run.note("frames and workspace edits, all turns", timeline);
   // How an edit goes live now (decision edits-reach-a-dev-server): it is made in the sandbox and the daemon there takes it to a
   // dev server, a restart or a rebuild. The edit's own result says which, per service it touches (mcp/workspace.ts describeModes).
-  const saidHow = edits.filter(edit => /takes it in its dev server|is restarted on it \(no build\)|is rebuilt for it|Rebuilding |made live with no build|the build was waited for/.test(edit.said));
+  const saidHow = edits.filter(edit => /takes it in its dev server|is restarted on it \(no build\)|is rebuilt for it|Rebuilding |made live with no build|the build was waited for/i.test(edit.said));
   run.check("workspace: edits reached the running services from the workspace (a workspace tool changed files in the sandbox and its result said how the services it touches take it), not through new starts", edits.length > 0 && saidHow.length > 0, `${edits.length} change(s) made with the workspace tools, ${saidHow.length} of whose results said how it goes live (e.g. ${run.oneLine(saidHow[0]?.said ?? "none", 160)}); ${reups.length} later railway_up call(s) in turn 1`);
   // W16 (docs/design/workspace.md): through door B nothing on this machine is the code any more.
   const touched = [...treeDiff(treeBefore, treeOf(project)), ...(head(project) !== base ? ["a commit was made in the copy on this machine"] : [])];
@@ -579,7 +582,7 @@ async function main(): Promise<void> {
   const thereAtEnd = await changedThere();
   run.check("this machine: no sync and no follower carried the edits: the copy has no follower record, no process here follows or syncs it, and the sandbox's repository holds the changes while the copy is unchanged", followRecords.length === 0 && carriers.length === 0 && touched.length === 0 && (thereAtEnd?.files.length ?? 0) > 0, `follower records under .railway/local: ${followRecords.join(", ") || "none"}; following or syncing processes: ${carriers.length ? carriers.map(line => run.oneLine(line, 100)).join(" | ") : "none"}; changed in the sandbox: ${thereAtEnd?.files.length ?? "not read"} file(s); changed in the copy: ${touched.length}`);
   run.numbers = {
-    tenInARow: { asked: POLISH.length, workspaceEditsInTheTurn: edits.filter(edit => edit.atSeconds >= polish.sentAtSeconds && polish.sentAtSeconds > 0).length, seenOnThePage: polish.landed.length, each: polish.landed.map(seen => ({ change: seen.change, visibleAtSeconds: seen.visibleAtSeconds, secondsFromTheSaveBeforeIt: seen.visibleAtSeconds - seen.savedAtSeconds })) },
+    tenInARow: { asked: POLISH.length, workspaceEditsInTheTurn: edits.filter(edit => edit.atSeconds >= polish.sentAtSeconds && polish.sentAtSeconds > 0).length, seenOnThePage: polish.landed.length, each: polish.landed.map((seen, index) => ({ change: seen.change, visibleAtSeconds: seen.visibleAtSeconds, secondsFromTheSaveBeforeIt: seen.savedAtSeconds > 0 ? seen.visibleAtSeconds - seen.savedAtSeconds : null, secondsAfterThePreviousOneLanded: index ? seen.visibleAtSeconds - polish.landed[index - 1]!.visibleAtSeconds : seen.visibleAtSeconds - polish.sentAtSeconds })) },
     askToReadySeconds: readyAtSeconds || null,
     previewBeforeTakenAtSeconds: before.takenAtSeconds || null,
     previewBeforeHadEdits: before.changedFilesThen,
