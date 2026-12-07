@@ -63,7 +63,7 @@ const HARNESSES: Record<string, Harness> = {
   S5: { script: "test/loops/debug.ts", args: ["--model", "claude-sonnet-5-5"], report: "loop-debug.json", temp: "loop-debug-", story: "one turn: reproduce the report, fix it, confirm" },
   S7: { script: "test/loops/template.ts", args: ["--model2", "claude-sonnet-5-5"], report: "loop-template.json", temp: "loop-template-", story: "two threads: save the state; another day, pick it up" },
   S8: { script: "test/harness/no-iac-t3.ts", args: [], report: "no-iac-t3.json", temp: "t3-no-iac-", story: "one turn: bring the api up from the linked environment, no IaC file" },
-  S9: { script: "test/parallel/t3.ts", args: ["--n", "12"], report: "parallel-t3.json", temp: "parallel-t3-", story: "one thread: twelve candidates, one per fork, keep the winner (lifetime thread cap of the harness applies)" },
+  S9: { script: "test/parallel/t3.ts", args: ["--n", "4"], report: "parallel-t3.json", temp: "parallel-t3-", story: "one thread: four candidates, one per fork, keep the winner; four is the board (the owner's ruling of 2026-12-07; twelve was the earlier figure) (lifetime thread cap of the harness applies)" },
 };
 
 function commitOf(dir: string, paths: string[]): { head: string; dirtyFiles: number; dirtyHash: string } {
