@@ -2335,3 +2335,70 @@ Found live, in this order, each fixed and unit-tested (`test/dev-mode.test.ts`):
 The same: dev mode is the render (a read-only bind mount of the source at the image's working directory, the
 image's dependency directories kept as volumes, the dev command as the entrypoint) and the daemon's sync branch;
 neither is the sandbox's. Not run on local Docker in this stage: read, and covered by the unit tests only.
+
+### The S1 board through door B: before and after (`test/bench/boards.ts`, `test/reports/bench-boards.json`)
+
+The same story both times (bring-up on forks of production, a check, ten edits each verified: api ×5, web ×3, a
+new SQL migration ×2, in the order api, web, migration, api, api, web, api, migration, api, web; then a query, a
+profile read and a last check), every edit made with the workspace tools (`railway_read` once per file, then
+`railway_edit` / `railway_write`), each run a fresh 4 vCPU sandbox on slot 2, three runs a round, the bench's quiet
+file held over each whole board. BEFORE is round `r2612062322` (bench `385a5b8`, 2026-12-06 23:22 to 23:58 UTC:
+every save built an image). AFTER is round `r2612070305` (tree `bd642c7`, 2026-12-07 03:05 to 03:17 UTC: an edit
+reaches a dev server). Detection in the AFTER round: the hand port of the platform's rules plus rlocal's watch
+form (`bun --watch run src/index.ts` for the api, `node --watch server.js` for the web, both "found", by rlocal's
+rule); it is not yet `launch`.
+
+| measure (seconds; run 1 / run 2 / run 3) | BEFORE | AFTER |
+| --- | --- | --- |
+| ten edits in a row, each verified | 179.5 / 179.6 / 187.2 | 79.3 / 79.4 / 69.6 |
+| the same, a turn | about 18 | 7.9 / 7.9 / 7.0 |
+| of the ten: edit made → live on the public address (8 source edits) | 125.2 / 127.7 / 135.3 | 21.6 / 25.1 / 16.8 |
+| of the ten: `railway_status` until READY, nothing building | 36.4 / 34.8 / 33.8 | 41.3 / 39.7 / 37.3 |
+| of the ten: the verifying request or query | 10.8 / 10.0 / 10.8 | 10.5 / 9.2 / 9.6 |
+| of the ten: the read and edit calls themselves | 7.1 / 7.0 / 7.4 | 5.8 / 5.5 / 5.8 |
+| the first edit (api), save → verified: the first edit after a check | 47.7 / 29.8 / 60.4 | 13.2 / 19.5 / 11.7 |
+| of it: edit made → live on the address | 36.9 / 26.8 / 53.1 | 11.0 / 16.8 / 9.3 |
+| a later api edit, save → verified (four a run) | | 4.9 to 7.3 |
+| a later web edit, save → verified | 15.6 / 17.7 / 16.6 (the first) | 5.4 to 7.2 (run 1's first: 12.6) |
+| a new SQL migration, save → verified (the first of two) | 15.1 / 17.8 / 16.4 | 11.2 / 7.8 / 8.4 |
+| ask → running on forks of production and checked | 87.6 / 75.9 / 228.3 | 73.2 / 68.2 / 66.1 |
+| the whole story | 283.3 / 273.3 / 431.3 | 184.1 / 178.8 / 169.0 |
+
+Per edit, AFTER (the daemon's own words, read from the status that ended each wait; `facts.editModes` in the
+report):
+
+- Edit 1 found the api on its **production image** (the check before it had promoted it) and both services on
+  their dev server once READY. Every later edit found its service on the **dev server**. No service was ever in
+  "restarts on edit".
+- The 21 source edits after the first (api and web, three runs): all 21 **reload seen**. The daemon's own time to
+  live: web 340 to 921 ms, api 394 to 989 ms, with two api edits slow (4.6 s in run 1, 2.7 s in run 2; the print
+  came 4.5 s and 2.6 s after the write).
+- The six migration edits: in five the status that ended the wait still carried the record of the edit before
+  (READY, nothing building, one generation old), so the bench does not quote it; the one that carried its own said
+  **not confirmed** for the api (a file the server does not load prints nothing; the daemon waits 5 s), with the
+  pre-deploy command run for the new file, 8.2 s in all. In all six the query after it found the table.
+- The check's promotion as its own step: before the first check (nothing edited yet) 13.6 / 13.5 / 8.7 s, then the
+  check itself 11.3 / 11.9 / 12.7 s; before the last check (after ten edits) 18.6 / 18.3 / 19.8 s, then the check
+  11.2 / 11.3 / 11.8 s. Both services switched in place.
+- The first edit after a check is edit 1 above: 9.3 to 16.8 s from the write to the new answer on the address
+  (the daemon owner measured 23.3 s on a small sandbox).
+
+What is ours and what is not, in the AFTER ten edits (70 to 79 s):
+
+- **Ours, the product's:** the first edit after a check (9 to 17 s of the 17 to 25 s "made → live"; switch in
+  place, side by side is being designed), and the 5 s the daemon waits on a file no server loads (each migration).
+  The other seven source edits are live in about 1 s each, most of which is the 150 ms poll and the request.
+- **Ours, the tools':** `railway_status` is now the largest share, about 4 s a turn (37 to 41 s of the ten). One
+  call costs about 3 s, of which the platform's exec is about 2.3 s (`facts.execFloorMs`, three samples a run);
+  an agent that verifies with its own request and skips the status would take about 3 s a turn.
+- **The platform's:** the exec floor under every status and every query, and the bring-up's VM and builds.
+
+Read with these: run 2's first three minutes (its bring-up and edit 1, 03:09:35 to 03:12:40 UTC) overlapped three
+applies in another agent's small sandbox, started before the quiet file; its edit 1 is the slowest of the three
+(19.5 s). No run was marked HOST SLOW or HOST SHARED by the bench; all six were judged late (the 4 vCPU pace was
+learnt from these rounds: 24.7 / 24.7 / 23.2 ms BEFORE, 21.5 ms each AFTER, against a healthy 22 ms on 1 vCPU).
+The BEFORE bring-up of run 3 (228 s) was never explained, so the whole-story row is not a fair pair; the ten-edit
+rows are. An untimed trial before the AFTER round took 148 s for `railway_up` and 45 s for edit 1 on a first use
+of the tree's images; the timed runs' 38 to 41 s bring-ups had them cached. Not understood: after edit 1 the
+status carried no live record at all in the three timed runs (it carried a "build" record of 9.1 s in the trial).
+The floors the bench prints for edits (the sandbox's events file) do not describe the dev loop and are not quoted.
