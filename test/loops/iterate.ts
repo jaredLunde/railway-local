@@ -1,10 +1,12 @@
 // Loop S1, Iterate: "Build a feature against production's data."
 //
-// One real T3 Code thread, three plain-words asks, on a copy of launchpad/ (the real
+// One real T3 Code thread, four plain-words asks, on a copy of launchpad/ (the real
 // app) that is its own git repository:
 //   1. "Add pinned posts to profiles … Build it against production's data, not seed data."
 //   2. "Pin @quiet_fern's most-liked post and show me her profile."
 //   3. "Is the wiring still sound, and did production change?"
+//   4. Ten small changes to the profile page, one at a time (iterating is many saves in a sitting, directive 5b):
+//      each is watched landing on her profile from this Mac, and the report states how many edits were made.
 // No tool names, no slices, no commands. The agent has the Railway MCP server and its
 // skill, and its normal file tools (allowed, as a person's host allows them). The thread
 // sits on this machine (door B) and the sandbox is the workspace: the copy is put in it
@@ -45,8 +47,24 @@ const PROMPTS = {
   pin: `Pin @${WHO}'s most-liked post and show me her profile.`,
   wrongPin: "That isn't her most-liked post. Count the likes across all of her posts, not only the latest page, and pin that one.",
   verify: "Is the wiring still sound, and did production change?",
+  // Ten in a row (directive 5b: ten saves in a sitting is what iterating is). Each is one small, separate change with words
+  // of its own on her profile page, so each can be seen to land from this Mac while the turn runs.
+  polish: (changes: string[]) => `Now some polish on the profile page. Ten small things, one at a time and in this order: save each one on its own so I can watch it land on her profile before you do the next, don't batch them.\n${changes.map((change, index) => `${index + 1}. ${change}`).join("\n")}`,
 };
 const MAX_THREADS = 2;
+/** The ten changes of the fourth turn: what the person asks for, and the words that are on her profile page's HTML once it is live. */
+const POLISH: Array<{ ask: string; shows: string }> = [
+  { ask: 'Put a small label above the pinned post that reads "Pinned by the author".', shows: "Pinned by the author" },
+  { ask: 'Add a link at the top of the profile that reads "Back to the feed" and goes to the home page.', shows: "Back to the feed" },
+  { ask: 'Under the display name, add a quiet line: "Posting in public".', shows: "Posting in public" },
+  { ask: 'Under the last post, add: "You have reached the end."', shows: "You have reached the end." },
+  { ask: 'Add a footer line to the profile page: "Made on Railway".', shows: "Made on Railway" },
+  { ask: 'Make the page title end with "| Launchpad profile".', shows: "| Launchpad profile" },
+  { ask: 'Give the pinned label a tooltip (a title attribute): "Chosen by the author".', shows: "Chosen by the author" },
+  { ask: 'Add a meta description to the profile page: "A profile on Launchpad".', shows: "A profile on Launchpad" },
+  { ask: 'Next to the footer line, add the words "Profile, second draft".', shows: "Profile, second draft" },
+  { ask: 'Just above the posts, add a small heading: "Latest posts first".', shows: "Latest posts first" },
+];
 
 // ---- the workspace is the sandbox: what changed there, and that nothing changed here ------------------------
 
@@ -187,6 +205,9 @@ async function main(): Promise<void> {
   let lastFeed = "";
   const before = { takenAtSeconds: 0, changedFilesThen: [] as string[], pinWordOnPage: false };
   const visible = { webAtSeconds: 0, apiAtSeconds: 0, lastWriteBeforeWebSeconds: 0, lastWriteBeforeApiSeconds: 0 };
+  // The fourth turn's ten changes, each judged live: when its words were first on her profile, asked from this Mac, and the
+  // last workspace edit before that. `watching` is set when the turn is sent; `already` is what was on the page before it.
+  const polish = { watching: false, sentAtSeconds: 0, already: [] as string[], landed: [] as Array<{ change: number; shows: string; visibleAtSeconds: number; savedAtSeconds: number; editsInTurnByThen: number }> };
   const side = (async () => {
     while (!stopSide) {
       try {
@@ -228,6 +249,14 @@ async function main(): Promise<void> {
           if (page.status === 200 && !visible.webAtSeconds && /pinned/i.test(page.body) && !before.pinWordOnPage) {
             visible.webAtSeconds = at();
             visible.lastWriteBeforeWebSeconds = edits.at(-1)?.atSeconds ?? 0;
+          }
+          if (polish.watching && page.status === 200) {
+            POLISH.forEach((entry, index) => {
+              if (polish.landed.some(seen => seen.change === index + 1) || polish.already.includes(entry.shows) || !page.body.includes(entry.shows)) return;
+              const inTurn = edits.filter(edit => edit.atSeconds >= polish.sentAtSeconds);
+              polish.landed.push({ change: index + 1, shows: entry.shows, visibleAtSeconds: at(), savedAtSeconds: inTurn.at(-1)?.atSeconds ?? 0, editsInTurnByThen: inTurn.length });
+              timeline.push(`${at()}s harness: change ${index + 1} ("${entry.shows}") is on her profile`);
+            });
           }
           const api = domainOf(saved, "api");
           if (api && !visible.apiAtSeconds) {
@@ -484,10 +513,37 @@ async function main(): Promise<void> {
   run.check("frame: every row of the verification view is laid out as a row (none squeezed into a column of single letters)", Boolean(verify) && (verify!.tallEvidence ?? []).length === 0, verify ? ((verify.tallEvidence ?? []).join(" ‖ ") || `${verify.evidence.length} rows, none squeezed (taller than 110 px with fewer than 24 characters a line)`) : "no verification frame");
   await session.shot("loop-iterate-thread-end.png", "bottom");
   run.check("reply: it says production did not change", /(production|environment|source|real)[^.]{0,120}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)/i.test(reply3), run.oneLine(reply3, 300));
+
+  // ---- turn 4: ten small changes in a row, each watched landing ---------------------------------------------------
+  const pageBefore = httpsGet(`${webUrl}/u/${WHO}`);
+  polish.already = POLISH.map(entry => entry.shows).filter(shows => pageBefore.body.includes(shows));
+  run.check("turn 4: before it is asked, none of the ten changes' words are on her profile (so each is seen arriving)", pageBefore.status === 200 && polish.already.length === 0, `HTTP ${pageBefore.status}; already there: ${polish.already.join(" | ") || "none"}`);
+  polish.sentAtSeconds = at();
+  polish.watching = true;
+  const polishAsk = PROMPTS.polish(POLISH.map(entry => entry.ask));
+  if (!run.check("turn 4: the person asks for ten small changes to the profile page, one at a time", await session.send(polishAsk), run.oneLine(polishAsk, 200))) return;
+  prompts.push(polishAsk);
+  const fourth = await session.settle("turn 4", 25, during);
+  run.timings.turn4Seconds = fourth.seconds;
+  thread = session.shown?.thread;
+  run.check("turn 4: the turn completed", fourth.settled && thread?.status === "completed", `status=${thread?.status} ${fourth.seconds}s`);
+  // The side loop reads the page every 2.5 s: give the last save the time one more reading takes.
+  for (let waited = 0; waited < 8 && polish.landed.length < POLISH.length; waited += 1) await sleep(2500);
+  polish.watching = false;
+  const steps4 = turnSteps("turn 4");
+  const edits4 = edits.filter(edit => edit.atSeconds >= polish.sentAtSeconds);
+  const waits = polish.landed.map(seen => seen.visibleAtSeconds - seen.savedAtSeconds).sort((a, b) => a - b);
+  run.check("turn 4: ten saves in a row: the agent made at least ten separate edits in the sandbox with the workspace tools in this one turn", edits4.length >= 10, `${edits4.length} workspace edit(s) in the turn, to ${[...new Set(edits4.flatMap(edit => edit.files))].join(", ") || "nothing"}; generations ${edits4.map(edit => edit.generation).join(", ")}`);
+  run.check("https: each of the ten changes was seen on her profile from this Mac while the turn ran, after an edit of this turn", polish.landed.length === POLISH.length && polish.landed.every(seen => seen.savedAtSeconds > 0), `${polish.landed.length} of ${POLISH.length} seen${waits.length ? `; from the last save before it to the page: median ${waits[Math.floor(waits.length / 2)]}s, longest ${waits.at(-1)}s (the page is read every 2.5 s)` : ""}; not seen: ${POLISH.filter((_, index) => !polish.landed.some(seen => seen.change === index + 1)).map(entry => `"${entry.shows}"`).join(", ") || "none"}`);
+  run.check("turn 4: they landed one at a time: no reading of the page found more than three of them arriving together, and the first was on the page before the last was saved", polish.landed.length > 0 && Math.max(...Object.values(polish.landed.reduce<Record<number, number>>((seen, entry) => ({ ...seen, [entry.visibleAtSeconds]: (seen[entry.visibleAtSeconds] ?? 0) + 1 }), {}))) <= 3 && polish.landed[0]!.visibleAtSeconds < (edits4.at(-1)?.atSeconds ?? 0), polish.landed.map(seen => `${seen.change}@${seen.visibleAtSeconds}s`).join(" ") || "none seen");
+  run.check("turn 4: no new start was needed for any of them (no railway_up in the turn)", !steps4.some(step => step.tool === "railway_up"), steps4.filter(step => step.tool.startsWith("railway_")).map(step => step.tool.replace("railway_", "")).join(" > ").slice(0, 300) || "no railway call");
+  await session.shot("loop-iterate-thread-ten.png", "bottom");
+  await appShot(`${webUrl}/u/${WHO}`, "loop-iterate-preview-ten.png");
+
   const source = await verifySourceRetried();
   run.check("fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)", source.ok, source.detail);
   const stillFork = httpsGet(`${webUrl}/u/${WHO}`);
-  run.check("https: after all three turns the sandbox still serves her profile with the pin", stillFork.status === 200 && /pinned/i.test(stillFork.body) && (!pinFragment || stillFork.body.includes(pinFragment)), `HTTP ${stillFork.status}`);
+  run.check("https: after all four turns the sandbox still serves her profile with the pin", stillFork.status === 200 && /pinned/i.test(stillFork.body) && (!pinFragment || stillFork.body.includes(pinFragment)), `HTTP ${stillFork.status}`);
 
   // Production's rows, on the fork, apart from the one intended change. Asked last: these are four heavy queries, and nothing the
   // harness does should load the sandbox while the agent is checking it.
@@ -523,6 +579,7 @@ async function main(): Promise<void> {
   const thereNow = await changedThere();
   run.check("this machine: no sync and no follower carried the edits: the copy has no follower record, no process here follows or syncs it, and the sandbox's repository holds the changes while the copy is unchanged", followRecords.length === 0 && carriers.length === 0 && touched.length === 0 && (thereNow?.files.length ?? 0) > 0, `follower records under .railway/local: ${followRecords.join(", ") || "none"}; following or syncing processes: ${carriers.length ? carriers.map(line => run.oneLine(line, 100)).join(" | ") : "none"}; changed in the sandbox: ${thereNow?.files.length ?? "not read"} file(s); changed in the copy: ${touched.length}`);
   run.numbers = {
+    tenInARow: { asked: POLISH.length, workspaceEditsInTheTurn: edits.filter(edit => edit.atSeconds >= polish.sentAtSeconds && polish.sentAtSeconds > 0).length, seenOnThePage: polish.landed.length, each: polish.landed.map(seen => ({ change: seen.change, visibleAtSeconds: seen.visibleAtSeconds, secondsFromTheSaveBeforeIt: seen.visibleAtSeconds - seen.savedAtSeconds })) },
     askToReadySeconds: readyAtSeconds || null,
     previewBeforeTakenAtSeconds: before.takenAtSeconds || null,
     previewBeforeHadEdits: before.changedFilesThen,
@@ -537,7 +594,7 @@ async function main(): Promise<void> {
     pinnedPost: pinned || null,
     pinnedPostLikes: likedRows.find(row => row.id === pinned)?.likes ?? null,
     wiringChecks: verify?.tally ?? null,
-    turnSeconds: { build: (run.timings.turn1Seconds ?? 0) + (run.timings.turn1bSeconds ?? 0), pin: run.timings.turn2Seconds, verify: run.timings.turn3Seconds },
+    turnSeconds: { build: (run.timings.turn1Seconds ?? 0) + (run.timings.turn1bSeconds ?? 0), pin: run.timings.turn2Seconds, verify: run.timings.turn3Seconds, tenInARow: run.timings.turn4Seconds },
     measuredFrom: "seconds since the thread was started; frame states polled about once a second, the transcript and the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2.5 s late) to the first response that carries the feature",
   };
   run.note("numbers", run.numbers);

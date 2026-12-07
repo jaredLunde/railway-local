@@ -72,6 +72,10 @@ export function option(name: string, fallback: string): string {
 }
 
 export function newRun(suite: string): Run {
+  // Which code runs, read when the run starts (a report committed while a later run is in flight moves HEAD): this checkout's
+  // commit, in full as the ledger reads it (test/ledger/lib.ts report-green `commit`), and whether src/, mcp/ and bin/ here are exactly that commit's.
+  const rev = (...args: string[]) => spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" }).stdout.trim();
+  const ranOn = { commit: rev("rev-parse", "HEAD"), head: rev("rev-parse", "HEAD"), productIsThatCommit: rev("status", "--porcelain", "--", "src", "mcp", "bin") === "", productLastChangedIn: rev("log", "-1", "--format=%h", "--", "src", "mcp", "bin") };
   const run: Run = {
     suite,
     model: option("--model", "claude-sonnet-5-5"),
@@ -104,12 +108,7 @@ export function newRun(suite: string): Run {
       const failed = run.checks.filter(entry => !entry.ok);
       const durationMs = Date.now() - run.startedAt.getTime();
       const result = failed.length === 0 && !crashed ? "PASS" : "FAIL";
-      // Which code ran: the commit the run is quoted for (LOOP_COMMIT, else this checkout's HEAD), and whether src/, mcp/ and bin/ here are exactly that commit's.
-      const rev = (...args: string[]) => spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" });
-      // Full, as the ledger reads it (test/ledger/lib.ts report-green `commit`: HEAD or an ancestor of it).
-      const commit = rev("rev-parse", process.env.LOOP_COMMIT ?? "HEAD").stdout.trim();
-      const drift = rev("status", "--porcelain", "--", "src", "mcp", "bin").stdout.trim() + rev("diff", "--name-only", commit, "--", "src", "mcp", "bin").stdout.trim();
-      const code = { head: rev("rev-parse", "HEAD").stdout.trim(), productIsThatCommit: commit !== "" && drift === "" };
+      const { commit, ...code } = ranOn;
       mkdirSync(REPORTS, { recursive: true });
       const report = join(REPORTS, `${suite}.json`);
       writeFileSync(
