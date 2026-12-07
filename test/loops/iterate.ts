@@ -35,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
-import { calledRailway, cleanup, domainOf, feedOf, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
+import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
 const room = await enterLive("test/loops/iterate.ts: loop S1 Iterate, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for, 4 vCPU expected; db and cache forked from the fixture), no forks", { lock: "thread" });
@@ -167,6 +167,8 @@ async function main(): Promise<void> {
   // Each change the agent made in the sandbox with a workspace tool, as the transcript shows it (seen by the side loop, every 2.5 s).
   const edits: Array<{ atSeconds: number; files: string[]; generation: number; said: string }> = [];
   const stepSeenAt: number[] = [];
+  // Every railway_check that came back as an error, whole, with the same pages asked from this Mac at that moment (lib.ts checkFailureOf).
+  const checkFailures: NonNullable<Awaited<ReturnType<typeof checkFailureOf>>>[] = [];
   const editedSoFar = (): string[] => [...new Set(edits.flatMap(edit => edit.files))].sort();
   let editShotAt = 0;
   let editShots = 0;
@@ -218,6 +220,11 @@ async function main(): Promise<void> {
           // while it has no result yet. The newest step is taken once it has one (or once a later step exists).
           if (index === all.length - 1 && all[index]!.kind === "tool" && (all[index]!.output === "" || all[index]!.output === '""')) break;
           stepSeenAt.push(at());
+          const failedCheck = await checkFailureOf(run, all[index]!, at());
+          if (failedCheck) {
+            checkFailures.push(failedCheck);
+            timeline.push(`${at()}s railway_check came back as an error; the same pages from this Mac then: ${failedCheck.askedFromThisMac.map(page => `${page.status} in ${page.ms} ms`).join(", ") || "none named"}`);
+          }
           const change = changeOf(all[index]!);
           if (!change) continue;
           edits.push({ atSeconds: at(), ...change, said: run.oneLine(all[index]!.output.match(/That is generation \d+\.[^\n]*/)?.[0] ?? all[index]!.output.match(/your edit made it[^)]*/)?.[0] ?? "", 260) });
@@ -357,6 +364,7 @@ async function main(): Promise<void> {
   run.check("transcript: the fork's database password appears nowhere in the thread", password.length >= 8 && !session.rawRows().includes(password) && !JSON.stringify(session.shown ?? "").includes(password), `${password.length} characters, held in memory by the harness only`);
 
   run.note("frames and workspace edits while turn 1 ran", timeline.slice());
+  if (checkFailures.length) run.note("railway_check results that came back as errors, whole, and the same pages asked from this Mac at that moment", checkFailures);
 
   // ---- the frames of turn 1 --------------------------------------------------------------------------
   const saved = recordOf(project);

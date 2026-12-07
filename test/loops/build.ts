@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
-import { calledRailway, cleanup, domainOf, feedOf, git, head, httpsGet, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage } from "./lib.ts";
+import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, git, head, httpsGet, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
 const room = await enterLive("test/loops/build.ts: loop S3 Build, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for; no data volume asked for by the story, the agent may fork one), no forks", { lock: "thread" });
@@ -176,6 +176,8 @@ async function main(): Promise<void> {
   // Each change the agent made in the sandbox with a workspace tool, as the transcript shows it (seen by the side loop, every 1.5 s).
   const edits: Array<{ atSeconds: number; files: string[]; generation: number; said: string }> = [];
   const stepSeenAt: number[] = [];
+  // Every railway_check that came back as an error, whole, with the same pages asked from this Mac at that moment (lib.ts checkFailureOf).
+  const checkFailures: NonNullable<Awaited<ReturnType<typeof checkFailureOf>>>[] = [];
   let fixShotAt = 0;
   let readySeenInFrame: FrameState | undefined;
   const during = async (frames: FrameState[]) => {
@@ -223,6 +225,11 @@ async function main(): Promise<void> {
           // while it has no result yet. The newest step is taken once it has one (or once a later step exists).
           if (index === all.length - 1 && all[index]!.kind === "tool" && (all[index]!.output === "" || all[index]!.output === '""')) break;
           stepSeenAt.push(at());
+          const failedCheck = await checkFailureOf(run, all[index]!, at());
+          if (failedCheck) {
+            checkFailures.push(failedCheck);
+            timeline.push(`${at()}s railway_check came back as an error; the same pages from this Mac then: ${failedCheck.askedFromThisMac.map(page => `${page.status} in ${page.ms} ms`).join(", ") || "none named"}`);
+          }
           const change = changeOf(all[index]!);
           if (!change) continue;
           edits.push({ atSeconds: at(), ...change, said: run.oneLine(all[index]!.output.match(/That is generation \d+\.[^\n]*/)?.[0] ?? all[index]!.output.match(/your edit made it[^)]*/)?.[0] ?? "", 260) });
@@ -370,6 +377,7 @@ async function main(): Promise<void> {
 
   // ---- the frames -------------------------------------------------------------------------------
   run.note("frames and workspace edits while the thread ran", timeline);
+  if (checkFailures.length) run.note("railway_check results that came back as errors, whole, and the same pages asked from this Mac at that moment", checkFailures);
   const buildFail = failures.find(failure => failure.stage === "build");
   const crashFail = failures.find(failure => failure.stage !== "build");
   run.check("frame: the bring-up view showed a FAILED state at the build stage, naming api, with the build log's own lines", Boolean(buildFail && buildFail.service === "api" && /Could not resolve/.test(buildFail.log)), buildFail ? `at ${buildFail.atSeconds}s: "${buildFail.what}" / "${run.oneLine(buildFail.why, 80)}" [${buildFail.where}]; log ${buildFail.log.split("\n").length} lines, e.g. ${run.oneLine(buildFail.log.match(/[^\n]*Could not resolve[^\n]*/)?.[0] ?? "", 90)}` : `failures seen: ${failures.map(failure => `${failure.service}/${failure.stage}`).join(", ") || "none"}`);

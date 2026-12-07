@@ -601,6 +601,25 @@ export async function openSession(run: Run, copy: Copy): Promise<Session | undef
   return session;
 }
 
+/**
+ * A railway_check whose result is an error or says a page failed, kept whole, with the same pages asked from this Mac at
+ * that moment (curl, 20 s each, one after the other): what the report needs to tell a page that was down from one that
+ * was only slow or unreachable to the asker. Undefined for any other step. (Seen 2026-12-07, S5: "A PAGE A PERSON WOULD
+ * OPEN FAILS: …/ did not answer" on a check whose own trace said 17 of 17 passed; the transcript line was cut at 130
+ * characters and the run's files were gone.)
+ */
+export async function checkFailureOf(run: Run, step: Step, atSeconds: number): Promise<{ atSeconds: number; input: string; text: string; askedFromThisMac: Array<{ url: string; status: number; tls: string; ms: number; bytes: number }> } | undefined> {
+  if (step.tool !== "railway_check" || !/^"?Error\b|A PAGE A PERSON WOULD OPEN FAILS|did not answer|NO ANSWER/.test(step.output)) return undefined;
+  const urls = [...new Set([...step.output.matchAll(/https:\/\/[A-Za-z0-9.-]+\.up\.railway-develop\.app[^\s;"'\\)]*/g)].map(match => match[0]))].slice(0, 8);
+  const askedFromThisMac: Array<{ url: string; status: number; tls: string; ms: number; bytes: number }> = [];
+  for (const url of urls) {
+    const began = Date.now();
+    const got = await httpsGetAsync(url, 20);
+    askedFromThisMac.push({ url, status: got.status, tls: got.tls, ms: Date.now() - began, bytes: got.body.length });
+  }
+  return { atSeconds, input: run.oneLine(inputText(step), 600), text: run.redact(step.output).slice(0, 12_000), askedFromThisMac };
+}
+
 /** The thread's last reply names nothing a railway tool did: a thread that gave up before touching a tool (seen: the owner's unrelated `railway` server shows as failed). */
 export const calledRailway = (session: Session): boolean => session.steps().some(step => step.tool.startsWith("railway_"));
 

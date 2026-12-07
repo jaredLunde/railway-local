@@ -34,7 +34,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
-import { calledRailway, cleanup, domainOf, feedOf, git, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
+import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, git, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
 const room = await enterLive("test/loops/debug.ts: loop S5 Debug, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for; db forked from the fixture), no forks", { lock: "thread" });
@@ -229,6 +229,8 @@ async function main(): Promise<void> {
   const asksARoute = (step: Step): boolean => /users\/|\/u\//.test(inputText(step)) && /curl|fetch|wget|https?:/.test(inputText(step));
   const failureIn = (step: Step): boolean => ((step.kind === "shell" || step.tool === "railway_run") && asksARoute(step) && /Something went wrong on our side|"code":\s*"internal"|\b500\b/.test(step.output)) || (step.tool === "railway_logs" && /handle lookup matched|\/api\/users\/\S+ 500\b/.test(step.output));
   const stepSeenAt: number[] = [];
+  // Every railway_check that came back as an error, whole, with the same pages asked from this Mac at that moment (lib.ts checkFailureOf).
+  const checkFailures: NonNullable<Awaited<ReturnType<typeof checkFailureOf>>>[] = [];
   const agent = { reproducedAtSeconds: 0, reproducedBy: "", reproducedWith: "", treeCleanThen: false };
   const repro = { atSeconds: 0, answer: undefined as Answer | undefined, body: "", speaker: "", treeClean: false };
   const fixed = { atSeconds: 0, lastWriteSeconds: 0, answer: undefined as Answer | undefined, speaker: "" };
@@ -261,6 +263,11 @@ async function main(): Promise<void> {
           // while it has no result yet. The newest step is taken once it has one (or once a later step exists).
           if (index === all.length - 1 && all[index]!.kind === "tool" && (all[index]!.output === "" || all[index]!.output === '""')) break;
           stepSeenAt.push(at());
+          const failedCheck = await checkFailureOf(run, all[index]!, at());
+          if (failedCheck) {
+            checkFailures.push(failedCheck);
+            timeline.push(`${at()}s railway_check came back as an error; the same pages from this Mac then: ${failedCheck.askedFromThisMac.map(page => `${page.status} in ${page.ms} ms`).join(", ") || "none named"}`);
+          }
           const change = changeOf(all[index]!);
           if (!change) continue;
           edits.push({ atSeconds: at(), ...change, said: run.oneLine(all[index]!.output.match(/That is generation \d+\.[^\n]*/)?.[0] ?? all[index]!.output.match(/your edit made it[^)]*/)?.[0] ?? "", 260) });
@@ -502,6 +509,7 @@ async function main(): Promise<void> {
 
   // ---- the frames ------------------------------------------------------------------------------------------
   run.note("frames and workspace edits while the thread ran", timeline);
+  if (checkFailures.length) run.note("railway_check results that came back as errors, whole, and the same pages asked from this Mac at that moment", checkFailures);
   const upNow = (await session.bringInto("up", frame => frame.mode === "ready")) ?? readyFrame;
   run.check("frame: the bring-up view reached Ready, in this sandbox, with the api's HTTPS address", Boolean(readyAtSeconds && upNow?.mode === "ready" && upNow.sandbox?.id === saved!.id && upNow.rows.api?.urlText === url), upNow ? `Ready first seen ${readyAtSeconds}s after the ask; "${upNow.barState}"; api ${upNow.rows.api?.status} ${upNow.rows.api?.urlText}; sandbox ${upNow.sandbox?.size} ${upNow.sandbox?.region}` : "no ready frame");
   run.check("frame: it shows db on a fork of the environment's volume", Boolean(upNow?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text))), `${run.oneLine(upNow?.sandbox?.volumes[0] ?? "", 130)}; row: ${upNow?.rows.db?.sub}`);
