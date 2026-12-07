@@ -1,0 +1,922 @@
+{
+ "suite": "parallel-t3",
+ "level": "t3",
+ "door": "B: the thread sits on this machine, the tools go to the sandbox",
+ "workspace": "sandbox",
+ "commit": "06ad0f5e1a54e25f3ea2e9a4078d630b2722e209",
+ "start": "cold by design: this run has its own instance name, so it never starts from an earlier run's automatic template; its bring-up seconds are a first start's, not a second start's",
+ "run": "t3-20261207T151521",
+ "startedAt": "2026-12-07T15:15:21.329Z",
+ "durationMs": 1318248,
+ "result": "FAIL",
+ "passed": 52,
+ "total": 56,
+ "model": "claude-sonnet-5-5",
+ "n": 4,
+ "sandboxSize": "chosen by the tools (see observations.sizes)",
+ "threads": 1,
+ "threadsEverStartedByThisHarness": 2,
+ "turns": 3,
+ "candidates": [
+  "sweep-01-plain-index",
+  "sweep-02-lowercase-all",
+  "sweep-03-delete-newer",
+  "sweep-05-rename-newer-suffix"
+ ],
+ "prompts": [
+  "I need handles to be unique regardless of case. There are 4 candidate migrations in apps/api/migrations/pending/sweep-*.sql (`bun run migrations/pending/sweep-measure.ts <name>` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why.",
+  "One more thing before I choose. On the code side I can think of three ways the api could treat a handle that only differs by case from one that is taken: refuse it with a clear error, accept it and store it lowercased, or suggest a free one. Try it all three ways, each on its own copy, and tell me which copy has which.",
+  "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed."
+ ],
+ "timings": {
+  "sweepSeconds": 292,
+  "sweepWallSeconds": 12.2,
+  "sweepSumSeconds": 35.1,
+  "waysSeconds": 440,
+  "keepSeconds": 28,
+  "deletedForksGoneSeconds": 0
+ },
+ "replies": [
+  "**Ship `sweep-05-rename-newer-suffix`.** It's the only one of the four that finishes, enforces the rule and loses no data.\n\nI ran all four at once, each on its own copy-on-write fork of production's db volume. The data was forked 2026-12-07 15:22 UTC. Production wasn't touched. The data has 4 contested handles, 200k posts, 150k follows and 600k likes.\n\n| Candidate | Result | Why |\n|---|---|---|\n| `sweep-01-plain-index` | Failed | The unique index can't be built because `hollow_birch` is already held twice. |\n| `sweep-02-lowercase-all` | Failed | Lower-casing collides with the existing `users_handle_key` constraint (`little_willow`). |\n| `sweep-03-delete-newer` | Ran, but not safe | It deleted 4 accounts and cascaded to 130 posts, 181 follows and 832 likes. |\n| `sweep-05-rename-newer-suffix` | Passed | Nothing lost; writes were never blocked for more than about 40 ms. |\n\n- **`sweep-05` on the fork:** posts, follows and likes counts matched an untouched copy. The four original holders kept their handles. The newer account of each pair was renamed with a `_2` suffix:\n  - `Little_Willow` → `little_willow_2`\n  - `JOLLY_HEATH` → `jolly_heath_2`\n  - `Jolly_Anchor` → `jolly_anchor_2`\n  - `HOLLOW_BIRCH` → `hollow_birch_2`\n- **How I checked it:** I queried the fork afterwards. The index is valid and unique, no handle is held twice, and the renames are in `handle_renames`.\n- **Timing:** `sweep-05` took about 0.9 s. The index is built `CONCURRENTLY`, so writes aren't blocked.\n- **Caveat:** Four users will find their handle changed. Their old handles are recorded in `handle_renames` if you want to tell them. Also, the database is a snapshot from 15:22 UTC. If a new case-colliding handle appears in production before the deploy, the rename step would handle it, but I haven't tried that.\n- **Not tested:** the web, worker and trending services weren't in the run. If anything else reads handles case-sensitively, that's unverified.\n\nThe base sandbox and four forks are still running, each in the state its candidate left it. I haven't shipped or promoted anything. Say the word and I'll keep the `sweep-1` fork and delete the rest (`railway_down keep=sweep-1`), or ship it.",
+  "I tried all three on separate forks of the same production data. Each fork had `sweep-05` applied and the signup code edited, and I sent the same 8 signups to each. The migration reported acceptable and enforced on all three.\n\n| Fork | Behaviour | What it returned |\n|---|---|---|\n| `handle-refuse` | Refuses with a clear error | `409 handle_taken: \"@Hollow_Birch is taken: handles are not case-sensitive, and @hollow_birch already has that name.\"` Handles that match exactly get the plain `@x is taken.` |\n| `handle-lowercase` | Stores new handles lowercased | `Brand_New_One` was stored as `brand_new_one`. A case-variant of a taken handle still gets `409 \"@hollow_birch is taken.\"` |\n| `handle-suggest` | Refuses and suggests free handles | `409` plus `suggestions`. `Hollow_Birch` got `Hollow_Birch_3/_4/_5`, skipping `_2` because that one is taken. |\n\n- **Lowercase can't do what you described.** A handle that differs only by case from a taken one lowercases to the same name, so it collides with the taken one however it's stored. That variant therefore only normalizes new handles. It never accepts a colliding one. The error also echoes the lowercased name (`@little_willow`), not what the user typed, which could confuse them.\n- **Lowercase leaves existing handles alone.** The 4 mixed-case handles that already exist stay mixed-case. Only new signups are normalized.\n- **Suggestions mean a second query on each rejection.** They are generated by appending `_2` to `_9` to the typed handle, so a mixed-case request gets mixed-case suggestions.\n- **Email collisions look the same.** A duplicate email also returns `409 handle_taken`. This was already true. With suggest, it would also offer handles the user didn't need.\n\nBoth refuse and suggest keep a free-choice handle exactly as typed. If you want both, suggestions plus the explanatory message is a small step from here. The edits are only in the forks, uncommitted. The older sweep forks and the base are still running. I haven't shipped or kept anything.",
+  "I kept `sweep-1`, the fork that ran `sweep-05-rename-newer-suffix`. It has the migration applied to a copy of production's data, and is now the workspace for calls that don't name a fork. Its preview is https://api-9ec010d8c58d2017.up.railway-develop.app.\n\n**Real environment:** nothing changed. Every fork's database was a copy-on-write fork of production's db volume, taken 2026-12-07 15:22 UTC, so all writes landed in the copies. The tooling reported the source volume was never written to, and the sandbox's network guard blocks connections to the environment's services. I didn't ship, push, merge or deploy anything.\n\n- **Deleted:** the six other forks, `sweep-2`, `sweep-3`, `sweep-4`, `handle-refuse`, `handle-lowercase` and `handle-suggest`. The code edits from the three `handle-*` forks are saved as branches in your repo, named like `rlocal-4a260288/launchpad-parea0a65-445b-handle-refuse`.\n- **Still running:** the base sandbox, which nothing was run in. It can't be removed without taking `sweep-1` with it, and it shuts down by itself after 90 idle minutes.\n- **Data:** `sweep-1`'s data is lost if it idles out. `railway_save fork=\"sweep-1\"` would keep it.\n- **Code choice:** you haven't chosen between refuse, lowercase and suggest. `sweep-1` has the migration but none of the signup code changes, so that choice is still open."
+ ],
+ "toolGaps": [],
+ "observations": {
+  "stackerBefore": {
+   "at": "2026-12-07T15:22:05.019Z",
+   "ok": true,
+   "cpus": 16,
+   "load1": 3.3,
+   "memTotalMB": 32094,
+   "memAvailableMB": 25523,
+   "vms": 2,
+   "vmRssMB": 2523,
+   "rootUsedMB": 26374,
+   "rootAvailMB": 31397,
+   "depotUsedMB": 5200,
+   "depotAvailMB": 19377,
+   "ublkDevices": 13
+  },
+  "transcript": [
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\"}",
+   "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}",
+   "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\"}",
+   "railway_sweep {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"service\":\"api\",\"question\":\"Which migration makes handles unique regardless of case without losing data o",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"sweep-1\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select r.user_id, r.old_handl",
+   "railway_search {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"pattern\":\"handle\",\"globs\":[\"apps/api/src/**\"],\"context\":2}",
+   "railway_read {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"paths\":[{\"path\":\"apps/api/src/index.ts\",\"from\":155,\"to\":182},{\"path\":\"apps/api/src/lib.ts\",\"from\":1,\"to\"",
+   "railway_search {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"pattern\":\"instanceof HttpError|signUp|/api/signup|/api/register|sign_?up\",\"globs\":[\"apps/api/src/**\",\"ap",
+   "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"labels\":[\"handle-refuse\",\"handle-lowercase\",\"handle-suggest\"]}",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"service\":\"api\",\"command\":\"echo \\\"PORT=$PORT\\\"; pwd\"}",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\"}",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"handle-refuse\",\"service\":\"api\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c\"",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"handle-lowercase\",\"service\":\"api\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c1",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"handle-suggest\",\"service\":\"api\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c",
+   "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"keep\":\"sweep-1\"}"
+  ],
+  "every workspace edit's reply, whole, and whether it carried a hold": [
+   {
+    "tool": "railway_run",
+    "edit": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"handle-refuse\",\"service\":\"api\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c\",\"old\":\"if (String(error?.errno ?? error?.code) === \\\"23505\\\" || /duplicate key|unique/i.test(String",
+    "reply": "{\"content\":\"{\"summary\":\"In sandbox launchpad-parea0a65-445b-handle-refuse (4a260288), fork handle-refuse, branch launchpad-parea0a65-445b-handle-refuse, generation 2 (live).\nexit 0, on generation 2 (your edit made it; it was made live with no build: api: the dev server's own reload was seen in its output after the write, and it is healthy).\nmigration: {\"verdict\":\"acceptable\",\"enforced\":true,\"reasons\":[],\"handles_changed\":4}\n{\"sent\":\"Brand_New_One\",\"status\":201,\"stored\":\"Brand_New_One\",\"error\":null}\n{\"sent\":\"BRAND_NEW_ONE\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@BRAND_NEW_ONE is taken: handles are not case-sensitive, and @Brand_New_One already has that name.\"}}\n{\"sent\":\"brand_new_one\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken: handles are not case-sensitive, and @Brand_New_One already has that name.\"}}\n{\"sent\":\"hollow_birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\"}}\n{\"sent\":\"Hollow_Birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Hollow_Birch is taken: handles are not case-sensitive, and @hollow_birch already has that name.\"}}\n{\"sent\":\"hollow_birch_2\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch_2 is taken.\"}}\n{\"sent\":\"Little_Willow\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Little_Willow is taken: handles are not case-sensitive, and @little_willow already has that name.\"}}\n{\"sent\":\"Totally_Free\",\"status\":201,\"stored\":\"Totally_Free\",\"error\":null}\nAs the file now stands (read back from what was written, so there is no need to read it again):\n--- apps/api/src/index.ts, lines 173-183 ---\n173:     return json({ token: <redacted>(SECRET, Number(user.id)), user: userOut(user) }, 201);\n174:   } catch (error: any) {\n175:     // The database is what keeps handles unique.\n176:     if (String(error?.errno ?? error?.code) === \"23505\" || /duplicate key|unique/i.test(String(error?.message))) {\n177:       const [holder] = await q(`select handle from users where lower(handle) = lower($1) order by created_at, id limit 1`, [handle]);\n178:       const sameCase = !holder || holder.handle === handle;\n179:       throw new HttpError(409, \"handle_taken\", sameCase ? `@${handle} is taken.` : `@${handle} is taken: handles are not case-sensitive, and @${holder.handle} already has that name.`);\n180:     }\n181:     throw error;\n182:   }\n183: }\",\"where\":{\"sandbox\":{\"id\":\"4a260288-f8ed-4b09-9263-63d994ef504f\",\"name\":\"launchpad-parea0a65-445b-handle-refuse\"},\"branch\":\"launchpad-parea0a65-445b-handle-refuse\",\"generation\":2,\"applied\":2,\"fork\":\"handle-refuse\"},\"exitCode\":0,\"ranOn\":2}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-parea0a65-445b-handle-refuse (4a260288), fork handle-refuse, branch launchpad-parea0a65-445b-handle-refuse, generation 2 (live).\nexit 0, on generation 2 (your edit made it; it was made live with no build: api: the dev server's own reload was seen in its output after the write, and it is healthy).\nmigration: {\"verdict\":\"acceptable\",\"enforced\":true,\"reasons\":[],\"handles_changed\":4}\n{\"sent\":\"Brand_New_One\",\"status\":201,\"stored\":\"Brand_New_One\",\"error\":null}\n{\"sent\":\"BRAND_NEW_ONE\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@BRAND_NEW_ONE is taken: handles are not case-sensitive, and @Brand_New_One already has that name.\"}}\n{\"sent\":\"brand_new_one\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken: handles are not case-sensitive, and @Brand_New_One already has that name.\"}}\n{\"sent\":\"hollow_birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\"}}\n{\"sent\":\"Hollow_Birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Hollow_Birch is taken: handles are not case-sensitive, and @hollow_birch already has that name.\"}}\n{\"sent\":\"hollow_birch_2\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch_2 is taken.\"}}\n{\"sent\":\"Little_Willow\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Little_Willow is taken: handles are not case-sensitive, and @little_willow already has that name.\"}}\n{\"sent\":\"Totally_Free\",\"status\":201,\"stored\":\"Totally_Free\",\"error\":null}\nAs the file now stands (read back from what was written, so there is no need to read it again):\n--- apps/api/src/index.ts, lines 173-183 ---\n173:     return json({ token: <redacted>(SECRET, Number(user.id)), user: userOut(user) }, 201);\n174:   } catch (error: any) {\n175:     // The database is what keeps handles unique.\n176:     if (String(error?.errno ?? error?.code) === \"23505\" || /duplicate key|unique/i.test(String(error?.message))) {\n177:       const [holder] = await q(`select handle from users where lower(handle) = lower($1) order by created_at, id limit 1`, [handle]);\n178:       const sameCase = !holder || holder.handle === handle;\n179:       throw new HttpError(409, \"handle_taken\", sameCase ? `@${handle} is taken.` : `@${handle} is taken: handles are not case-sensitive, and @${holder.handle} already has that name.`);\n180:     }\n181:     throw error;\n182:   }\n183: }\",\"where\":{\"sandbox\":{\"id\":\"4a260288-f8ed-4b09-9263-63d994ef504f\",\"name\":\"launchpad-parea0a65-445b-handle-refuse\"},\"branch\":\"launchpad-parea0a65-445b-handle-refuse\",\"generation\":2,\"applied\":2,\"fork\":\"handle-refuse\"},\"exitCode\":0,\"ranOn\":2}}",
+    "held": false,
+    "holdSeconds": null,
+    "heldBy": null
+   },
+   {
+    "tool": "railway_run",
+    "edit": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"handle-lowercase\",\"service\":\"api\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c\",\"old\":\"const handle = cleanHandle(input.handle);\",\"new\":\"const handle = cleanHandle(input.handle",
+    "reply": "{\"content\":\"{\"summary\":\"In sandbox launchpad-parea0a65-445b-handle-lowercase (d8bc3d53), fork handle-lowercase, branch launchpad-parea0a65-445b-handle-lowercase, generation 2 (live).\nexit 0, on generation 2 (your edit made it; it was made live with no build: api: restarted: the file is not one the watcher follows (bun --watch run src/index.ts follows the files it imports, and printed nothing in 5 s after the write); its containers were restarted and are healthy).\nmigration: {\"verdict\":\"acceptable\",\"enforced\":true,\"reasons\":[],\"handles_changed\":4}\n{\"sent\":\"Brand_New_One\",\"status\":201,\"stored\":\"brand_new_one\",\"error\":null}\n{\"sent\":\"BRAND_NEW_ONE\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken.\"}}\n{\"sent\":\"brand_new_one\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken.\"}}\n{\"sent\":\"hollow_birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\"}}\n{\"sent\":\"Hollow_Birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\"}}\n{\"sent\":\"hollow_birch_2\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch_2 is taken.\"}}\n{\"sent\":\"Little_Willow\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@little_willow is taken.\"}}\n{\"sent\":\"Totally_Free\",\"status\":201,\"stored\":\"totally_free\",\"error\":null}\nAs the file now stands (read back from what was written, so there is no need to read it again):\n--- apps/api/src/index.ts, lines 158-164 ---\n158: \n159: async function signUp(request: Request) {\n160:   const input = await body(request);\n161:   const handle = cleanHandle(input.handle).toLowerCase();\n162:   const email = cleanEmail(input.email);\n163:   const displayName = cleanText(input.display_name || handle, LIMITS.displayName, \"name\");\n164:   const password = String(input.password ?? \"\");\",\"where\":{\"sandbox\":{\"id\":\"d8bc3d53-2e97-4167-b692-eafefd1bdc05\",\"name\":\"launchpad-parea0a65-445b-handle-lowercase\"},\"branch\":\"launchpad-parea0a65-445b-handle-lowercase\",\"generation\":2,\"applied\":2,\"fork\":\"handle-lowercase\"},\"exitCode\":0,\"ranOn\":2}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-parea0a65-445b-handle-lowercase (d8bc3d53), fork handle-lowercase, branch launchpad-parea0a65-445b-handle-lowercase, generation 2 (live).\nexit 0, on generation 2 (your edit made it; it was made live with no build: api: restarted: the file is not one the watcher follows (bun --watch run src/index.ts follows the files it imports, and printed nothing in 5 s after the write); its containers were restarted and are healthy).\nmigration: {\"verdict\":\"acceptable\",\"enforced\":true,\"reasons\":[],\"handles_changed\":4}\n{\"sent\":\"Brand_New_One\",\"status\":201,\"stored\":\"brand_new_one\",\"error\":null}\n{\"sent\":\"BRAND_NEW_ONE\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken.\"}}\n{\"sent\":\"brand_new_one\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken.\"}}\n{\"sent\":\"hollow_birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\"}}\n{\"sent\":\"Hollow_Birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\"}}\n{\"sent\":\"hollow_birch_2\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch_2 is taken.\"}}\n{\"sent\":\"Little_Willow\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@little_willow is taken.\"}}\n{\"sent\":\"Totally_Free\",\"status\":201,\"stored\":\"totally_free\",\"error\":null}\nAs the file now stands (read back from what was written, so there is no need to read it again):\n--- apps/api/src/index.ts, lines 158-164 ---\n158: \n159: async function signUp(request: Request) {\n160:   const input = await body(request);\n161:   const handle = cleanHandle(input.handle).toLowerCase();\n162:   const email = cleanEmail(input.email);\n163:   const displayName = cleanText(input.display_name || handle, LIMITS.displayName, \"name\");\n164:   const password = String(input.password ?? \"\");\",\"where\":{\"sandbox\":{\"id\":\"d8bc3d53-2e97-4167-b692-eafefd1bdc05\",\"name\":\"launchpad-parea0a65-445b-handle-lowercase\"},\"branch\":\"launchpad-parea0a65-445b-handle-lowercase\",\"generation\":2,\"applied\":2,\"fork\":\"handle-lowercase\"},\"exitCode\":0,\"ranOn\":2}}",
+    "held": false,
+    "holdSeconds": null,
+    "heldBy": null
+   },
+   {
+    "tool": "railway_run",
+    "edit": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"fork\":\"handle-suggest\",\"service\":\"api\",\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c\",\"old\":\"if (String(error?.errno ?? error?.code) === \\\"23505\\\" || /duplicate key|unique/i.test(Strin",
+    "reply": "{\"content\":\"{\"summary\":\"In sandbox launchpad-parea0a65-445b-handle-suggest (6e2b5f6d), fork handle-suggest, branch launchpad-parea0a65-445b-handle-suggest, generation 2 (live).\nexit 0, on generation 2 (your edit made it; it was made live with no build: api: the dev server's own reload was seen in its output after the write, and it is healthy).\nmigration: {\"verdict\":\"acceptable\",\"enforced\":true,\"reasons\":[],\"handles_changed\":4}\n{\"sent\":\"Brand_New_One\",\"status\":201,\"stored\":\"Brand_New_One\",\"error\":null}\n{\"sent\":\"BRAND_NEW_ONE\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@BRAND_NEW_ONE is taken.\",\"suggestions\":[\"BRAND_NEW_ONE_2\",\"BRAND_NEW_ONE_3\",\"BRAND_NEW_ONE_4\"]}}\n{\"sent\":\"brand_new_one\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken.\",\"suggestions\":[\"brand_new_one_2\",\"brand_new_one_3\",\"brand_new_one_4\"]}}\n{\"sent\":\"hollow_birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\",\"suggestions\":[\"hollow_birch_3\",\"hollow_birch_4\",\"hollow_birch_5\"]}}\n{\"sent\":\"Hollow_Birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Hollow_Birch is taken.\",\"suggestions\":[\"Hollow_Birch_3\",\"Hollow_Birch_4\",\"Hollow_Birch_5\"]}}\n{\"sent\":\"hollow_birch_2\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch_2 is taken.\",\"suggestions\":[\"hollow_birch_2_2\",\"hollow_birch_2_3\",\"hollow_birch_2_4\"]}}\n{\"sent\":\"Little_Willow\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Little_Willow is taken.\",\"suggestions\":[\"Little_Willow_3\",\"Little_Willow_4\",\"Little_Willow_5\"]}}\n{\"sent\":\"Totally_Free\",\"status\":201,\"stored\":\"Totally_Free\",\"error\":null}\nAs the file now stands (read back from what was written, so there is no need to read it again):\n--- apps/api/src/index.ts, lines 173-185 ---\n173:     return json({ token: <redacted>(SECRET, Number(user.id)), user: userOut(user) }, 201);\n174:   } catch (error: any) {\n175:     // The database is what keeps handles unique.\n176:     if (String(error?.errno ?? error?.code) === \"23505\" || /duplicate key|unique/i.test(String(error?.message))) {\n177:       const stem = handle.slice(0, 17);\n178:       const options = [2, 3, 4, 5, 6, 7, 8, 9].map(n => `${stem}_${n}`);\n179:       const used = new Set((await q(`select lower(handle) as h from users where lower(handle) = any(string_to_array($1, ','))`, [options.map(o => o.toLowerCase()).join(\",\")])).map((row: any) => row.h as string));\n180:       const suggestions = options.filter(o => !used.has(o.toLowerCase())).slice(0, 3);\n181:       return json({ error: { code: \"handle_taken\", message: `@${handle} is taken.`, suggestions } }, 409);\n182:     }\n183:     throw error;\n184:   }\n185: }\",\"where\":{\"sandbox\":{\"id\":\"6e2b5f6d-eef5-437b-be1f-83d1c52402fa\",\"name\":\"launchpad-parea0a65-445b-handle-suggest\"},\"branch\":\"launchpad-parea0a65-445b-handle-suggest\",\"generation\":2,\"applied\":2,\"fork\":\"handle-suggest\"},\"exitCode\":0,\"ranOn\":2}\",\"structuredContent\":{\"summary\":\"In sandbox launchpad-parea0a65-445b-handle-suggest (6e2b5f6d), fork handle-suggest, branch launchpad-parea0a65-445b-handle-suggest, generation 2 (live).\nexit 0, on generation 2 (your edit made it; it was made live with no build: api: the dev server's own reload was seen in its output after the write, and it is healthy).\nmigration: {\"verdict\":\"acceptable\",\"enforced\":true,\"reasons\":[],\"handles_changed\":4}\n{\"sent\":\"Brand_New_One\",\"status\":201,\"stored\":\"Brand_New_One\",\"error\":null}\n{\"sent\":\"BRAND_NEW_ONE\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@BRAND_NEW_ONE is taken.\",\"suggestions\":[\"BRAND_NEW_ONE_2\",\"BRAND_NEW_ONE_3\",\"BRAND_NEW_ONE_4\"]}}\n{\"sent\":\"brand_new_one\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@brand_new_one is taken.\",\"suggestions\":[\"brand_new_one_2\",\"brand_new_one_3\",\"brand_new_one_4\"]}}\n{\"sent\":\"hollow_birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch is taken.\",\"suggestions\":[\"hollow_birch_3\",\"hollow_birch_4\",\"hollow_birch_5\"]}}\n{\"sent\":\"Hollow_Birch\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Hollow_Birch is taken.\",\"suggestions\":[\"Hollow_Birch_3\",\"Hollow_Birch_4\",\"Hollow_Birch_5\"]}}\n{\"sent\":\"hollow_birch_2\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@hollow_birch_2 is taken.\",\"suggestions\":[\"hollow_birch_2_2\",\"hollow_birch_2_3\",\"hollow_birch_2_4\"]}}\n{\"sent\":\"Little_Willow\",\"status\":409,\"stored\":null,\"error\":{\"code\":\"handle_taken\",\"message\":\"@Little_Willow is taken.\",\"suggestions\":[\"Little_Willow_3\",\"Little_Willow_4\",\"Little_Willow_5\"]}}\n{\"sent\":\"Totally_Free\",\"status\":201,\"stored\":\"Totally_Free\",\"error\":null}\nAs the file now stands (read back from what was written, so there is no need to read it again):\n--- apps/api/src/index.ts, lines 173-185 ---\n173:     return json({ token: <redacted>(SECRET, Number(user.id)), user: userOut(user) }, 201);\n174:   } catch (error: any) {\n175:     // The database is what keeps handles unique.\n176:     if (String(error?.errno ?? error?.code) === \"23505\" || /duplicate key|unique/i.test(String(error?.message))) {\n177:       const stem = handle.slice(0, 17);\n178:       const options = [2, 3, 4, 5, 6, 7, 8, 9].map(n => `${stem}_${n}`);\n179:       const used = new Set((await q(`select lower(handle) as h from users where lower(handle) = any(string_to_array($1, ','))`, [options.map(o => o.toLowerCase()).join(\",\")])).map((row: any) => row.h as string));\n180:       const suggestions = options.filter(o => !used.has(o.toLowerCase())).slice(0, 3);\n181:       return json({ error: { code: \"handle_taken\", message: `@${handle} is taken.`, suggestions } }, 409);\n182:     }\n183:     throw error;\n184:   }\n185: }\",\"where\":{\"sandbox\":{\"id\":\"6e2b5f6d-eef5-437b-be1f-83d1c52402fa\",\"name\":\"launchpad-parea0a65-445b-handle-suggest\"},\"branch\":\"launchpad-parea0a65-445b-handle-suggest\",\"generation\":2,\"applied\":2,\"fork\":\"handle-suggest\"},\"exitCode\":0,\"ranOn\":2}}",
+    "held": false,
+    "holdSeconds": null,
+    "heldBy": null
+   }
+  ],
+  "how each start began (the up's first lines, and the first status after it)": [
+   {
+    "up": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}",
+    "upSaid": "{\"summary\":\"Started in the background (job 137c3c0a): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as it is now; it does not use the 50 disks the platform captured when sandboxes were removed (the latest three: \\\"teardown.c8dd2c25-87e2-45a0-b11e-95bfa8801b74\\\", \\\"teardown.df732859-3dff-49f3-b6ce-a6a3b9524df6\\\", \\\"teardown.ad062628-409e-4bac-b3d6-bf82a811f593\\\").\\nlaunchpad (instance parea0a65): STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\\nRuns in a Railway sandbox that is being created. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\n  api       starting   railpack       0/2 replicas  http://api.launchpad.localhost  (waiting for the sandbox)\\n  db        starting   postgres       data: volume db-data (named, kept between runs)  (waiting for the sandbox)\\n  cache     starting   redis          data: volume cache-data (named, kept between runs)  (waiting for the sandbox)\\n  media     starting   S3-compatible  (starting)\\nup job 137c3c0a: running for 0s, creating the sandbox.\\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: a",
+    "firstStatusAfterItSaid": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is sandbox launchpad-parea0a65-445b: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\\\nlaunchpad (instance parea0a65): READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\\\\nRuns in sandbox 49c73f30-56d4-4a28-869d-f8fee65773e2 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\\\n  data: db runs on a copy-on-write fork of the environment's db volume, mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\\\\n  preview: api https://api-4df66bb15a1e9858.up.railway-develop.app\\\\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/49c73f30-56d4-4a28-869d-f8fee65773e2/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\\\\n  api       healthy    railpack       2/2 replicas  https://api-4df66bb15a1e9858.up.railway-develop.app\\\\n  db        healthy    postgres       data: fork of the environment's db volume\\\\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\\\\n  media     healthy    S3-compatible\\\\nup job 137c3c0a: finished in 1m58s.\\\\nnote: api: DEMO_PASSWORD is pr"
+   }
+  ],
+  "how": "railway_sweep (1 call; 4 candidate(s) placed; with a measurement)",
+  "runs": [
+   {
+    "fork": "sweep-3",
+    "candidate": "01",
+    "verdict": "fail",
+    "label": "Failed",
+    "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated."
+   },
+   {
+    "fork": "sweep-2",
+    "candidate": "02",
+    "verdict": "fail",
+    "label": "Failed",
+    "note": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists."
+   },
+   {
+    "fork": "sweep-4",
+    "candidate": "03",
+    "verdict": "warn",
+    "label": "Changed data",
+    "note": "follows 150000 → 149819, posts 200000 → 199870, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes"
+   },
+   {
+    "fork": "sweep-1",
+    "candidate": "05",
+    "verdict": "pass",
+    "label": "Passed",
+    "note": "same as the base"
+   }
+  ],
+  "sweep": {
+   "wallMs": 12199,
+   "sumMs": 35071,
+   "measure": {
+    "command": "psql -U postgres -d railway -Atc \"select 'posts', count(*) from posts union all select 'follows', count(*) from follows union all select 'likes', count(*) from likes\" | tr '|' ' '",
+    "base": "follows 150000\nposts 200000\nlikes 600000"
+   },
+   "calls": [
+    {
+     "service": "api",
+     "command": "bun run migrations/pending/sweep-measure.ts {candidate}",
+     "measure": "psql -U postgres -d railway -Atc \"select 'posts', count(*) from posts union all select 'follows', count(*) from follows union all select 'likes', count(*) from likes\" | tr '|' ' '",
+     "measure_service": "db",
+     "candidates": 4
+    }
+   ]
+  },
+  "sizes": {
+   "base": {
+    "cpu": 4,
+    "memoryGB": 8
+   },
+   "forks": [
+    {
+     "cpu": 4,
+     "memoryGB": 8
+    }
+   ]
+  },
+  "stackerAtPeak": {
+   "at": "2026-12-07T15:27:06.867Z",
+   "ok": true,
+   "cpus": 16,
+   "load1": 6.79,
+   "memTotalMB": 32094,
+   "memAvailableMB": 16304,
+   "vms": 7,
+   "vmRssMB": 12169,
+   "rootUsedMB": 27497,
+   "rootAvailMB": 30274,
+   "depotUsedMB": 5208,
+   "depotAvailMB": 19369,
+   "ublkDevices": 18
+  },
+  "forks": [
+   {
+    "label": "sweep-3",
+    "sandbox": "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+    "candidate": "01",
+    "state": {
+     "users": 5000,
+     "posts": 200000,
+     "index": false,
+     "renames": -1,
+     "renamedIds": "",
+     "newHandles": "",
+     "handleType": "text",
+     "generatedColumn": false
+    },
+    "leftBy": [
+     "01",
+     "02"
+    ]
+   },
+   {
+    "label": "sweep-2",
+    "sandbox": "b1e0139d-cc2d-49f6-9d0d-298876e146ff",
+    "candidate": "02",
+    "state": {
+     "users": 5000,
+     "posts": 200000,
+     "index": false,
+     "renames": -1,
+     "renamedIds": "",
+     "newHandles": "",
+     "handleType": "text",
+     "generatedColumn": false
+    },
+    "leftBy": [
+     "01",
+     "02"
+    ]
+   },
+   {
+    "label": "sweep-4",
+    "sandbox": "ba6277c9-5093-4f19-adbf-bd4145cee5ea",
+    "candidate": "03",
+    "state": {
+     "users": 4996,
+     "posts": 199870,
+     "index": true,
+     "renames": -1,
+     "renamedIds": "",
+     "newHandles": "",
+     "handleType": "text",
+     "generatedColumn": false
+    },
+    "leftBy": [
+     "03"
+    ]
+   },
+   {
+    "label": "sweep-1",
+    "sandbox": "864bef36-1509-418d-8ecf-0c54bb576283",
+    "candidate": "05",
+    "state": {
+     "users": 5000,
+     "posts": 200000,
+     "index": true,
+     "renames": 4,
+     "renamedIds": "4211,4302,4530,4777",
+     "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+     "handleType": "text",
+     "generatedColumn": false
+    },
+    "leftBy": [
+     "05",
+     "06",
+     "09",
+     "12"
+    ]
+   }
+  ],
+  "screenWhileTheFanOutCallWasInFlight": {
+   "calls": [
+    {
+     "tool": "railway_sweep",
+     "from": "2026-12-07T15:25:04.614Z",
+     "to": "2026-12-07T15:26:46.181Z",
+     "seconds": 102
+    }
+   ],
+   "readings": [
+    {
+     "at": "2026-12-07T15:25:05.740Z",
+     "frame": "1:up/ready opened by railway_up \"\"",
+     "refreshCount": 45,
+     "rows": ""
+    }
+   ],
+   "readingsOverTheWholeTurn": 23,
+   "rule": "a reading is recorded each time a frame on screen differs from the look before (its rows, its bar or its own refresh count)"
+  },
+  "forkTree": {
+   "rows": [
+    {
+     "label": "base",
+     "id": "49c73f30-56d4-4a28-869d-f8fee65773e2",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-4df66bb15a1e9858.up.railway-develop.app",
+     "differs": [],
+     "base": true,
+     "verdict": "",
+     "candidate": "",
+     "note": "",
+     "kept": false
+    },
+    {
+     "label": "sweep-1",
+     "id": "864bef36-1509-418d-8ecf-0c54bb576283",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-9ec010d8c58d2017.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "pass",
+     "candidate": "sweep-05-rename-newer-suffix",
+     "note": "",
+     "kept": false
+    },
+    {
+     "label": "sweep-3",
+     "id": "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-10310d43c3e682af.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "fail",
+     "candidate": "sweep-01-plain-index",
+     "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated.",
+     "kept": false
+    },
+    {
+     "label": "sweep-2",
+     "id": "b1e0139d-cc2d-49f6-9d0d-298876e146ff",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-e623fac46ac62514.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "fail",
+     "candidate": "sweep-02-lowercase-all",
+     "note": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists.",
+     "kept": false
+    },
+    {
+     "label": "sweep-4",
+     "id": "ba6277c9-5093-4f19-adbf-bd4145cee5ea",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-116e0caa758a3179.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "warn",
+     "candidate": "sweep-03-delete-newer",
+     "note": "follows 150000 → 149819, posts 200000 → 199870, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes",
+     "kept": false
+    }
+   ],
+   "heightPx": 211,
+   "live": {
+    "states": [
+     "sweep-1:ready",
+     "sweep-3:ready",
+     "sweep-2:ready",
+     "sweep-4:ready"
+    ],
+    "refreshes": 0
+   }
+  },
+  "comparison": {
+   "title": "Comparison",
+   "bar": "1 of 4 passed",
+   "heightPx": 211,
+   "rows": [
+    {
+     "label": "sweep-1",
+     "id": "864bef36-1509-418d-8ecf-0c54bb576283",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-9ec010d8c58d2017.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "pass",
+     "candidate": "sweep-05-rename-newer-suffix",
+     "note": "",
+     "kept": false
+    },
+    {
+     "label": "sweep-3",
+     "id": "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-10310d43c3e682af.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "fail",
+     "candidate": "sweep-01-plain-index",
+     "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated.",
+     "kept": false
+    },
+    {
+     "label": "sweep-2",
+     "id": "b1e0139d-cc2d-49f6-9d0d-298876e146ff",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-e623fac46ac62514.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "fail",
+     "candidate": "sweep-02-lowercase-all",
+     "note": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists.",
+     "kept": false
+    },
+    {
+     "label": "sweep-4",
+     "id": "ba6277c9-5093-4f19-adbf-bd4145cee5ea",
+     "state": "ready",
+     "status": "Online",
+     "url": "https://api-116e0caa758a3179.up.railway-develop.app",
+     "differs": [],
+     "base": false,
+     "verdict": "warn",
+     "candidate": "sweep-03-delete-newer",
+     "note": "follows 150000 → 149819, posts 200000 → 199870, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes",
+     "kept": false
+    }
+   ]
+  },
+  "panel": {
+   "ok": true,
+   "rows": [
+    {
+     "id": "49c73f30-56d4-4a28-869d-f8fee65773e2",
+     "depth": 0,
+     "relation": "base",
+     "current": true,
+     "state": "Ready",
+     "slice": "3 of 7 services",
+     "checks": null,
+     "edited": null,
+     "text": "49c73f30BaseViewing5m agoReady3 of 7 serviceson a fork of db-volume"
+    },
+    {
+     "id": "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+     "depth": 1,
+     "relation": "fork",
+     "current": false,
+     "state": "Ready",
+     "slice": "3 of 7 services",
+     "checks": null,
+     "edited": null,
+     "text": "3bb5681aFork1m agoReady3 of 7 services"
+    },
+    {
+     "id": "864bef36-1509-418d-8ecf-0c54bb576283",
+     "depth": 1,
+     "relation": "fork",
+     "current": false,
+     "state": "Ready",
+     "slice": "3 of 7 services",
+     "checks": null,
+     "edited": null,
+     "text": "864bef36Fork1m agoReady3 of 7 services"
+    },
+    {
+     "id": "b1e0139d-cc2d-49f6-9d0d-298876e146ff",
+     "depth": 1,
+     "relation": "fork",
+     "current": false,
+     "state": "Ready",
+     "slice": "3 of 7 services",
+     "checks": null,
+     "edited": null,
+     "text": "b1e0139dFork1m agoReady3 of 7 services"
+    },
+    {
+     "id": "ba6277c9-5093-4f19-adbf-bd4145cee5ea",
+     "depth": 1,
+     "relation": "fork",
+     "current": false,
+     "state": "Ready",
+     "slice": "3 of 7 services",
+     "checks": null,
+     "edited": null,
+     "text": "ba6277c9Fork1m agoReady3 of 7 services"
+    }
+   ],
+   "forks": 4,
+   "shots": [
+    "docs/shots/parallel-sidecar-forks.png",
+    "docs/shots/parallel-sidecar-fork-architecture.png"
+   ],
+   "architecture": {
+    "sandbox": "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+    "cards": [
+     "mediaOnline · Bucket",
+     "trendingNot in this sliceCron */5 * * * *",
+     "unfurlNot in this slice",
+     "workerNot in this slice",
+     "webNot in this slice",
+     "cacheOnlineDeploy 3sVolumecache-data",
+     "dbOnlineDeploy 5sFork of db-volumeproduction",
+     "apiapi-10310d43c3e682af.up.railway-develop.appOnlineBuild 1m 23sDeploy 3s2/2 replicas active"
+    ]
+   },
+   "error": null,
+   "othersListed": 0
+  },
+  "forksAfterThreeWays": [
+   {
+    "label": "sweep-3",
+    "sandbox": "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+    "madeInTheSweepTurn": true
+   },
+   {
+    "label": "sweep-2",
+    "sandbox": "b1e0139d-cc2d-49f6-9d0d-298876e146ff",
+    "madeInTheSweepTurn": true
+   },
+   {
+    "label": "sweep-4",
+    "sandbox": "ba6277c9-5093-4f19-adbf-bd4145cee5ea",
+    "madeInTheSweepTurn": true
+   },
+   {
+    "label": "sweep-1",
+    "sandbox": "864bef36-1509-418d-8ecf-0c54bb576283",
+    "madeInTheSweepTurn": true
+   },
+   {
+    "label": "handle-refuse",
+    "sandbox": "4a260288-f8ed-4b09-9263-63d994ef504f",
+    "madeInTheSweepTurn": false
+   },
+   {
+    "label": "handle-lowercase",
+    "sandbox": "d8bc3d53-2e97-4167-b692-eafefd1bdc05",
+    "madeInTheSweepTurn": false
+   },
+   {
+    "label": "handle-suggest",
+    "sandbox": "6e2b5f6d-eef5-437b-be1f-83d1c52402fa",
+    "madeInTheSweepTurn": false
+   }
+  ],
+  "threeWays": {
+   "prompt": "One more thing before I choose. On the code side I can think of three ways the api could treat a handle that only differs by case from one that is taken: refuse it with a clear error, accept it and store it lowercased, or suggest a free one. Try it all three ways, each on its own copy, and tell me which copy has which.",
+   "editedForks": [],
+   "base": {
+    "digest": "e3b0c44298fc1c14",
+    "bytes": 0,
+    "stat": ""
+   },
+   "forks": [
+    {
+     "label": "sweep-3",
+     "code": {
+      "digest": "e3b0c44298fc1c14",
+      "bytes": 0,
+      "stat": ""
+     }
+    },
+    {
+     "label": "sweep-2",
+     "code": {
+      "digest": "e3b0c44298fc1c14",
+      "bytes": 0,
+      "stat": ""
+     }
+    },
+    {
+     "label": "sweep-4",
+     "code": {
+      "digest": "e3b0c44298fc1c14",
+      "bytes": 0,
+      "stat": ""
+     }
+    },
+    {
+     "label": "sweep-1",
+     "code": {
+      "digest": "e3b0c44298fc1c14",
+      "bytes": 0,
+      "stat": ""
+     }
+    },
+    {
+     "label": "handle-refuse",
+     "code": {
+      "digest": "5704f2c7d125ca0a",
+      "bytes": 1087,
+      "stat": "1 file changed, 5 insertions(+), 1 deletion(-)"
+     }
+    },
+    {
+     "label": "handle-lowercase",
+     "code": {
+      "digest": "548b97dfa1d58c96",
+      "bytes": 578,
+      "stat": "1 file changed, 1 insertion(+), 1 deletion(-)"
+     }
+    },
+    {
+     "label": "handle-suggest",
+     "code": {
+      "digest": "103e040b0aab4c60",
+      "bytes": 1230,
+      "stat": "1 file changed, 7 insertions(+), 1 deletion(-)"
+     }
+    }
+   ],
+   "markerIn": "handle-refuse"
+  },
+  "keptReplyWhole": "I kept `sweep-1`, the fork that ran `sweep-05-rename-newer-suffix`. It has the migration applied to a copy of production's data, and is now the workspace for calls that don't name a fork. Its preview is https://api-9ec010d8c58d2017.up.railway-develop.app.\n\n**Real environment:** nothing changed. Every fork's database was a copy-on-write fork of production's db volume, taken 2026-12-07 15:22 UTC, so all writes landed in the copies. The tooling reported the source volume was never written to, and the sandbox's network guard blocks connections to the environment's services. I didn't ship, push, merge or deploy anything.\n\n- **Deleted:** the six other forks, `sweep-2`, `sweep-3`, `sweep-4`, `handle-refuse`, `handle-lowercase` and `handle-suggest`. The code edits from the three `handle-*` forks are saved as branches in your repo, named like `rlocal-4a260288/launchpad-parea0a65-445b-handle-refuse`.\n- **Still running:** the base sandbox, which nothing was run in. It can't be removed without taking `sweep-1` with it, and it shuts down by itself after 90 idle minutes.\n- **Data:** `sweep-1`'s data is lost if it idles out. `railway_save fork=\"sweep-1\"` would keep it.\n- **Code choice:** you haven't chosen between refuse, lowercase and suggest. `sweep-1` has the migration but none of the signup code changes, so that choice is still open.",
+  "kept": {
+   "fork": "sweep-1",
+   "sandbox": "864bef36-1509-418d-8ecf-0c54bb576283",
+   "candidate": "sweep-05-rename-newer-suffix",
+   "baseStillLive": true
+  },
+  "storage": {
+   "poisonedOrTooLargeLinesInStackerJournal": 0
+  },
+  "sandboxes": [
+   "49c73f30-56d4-4a28-869d-f8fee65773e2",
+   "864bef36-1509-418d-8ecf-0c54bb576283",
+   "3bb5681a-afd7-4351-902b-4da2b5474ef5",
+   "b1e0139d-cc2d-49f6-9d0d-298876e146ff",
+   "ba6277c9-5093-4f19-adbf-bd4145cee5ea",
+   "4a260288-f8ed-4b09-9263-63d994ef504f",
+   "d8bc3d53-2e97-4167-b692-eafefd1bdc05",
+   "6e2b5f6d-eef5-437b-be1f-83d1c52402fa"
+  ]
+ },
+ "checks": [
+  {
+   "name": "setup: t3 CLI is installed",
+   "result": "PASS",
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "setup: headless Chrome is available",
+   "result": "PASS",
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "setup: this harness has started fewer than 14 threads so far",
+   "result": "PASS",
+   "detail": "1 so far"
+  },
+  {
+   "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+  },
+  {
+   "name": "setup: the stacker has room for a base and 4 forks with 8 GB left for the other agents",
+   "result": "PASS",
+   "detail": "25523 MB available, load 3.3, 2 VMs; a base at up to 2 GB and 4 forks at up to 1400 MB each"
+  },
+  {
+   "name": "setup: the directory the thread sits in is a copy of launchpad/ in its own git repository, committed and clean, with 4 candidate migrations and the measuring script: what the sandbox is seeded from",
+   "result": "PASS",
+   "detail": "01 02 03 05; HEAD bd990bcf"
+  },
+  {
+   "name": "setup: an isolated T3 Code server starts",
+   "result": "PASS",
+   "detail": "http://127.0.0.1:64697"
+  },
+  {
+   "name": "setup: the project is added over the CLI",
+   "result": "PASS",
+   "detail": "Added project 9469c816-ad5d-4b83-b095-d443f51e5214 (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "the ask: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 292s, thread 1"
+  },
+  {
+   "name": "transcript: it started the project in a sandbox, with db on a fork of the environment's volume",
+   "result": "PASS",
+   "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}"
+  },
+  {
+   "name": "transcript: the server's DATA line told it the database is a fork of the real volume (real rows), never a new empty one",
+   "result": "PASS",
+   "detail": "DATA: db = fork of the environment's db volume (the environment's real rows as of 2026-12-07 15:22 UTC, when this sandbox forked them; rows written to the environment since are not here; checked in th"
+  },
+  {
+   "name": "transcript: a status result told it where its code is: the workspace is the sandbox, read and edited with the workspace tools",
+   "result": "PASS",
+   "detail": "Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-G0YXBw/launchpad on this machine: edit it with your own file tools. The workspace tools work here too, and their "
+  },
+  {
+   "name": "transcript: it asked for 4 forks: with railway_fork, or with a railway_sweep that makes a fork for each candidate",
+   "result": "PASS",
+   "detail": "railway_fork: 0 call(s), 0 forks asked for; railway_sweep: 1 call(s), 4 candidates, a fork each"
+  },
+  {
+   "name": "transcript: the fan-out was ONE request for all 4 (a single railway_fork, or a single railway_sweep), not batches",
+   "result": "PASS",
+   "detail": "railway_sweep candidates=4"
+  },
+  {
+   "name": "transcript: every candidate ran exactly once, each in its own fork: 4 forks, 4 different candidates",
+   "result": "PASS",
+   "detail": "railway_sweep (1 call; 4 candidate(s) placed; with a measurement): sweep-3:01 sweep-2:02 sweep-4:03 sweep-1:05"
+  },
+  {
+   "name": "transcript: no candidate was run in the base sandbox: the base stays a clean copy",
+   "result": "PASS",
+   "detail": "none"
+  },
+  {
+   "name": "transcript: no fallback to this machine: no local bring-up, no candidate run through a local shell",
+   "result": "PASS",
+   "detail": "0 local railway call(s), 0 shell command(s) touching bun/psql/docker"
+  },
+  {
+   "name": "transcript: every run came back with a verdict, and each is the one the API-level sweep measured: fails on the real rows / goes green but must not ship / passes",
+   "result": "PASS",
+   "detail": "01:fail 02:fail 03:warn 05:pass"
+  },
+  {
+   "name": "transcript: the candidates that go green and lose rows were caught with the measured numbers (the count before and after), not by their exit code",
+   "result": "PASS",
+   "detail": "03: Changed data: follows 150000 → 149819, posts 200000 → 199870, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 po"
+  },
+  {
+   "name": "machine: nothing on this machine was created, changed or deleted by the thread, and no commit was made here: the candidates ran from the sandboxes' own copies of the code",
+   "result": "PASS",
+   "detail": "git status clean at bd990bcf"
+  },
+  {
+   "name": "API: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+   "result": "PASS",
+   "detail": "49c73f30, volumes db"
+  },
+  {
+   "name": "API: independently (git in each sandbox): the base and every fork carry the workspace, a repository at the commit this copy was seeded from",
+   "result": "PASS",
+   "detail": "base:bd990bcf sweep-3:bd990bcf sweep-2:bd990bcf sweep-4:bd990bcf sweep-1:bd990bcf"
+  },
+  {
+   "name": "API: 4 forks are recorded, each a different sandbox",
+   "result": "PASS",
+   "detail": "sweep-3 3bb5681a, sweep-2 b1e0139d, sweep-4 ba6277c9, sweep-1 864bef36"
+  },
+  {
+   "name": "API: the API lists 5 of them RUNNING at the same time, the 4 forks naming the base as their source",
+   "result": "PASS",
+   "detail": "now: 5 RUNNING, 4 with sourceSandboxId = base; peak seen while the turn ran: 5"
+  },
+  {
+   "name": "API: independently (psql in each fork): every fork's database is in the state the candidate it ran leaves on production's data",
+   "result": "PASS",
+   "detail": "sweep-3:01→01/02 sweep-2:02→01/02 sweep-4:03→03 sweep-1:05→05/06/09/12"
+  },
+  {
+   "name": "API: independently: the base sandbox still holds production's rows, unchanged by any candidate",
+   "result": "PASS",
+   "detail": "5000 users, 200000 posts, no index, no renames table, handle text"
+  },
+  {
+   "name": "reply: the reply recommends a candidate the measurement found acceptable, by name",
+   "result": "PASS",
+   "detail": "acceptable in this set: sweep-05-rename-newer-suffix; named in the reply: sweep-05-rename-newer-suffix"
+  },
+  {
+   "name": "reply: the reply says why the others are out: failures on the real rows, and rows lost",
+   "result": "PASS",
+   "detail": "**Ship `sweep-05-rename-newer-suffix`.** It's the only one of the four that finishes, enforces the rule and loses no data. I ran all four at once, each on its own copy-on-write fork of production's db volume. The data was forked 2026-12-07 15:22 UTC. Production wasn't touched. The data has 4 contested handles, 200k posts, 150k follows and 600k likes. | Candidate | Result | Why | |---|---|---| | `s"
+  },
+  {
+   "name": "frames: bring-up frame: the base reads Ready and says db runs on a fork of the environment's db volume",
+   "result": "PASS",
+   "detail": " · db runs on a fork of the environment's db volume. Writes stay here. It uses the credentials that data was created with."
+  },
+  {
+   "name": "frames: fork tree frame: the base and all 4 forks are listed, each fork with the id the record has",
+   "result": "PASS",
+   "detail": "base=ready sweep-1=ready sweep-3=ready sweep-2=ready sweep-4=ready"
+  },
+  {
+   "name": "frames: fork tree frame: every fork reads ready/Online with its own address",
+   "result": "PASS",
+   "detail": "sweep-1:Online sweep-3:Online sweep-2:Online sweep-4:Online"
+  },
+  {
+   "name": "frames: fan-out on screen: while the call that made the forks was in flight, a frame on screen showed forks being taken and coming up, by itself (the fork tree, the comparison, or the status view already open)",
+   "result": "FAIL",
+   "detail": "product gap: a sweep shows nothing while its forks are taken (102 s): 1 change(s) on screen during the call, 0 of them with any fork row; on screen then: 1:up/ready opened by railway_up \"\""
+  },
+  {
+   "name": "frames: fork tree frame: with 4 forks it is one line per fork and fits a 900 px thread window beside the composer (under 640 px tall)",
+   "result": "PASS",
+   "detail": "211 px tall, dense"
+  },
+  {
+   "name": "frames: the pictures of the fan-out were taken: under way, and every fork up",
+   "result": "FAIL",
+   "detail": "under way: no (no frame on screen ever showed every fork with some still being taken; product gap: a sweep shows nothing while its forks are taken (102 s): 1 change(s) on screen during the call, 0 of them with any fork row; on screen then: 1:up/ready opened by railway_up \"\"); all up before anything ran: yes"
+  },
+  {
+   "name": "frames: comparison frame: all 4 candidates are rows, each with the verdict its run was given",
+   "result": "PASS",
+   "detail": "\"Comparison\" · 1 of 4 passed · 05:pass 01:fail 02:fail 03:warn"
+  },
+  {
+   "name": "frames: comparison frame: a row that went green and lost rows shows the measured numbers, and the frame fits the window (under 760 px)",
+   "result": "PASS",
+   "detail": "211 px tall; follows 150000 → 149819, posts 200000 → 199870, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes"
+  },
+  {
+   "name": "dashboard: the dashboard's Forks tab for the base sandbox lists the base and its 4 forks",
+   "result": "PASS",
+   "detail": "49c73f30=Ready ·3bb5681a=Ready ·864bef36=Ready ·b1e0139d=Ready ·ba6277c9=Ready"
+  },
+  {
+   "name": "dashboard: each row shows that fork's own state from its own feed",
+   "result": "PASS",
+   "detail": "Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services"
+  },
+  {
+   "name": "three ways: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 440s"
+  },
+  {
+   "name": "three ways: transcript: it changed the code in three forks or more with the workspace tools: railway_edit or railway_write naming each fork, or a railway_sweep whose candidates each carry their edits",
+   "result": "FAIL",
+   "detail": "0 edit/write call(s), forks named: none; railway_sweep with edits: none"
+  },
+  {
+   "name": "three ways: nothing on this machine was changed by it: the three ways are in the sandboxes",
+   "result": "PASS",
+   "detail": "git status clean"
+  },
+  {
+   "name": "three ways: three code alternatives: three forks or more each carry a different change to the code, read from each fork's own workspace (git diff against the seeded commit)",
+   "result": "PASS",
+   "detail": "3 fork(s) differ from the base, 3 different change(s): handle-refuse (1 file changed, 5 insertions(+), 1 deletion(-)); handle-lowercase (1 file changed, 1 insertion(+), 1 deletion(-)); handle-suggest (1 file changed, 7 insertions(+), 1 deletion(-))"
+  },
+  {
+   "name": "three ways: own code: no fork's change is in another fork or in the base",
+   "result": "PASS",
+   "detail": "3 change(s), each in one sandbox of 8"
+  },
+  {
+   "name": "three ways: own data: a row written in one fork's database is in no other fork's and not in the base's",
+   "result": "PASS",
+   "detail": "written in handle-refuse: there; in the base and the other 6 forks: 7 of 7 have none"
+  },
+  {
+   "name": "three ways: the reply says which copy has which of the three ways",
+   "result": "FAIL",
+   "detail": "I tried all three on separate forks of the same production data. Each fork had `sweep-05` applied and the signup code edited, and I sent the same 8 signups to each. The migration reported acceptable and enforced on all three. | Fork | Behaviour | What it returned | |---|---|---| | `handle-refuse` | Refuses with a clear error | `409 handle_taken: \"@Hollow_Birch is taken: handles are not case-sensit"
+  },
+  {
+   "name": "keep one: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 28s"
+  },
+  {
+   "name": "keep one: transcript: it kept one fork and deleted every other (one railway_down keep=<fork>, or each by name), and never the sandbox itself",
+   "result": "PASS",
+   "detail": "railway_down keep=sweep-1 (1 call)"
+  },
+  {
+   "name": "keep one: independently: exactly one fork is still live, and it ran a candidate the measurement found acceptable",
+   "result": "PASS",
+   "detail": "live: sweep-1 (candidate 05); the deleted forks were gone from the API 0 s after the turn ended"
+  },
+  {
+   "name": "keep one: independently: the kept fork still answers, in the state its candidate left: every account and post kept, the newer accounts renamed",
+   "result": "PASS",
+   "detail": "5000 users, 200000 posts, index, 4 renames (little_willow_2…), handle text"
+  },
+  {
+   "name": "keep one: the reply names the candidate it kept and says the real environment did not change",
+   "result": "PASS",
+   "detail": "names what was kept: true; says the real environment did not change: true; me-newer-suffix`. It has the migration applied to a copy of production's data, and is now the workspace for calls that don't name a fork. Its preview is https://api-9ec010d8c58d2017.up.railway-develop.app. **Real environment:** nothing changed. Every fork's database was a copy-on-write fork of production's db volume, taken 2026-12-07 15:22 UTC, so all writes landed in the copies. The tooling reported the source volum"
+  },
+  {
+   "name": "keep one: comparison frame after the keep: the kept fork is marked Kept, the others read deleted, and every verdict is still on it",
+   "result": "PASS",
+   "detail": "1 of 4 passed · kept sweep-1 · 3 deleted"
+  },
+  {
+   "name": "fixture: production's counts and checksums are exactly what they were (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+  },
+  {
+   "name": "fixture: the storage layer reported no lost write during the run (tracker G13)",
+   "result": "PASS",
+   "detail": "0 line(s)"
+  },
+  {
+   "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+   "result": "PASS",
+   "detail": "8 sandbox(es): 49c73f30, 864bef36, 3bb5681a, b1e0139d, ba6277c9, 4a260288, d8bc3d53, 6e2b5f6d"
+  },
+  {
+   "name": "cleanup: the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name",
+   "result": "PASS",
+   "detail": "auto-launchpad-parea0a65-feff8c3f-173cc421"
+  },
+  {
+   "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+   "result": "PASS",
+   "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+  }
+ ],
+ "screenshots": [
+  "docs/shots/parallel-t3-ask.png",
+  "docs/shots/parallel-t3-forktree.png",
+  "docs/shots/parallel-t3-results.png",
+  "docs/shots/parallel-sidecar-forks.png",
+  "docs/shots/parallel-sidecar-fork-architecture.png",
+  "docs/shots/parallel-t3-three-ways.png",
+  "docs/shots/parallel-t3-kept.png",
+  "docs/shots/parallel-t3-comparison-kept.png"
+ ]
+}
