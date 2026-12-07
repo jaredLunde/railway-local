@@ -893,19 +893,20 @@ async function changeInSandbox(change: Change, name: string, fork?: string): Pro
 }
 const BUILDING = /Generation \d+ is building/;
 /**
- * Which each service was running when a result was written: "dev server" or "production image" (decision
- * edits-reach-a-dev-server; the daemon says it in /state and in an edit's result). PROVISIONAL until the daemon's
- * fields are named: a structured `modes` (service → words) is taken when the result has one, otherwise the two fixed
- * words are looked for in the text, by service where a service is named on the same line. Undefined when a result
+ * Which each service was running when a result was written: "dev server", "restarts on edit" or "production image"
+ * (decision edits-reach-a-dev-server; the daemon says it in /state and in an edit's result, both as `modes`). The
+ * structured `modes` is taken when the tool's result passes it through, otherwise the fixed words are looked for in
+ * the text, by service where a service is named on the same line. Undefined when a result
  * says neither (every result before the dev loop exists: each edit then built a production image).
  */
 function modesIn(result: Result | undefined): Record<string, string> | undefined {
   if (!result) return undefined;
   const structured = result.structuredContent?.modes ?? result.structuredContent?.where?.modes;
-  if (structured && typeof structured === "object") return structured as Record<string, string>;
+  // An edit's result says a string per service; the daemon's /state says an object whose `mode` is that string (the daemon owner's fields).
+  if (structured && typeof structured === "object") return Object.fromEntries(Object.entries(structured as Record<string, unknown>).map(([service, said]) => [service, typeof said === "string" ? said : String((said as { mode?: unknown } | null)?.mode ?? "unknown")]));
   const found: Record<string, string> = {};
   for (const line of words(result).split("\n")) {
-    const mode = /\b(dev server|production image)\b/.exec(line)?.[1];
+    const mode = /\b(dev server|restarts on edit|production image)\b/.exec(line)?.[1];
     if (!mode) continue;
     const service = /^\s*(?:[·•*-]\s*)?([a-z][\w-]*)\b/.exec(line)?.[1] ?? "all";
     found[service] = mode;
