@@ -38,6 +38,16 @@ export interface Where {
   session?: false;
 }
 
+/** What putting the services on the production image took: in all, and per service the image it now runs and whether that image was built for it now. */
+export interface Promotion {
+  ok: boolean;
+  ms: number;
+  services: Record<string, { image: string; built: boolean }>;
+  /** On failure: which service, and the end of what was printed. */
+  service?: string;
+  lines?: string[];
+}
+
 export interface BuildOutcome {
   ok: boolean;
   /** The build was abandoned at a safe point because a newer generation arrived: neither applied nor failed. */
@@ -49,6 +59,11 @@ export interface BuildOutcome {
   printed?: string[];
   /** After a thaw: the containers whose own health command passed, run by the daemon (src/docker.ts `healthBack`). */
   checked?: string[];
+  /**
+   * The generation was made live with no build and no apply (dev mode, decision edits-reach-a-dev-server): per
+   * service name, how (its dev server's own reload seen, a restart, or served on the next request) and what it took.
+   */
+  synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }>;
 }
 
 export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
@@ -246,6 +261,8 @@ interface VerifiedRecord {
   check?: CheckAnswer;
   /** The workload's container ids when the check passed. */
   containers?: string[];
+  /** The production image each service ran when the check passed, by service name: what `verified` is of. */
+  images?: Record<string, string>;
   failed?: true;
   failures?: string[];
 }
@@ -316,6 +333,32 @@ export interface CoreOptions {
    * one that cannot (a pre-deploy command, a container mid-start) finishes.
    */
   build: (context: { signal: AbortSignal }) => Promise<BuildOutcome>;
+  /**
+   * Dev mode (decision edits-reach-a-dev-server). Asked by the pump before a build, with every path changed since
+   * what is applied: a promise when the edit is already in every container it concerns (their source is mounted) and
+   * nothing that forces a build changed, so the generation is made live by a reload or a restart; undefined when a
+   * build is due. `at` is when the first of these changes was counted, `generations` how many it spans. It tells
+   * `serviceReady` as each service is live, as an apply does, and answers `superseded` when `signal` aborted it
+   * before anything was restarted.
+   */
+  syncEdit?: (paths: string[], context: { signal: AbortSignal; at: number; generations: number }) => Promise<BuildOutcome> | undefined;
+  /** What each service is running, by name: `dev server`, `restarts on edit` or `production image`, and how that was chosen. */
+  modes?: () => Record<string, { key?: string; mode: string; chosen: string; command?: string; image?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
+  /**
+   * The production gate (decision edits-reach-a-dev-server). Puts every service on the production image of the tree
+   * as it is, started as production starts it (its pre-deploy step included): a build when the image is not of this
+   * tree, then an apply with no source mounted. Asked before a check and before a seal, when a service is in dev mode.
+   */
+  promote?: () => Promise<Promotion>;
+  /**
+   * Builds the production image of the tree as it is and starts nothing: run by the daemon itself once edits have
+   * been quiet for `productionQuietMs`, one at a time, and stopped (`signal`) by a newer edit.
+   */
+  productionBuild?: (context: { signal: AbortSignal }) => Promise<{ ok: boolean; superseded?: boolean; built?: string[]; lines?: string[] }>;
+  /** How long edits must have been quiet before the production image is built by itself; 0: never by itself, a check or a seal asks for it. And why, in words. */
+  productionQuiet?: () => { ms: number; why: string };
+  /** `POST /dev`: sets or clears a service's dev command, or forbids dev mode for it, in rlocal's own record; the service is then started that way. */
+  setDev?: (asked: { service: string; command?: string; forbid?: boolean; clear?: boolean }) => Promise<Record<string, unknown>>;
   /** Told the generation that is live and the one pending (if any): for what the router says on public responses. */
   publish?: (applied: number, pending: number | undefined, services: Record<string, number>) => void;
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
@@ -654,7 +697,119 @@ export class WorkspaceCore {
   superseded = 0;
   /** Generations applied without a build: nothing that runs is made from what changed. */
   unbuilt = 0;
+  /** Generations made live with no build: the edit was already in the containers (dev mode). */
+  syncs = 0;
+  /** When the first path now pending was counted. */
+  private pendingSince = 0;
+  /** How the last generation that was made live got there: a build, or a sync and what each service did. */
+  private lastLive: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"] } | undefined;
   private abort: AbortController | undefined;
+
+  // ---- the production gate: dev mode is live, never verified ----
+
+  /** The generation whose production image is built (by the daemon itself after a quiet period, or by a promotion). */
+  private production: { generation: number; at: string } | undefined;
+  private productionTimer: NodeJS.Timeout | undefined;
+  private productionRun: Promise<void> | undefined;
+  private productionAbort: AbortController | undefined;
+  private productionOf = 0;
+  private productionFailed: { generation: number; lines: string[] } | undefined;
+  /** Production builds the daemon started by itself, and those a newer edit stopped. */
+  productionBuilds = 0;
+  productionSuperseded = 0;
+  private promoting: Promise<Promotion | undefined> | undefined;
+  private lastPromotion: (Promotion & { at: string; generation: number; why: string }) | undefined;
+
+  /** The services that run with their source mounted: what a promotion has to put on the production image. */
+  private devServices(): string[] {
+    const modes = this.options.modes?.() ?? {};
+    return Object.keys(modes).filter(name => modes[name]!.mode !== "production image").sort();
+  }
+
+  /** After a sync: the production image of this generation is built once edits have been quiet, if this machine builds it by itself. */
+  private scheduleProduction(): void {
+    clearTimeout(this.productionTimer);
+    const quiet = this.options.productionQuiet?.().ms ?? 0;
+    if (!this.options.productionBuild || quiet <= 0) return;
+    this.productionTimer = setTimeout(() => this.buildProduction(), quiet);
+    this.productionTimer.unref();
+  }
+
+  /** A newer edit: the quiet period starts again, and a production build in flight is of a tree that is no longer the tree. */
+  private supersedeProduction(): void {
+    clearTimeout(this.productionTimer);
+    this.productionTimer = undefined;
+    this.productionAbort?.abort();
+  }
+
+  private buildProduction(): void {
+    if (this.productionRun || this.building || this.promoting || this.held || this.lock !== "open" || this.down || this.failure) return;
+    const generation = this.workspace.generation;
+    if (this.applied !== generation || (this.production?.generation ?? 0) >= generation || this.devServices().length === 0) return;
+    const abort = (this.productionAbort = new AbortController());
+    this.productionOf = generation;
+    this.productionBuilds += 1;
+    this.productionRun = this.options.productionBuild!({ signal: abort.signal })
+      .catch((error): { ok: boolean; superseded?: boolean; lines?: string[] } => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
+      .then(outcome => {
+        this.productionRun = undefined;
+        this.productionAbort = undefined;
+        if (outcome.superseded || abort.signal.aborted) {
+          this.productionSuperseded += 1;
+          // The edit that stopped it may have gone quiet while this build was still ending (found live: the timer
+          // fired, found this run in hand, and nothing asked again): the quiet period is counted anew from here.
+          this.scheduleProduction();
+        } else if (outcome.ok && this.workspace.generation === generation) {
+          this.production = { generation, at: new Date().toISOString() };
+          this.productionFailed = undefined;
+        } else if (!outcome.ok) this.productionFailed = { generation, lines: (outcome.lines ?? []).slice(-12) };
+        for (const waiter of this.waiters.splice(0)) waiter();
+      });
+  }
+
+  /**
+   * Before a check, a seal, and anything that writes `verified`: every service is put on the production image of
+   * the tree as it is. Nothing to do (undefined) when no service is in dev mode. A production build the daemon has
+   * in flight is of this very tree and is waited for, not stopped; the build in hand is waited for.
+   */
+  private promote(why: string): Promise<Promotion | undefined> {
+    if (!this.options.promote || this.devServices().length === 0) return Promise.resolve(undefined);
+    if (this.promoting) return this.promoting;
+    const run = (async (): Promise<Promotion | undefined> => {
+      clearTimeout(this.productionTimer);
+      await this.productionRun;
+      await this.until(() => !this.building, 15 * 60_000);
+      const generation = await this.workspace.flush();
+      const began = Date.now();
+      const promoted = await this.options.promote!().catch((error): Promotion => ({ ok: false, ms: Date.now() - began, services: {}, lines: [error instanceof Error ? error.message : String(error)] }));
+      this.settle(generation, promoted.ok ? { ok: true } : { ok: false, ...(promoted.service ? { service: promoted.service } : {}), lines: [`the production image of generation ${generation} could not be built or started (${why} asked for it)`, ...(promoted.lines ?? [])] });
+      if (promoted.ok) this.production = { generation, at: new Date().toISOString() };
+      this.lastPromotion = { ...promoted, at: new Date().toISOString(), generation, why };
+      return promoted;
+    })().finally(() => (this.promoting = undefined));
+    this.promoting = run;
+    return run;
+  }
+
+  /** /state: the generation whose production image is built beside the one that is live, whether this machine builds it by itself, and what the last promotion took. */
+  private productionState(): Record<string, unknown> {
+    if (!this.options.promote && !this.options.productionBuild) return {};
+    const quiet = this.options.productionQuiet?.();
+    return {
+      production: {
+        ...(this.production ? { generation: this.production.generation, at: this.production.at } : {}),
+        live: this.applied,
+        ...(this.productionRun ? { building: this.productionOf } : {}),
+        byItself: Boolean(quiet && quiet.ms > 0),
+        ...(quiet ? { quietMs: quiet.ms, why: quiet.why } : {}),
+        builds: this.productionBuilds,
+        superseded: this.productionSuperseded,
+        ...(this.productionFailed ? { failed: this.productionFailed } : {}),
+        ...(this.lastPromotion ? { lastPromotion: this.lastPromotion } : {}),
+      },
+    };
+  }
+
   /** What the router's hold answered (design 4.2, "counted"): `stale` is a request passed to a service whose pending generation was not applied, which the hold makes zero by construction. */
   readonly holds = { passed: 0, held: 0, refused: 0, stale: 0, public: 0 };
   /** How long an edit or a run waits out a seal (tests shorten it). */
@@ -775,8 +930,10 @@ export class WorkspaceCore {
     if (this.raised.length > 500) this.raised.shift();
     // A build of an older generation is asked to stop where it safely can.
     if (this.building && generation > this.buildingGeneration) this.abort?.abort();
+    this.supersedeProduction();
     this.relabel();
     this.options.publish?.(this.applied, generation > this.applied ? generation : undefined, Object.fromEntries(this.readyAt));
+    if (changed.length && this.pendingPaths.size === 0) this.pendingSince = Date.now();
     for (const path of changed) this.pendingPaths.add(path);
     if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") {
       for (const path of changed) this.sinceSeal.add(path);
@@ -992,14 +1149,22 @@ export class WorkspaceCore {
       return;
     }
     this.buildingGeneration = generation;
-    this.builds += 1;
     this.abort = new AbortController();
+    // Dev mode: every changed path is known and already in the containers it concerns, and none forces a build. No
+    // image is built and nothing is planned; the generation is live when each service has reloaded or restarted.
+    // Run as the build in hand, so the barrier, the hold and `serviceReady` are what they are for a replace. Not
+    // after a failure (what failed may be a build) unless the changes since are themselves all of that kind, which
+    // `syncEdit` decides from the same pending paths; never while down.
+    const began = Date.now();
+    const syncing = !this.down && this.pendingPaths.size > 0 ? this.options.syncEdit?.([...this.pendingPaths], { signal: this.abort.signal, at: this.pendingSince || began, generations: Math.max(1, generation - this.applied) }) : undefined;
+    if (syncing) this.syncs += 1;
+    else this.builds += 1;
     const healing = this.down && this.thawed && Boolean(this.options.healthBack);
     const start = healing ? this.options.healthBack : this.down ? (this.options.restartServices ?? this.options.startServices) : undefined;
     // Anything but the wait for health after a thaw makes or replaces containers: what was probed then is not these.
     this.thawProbed = undefined;
     this.lagRead = undefined;
-    this.building = (start ? start() : this.options.build({ signal: this.abort.signal }))
+    this.building = (syncing ?? (start ? start() : this.options.build({ signal: this.abort.signal })))
       .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
       .then(outcome => {
         this.building = undefined;
@@ -1017,6 +1182,8 @@ export class WorkspaceCore {
         }
         if (outcome.superseded) this.superseded += 1;
         else this.settle(generation, outcome);
+        if (outcome.ok && syncing) this.scheduleProduction();
+        if (outcome.ok) this.lastLive = { generation, kind: syncing ? "sync" : "build", ms: Date.now() - began, at: new Date().toISOString(), ...(outcome.synced ? { synced: outcome.synced } : {}) };
         // A start after a seal that failed: said in /state, and tried again by itself (a workspace an unseal opened
         // is not left down for a reason that passes; found live: a base stayed down after every fork). After the
         // last try it stays down with the reason, until something changes.
@@ -1285,6 +1452,15 @@ export class WorkspaceCore {
     return names.length ? { services: Object.fromEntries([...names].sort().map(name => [name, this.liveOf(name)])) } : {};
   }
 
+  /**
+   * Per service, what it runs (`modes`: "dev server", "restarts on edit" or "production image", how that was chosen,
+   * and a dev server that failed after an edit with its last lines), and how the last generation was made live.
+   */
+  private modesState(): Record<string, unknown> {
+    const modes = this.options.modes?.();
+    return { ...(modes && Object.keys(modes).length ? { modes } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...this.productionState() };
+  }
+
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
     // What the last ready procedure took the data to be: said after ready too, not only in step 7's sentence.
@@ -1292,7 +1468,7 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.awaitingUp ? (this.awaitingUp.failed ? { bringUpFailed: this.awaitingUp.failed, notReady: this.notUpYet() } : { awaitingUp: { since: new Date(this.awaitingUp.since).toISOString() }, notReady: this.notUpYet() }) : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.awaitingUp ? (this.awaitingUp.failed ? { bringUpFailed: this.awaitingUp.failed, notReady: this.notUpYet() } : { awaitingUp: { since: new Date(this.awaitingUp.since).toISOString() }, notReady: this.notUpYet() }) : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), ...this.modesState(), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, synced: this.syncs, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   // ---- who holds the seal (decision one-manifest-per-take): takes of this disk may overlap ----
@@ -1418,6 +1594,11 @@ export class WorkspaceCore {
     this.sealWaitSince = undefined;
     if (!free) return reopen(`${stillInHand ?? "a request"} did not finish in ${Math.round(waitMs / 1000)} s: the seal was given up and the workspace is open`);
     did(`requests in flight and the build in hand${waitedFor ? ` (waited for: ${waitedFor})` : ""}`);
+    // What is copied or saved is the production image of this generation, running: never a dev server. A promotion
+    // that fails is said and the seal goes on: the copy then holds what this workspace holds, a generation that
+    // does not build, and its own start says so.
+    const promoted = await this.promote("a seal");
+    if (promoted) did(`the services put on the production image of this generation${promoted.ok ? "" : ` (FAILED: ${(promoted.lines ?? []).slice(-1)[0] ?? "no reason given"})`}`);
     await this.workspace.flush();
     did("flush");
     if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
@@ -2471,6 +2652,13 @@ export class WorkspaceCore {
     }
     if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(body.take !== undefined ? { take: takeOf(body.take).take! } : {}), ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}), ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(typeof body.by === "string" && body.by ? { by: body.by.slice(0, 80) } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}) })) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true, ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(body.force === true ? { force: true } : {}) })) } };
+    if (route === "/dev") {
+      if (!this.options.setDev) return { status: 404, reply: { where: this.where(), error: "this daemon has no dev mode" } };
+      if (this.lock !== "open") return { status: 423, reply: { where: this.where(), ok: false, error: `the workspace is ${this.lock}: a dev command is set when it is open`, lock: this.lock } };
+      const service = typeof body.service === "string" ? body.service : "";
+      if (!service) return { status: 200, reply: { where: this.where(), ...this.modesState() } };
+      return { status: 200, reply: { where: this.where(), ...(await this.options.setDev({ service, ...(typeof body.command === "string" && body.command.trim() ? { command: body.command.trim() } : {}), ...(body.forbid === true ? { forbid: true } : {}), ...(body.clear === true ? { clear: true } : {}) })), ...this.modesState() } };
+    }
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {
       // Sealed for a fork or a save: wait, bounded, for it to be lifted; closing: refused at once. Reads go on.
@@ -2518,7 +2706,8 @@ export class WorkspaceCore {
     if (route === "/wait") {
       const passed = await this.barrier(Number(body.needs) || 0, (Number(body.timeoutSec) || 900) * 1000);
       const seen = await this.seen();
-      return { status: 200, reply: { where: this.where(), ...passed, ...(seen ? { seen } : {}) } };
+      // How the generation waited for was made live (a sync says what each service did): beside the wait's own answer.
+      return { status: 200, reply: { where: this.where(), ...passed, ...(this.lastLive && !passed.buildFailed ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) } };
     }
     return { status: 404, reply: { error: `no route ${route}` } };
   }
@@ -2632,6 +2821,8 @@ export class WorkspaceCore {
   private async checkFromRecord(generation: number): Promise<(CheckAnswer & { fromRecord: true; verifiedAt: string }) | undefined> {
     const kept = this.verifiedRecord();
     if (!kept?.check || kept.failed || !this.ownRecord(kept) || kept.generation !== generation || this.applied !== generation) return undefined;
+    // A record answers only for the production image: a service in dev mode is live, never verified.
+    if (this.devServices().length) return undefined;
     const facts = this.gitFacts() as { head: string; tree: string };
     if (!facts.head || facts.head !== kept.head || facts.tree !== kept.tree) return undefined;
     let written = 0;
@@ -2721,7 +2912,10 @@ export class WorkspaceCore {
     try {
       containers = await this.options.workload?.();
     } catch {}
-    this.writeVerified({ ...base, check, ...(containers ? { containers } : {}) });
+    // What was verified is the production image each service ran: named, so that "verified" says of what.
+    const modes = this.options.modes?.() ?? {};
+    const images = Object.fromEntries(Object.entries(modes).flatMap(([name, each]) => (each.image ? [[name, each.image]] : [])));
+    this.writeVerified({ ...base, check, ...(containers ? { containers } : {}), ...(Object.keys(images).length ? { images } : {}) });
   }
 
   private async edit(operations: EditOperation[]): Promise<EditResult & { generation?: number; rebuilds?: string[] }> {
@@ -2735,8 +2929,12 @@ export class WorkspaceCore {
     const generation = this.workspace.count();
     did("count the change");
     const rebuilds = this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [];
+    // What each service the edit concerns is running: whether the edit reaches a dev server, a restart or a build.
+    const said = this.options.modes?.() ?? {};
+    // Only of the services this edit touches (those `rebuilds` names).
+    const modes = Object.fromEntries(Object.entries(said).flatMap(([name, each]) => (rebuilds.includes(each.key ?? name) ? [[name, each.mode]] : [])));
     did("which services it rebuilds");
-    return { ...result, generation, rebuilds, steps } as EditResult & { generation: number; rebuilds: string[] };
+    return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), steps } as EditResult & { generation: number; rebuilds: string[] };
   }
 
   private list(body: Record<string, unknown>): { entries: Array<{ path: string; type: "file" | "directory"; size?: number }>; truncated?: boolean } {
@@ -2890,13 +3088,20 @@ export class WorkspaceCore {
     // A command can write files: flush again, and say so.
     const after = await this.workspace.flush();
     let check: (CheckAnswer & { fromRecord?: true; verifiedAt?: string }) | undefined;
+    let promotion: Promotion | undefined;
     if (request.check && this.options.check && !result?.running) {
       const at = await this.barrier(after);
+      // A check runs on the production image of this generation, started as production starts it: the services are
+      // put on it first, and what that took is said beside the check's answer.
+      promotion = !at.buildFailed && !at.timedOut ? await this.promote("a check") : undefined;
       // Already verified at this generation and tree, and nothing was run by this request that could have changed
       // what a probe sees: the record answers. `again: true` asks for the probes all the same.
       const kept = !request.again && !request.command && !at.buildFailed && !at.timedOut ? await this.checkFromRecord(at.generation) : undefined;
       if (kept) check = kept;
-      else {
+      else if (promotion && !promotion.ok) {
+        check = { passed: 0, failed: 1, failures: [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: nothing was checked`, ...(promotion.lines ?? []).slice(-6)] };
+        await this.recordCheck(at.generation, check, false);
+      } else {
         let ran: CheckAnswer;
         try {
           ran = await this.options.check();
@@ -2909,12 +3114,14 @@ export class WorkspaceCore {
         // The record is the LAST check's answer. A check that passed, on a tree nobody changed while it ran: that
         // commit and tree are what was verified. Any other real run withdraws what an earlier check proved: a
         // failure is recorded as one, and so is a pass that cannot stand (the build failed, or the tree moved).
-        const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation;
-        await this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed or the tree changed while it ran: nothing is verified by it"] } : ran, stands);
+        // And only of the production image: a service that is in dev mode when the check ends (an edit arrived
+        // while it ran) was not checked as production runs it.
+        const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation && this.devServices().length === 0;
+        await this.recordCheck(at.generation, ran.failed === 0 && !stands ? { ...ran, failures: ["the check passed, but the build had failed, the tree changed while it ran, or a service was running a dev server and not its production image: nothing is verified by it"] } : ran, stands);
       }
     }
     const seen = await this.seen();
-    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(seen ? { seen } : {}) };
+    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }

@@ -84,6 +84,32 @@ export interface LocalService {
   dependsOn: string[];
   /** Variables that point at another resource. */
   refs: Array<{ variable: string; target: string; output: string }>;
+  /**
+   * How an edit reaches this service (decision edits-reach-a-dev-server): set by `planDev` after the plan is made.
+   * With `dev`, the service's source directory is mounted read-only over the image's and no image is built on an
+   * edit. Absent: the service runs its image as built, and an edit is a build.
+   */
+  dev?: DevSpec;
+  /** What the service is running, in the words /state and the feed use. Absent on a plan `planDev` has not seen. */
+  mode?: ServiceMode;
+  /** How the mode was chosen: the rule that found the dev command, that it was set, or why there is none. */
+  modeChosen?: string;
+  /** What was read of its source to find a dev command, every candidate with its rule, and why each one tried was given up. */
+  devFound?: DevFound;
+}
+
+/** What a service is running: a dev server that reloads by itself, its start command restarted on an edit, or the image as built. */
+export type ServiceMode = "dev server" | "restarts on edit" | "production image";
+
+export interface DevSpec {
+  /** The dev command; absent: the production start command, on the mounted tree. */
+  command?: string;
+  /** What an edit needs of it (src/dev-command.ts): its own reload seen in its output, nothing, or a restart. */
+  reload: "watches" | "on-request" | "none";
+  /** Where the source is mounted in the container: the image's working directory. */
+  mount: string;
+  /** Directories under `mount` that stay the image's own (dependencies and build output), by name. */
+  keep: string[];
 }
 
 export interface LocalBucket {
@@ -918,4 +944,204 @@ function dedupe(notes: Note[]): Note[] {
     seen.add(id);
     return true;
   });
+}
+
+// ---- dev mode: how an edit reaches a service without a build (decisions edits-reach-a-dev-server, dev-command-is-found-not-asked) ----
+
+/** What rlocal keeps about dev mode in its own state in the workspace (`.railway/local/dev.json`): it is on the disk, so a fork, a save and a resume carry it. */
+export interface DevState {
+  /** Set by a request to the daemon, per service name: a dev command, or that dev mode is forbidden. Wins over what is found. */
+  set?: Record<string, { command?: string; forbid?: true; at?: string }>;
+  /** A dev command (found, or set) that was tried and did not come up healthy: not tried again while it is the one wanted. */
+  fellBack?: Record<string, { command: string; why: string; at: string }>;
+  /** Every dev command that was tried for a service and given up, the latest last (six at most): what whoever sets one next reads. */
+  rejected?: Record<string, DevRejected[]>;
+  /** Not written any more (a reload not seen demotes nothing: there is no cheap evidence that a watcher is broken). Read by nothing. */
+  notSeen?: Record<string, { command: string; at: string; misses?: number }>;
+  /** When a reload of the service's dev command was last seen after an edit. */
+  seen?: Record<string, { command: string; at: string }>;
+}
+
+/** A dev command that was tried and given up: why, and what was seen of it. */
+export interface DevRejected {
+  command: string;
+  /** One sentence: "did not answer on port 8080 (...)". */
+  why: string;
+  at: string;
+  port?: number;
+  /** Its container's exit code, when it had exited. */
+  exitCode?: number;
+  /** The last lines it printed (secrets rlocal knows removed). */
+  lines?: string[];
+}
+
+/** One command a rule gives (src/dev-command.ts `DevCommand`), or one set by a request, as /state says it. */
+export interface DevCandidate {
+  command: string;
+  rule: string;
+  /** Whose rule: the platform's, rlocal's own, or a request's. */
+  by: string;
+  reload: DevSpec["reload"];
+  /** The one the service runs now. */
+  chosen?: true;
+  rejected?: Omit<DevRejected, "command">;
+}
+
+/** The detection's output, for whoever must choose a command when the found one fails (src/dev-command.ts `DevDetection`, with what was tried). */
+export interface DevFound {
+  language?: string;
+  framework?: string;
+  packageManager?: string;
+  scripts?: Record<string, string>;
+  entryPoints?: string[];
+  start?: string;
+  candidates: DevCandidate[];
+}
+
+/** What is known of a built image's working directory: where it is and its entries (directories end with `/`). */
+export interface ImageFacts {
+  dir: string;
+  entries: string[];
+}
+
+/** Directory names that are a runtime's dependencies: kept from the image even when the source tree has one of its own. */
+const DEPENDENCY_DIRS = new Set(["node_modules", ".venv", "venv", "vendor", ".bundle", "__pypackages__", "deps", "_build", "target"]);
+
+/**
+ * The directories of the image's working directory that stay the image's own under the mounted source: every
+ * dependency directory the image has, and every directory the image has that the source does not (build output).
+ * `source` is the source directory's own entries, by name. Pure.
+ */
+export function keptDirectories(facts: ImageFacts | undefined, source: string[]): string[] {
+  const mine = new Set(source);
+  return (facts?.entries ?? []).filter(entry => entry.endsWith("/")).map(entry => entry.slice(0, -1)).filter(name => DEPENDENCY_DIRS.has(name) || !mine.has(name)).sort();
+}
+
+export interface DevInputs {
+  /** `production`: every service runs its image as built. `dev`: each service is given the best it can have. */
+  mode: "dev" | "production";
+  state: DevState;
+  /** Reads a service's source directory (src/dev-command.ts `DevFiles`), and lists its top-level entries. */
+  files: (context: string) => { exists(path: string): boolean; read(path: string): string | undefined; entries(): string[] };
+  /** The dev command the source gives, if any (src/dev-command.ts `findDevCommand`). */
+  find: (files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => { command: string; reload: DevSpec["reload"]; rule: string; by: string } | undefined;
+  /** Everything the rules see and give (src/dev-command.ts `detectDev`); its first candidate is what `find` returns. When given, `devFound` is written. */
+  detect?: (files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => Omit<DevFound, "candidates"> & { candidates: Array<{ command: string; reload: DevSpec["reload"]; rule: string; by: string }> };
+  /** What is known of the service's built image; undefined before its first build. */
+  image: (service: LocalService) => ImageFacts | undefined;
+  /** The project's root: only a service whose source is under it is mounted. */
+  root: string;
+}
+
+/** The words /state says for a service that restarts on edit or runs its image: how a dev command can be given. */
+export const DEV_HINT = "a dev command can be given for it (the daemon's /dev request; the railway tools offer it)";
+
+/**
+ * Decides, for every service of a plan, how an edit reaches it, and writes `dev`, `mode` and `modeChosen` on it.
+ * In order: production mode, or a service not built from source under the root, runs its image. A service the
+ * state forbids runs its image. A command set by a request wins. Else the command found from the source, unless it
+ * was tried and fell back. With a command the source is mounted and the command runs; with none, a service whose
+ * image is the source and its dependencies (no build step) runs its production start command on the mounted tree
+ * and is restarted on an edit; one with a build step and no command runs its image and an edit is a build, because
+ * the tree alone is not what it runs. Mutates and returns the plan. No Docker, no network: pure but for `inputs`.
+ */
+export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
+  for (const service of plan.services) {
+    delete service.dev;
+    delete service.devFound;
+    service.mode = "production image";
+    const build = service.build;
+    if (!build) {
+      service.modeChosen = service.kind === "code" || service.kind === "function" ? "it runs an image that is not built from this workspace" : "it is not built from source";
+      continue;
+    }
+    if (inputs.mode === "production") {
+      service.modeChosen = "the production image of this generation was asked for (a check, a fork or a save runs on it)";
+      continue;
+    }
+    const inside = build.context === inputs.root || build.context.startsWith(`${inputs.root.replace(/\/+$/, "")}/`);
+    if (!inside || build.clone) {
+      service.modeChosen = "its source is not in this workspace";
+      continue;
+    }
+    const set = inputs.state.set?.[service.name];
+    if (set?.forbid) {
+      service.modeChosen = "dev mode was forbidden for it by a request";
+      continue;
+    }
+    const files = inputs.files(build.context);
+    const detection = inputs.detect?.(files, build.startCommand ?? service.start);
+    const found = set?.command ? undefined : detection ? detection.candidates[0] : inputs.find(files, build.startCommand ?? service.start);
+    const fell = inputs.state.fellBack?.[service.name];
+    const wanted = set?.command ?? found?.command;
+    const tried = Boolean(wanted && fell && fell.command === wanted);
+    const command = tried ? undefined : wanted;
+    if (detection) {
+      const given: DevCandidate[] = [...(set?.command ? [{ command: set.command, rule: "set by a request", by: "request", reload: "watches" as const }] : []), ...detection.candidates.filter(each => each.command !== set?.command)];
+      const rejected = inputs.state.rejected?.[service.name] ?? [];
+      // A command tried before that no rule gives now (one a request set, since replaced): still said, with why it was given up.
+      for (const each of rejected) if (!given.some(known => known.command === each.command)) given.push({ command: each.command, rule: "tried before", by: "request", reload: "watches" });
+      service.devFound = {
+        ...detection,
+        candidates: given.map(each => {
+          const { command: _command, ...why } = rejected.find(row => row.command === each.command) ?? ({} as DevRejected);
+          return { ...each, ...(why.why ? { rejected: why } : {}) };
+        }),
+      };
+    }
+    const facts = inputs.image(service);
+    // A Dockerfile says where its source goes, and rlocal does not read it: mounted only with a command, at the image's own working directory.
+    const mount = facts?.dir || (build.builder === "railpack" ? "/app" : "");
+    let scripts: Record<string, unknown> = {};
+    try {
+      scripts = (JSON.parse(files.read("package.json") ?? "{}") as { scripts?: Record<string, unknown> }).scripts ?? {};
+    } catch {}
+    const buildStep = build.builder === "dockerfile" ? "a Dockerfile" : build.buildCommand ? `the build command ${build.buildCommand}` : typeof scripts.build === "string" ? "package.json's build script" : undefined;
+    if (!command && buildStep) {
+      service.modeChosen = `${tried ? `${fell!.why}; ` : ""}its image is made by ${buildStep} and no dev command is known for it, so an edit is built; ${DEV_HINT}`;
+      continue;
+    }
+    if (!mount) {
+      service.modeChosen = `where its image keeps the source is not known until it is built once; ${DEV_HINT}`;
+      continue;
+    }
+    const reload: DevSpec["reload"] = !command ? "none" : set?.command ? "watches" : found!.reload;
+    // A reload not seen after an edit changes no mode: the service is left running when healthy and said "synced,
+    // reload not confirmed"; whether its watcher is broken cannot be shown cheaply, so nothing is demoted on it.
+    const unseen = false;
+    service.dev = { ...(command ? { command } : {}), reload: unseen ? "none" : reload, mount, keep: keptDirectories(facts, files.entries()) };
+    // Chosen: the one the service is started with (none when it runs its start command, or its image).
+    for (const each of service.devFound?.candidates ?? []) if (each.command === command) each.chosen = true;
+    service.mode = command && reload !== "none" && !unseen ? "dev server" : "restarts on edit";
+    service.modeChosen = set?.command && command
+      ? `set by a request: ${command}${unseen ? "; no reload was seen after an edit, so it is restarted on an edit" : ""}`
+      : command
+        ? `found: ${found!.rule} (${found!.by === "ours" ? "rlocal's rule" : "the platform's rule"}): ${command}${unseen ? "; no reload was seen after an edit, so it is restarted on an edit" : reload === "none" ? "; it does not reload by itself, so it is restarted on an edit" : ""}`
+        : `${tried ? `${fell!.why}; ` : "no dev command was found for it: "}its start command runs on the mounted tree and it is restarted on an edit; ${DEV_HINT}`;
+  }
+  return plan;
+}
+
+const FORCES_BUILD = /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|deno\.lock|deno\.jsonc?|requirements[^/]*\.txt|constraints[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(?:\.lock)?|setup\.(?:py|cfg)|Gemfile(?:\.lock)?|composer\.(?:json|lock)|go\.(?:mod|sum|work)|Cargo\.(?:toml|lock)|mix\.(?:exs|lock)|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradle\.properties|Dockerfile(?:\.[^/]*)?|[^/]*\.dockerfile|\.dockerignore|railpack\.json|nixpacks\.toml|Procfile|mise\.toml|\.mise\.toml|\.tool-versions|\.nvmrc|\.node-version|\.bun-version|\.python-version|\.ruby-version|runtime\.txt|\.npmrc|\.yarnrc(?:\.yml)?)$/;
+
+/**
+ * Whether a change to `path` (relative to a service's source directory) forces a real build of its image even in
+ * dev mode: a manifest or lockfile (the dependencies), the Dockerfile or what Railpack reads to plan the build, and
+ * `.dockerignore`. At any depth: a workspace's inner package.json counts. No configuration. Pure.
+ */
+export function forcesBuild(path: string): boolean {
+  return FORCES_BUILD.test(path.split("/").pop() ?? "");
+}
+
+const MIGRATIONS_DIR = /(^|\/)(?:migrations?|migrate|db\/migrate|prisma|drizzle|alembic|schema|seeds?)(\/|$)/i;
+
+/**
+ * Whether an edit of `path` (relative to a service's source directory) is one its pre-deploy command must run for:
+ * a path under a migrations-like directory, or a file the command itself names (its entry file). Everything else
+ * leaves the pre-deploy command out of an edit. No configuration. Pure.
+ */
+export function preDeployDue(path: string, preDeploy: string[]): boolean {
+  if (MIGRATIONS_DIR.test(path)) return true;
+  const named = preDeploy.flatMap(command => command.split(/\s+/)).map(word => word.replace(/^\.\//, "").replace(/^["']|["']$/g, ""));
+  return named.includes(path);
 }

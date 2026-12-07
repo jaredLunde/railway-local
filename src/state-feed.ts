@@ -183,6 +183,8 @@ export interface FeedService {
   engine?: string;
   /** One line on where it comes from: "railpack ./apps/api", an image name. */
   source: string;
+  /** What it runs (decision edits-reach-a-dev-server): "dev server", "restarts on edit" or "production image". Absent on a plan no apply has decided it for. */
+  mode?: "dev server" | "restarts on edit" | "production image";
   image?: string;
   cron?: string;
   state: FeedServiceState;
@@ -349,6 +351,7 @@ export function describe(inputs: DescribeInputs): FeedDocument {
     kind: feedKind(service.kind),
     ...(service.engine ? { engine: service.engine } : {}),
     source: sourceLine(service, plan.root),
+    ...(service.mode ? { mode: service.mode } : {}),
     ...(service.build ? {} : { image: service.image }),
     ...(service.cron ? { cron: service.cron } : {}),
     state: "stopped",

@@ -136,6 +136,38 @@ export function containerNetwork(plan: Pick<LocalPlan, "attached">, attached: At
   return { ...(dns?.length ? { dns } : {}), ...(extraHosts.length ? { extraHosts } : {}) };
 }
 
+/** On a container whose source is mounted (dev mode), `dev`. Absent: it runs its image as built. */
+export const MODE_LABEL = "dev.railway.local.mode";
+
+/** The mode each service of an applied Compose file was rendered in, by the label: what the next apply continues with when nobody says. */
+export function appliedModes(applied: Record<string, unknown> | undefined): Record<string, "dev" | "production"> {
+  const modes: Record<string, "dev" | "production"> = {};
+  for (const [key, service] of Object.entries(applied ?? {})) {
+    const labels = (service as { labels?: Record<string, string> } | undefined)?.labels;
+    if (labels?.["dev.railway.local.service"] && !labels["dev.railway.local.role"]) modes[key] = labels[MODE_LABEL] === "dev" ? "dev" : "production";
+  }
+  return modes;
+}
+
+/**
+ * A command as rlocal hands it to `/bin/sh -c`: with `exec` before it when it is one simple command, so that the
+ * command is the container's first process and gets the stop signal itself. Under `sh -c "<command>"` a shell that
+ * does not exec its last command (dash) stays the first process and passes no SIGTERM on: the container then waits
+ * out its whole grace period and is killed (measured in a sandbox: a restart of the same server took 4.8 to 6.8 s
+ * under `sh -c`, 1.2 to 5.2 s exec'd). Left as it is: a command with a shell operator, a substitution, a redirect or
+ * a line break (exec would apply to its first part only), one that already begins with exec, and a shell keyword or
+ * builtin that exec cannot run. Variable assignments before the command stay before `exec`. Pure.
+ */
+export function execForm(command: string): string {
+  const text = command.trim();
+  if (!text || /[;&|<>()`\n]|\$\(/.test(text)) return command;
+  const assignments = /^((?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+)*)(.*)$/.exec(text)!;
+  const [, before = "", rest = ""] = assignments;
+  const first = rest.split(/\s+/)[0] ?? "";
+  if (!first || /^(exec|cd|export|set|unset|source|\.|eval|if|for|while|until|case|\{|!|trap|ulimit|umask|wait|exit|return|test|\[|:|true|false|echo|printf|read|alias|command|time)$/.test(first)) return command;
+  return `${before}exec ${rest}`;
+}
+
 export function render(plan: LocalPlan, stateDir: string, options: ContainerNetwork = containerNetwork(plan)): Rendered {
   const services: Record<string, ComposeService> = {};
   const longRunning: string[] = [];
@@ -146,18 +178,24 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
     const environment = Object.fromEntries(Object.entries(service.env).map(([name, entry]) => [name, escape(entry.value)]));
     const dependsOn: Record<string, { condition: string }> = {};
     for (const dependency of service.dependsOn) dependsOn[dependency] = { condition: "service_healthy" };
-    const volumes = service.volumes.map(volume => `${volume.hostPath ?? volume.volume}:${volume.mountPath}`);
+    // Dev mode (decision edits-reach-a-dev-server): the service's source directory, read-only, over the image's own;
+    // the directories that stay the image's (dependencies, build output) are each a volume of the container's own,
+    // filled from the image when the container is made. The pre-deploy step sees the same tree.
+    const dev = service.dev && service.build ? service.dev : undefined;
+    const mounted = dev ? [`${service.build!.context}:${dev.mount}:ro`, ...dev.keep.map(name => `${dev.mount.replace(/\/+$/, "")}/${name}`)] : [];
+    const volumes = [...service.volumes.map(volume => `${volume.hostPath ?? volume.volume}:${volume.mountPath}`), ...mounted];
     const labels = {
       "dev.railway.local.root": plan.root,
       "dev.railway.local.service": service.name,
       "dev.railway.local.kind": service.kind,
+      ...(dev ? { [MODE_LABEL]: "dev" } : {}),
     };
 
     if (service.preDeploy.length && !service.cron) {
       const key = predeployKey(service.key);
       services[key] = {
         image: service.image,
-        entrypoint: ["/bin/sh", "-c", escape(service.preDeploy.join(" && "))],
+        entrypoint: ["/bin/sh", "-c", escape(service.preDeploy.length === 1 ? execForm(service.preDeploy[0]!) : service.preDeploy.join(" && "))],
         environment,
         ...(volumes.length ? { volumes } : {}),
         restart: "no",
@@ -170,7 +208,7 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
 
     services[service.key] = {
       image: service.image,
-      ...(service.start ? { entrypoint: ["/bin/sh", "-c", escape(service.start)] } : {}),
+      ...(dev?.command ? { entrypoint: ["/bin/sh", "-c", escape(execForm(dev.command))] } : service.start ? { entrypoint: ["/bin/sh", "-c", escape(execForm(service.start))] } : {}),
       environment,
       networks: { default: { aliases: [service.privateDomain] } },
       ...(service.tcp.length ? { ports: service.tcp.map(port => `127.0.0.1:${port.host}:${port.internal}`) } : {}),

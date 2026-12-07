@@ -2217,3 +2217,121 @@ a seal covered, and nothing when it covered nothing.
   that process. Not seen in the same measurement 90 s later, nor after the two later `up`s. Not looked into.
 - The harm mark is in the client owner's hands for its harness; the bare-fork reproduction stands at 7 read and
   0 harmed with no control.
+
+## Dev mode: an edit reaches a dev server (decisions `edits-reach-a-dev-server`, `dev-command-is-found-not-asked`)
+
+All of this was run by the daemon owner in raildev, in one small sandbox (1 vCPU / 2 GB) of the real fixture app
+(`web` and `api` with two replicas, `db` a fork) and one medium fork of it (2 vCPU / 4 GB), on 2026-12-07 between
+01:02 and 02:40 UTC. Each timed row was taken under the quiet marker; other agents' sandboxes were alive on the
+host the whole time (one medium, one medium with a small fork), so every figure is HOST SHARED in that sense. The
+detection in these runs is the hand port of the platform's rules plus rlocal's watch form (both services got
+rlocal's watch form: `bun --watch run src/index.ts`, `node --watch server.js`); the decision `detection-is-launch`
+replaces the port after this table and does not change what these two services run.
+
+### Gate 3 (before any product code): can a watcher be trusted to reload
+
+Twenty api edits with `bun --watch`, the file written into the mounted tree by hand: write to its listening line
+333 / 729 / 4187 ms (min / median / max), line to a correct answer 30 / 68 / 196 ms. Two were slow (4.3 s) with
+the machine loaded. The restart floor (no watcher, the container restarted on the edit): 1469 / 2012 / 3668 ms.
+
+### The table: write → live through the daemon (`/edit`, then `/wait` answers), ten edits each
+
+"Live" is the time from the tool's write until `/wait` answers; every row was then asked on the service's own port
+for the marker the edit put there, and all had it (the reload is not believed on its word).
+
+| what | where | min | median | max | how |
+| --- | --- | --- | --- | --- | --- |
+| BEFORE: an api edit (image build, redeploy) | small | | 14.6 to 25 s | | build |
+| BEFORE: a web edit | small | | 11.8 to 13.5 s | | build |
+| BEFORE: ten edits through door B, each verified (round r2612062322) | small | | about 18 s a turn | first api edit 30 to 60 s | build |
+| api edit, nothing else running | small | 936 ms | 1222 ms | 4172 ms (the first) | 10 of 10 reload seen |
+| web edit, nothing else running | small | 381 ms | 559 ms | 1629 ms (the first) | 10 of 10 reload seen |
+| api edit, second sitting | small | 959 ms | 1344 ms | 2139 ms | 10 of 10 reload seen |
+| web edit, second sitting | small | 302 ms | 399 ms | 736 ms | 10 of 10 reload seen |
+| api edit with a production build in flight | small | 1771 ms | 5890 ms | 20211 ms | 9 reload seen, 1 restarted |
+| web edit with a production build in flight | small | 737 ms | 2513 ms | 4937 ms | 9 of 9 reload seen |
+| api edit, nothing else running | medium | 379 ms | 704 ms | 3045 ms | 10 of 10 reload seen |
+| web edit, nothing else running | medium | 293 ms | 362 ms | 631 ms | 10 of 10 reload seen |
+| api edit with a production build in flight | medium | 740 ms | 1409 ms | 2098 ms | 7 of 7 reload seen |
+| web edit with a production build in flight | medium | 352 ms | 583 ms | 742 ms | 7 of 7 reload seen |
+| a file the server does not load (`NOTES.md`) | small | | 5064 ms | | "not confirmed", nothing restarted |
+| a broken save (a syntax error) known | small | | 1332 ms | | `/wait` fails with its lines; `/state modes.api.failed` |
+| the fix of it live | small | | 2658 ms | | reload seen |
+| a check after edits (17 checks pass) | small | | 91.6 s, of which promotion 81.4 s | | both images built, switched in place |
+| the same check asked again | small | | 415 ms | | from the record |
+| the first edit after a check or a fork (back to the dev server) | small | | 23.3 s | | an apply: the image is reused, the containers replaced |
+| the edit after that | small | | 3541 ms (load 7.4) | | reload seen |
+| a lockfile-class change (`package.json`, one dependency added) | small | | 70.7 s | | a real image build |
+| a lockfile-class change, nothing added | small | | 53.0 s | | a real image build |
+| the same install run in the running container (measured only) | small | | 0.6 s (213 ms by bun's own count) | | not built |
+| a fork: the seal's promotion on the base | small | | 26.1 s | | images already built, switched in place |
+| the fork ready | medium | | 2 min 7 s after the request | | on the production images |
+| the first edit inside the fork | medium | | 29.4 s | | an apply: back to the dev server |
+| the second edit inside the fork | medium | | 645 ms | | reload seen |
+| a dev command that cannot start (`node --watch nope.js`, set by `/dev`) given up | small | | 382.8 s | | falls back to restarts on edit |
+| `/dev` clear: back to the found command | small | | 14.0 s | | dev server |
+
+A sitting disturbed by another full test run on the host (02:06 to 02:12 UTC) was thrown away and run again; it is
+kept as `run6-busy-DISTURBED` in the scratch directory and is not in the table.
+
+### What the table says
+
+- **An edit is live in about a second on one vCPU and well under a second on two**, against 12 to 25 s. Ten of ten
+  reloaded by the watcher's own doing in every quiet sitting; nothing was restarted.
+- **A background production build fails its acceptance on one vCPU**: 4.4 times the quiet figure for the api and
+  6.3 times for web, and one api edit restarted at 20 s. So on one CPU the image is built when a check, a fork or a
+  save asks (`productionQuiet`: this is the default, said in `/state.production.why`). **On two vCPUs it is at the
+  limit**: api 2.0 times (1409 against 704 ms), web 1.6 times, nothing restarted, the worst edit 2.1 s. Two CPUs and
+  more build by themselves after 10 s of quiet. The 2x rule is met by a hair on two vCPUs with seven edits each: if
+  that is too close, the quiet default should move to four CPUs. On the build's CPU weight: the build runs inside
+  the Docker daemon's BuildKit, whose steps this process cannot weight (a cgroup parent for BuildKit is a daemon
+  setting, not a per-build one), so what protects the dev server is when the build runs, not how.
+- **The price of the gate is the first edit after it**: 23 to 29 s once after each check, fork or save, because
+  the switch is in place (one set of containers) and the way back is an apply. A turn that checks after every edit
+  pays promotion plus this each time. Side by side (the production containers beside the dev ones) would remove
+  both; it is not built (the ruling was in place first).
+- **A broken save is known as fast as a good one** (1.3 s) and its fix is live in 2.7 s.
+- **S6, the two figures**: a lockfile-class change is 53 to 71 s (a real image build) against 0.6 s for the same
+  install run in the running container's kept dependency directory. The fixture has almost no dependencies, so the
+  second figure is a floor, not a typical install. What the second would cost in fidelity: the dependency directory
+  would no longer be what the image build makes (install scripts run with the running container's environment and
+  user instead of the build's, removed packages stay unless pruned, a Dockerfile's other steps keyed on the manifest
+  do not run), and it lives in an anonymous volume that an apply renews. A check still runs on the built image, so
+  correctness would not rest on it. Not built.
+- **A fork starts on the production image and an edit inside it goes to a dev server**, as in the base (shown once,
+  above). The base is left on its production image by the seal until its next edit.
+- **A dev command that cannot come up is given up only at the service's whole start bound** (360 s here), and the
+  service is down for that time. `/state modes.<service>.found.candidates[].rejected` then says why, with the port
+  and its last lines. Giving up as soon as the command has exited or printed an error (as a broken save is known)
+  is not built.
+
+### What is evidence of a reload, and what happens without it
+
+Found live, in this order, each fixed and unit-tested (`test/dev-mode.test.ts`):
+
+1. Any output after the write counted as a reload. The api logs a line per request and something asks it every
+   ten seconds; node prints "Restarting" before the new process is up. One web edit was called live before the new
+   code answered. Now: the container's own startup line (the first thing it printed when it started, digits made
+   one sign) printed again counts at once; any other output that is not a request's line counts once it has been
+   quiet for 250 ms; a request's line never counts.
+2. The request-line test ran on the line with its digits already replaced, so it never matched (a file the server
+   does not load was called "reload seen" on an access log). It runs on the line as written.
+3. One api edit of ten had its reload 7.5 s after the write on the loaded small sandbox (the watcher's own delay:
+   both replicas printed their listening line together, late). At 5 s the service was mid-restart, so not healthy,
+   and the daemon restarted both replicas: 15.9 s. Now a service that is not healthy at the bound and has not
+   exited is given as long again; if it answers, nothing is restarted. This is the only late watcher seen, and it
+   served new code when it came: no case of a stalled watcher serving old code was seen.
+4. No reload seen in 5 s and the service healthy: "synced, reload not confirmed" (`how: "not confirmed"`), in
+   `/state.lastLive` and to `/wait`, nothing restarted. Restarted only when the process has exited or is not
+   healthy after the second bound. Nothing is demoted on a missed reload.
+5. The daemon did not start in the sandbox once (a variable assigned before its declaration in `serve()`, which no
+   unit test runs): it showed as "no daemon", and the replacement crash-looped and loaded the machine. Fixed; the
+   first two sittings were thrown away.
+6. A production build that was superseded while it was still ending left the newer tree unbuilt until the next
+   edit. It is asked for again when the superseded one ends.
+
+### What local Docker gets (S8)
+
+The same: dev mode is the render (a read-only bind mount of the source at the image's working directory, the
+image's dependency directories kept as volumes, the dev command as the entrypoint) and the daemon's sync branch;
+neither is the sandbox's. Not run on local Docker in this stage: read, and covered by the unit tests only.
