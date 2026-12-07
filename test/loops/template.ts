@@ -242,8 +242,12 @@ async function main(): Promise<void> {
   run.note("frames while thread 2 ran", frames2);
   const railway2 = steps2.filter(step => step.tool.startsWith("railway_"));
   const ups2 = railway2.filter(step => step.tool === "railway_up");
-  const told = railway2.find(step => step.output.includes("Saved templates in this environment") && step.output.includes(template!.name));
-  run.check("thread 2: a tool result told the agent a saved template exists, by name, before it started anything", Boolean(told) && (ups2.length === 0 || railway2.indexOf(told!) < railway2.indexOf(ups2[0]!)), told ? `${told.tool}: ${run.oneLine(told.output.match(/Saved templates[^\n]*\n[^\n]*/)?.[0] ?? "", 220)}` : `tools called: ${railway2.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
+  // The purpose: before it started anything, a railway tool's own result gave the new thread the saved template's name
+  // (it knows nothing of thread 1, so the name can come from nowhere else). The words around the name are the
+  // product's to choose and have changed (once "Saved templates in this environment", now "YOUR WORK WAS SAVED as …"
+  // and "this checkout's own save …", mcp/remote.ts and mcp/server.ts passedBySaves), so the check reads the name, not a heading.
+  const told = railway2.find(step => step.tool !== "railway_up" && step.output.includes(template!.name));
+  run.check("thread 2: a tool result told the agent a saved template exists, by name, before it started anything", Boolean(told) && (ups2.length === 0 || railway2.indexOf(told!) < railway2.indexOf(ups2[0]!)), told ? `${told.tool}: ${run.oneLine(told.output.slice(Math.max(0, told.output.indexOf(template!.name) - 160), told.output.indexOf(template!.name) + template!.name.length + 120), 320)}; its first words: ${run.oneLine(told.output, 140)}` : `tools called: ${railway2.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
   const fromTemplate = ups2.find(step => step.input?.template === template!.name);
   run.check("thread 2: it started from the template: railway_up with the template's name, and no volumes", Boolean(fromTemplate) && !fromTemplate!.input?.volumes && !ups2.some(step => step.input?.volumes), ups2.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_up");
   run.check("thread 2: it rebuilt nothing by hand and applied no migration again", !railway2.some(step => step.tool === "railway_run" && /migrate/.test(inputText(step))), railway2.map(step => step.tool.replace("railway_", "")).join(" > "));
@@ -255,16 +259,16 @@ async function main(): Promise<void> {
   // ---- from outside: the second sandbox really is the template ---------------------------------------
   if (!run.check("sandbox 2: a new sandbox is recorded for the checkout, started from the template", Boolean(second?.id) && second!.id !== first?.id && second!.template === template!.name, `${second?.id?.slice(0, 8)} (first was ${first?.id?.slice(0, 8)}); template ${second?.template ?? "none"}; ${second?.size?.cpu} vCPU`)) return;
   const secondLog = jobLogs(project).find(log => log.text.includes(`sandbox ${second!.id}`))?.text ?? "";
-  run.check("sandbox 2: rlocal's own job log says it started from the template on its own fork of the template's data, and that nothing was rebuilt", new RegExp(`started from template ${template!.name} `).test(secondLog) && /volume db forked from the template's copy of the data/.test(secondLog) && /api\s+railpack.*no change, not rebuilt/.test(secondLog) && /web\s+railpack.*no change, not rebuilt/.test(secondLog) && !/built in \d/.test(secondLog), run.oneLine(secondLog.split("\n").filter(line => /template|railpack|Ready in|synced/.test(line)).join(" ‖ "), 420));
+  const builtNothing = run.check("sandbox 2: rlocal's own job log says it started from the template on its own fork of the template's data, and that nothing was rebuilt", new RegExp(`started from template ${template!.name} `).test(secondLog) && /volume db forked from the template's copy of the data/.test(secondLog) && /api\s+railpack.*no change, not rebuilt/.test(secondLog) && /web\s+railpack.*no change, not rebuilt/.test(secondLog) && !/built in \d/.test(secondLog), run.oneLine(secondLog.split("\n").filter(line => /template|railpack|Ready in|synced/.test(line)).join(" ‖ "), 420));
   const platform = await readSandbox(second!.id, facts.environmentId);
   run.check("sandbox 2: the platform mounts a volume fork whose source is not production's volume (it is the template's copy)", platform?.volumes.length === 1 && platform.volumes[0]!.mountPath === "/data/db" && platform.volumes[0]!.sourceVolumeInstanceId !== environmentVolume, `fork ${platform?.volumes[0]?.volumeInstanceId.slice(0, 8)} ← ${platform?.volumes[0]?.sourceVolumeInstanceId.slice(0, 8)}; production's ${environmentVolume.slice(0, 8)}`);
   const stateTwo = (await inside(project, second!, facts).sql(stateSql)).last;
-  run.check("sandbox 2: its database holds the migration's result without anyone applying it again (a fresh fork of production would not)", stateTwo === `${facts.postgres.seed.users!.count}|1|1|little_willow_2`, stateTwo);
+  const dataAsLeft = run.check("sandbox 2: its database holds the migration's result without anyone applying it again (a fresh fork of production would not)", stateTwo === `${facts.postgres.seed.users!.count}|1|1|little_willow_2`, stateTwo);
   const health = httpsGet(`https://${domainOf(second, "api")}/health`);
   const page = httpsGet(`https://${domainOf(second, "web")}/u/little_willow_2`);
   run.check("sandbox 2: the api and the web answer over HTTPS, and the web shows a renamed account", health.status === 200 && page.status === 200 && page.body.includes("@little_willow_2"), `api /health ${health.status}; web /u/little_willow_2 ${page.status}`);
   const codeTwo = await codeOf(second!);
-  run.check("sandbox 2: the code is resumed as it was left: its repository in the new sandbox has the branch, the commit and every file's content (tracked and untracked) that sandbox 1's had when thread 1 ended", codeOne !== "" && codeTwo === codeOne, `left: ${codeOne || "not read (sandbox 1 was already gone when thread 1 ended)"}; resumed: ${codeTwo || "not read"}`);
+  const codeAsLeft = run.check("sandbox 2: the code is resumed as it was left: its repository in the new sandbox has the branch, the commit and every file's content (tracked and untracked) that sandbox 1's had when thread 1 ended", codeOne !== "" && codeTwo === codeOne, `left: ${codeOne || "not read (sandbox 1 was already gone when thread 1 ended)"}; resumed: ${codeTwo || "not read"}`);
   const feed = await feedOf(second);
   run.check("sandbox 2: its state feed says ready", feed?.overall === "ready", `overall ${feed?.overall}`);
 
@@ -284,7 +288,12 @@ async function main(): Promise<void> {
     measured: "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)",
   };
   run.note("numbers", run.numbers);
-  run.check("time: the start from the template was ready in less than half the time the first bring-up took", Boolean(cold.seconds && warm.seconds && warm.seconds < cold.seconds / 2), `cold ${cold.seconds}s (sandbox ${inner(firstLog).sandbox}, up ${inner(firstLog).ready}); from the template ${warm.seconds}s (sandbox ${inner(secondLog).sandbox}, up ${inner(secondLog).ready})`);
+  // What a named save is worth is the work and the data resumed as left, not seconds: the first bring-up itself starts
+  // from an automatic template of built images now, so both starts are warm and "less than half the first one's
+  // time" (the bound while a first start built from nothing) no longer describes anything. The bound that remains is
+  // that resuming costs no more than starting: within 20 % of the first bring-up. Both figures stay in the detail and
+  // in numbers. (Coordinator's ruling, 2026-12-07.)
+  run.check("time: a start from the named template builds nothing, resumes the code and the data as they were left, and is no slower than the first bring-up (within 20 %)", Boolean(builtNothing && dataAsLeft && codeAsLeft && cold.seconds && warm.seconds && warm.seconds <= cold.seconds * 1.2), `built nothing: ${builtNothing}; data as left: ${dataAsLeft}; code as left: ${codeAsLeft}; first bring-up ${cold.seconds}s (sandbox ${inner(firstLog).sandbox}, up ${inner(firstLog).ready}); from the template ${warm.seconds}s (sandbox ${inner(secondLog).sandbox}, up ${inner(secondLog).ready})`);
 
   // ---- the frame the person saw --------------------------------------------------------------------------
   const frame = (await session.bringInto("up", candidate => candidate.mode === "ready")) ?? readyFrame;
