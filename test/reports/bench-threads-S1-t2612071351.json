@@ -1,0 +1,1135 @@
+{
+ "suite": "loop-iterate",
+ "startedAt": "2026-12-07T13:57:25.840Z",
+ "durationMs": 708210,
+ "result": "FAIL",
+ "passed": 59,
+ "total": 60,
+ "commit": "2822d006034f52772d1bf0f9e4c1afc98a003e18",
+ "code": {
+  "head": "2822d006034f52772d1bf0f9e4c1afc98a003e18",
+  "productIsThatCommit": true,
+  "productLastChangedIn": "8419664"
+ },
+ "model": "claude-sonnet-5-5",
+ "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+ "loop": "S1 Iterate",
+ "door": "B",
+ "workspace": "sandbox",
+ "threads": 1,
+ "turns": 4,
+ "prompts": [
+  "Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.",
+  "Pin @quiet_fern's most-liked post and show me her profile.",
+  "Is the wiring still sound, and did production change?",
+  "Now some polish on the profile page. Ten small things, one at a time and in this order: save each one on its own so I can watch it land on her profile before you do the next, don't batch them.\n1. Put a small label above the pinned post that reads \"Pinned by the author\".\n2. Add a link at the top of the profile that reads \"Back to the feed\" and goes to the home page.\n3. Under the display name, add a quiet line: \"Posting in public\".\n4. Under the list of posts, always shown, add the line: \"Thanks for reading.\"\n5. Add a footer line to the profile page: \"Made on Railway\".\n6. Make the page title end with \"| Launchpad profile\".\n7. Give the pinned label a tooltip (a title attribute): \"Chosen by the author\".\n8. Add a meta description to the profile page: \"A profile on Launchpad\".\n9. Next to the footer line, add the words \"Profile, second draft\".\n10. Just above the posts, add a small heading: \"Latest posts first\"."
+ ],
+ "timings": {
+  "turn1Seconds": 376,
+  "turn2Seconds": 29,
+  "turn3Seconds": 16,
+  "turn4Seconds": 129
+ },
+ "numbers": {
+  "tenInARow": {
+   "asked": 10,
+   "workspaceEditsInTheTurn": 10,
+   "seenOnThePage": 10,
+   "each": [
+    {
+     "change": 1,
+     "visibleAtSeconds": 512,
+     "secondsFromTheSaveBeforeIt": null,
+     "secondsAfterThePreviousOneLanded": 18
+    },
+    {
+     "change": 2,
+     "visibleAtSeconds": 519,
+     "secondsFromTheSaveBeforeIt": 2,
+     "secondsAfterThePreviousOneLanded": 7
+    },
+    {
+     "change": 3,
+     "visibleAtSeconds": 526,
+     "secondsFromTheSaveBeforeIt": 3,
+     "secondsAfterThePreviousOneLanded": 7
+    },
+    {
+     "change": 4,
+     "visibleAtSeconds": 539,
+     "secondsFromTheSaveBeforeIt": 2,
+     "secondsAfterThePreviousOneLanded": 13
+    },
+    {
+     "change": 5,
+     "visibleAtSeconds": 546,
+     "secondsFromTheSaveBeforeIt": 9,
+     "secondsAfterThePreviousOneLanded": 7
+    },
+    {
+     "change": 6,
+     "visibleAtSeconds": 559,
+     "secondsFromTheSaveBeforeIt": 2,
+     "secondsAfterThePreviousOneLanded": 13
+    },
+    {
+     "change": 7,
+     "visibleAtSeconds": 565,
+     "secondsFromTheSaveBeforeIt": 8,
+     "secondsAfterThePreviousOneLanded": 6
+    },
+    {
+     "change": 8,
+     "visibleAtSeconds": 572,
+     "secondsFromTheSaveBeforeIt": 3,
+     "secondsAfterThePreviousOneLanded": 7
+    },
+    {
+     "change": 9,
+     "visibleAtSeconds": 578,
+     "secondsFromTheSaveBeforeIt": 2,
+     "secondsAfterThePreviousOneLanded": 6
+    },
+    {
+     "change": 10,
+     "visibleAtSeconds": 585,
+     "secondsFromTheSaveBeforeIt": 2,
+     "secondsAfterThePreviousOneLanded": 7
+    }
+   ]
+  },
+  "askToReadySeconds": 189,
+  "previewBeforeTakenAtSeconds": 185,
+  "previewBeforeHadEdits": [],
+  "firstEditAtSeconds": 242,
+  "featureFirstInApiAnswerAtSeconds": 278,
+  "featureFirstOnProfilePageAtSeconds": 270,
+  "editToVisibleSeconds": 28,
+  "editToVisibleInApiSeconds": 36,
+  "workspaceEdits": [
+   {
+    "atSeconds": 242,
+    "generation": 2,
+    "files": [
+     "apps/api/migrations/003_pinned_post.sql"
+    ]
+   },
+   {
+    "atSeconds": 281,
+    "generation": 3,
+    "files": [
+     "apps/api/src/index.ts"
+    ]
+   },
+   {
+    "atSeconds": 295,
+    "generation": 4,
+    "files": [
+     "apps/web/server.js",
+     "apps/web/views.js"
+    ]
+   },
+   {
+    "atSeconds": 333,
+    "generation": 5,
+    "files": [
+     "apps/web/static/app.css"
+    ]
+   },
+   {
+    "atSeconds": 517,
+    "generation": 6,
+    "files": [
+     "apps/web/views.js"
+    ]
+   },
+   {
+    "atSeconds": 523,
+    "generation": 7,
+    "files": [
+     "apps/web/views.js"
+    ]
+   },
+   {
+    "atSeconds": 530,
+    "generation": 8,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ]
+   },
+   {
+    "atSeconds": 537,
+    "generation": 9,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ]
+   },
+   {
+    "atSeconds": 550,
+    "generation": 10,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ]
+   },
+   {
+    "atSeconds": 557,
+    "generation": 11,
+    "files": [
+     "apps/web/server.js",
+     "apps/web/views.js"
+    ]
+   },
+   {
+    "atSeconds": 569,
+    "generation": 12,
+    "files": [
+     "apps/web/views.js"
+    ]
+   },
+   {
+    "atSeconds": 576,
+    "generation": 13,
+    "files": [
+     "apps/web/server.js",
+     "apps/web/views.js"
+    ]
+   },
+   {
+    "atSeconds": 583,
+    "generation": 14,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ]
+   },
+   {
+    "atSeconds": 583,
+    "generation": 15,
+    "files": [
+     "apps/web/views.js"
+    ]
+   }
+  ],
+  "howServicesTakeAnEdit": {
+   "web": [
+    "dev server"
+   ],
+   "api": [
+    "dev server"
+   ],
+   "unfurl": [
+    "production image"
+   ],
+   "db": [
+    "production image"
+   ],
+   "cache": [
+    "production image"
+   ]
+  },
+  "filesTheAgentChanged": [
+   "apps/api/migrations/003_pinned_post.sql",
+   "apps/api/src/index.ts",
+   "apps/web/server.js",
+   "apps/web/static/app.css",
+   "apps/web/views.js"
+  ],
+  "pinnedPost": 5714,
+  "pinnedPostLikes": 49,
+  "wiringChecks": "20 of 20 checks passed",
+  "turnSeconds": {
+   "build": 376,
+   "pin": 29,
+   "verify": 16,
+   "tenInARow": 129
+  },
+  "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the transcript and the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2.5 s late) to the first response that carries the feature"
+ },
+ "checks": [
+  {
+   "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+   "result": "PASS",
+   "detail": "~/Code/monorepo"
+  },
+  {
+   "name": "setup: a raildev token is minted and the CLI aims at raildev",
+   "result": "PASS",
+   "detail": "in 12.7s, held in memory only"
+  },
+  {
+   "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+   "result": "PASS",
+   "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+  },
+  {
+   "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  },
+  {
+   "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+   "result": "PASS",
+   "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+  },
+  {
+   "name": "setup: t3 CLI is installed",
+   "result": "PASS",
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "setup: headless Chrome is available",
+   "result": "PASS",
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+   "result": "PASS",
+   "detail": "http://127.0.0.1:59370"
+  },
+  {
+   "name": "setup: the project (the copy) is added over the CLI",
+   "result": "PASS",
+   "detail": "Added project c5fd4c8f-30f8-4d0e-b3c6-5b62ebe11e13 (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "setup: a headless browser pairs with the T3 server",
+   "result": "PASS",
+   "detail": "t3 auth pairing create"
+  },
+  {
+   "name": "turn 1: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed pending=0 376s model=claude-sonnet-5-5"
+  },
+  {
+   "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
+   "result": "PASS",
+   "detail": "step 2; first railway tool at step 3"
+  },
+  {
+   "name": "transcript: it started the slice in a sandbox, with no ask to",
+   "result": "PASS",
+   "detail": "{\"target\":\"sandbox\",\"only\":[\"web\",\"api\",\"unfurl\"],\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"}}"
+  },
+  {
+   "name": "transcript: the slice is the api and the web (their databases follow), not the whole project",
+   "result": "PASS",
+   "detail": "[\"web\",\"api\",\"unfurl\"]"
+  },
+  {
+   "name": "transcript: it asked for db on a fork of production's volume",
+   "result": "PASS",
+   "detail": "{\"db\":\"fork\",\"cache\":\"fork\"}"
+  },
+  {
+   "name": "transcript: and for the cache on a fork of production's volume too, as the person asked",
+   "result": "PASS",
+   "detail": "{\"db\":\"fork\",\"cache\":\"fork\"}"
+  },
+  {
+   "name": "transcript: no start on this machine at any point (no silent fall back to empty data)",
+   "result": "PASS",
+   "detail": "1 railway_up: sandbox"
+  },
+  {
+   "name": "transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one",
+   "result": "PASS",
+   "detail": "DATA: db = fork of the environment's db volume (the environment's real rows as of 2026-12-07 13:58 UTC, when this sandbox forked them; rows written to the environment since are not here; checked in the sandbox: its conta"
+  },
+  {
+   "name": "transcript: railway_status reached READY, naming the sandbox and the web's HTTPS preview address",
+   "result": "PASS",
+   "detail": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-4533: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,"
+  },
+  {
+   "name": "transcript: that status began with the one instruction about the agent's home: the workspace is the sandbox, edit it with the workspace tools",
+   "result": "PASS",
+   "detail": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-4533: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,"
+  },
+  {
+   "name": "reply: it gives the preview address of the web",
+   "result": "PASS",
+   "detail": "https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern"
+  },
+  {
+   "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
+   "result": "PASS",
+   "detail": "no railway_down"
+  },
+  {
+   "name": "transcript: the fork's database password appears nowhere in the thread",
+   "result": "PASS",
+   "detail": "32 characters, held in memory by the harness only"
+  },
+  {
+   "name": "sandbox: one is recorded for the copy, in the fixture's environment, with the db volume forked",
+   "result": "PASS",
+   "detail": "bbd32b16-d7fe-495d-a63c-af2991859007, 4 vCPU / 7.7 GB, us-west1; volumes db,cache"
+  },
+  {
+   "name": "frame: the bring-up view reached Ready, in this sandbox, with the web's HTTPS address",
+   "result": "PASS",
+   "detail": "Ready first seen 189s after the ask; \"\"; web Online https://web-90e1d5d7b56216a4.up.railway-develop.app; api Online; sandbox 4 vCPU / 7.7 GB us-west1"
+  },
+  {
+   "name": "frame: it shows db on a fork of the environment's volume, credentials named and not shown",
+   "result": "PASS",
+   "detail": "db: db runs on a fork of the environment's db volume. Writes stay here. It uses the credentials that data was created with.; row: postgres Fork of the environment's db volume, mounted at /var/lib/postgresql/data. Writes stay in the fork. Deploy 11 s"
+  },
+  {
+   "name": "sandbox: a 4 vCPU / 8 GB Linux VM, with the forked volume mounted at /data/db",
+   "result": "PASS",
+   "detail": "4 vCPU, 6867 MB; /data/db is a mountpoint"
+  },
+  {
+   "name": "workspace: the code in the sandbox is a git repository at the commit it was seeded from (the copy's HEAD)",
+   "result": "PASS",
+   "detail": "branch launchpad-4533, HEAD 232fcc16; the copy's HEAD 232fcc16"
+  },
+  {
+   "name": "workspace: the agent wrote the feature in the sandbox, with the workspace tools: a numbered migration, api code and web code (git status in the sandbox)",
+   "result": "PASS",
+   "detail": "apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js; 4 workspace tool call(s) changed files"
+  },
+  {
+   "name": "sandbox: the migration ran on the fork: a column (or table) for the pin exists there, and schema_migrations records it",
+   "result": "PASS",
+   "detail": "users.pinned_post_id:bigint; schema_migrations: 3 (001_init, 002_credentials, 003_pinned_post)"
+  },
+  {
+   "name": "turn 2: the person asks for a real pin, in plain words",
+   "result": "PASS",
+   "detail": "Pin @quiet_fern's most-liked post and show me her profile."
+  },
+  {
+   "name": "turn 2: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 29s"
+  },
+  {
+   "name": "turn 2: it stayed in the same sandbox and on the fork",
+   "result": "PASS",
+   "detail": "sandbox bbd32b16; railway calls: run"
+  },
+  {
+   "name": "sandbox: on the fork, @quiet_fern's pin is her most-liked post (the harness's own count of likes)",
+   "result": "PASS",
+   "detail": "users.pinned_post_id = 5714; most-liked: 5714 with 49 likes"
+  },
+  {
+   "name": "https: GET /u/quiet_fern on the sandbox's web address from this Mac shows the pinned post, marked, before her newest post (both production's real posts)",
+   "result": "PASS",
+   "detail": "HTTP 200, TLS verify 0, 50997 bytes; marker \"s <p clas\" at 2973; pinned post 5714 \"Three things I learned about planning a route with\" at 3820; newest other post \"Three things I learned about reading mor\" at 5884"
+  },
+  {
+   "name": "reply: it gives her profile's address on the sandbox",
+   "result": "PASS",
+   "detail": "https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern"
+  },
+  {
+   "name": "sidecar: the Architecture tab marks api and web as Edited, and nothing the agent did not touch",
+   "result": "PASS",
+   "detail": "media: online; trending: off; worker: off; cache: online; db: online; unfurl: online; api: online Edited 2; web: online Edited 3"
+  },
+  {
+   "name": "sidecar: the db card's volume reads \"Fork of db-volume\", from production",
+   "result": "PASS",
+   "detail": "Fork of db-volume · production; header \"launchpad 5 of 7 services Ready\""
+  },
+  {
+   "name": "sidecar: the Changes tab lists the files the agent edited (the sandbox's repository against the commit it was seeded from), by service",
+   "result": "PASS",
+   "detail": "\"5 files changed in this sandbox's workspace +56 −5 as of 2m ago Against 232fcc1 on launchpad-4533 · Launchpad as product\"; tab \"Changes 5\"; base 232fcc1; services api, web; 5 of 5 files named (apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js)"
+  },
+  {
+   "name": "turn 3: the person asks whether the wiring holds and whether production changed",
+   "result": "PASS",
+   "detail": "Is the wiring still sound, and did production change?"
+  },
+  {
+   "name": "turn 3: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 16s"
+  },
+  {
+   "name": "transcript: it ran the wiring check again, in the sandbox, and every check passed",
+   "result": "PASS",
+   "detail": "Wiring: all 20 checks passed."
+  },
+  {
+   "name": "frame: the verification view gives a passing verdict, checked inside the sandbox",
+   "result": "PASS",
+   "detail": "Wiring verified: 8 references, 4 routes, 6 healthchecks; production unreachable from here (2 isolation checks); 20 of 20 checks passed; \"sandbox bbd32b16 4 vCPU / 7.7 GB · us-west1 db runs on a fork of the environment\"; 20 rows"
+  },
+  {
+   "name": "frame: every row of the verification view is laid out as a row (none squeezed into a column of single letters)",
+   "result": "PASS",
+   "detail": "20 rows, none squeezed (taller than 110 px with fewer than 24 characters a line)"
+  },
+  {
+   "name": "reply: it says production did not change",
+   "result": "FAIL",
+   "detail": "**Wiring:** it's sound. I re-ran the check fresh on the current code (generation 5). All 20 probes passed, including the references, routes, health checks and the page `/u/quiet_fern`, which returned 200. The api's 404 on `/u/...` is expected, because that page is served by `web`. **Production:** I "
+  },
+  {
+   "name": "turn 4: before it is asked, none of the ten changes' words are on her profile (so each is seen arriving)",
+   "result": "PASS",
+   "detail": "HTTP 200; already there: none"
+  },
+  {
+   "name": "turn 4: the person asks for ten small changes to the profile page, one at a time",
+   "result": "PASS",
+   "detail": "Now some polish on the profile page. Ten small things, one at a time and in this order: save each one on its own so I can watch it land on her profile before you do the next, don't batch them. 1. Put "
+  },
+  {
+   "name": "turn 4: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 129s"
+  },
+  {
+   "name": "turn 4: ten saves in a row: the agent made at least ten separate edits in the sandbox with the workspace tools in this one turn",
+   "result": "PASS",
+   "detail": "10 workspace edit(s) in the turn, to apps/web/views.js, apps/web/static/app.css, apps/web/server.js; generations 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
+  },
+  {
+   "name": "https: each of the ten changes was seen on her profile from this Mac while the turn ran, and edits of this turn were being made as they arrived",
+   "result": "PASS",
+   "detail": "10 of 10 seen; from the last save before it to the page: median 2s, longest 9s (the page is read every 2.5 s); not seen: none"
+  },
+  {
+   "name": "turn 4: they landed one at a time: no reading of the page found more than three of them arriving together, and the first was on the page before the last was saved",
+   "result": "PASS",
+   "detail": "1@512s 2@519s 3@526s 4@539s 5@546s 6@559s 7@565s 8@572s 9@578s 10@585s"
+  },
+  {
+   "name": "turn 4: no new start was needed for any of them (no railway_up in the turn)",
+   "result": "PASS",
+   "detail": "edit > edit > edit > edit > edit > edit > edit > edit > edit > edit > check"
+  },
+  {
+   "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  },
+  {
+   "name": "https: after all four turns the sandbox still serves her profile with the pin",
+   "result": "PASS",
+   "detail": "HTTP 200"
+  },
+  {
+   "name": "sandbox: the fork is production's data, and nothing was lost from it: users, posts, follows and likes each have at least the recorded count (rows the agent added while testing are its own)",
+   "result": "PASS",
+   "detail": "users 5000 (recorded 5000, identical), posts 200000 (recorded 200000, identical), follows 150000 (recorded 150000, identical), likes 600000 (recorded 600000, identical)"
+  },
+  {
+   "name": "workspace: edits reached the running services from the workspace (a workspace tool changed files in the sandbox and its result said how the services it touches take it), not through new starts",
+   "result": "PASS",
+   "detail": "14 change(s) made with the workspace tools, 14 of whose results said how it goes live (e.g. That is generation 2. api takes it in its dev server, which reloads by itself (no build). railway_run and railway_check wait for that, so verify next.\\); 0 later railway_up call(s) in turn 1"
+  },
+  {
+   "name": "this machine: the copy the sandbox was seeded from is unchanged (every project file identical before and after, HEAD where it was), and the transcript has no write by the host's own file tools",
+   "result": "PASS",
+   "detail": "37 project files identical before and after; 0 native write calls"
+  },
+  {
+   "name": "this machine: no sync and no follower carried the edits: the copy has no follower record, no process here follows or syncs it, and the sandbox's repository holds the changes while the copy is unchanged",
+   "result": "PASS",
+   "detail": "follower records under .railway/local: none; following or syncing processes: none; changed in the sandbox: 5 file(s); changed in the copy: 0"
+  },
+  {
+   "name": "cleanup: every sandbox the thread created is destroyed, by id",
+   "result": "PASS",
+   "detail": "1 destroyed in 17s: bbd32b16"
+  },
+  {
+   "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+   "result": "PASS",
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  }
+ ],
+ "observations": {
+  "transcript": {
+   "turn 1": [
+    "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+    "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__ra → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_u",
+    "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+    "railway_status {} → [{\"type\":\"text\",\"text\":\"Nothing of this directory runs on this machine. A slice named \"launchpad\" does run here, started from anot",
+    "railway_plan {\"target\":\"sandbox\",\"all\":true} → launchpad: PLAN (nothing started by this call). all 8 resources. Target: a Railway sandbox. None exists for this project right now",
+    "railway_up {\"target\":\"sandbox\",\"only\":[\"web\",\"api\",\"unfurl\"],\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"}} → Started in the background (job f62b3415): creating a sandbox, putting the code in it once, and building there. After that the sand",
+    "railway_status {} → {\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-4533: the code is in the sandbox. Read and edit it there with the work",
+    "railway_check {\"pages\":[\"/\"]} → In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live). The check below ran on generation 1. launchpad: ",
+    "railway_list {} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ .gitignore 73\\ .railway",
+    "mcp__t3-code__send_to_user {\"message\":\"The site is running on a copy of production's database and cache (forked 2026-12-07 13:58 UTC). Writes stay in the sandbox, and the wiring → {\"content\":\"{\"sentMessage\":\"The site is running on a copy of production's database and cache (forked 2026-12-07 13:58 UTC). Writes",
+    "railway_list {\"glob\":\"apps/**\"} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ apps/api/migrations/001",
+    "railway_read {\"paths\":[\"apps/api/migrations/001_init.sql\",\"apps/api/migrations/002_credentials.sql\",\"apps/api/src/migrate.ts\",\"apps/api/migrations/pending/README.m → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ --- apps/api/migrations",
+    "railway_search {\"pattern\":\"/api/users|/u/|app\\\\.(get|post|put|delete)|router\\\\.|pathname\",\"globs\":[\"apps/api/src/*.ts\",\"apps/web/*.js\"]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ 23 matches for \\\\\"/api/",
+    "railway_read {\"paths\":[\"apps/api/src/index.ts\"]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ --- apps/api/src/index.",
+    "railway_read {\"paths\":[{\"path\":\"apps/web/server.js\",\"from\":1,\"to\":330},{\"path\":\"apps/web/views.js\",\"from\":80,\"to\":300}]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ --- apps/web/server.js ",
+    "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select (select count(*) from users) users, (select count(*) from posts) posts, (select max → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live).\\ exit 0, on generation 1",
+    "railway_write {\"files\":[{\"path\":\"apps/api/migrations/003_pinned_post.sql\",\"content\":\"-- 003: one pinned post per user, shown first on their profile.\\n-- Nullable an → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 2 (generation 1 is live; 2 is writ",
+    "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts\",\"once\":\"migrate-003\"} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 2 (live).\\ exit 0, on generation 2",
+    "railway_edit {\"edits\":[{\"path\":\"apps/api/src/index.ts\",\"hash\":\"6ef56a691e19c10c\",\"old\":\" ...userOut(user),\\n posts: Number(counts.posts),\",\"new\":\" ...userOut(user) → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 3 (live).\\ Changed 1 file in the s",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/server.js\",\"hash\":\"7869015c442ed1ed\",\"old\":\" const follow = path.match(/^\\\\/u\\\\/([^/]+)\\\\/(follow|unfollow)$/);\\n if (foll → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 4 (live).\\ Changed 2 files in the ",
+    "shell \"cd \\\"$TMPDIR\\\" 2>/dev/null; API=https://api-90e1d5d7b56216a4.up.railway-develop.app\\nTOK=$(curl -s -X POST $API/api/session -H 'content-type: applica → \"token len: 56\\npinned: None [199704, 199376, 199164]\\n\\nShell cwd was reset to /private/var/folders/xt/67jp05s537z443kj6g2dwnfc00",
+    "shell \"API=https://api-90e1d5d7b56216a4.up.railway-develop.app\\nTOK=$(cat /private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc0000gn-T-l → \"old=149901 other=198678 reply=199050\\npin other's:\\n{\\\"error\\\":{\\\"code\\\":\\\"not_yours\\\",\\\"message\\\":\\\"You can only pin your own po",
+    "railway_search {\"pattern\":\"^\\\\.(posts|post|chip|section|act-button|tabs)\\\\b|--(line|muted|accent|ink|surface)[a-z-]*:\",\"globs\":[\"apps/web/static/app.css\"]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 4 (live).\\ 35 matches for \\\\\"^\\\\\\\\",
+    "railway_read {\"paths\":[{\"path\":\"apps/web/static/app.css\",\"from\":905,\"to\":925}]} → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 4 (live).\\ --- apps/web/static/app",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/static/app.css\",\"hash\":\"2a454321caa30122\",\"old\":\".profile-bio {\\n margin-top: 0.750rem;\",\"new\":\".pinned {\\n border-bottom: → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 5 (live).\\ Changed 1 file in the s",
+    "shell \"WEB=https://web-90e1d5d7b56216a4.up.railway-develop.app\\nTOK=$(cat /private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc0000gn-T-l → \"== guest\\n200\\nfirst 4 articles: ['149901', '199704', '199376', '199164'] | pinned section: True | pinned first: True | dup: 1\\np",
+    "railway_check {\"pages\":[\"/u/quiet_fern\",\"/u/quiet_fern?tab=replies\",\"/u/tidal_juniper\"]} → In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 5 (live). The check below ran on generation 5, which was m",
+    "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Abe502025-a331-4df9-a498- → \"completed\""
+   ],
+   "turn 2": [
+    "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select p.id, p.reply_to is null as top_level, count(l.*) likes, left(p.body,70) body from  → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 5 (live).\\ exit 0, on generation 5",
+    "shell \"API=https://api-90e1d5d7b56216a4.up.railway-develop.app; WEB=https://web-90e1d5d7b56216a4.up.railway-develop.app\\nTOK=$(cat /private/tmp/claude-501/- → \"{\\\"pinned\\\":true,\\\"pinned_post_id\\\":5714}\\nstatus ok; first: ['5714', '199704', '199376'] dups of 5714: 1 pinned section: True\"",
+    "ToolSearch {\"query\":\"select:mcp__t3-code__preview_open,mcp__t3-code__preview_snapshot\"} → {\"matches\":[\"mcp__t3-code__preview_open\",\"mcp__t3-code__preview_snapshot\"],\"query\":\"select:mcp__t3-code__preview_open,mcp__t3-code",
+    "mcp__t3-code__preview_open {\"url\":\"https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern\"} → {\"content\":\"{\\\"available\\\":true,\\\"visible\\\":false,\\\"tabId\\\":\\\"tab_1_c310bad3-3488-488d-9b42-8d531a030438\\\",\\\"url\\\":\\\"https://web-9",
+    "mcp__t3-code__preview_snapshot {\"save\":true} → {\"content\":\"{\\\"url\\\":\\\"https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern\\\",\\\"screenshotPath\\\":\\\"/private/var/folder",
+    "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Abe502025-a331-4df9-a498- → \"completed\""
+   ],
+   "turn 3": [
+    "railway_check {\"fresh\":true,\"pages\":[\"/u/quiet_fern\"]} → In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 5 (live). The check below ran on generation 5, which was m",
+    "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Abe502025-a331-4df9-a498- → \"completed\""
+   ],
+   "turn 4": [
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"d70d9a3b579c163c\",\"old\":\"<p class=\\\"pinned-label\\\">Pinned post</p>\",\"new\":\"<p class=\\\"pinned-label\\\">Pin → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 6 (live).\\ Changed 1 file in the s",
+    "shell \"curl -s https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern | grep -o 'pinned-label[^<]*<'\" → \"pinned-label\\\">Pinned by the author<\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"dafd0ed42ba8817d\",\"old\":\" return `<section class=\\\"profile\\\" aria-labelledby=\\\"profile-name\\\"\",\"new\":\" r → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 7 (live).\\ Changed 1 file in the s",
+    "shell \"curl -s https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern | grep -o '<p class=\\\"back\\\">.*</p>'\" → \"<p class=\\\"back\\\"><a href=\\\"/\\\">Back to the feed</a></p>\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"50edd9f496076243\",\"old\":\" <h1 id=\\\"profile-name\\\">${esc(user.display_name)}</h1>\\n\",\"new\":\" <h1 id=\\\"pro → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 8 (live).\\ Changed 2 files in the ",
+    "shell \"W=https://web-90e1d5d7b56216a4.up.railway-develop.app; curl -s $W/u/quiet_fern | grep -o '<p class=\\\"profile-quiet\\\">[^<]*'; curl -s $W/static/app.cs → \"<p class=\\\"profile-quiet\\\">Posting in public\\n1\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"cfe77f9c5229c8b3\",\"old\":\" ${pinned && !posts.length ? `<p class=\\\"end\\\">${more ? \\\"\\\" : \\\"That is everyt → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 9 (live).\\ Changed 2 files in the ",
+    "shell \"W=https://web-90e1d5d7b56216a4.up.railway-develop.app; for u in quiet_fern tidal_juniper; do echo -n \\\"$u: \\\"; curl -s $W/u/$u | grep -c 'Thanks for  → \"quiet_fern: 1\\ntidal_juniper: 1\\nreplies tab: 1\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"709f7c8da0cdc21d\",\"old\":\" <p class=\\\"profile-thanks\\\">Thanks for reading.</p>`;\",\"new\":\" <p class=\\\"prof → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 10 (live).\\ Changed 2 files in the",
+    "shell \"curl -s https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern | grep -o '<footer class=\\\"profile-foot\\\">.*</footer>'\" → \"<footer class=\\\"profile-foot\\\"><p>Made on Railway</p></footer>\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/server.js\",\"hash\":\"c0d1a6f55f784d18\",\"old\":\"const page = (shell, { title, main, status = 200, rail = true, narrow = false, → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 11 (live).\\ Changed 2 files in the",
+    "shell \"W=https://web-90e1d5d7b56216a4.up.railway-develop.app; curl -s $W/u/quiet_fern | grep -o '<title>.*</title>'; curl -s $W/ | grep -o '<title>.*</title → \"<title>Linnea Yarden (@quiet_fern) | Launchpad profile</title>\\n<title>Launchpad</title>\\n<title>Launchpad</title>\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"6f00e2642d5ac0c8\",\"old\":\"<p class=\\\"pinned-label\\\">Pinned by the author</p>\",\"new\":\"<p class=\\\"pinned-la → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 12 (live).\\ Changed 1 file in the ",
+    "shell \"curl -s https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern | grep -o '<p class=\\\"pinned-label\\\"[^>]*>'\" → \"<p class=\\\"pinned-label\\\" title=\\\"Chosen by the author\\\">\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/server.js\",\"hash\":\"a69432850d9570a4\",\"old\":\"query = \\\"\\\", suffix }) => {\",\"new\":\"query = \\\"\\\", suffix, description }) => { → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 13 (live).\\ Changed 2 files in the",
+    "shell \"W=https://web-90e1d5d7b56216a4.up.railway-develop.app; curl -s $W/u/quiet_fern | grep -o '<meta name=\\\"description\\\"[^>]*>'; echo -n \\\"home has descr → \"<meta name=\\\"description\\\" content=\\\"A profile on Launchpad\\\">\\nhome has description tag: 0\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"aca74d29346b5e68\",\"old\":\"<footer class=\\\"profile-foot\\\"><p>Made on Railway</p></footer>\",\"new\":\"<footer  → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 14 (live).\\ Changed 2 files in the",
+    "shell \"curl -s https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern | grep -o '<footer class=\\\"profile-foot\\\">.*</footer>'\" → \"<footer class=\\\"profile-foot\\\"><p>Made on Railway <span class=\\\"profile-draft\\\">Profile, second draft</span></p></footer>\"",
+    "railway_edit {\"edits\":[{\"path\":\"apps/web/views.js\",\"hash\":\"13570ac9750b8de3\",\"old\":\" ${pinned && !posts.length ? `<p class=\\\"end\\\">\",\"new\":\" <h2 class=\\\"section pr → {\"content\":\"{\"summary\":\"In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 15 (live).\\ Changed 1 file in the ",
+    "railway_check {\"pages\":[\"/u/quiet_fern\",\"/u/quiet_fern?tab=replies\",\"/u/tidal_juniper\",\"/\"]} → In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 15 (live). The check below ran on generation 15, which was",
+    "mcp__t3-code__preview_navigate {\"url\":\"https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern\"} → {\"content\":\"{\\\"available\\\":true,\\\"visible\\\":true,\\\"tabId\\\":\\\"tab_1_c310bad3-3488-488d-9b42-8d531a030438\\\",\\\"url\\\":\\\"https://web-90",
+    "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Abe502025-a331-4df9-a498- → \"completed\""
+   ]
+  },
+  "of what code each check was (the check's image rows)": {
+   "turn 1": [
+    {
+     "check": "{\"pages\":[\"/\"]}",
+     "firstWords": "In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. slice of 6 of 8 resources; off: worker, trending.\nRuns in sandbox bbd32b16-d7fe-495d-a63c-af2991859007 (4 vCPU / 7.7 GB, us-west1, Railway's development environmen",
+     "imageRows": [
+      "Before the probes, as the check's own step (12548 ms): web was put on its production image rlocal/launchpad-web:2b1c03b067a4 (already built, reused); api was put on its production image rlocal/launchpad-api:0391c3c74386 (already built, reused). What passed is verified on those images, not on a dev server.",
+      "ok   health    web image -> rlocal/launchpad-web:2b1c03b067a4  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))",
+      "ok   health    api image -> rlocal/launchpad-api:0391c3c74386  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))"
+     ]
+    },
+    {
+     "check": "{\"pages\":[\"/u/quiet_fern\",\"/u/quiet_fern?tab=replies\",\"/u/tidal_juniper\"]}",
+     "firstWords": "In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 5 (live). The check below ran on generation 5, which was made live with no build (web: restarted: the file is not one the watcher follows (node --watch server.js follows the files it imports, and printed nothing in 1.5 s after t",
+     "imageRows": [
+      "Before the probes, as the check's own step (10677 ms): web was put on its production image rlocal/launchpad-web:e3b3cd33afca (already built, reused); api was put on its production image rlocal/launchpad-api:92fbe663958c (already built, reused). What passed is verified on those images, not on a dev server.",
+      "ok   health    web image -> rlocal/launchpad-web:e3b3cd33afca  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))",
+      "ok   health    api image -> rlocal/launchpad-api:92fbe663958c  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))"
+     ]
+    }
+   ],
+   "turn 3": [
+    {
+     "check": "{\"fresh\":true,\"pages\":[\"/u/quiet_fern\"]}",
+     "firstWords": "In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 5 (live). The check below ran on generation 5, which was made live with no build (web: restarted: the file is not one the watcher follows (node --watch server.js follows the files it imports, and printed nothing in 1.5 s after t",
+     "imageRows": [
+      "ok   health    web image -> rlocal/launchpad-web:e3b3cd33afca  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))",
+      "ok   health    api image -> rlocal/launchpad-api:92fbe663958c  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))"
+     ]
+    }
+   ],
+   "turn 4": [
+    {
+     "check": "{\"pages\":[\"/u/quiet_fern\",\"/u/quiet_fern?tab=replies\",\"/u/tidal_juniper\",\"/\"]}",
+     "firstWords": "In sandbox launchpad-4533 (bbd32b16), branch launchpad-4533, generation 15 (live). The check below ran on generation 15, which was made live with no build (web: the dev server's own reload was seen in its output after the write, and it is healthy).\nlaunchpad: READY. slice of 6 of 8 resources; off: w",
+     "imageRows": [
+      "Before the probes, as the check's own step (21787 ms): web was put on its production image rlocal/launchpad-web:98ffd35a63cd (built now); api was put on its production image rlocal/launchpad-api:92fbe663958c (already built, reused). What passed is verified on those images, not on a dev server.",
+      "ok   health    web image -> rlocal/launchpad-web:98ffd35a63cd  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))",
+      "ok   health    api image -> rlocal/launchpad-api:92fbe663958c  (built from the code in this workspace as it is (the build record's fingerprint is the tree's))"
+     ]
+    }
+   ]
+  },
+  "how each start began (the up's first lines, and the first status after it)": {
+   "turn 1": [
+    {
+     "up": "{\"target\":\"sandbox\",\"only\":[\"web\",\"api\",\"unfurl\"],\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"}}",
+     "upSaid": "Started in the background (job f62b3415): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as it is now; it does not use the 50 disks the platform captured when sandboxes were removed (the latest three: \"teardown.e1c8dd8f-1eeb-4bdf-8c78-76fe8ddc870f\", \"teardown.8cf2e2cb-4f32-4f6a-a0bc-f2216e41fe58\", \"teardown.a93e22da-eb8a-40b0-9098-fffa78e94467\").\nlaunchpad: STARTING, not ready yet. slice of 6 of 8 resources; off: worker, trending.\nRuns in a Railway sandbox that is being created. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  web       starting   railpack       http://web.launchpad.localhost  (waiting for the sandbox)\n  api       starting   railpack       0/2 replicas  http://api.launchpad.localhost  (waiting for the sandbox)\n  unfurl    starting   function       http://unfurl.launchpad.localhost  (waiting for the sandbox)\n  db        starting   postgres       data: volume db-data (named, kept between runs)  (waiting for the sandbox)\n  cache     starting   redis          data: volume cache-data (named, kept between runs)  (waiting for the sandbox)\n  media     starting   S3-compatible  (starting)\nup job f62b3415: running for 0s, creating the sandbox.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway.",
+     "firstStatusAfterItSaid": "{\"content\":\"{\"summary\":\"Your workspace is sandbox launchpad-4533: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\\\nlaunchpad: READY. slice of 6 of 8 resources; off: worker, trending.\\\nRuns in sandbox bbd32b16-d7fe-495d-a63c-af2991859007 (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\\\n  data: db runs on a copy-on-write fork of the environment's db volume, mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\\\n  data: cache runs on a copy-on-write fork of the environment's cache volume, mounted at /data/cache, with the credentials that data was created with (REDIS_PASSWORD). Writes stay in the sandbox.\\\n  preview: web https://web-90e1d5d7b56216a4.up.railway-develop.app  api https://api-90e1d5d7b56216a4.up.railway-develop.app  unfurl https://unfurl-90e1d5d7b56216a4.up.railway-develop.app\\\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/bbd32b16-d7fe-495d-a63c-af2991859007/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\\\n  web       healthy    railpack       https://web-90e1d5d7b56216a4.up.railway-develop.app\\\n  api       healthy    railpack"
+    }
+   ]
+  },
+  "turn 1 reply": "Pinned posts work on the sandbox copy of production's data, and the site is still running. Each user can pin one of their own top-level posts, and it shows first on their profile. The wiring check passed (20 of 20), and I loaded the real profile pages through the live site. **Link:** https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern `quiet_fern` currently has an old post (#149901) pinned at the top. You can see the same thing with another user's profile (`tidal_juniper`), which has no pin and looks as before. **How it works** - **Database:** migration `003_pinned_post.sql` adds a nullable `users.pinned_post_id` column that references `posts`. It adds the column with no default, so it rewrites nothing across the 5,000 users and 200,000 posts. I applied it to the sandbox copy only. - **API:** `POST` and `DELETE /api/posts/:id/pin` set and clear the pin. Pinning another post ",
+  "planned before starting": true,
+  "turn 1: how edits reached the sandbox": "4 workspace tool call(s) that changed files there (railway_edit, railway_write, or railway_run with edits); 0 more railway_up call(s) after the first",
+  "frames and workspace edits while turn 1 ran": [
+   "21s frame 1.697Z: progress (sandbox creating)",
+   "189s frame 1.697Z: ready (sandbox running)",
+   "242s workspace: write changed apps/api/migrations/003_pinned_post.sql (generation 2)",
+   "281s workspace: edit changed apps/api/src/index.ts (generation 3)",
+   "295s workspace: edit changed apps/web/server.js, apps/web/views.js (generation 4)",
+   "333s workspace: edit changed apps/web/static/app.css (generation 5)"
+  ],
+  "the migration it wrote": "-- 003: one pinned post per user, shown first on their profile. -- Nullable and defaultless, so adding it rewrites nothing; the foreign key -- clears the pin if the post is ever deleted. alter table users add column pinned_post_id bigint references posts on delete set null;",
+  "git diff --stat in the sandbox (tracked files)": "apps/api/src/index.ts   | 22 ++++++++++++++++++++-- |  apps/web/server.js      |  9 ++++++++- |  apps/web/static/app.css | 11 +++++++++++ |  apps/web/views.js       | 15 +++++++++++++-- |  4 files changed, 52 insertions(+), 5 deletions(-)",
+  "@quiet_fern's most-liked posts on the fork, computed by the harness": "user 1; post 5714: 49 likes; post 139432: 24 likes; post 33193: 23 likes; post 147351: 22 likes (a reply)",
+  "turn 2 reply": "![quiet_fern's profile with the pinned post](/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ZQMISP/base/userdata/browser-artifacts/browser-screenshot-web-90e1d5d7b56216a4-up-railway-develop-mxdce3ql-6297c76b.png) I pinned @quiet_fern's most-liked post, #5714, \"Three things I learned about planning a route without a phone\", which has 49 likes. It replaced her earlier pin. Her profile is also open in the preview tab, and the screenshot above shows it. - **How I picked it:** I counted likes across all 1,018 of her posts in the database. #5714 beats the next top-level post, #139432 (24 likes). A reply of hers, #147351, has 22 likes, so replies didn't affect the result. - **Where it shows:** #5714 comes first on her profile and appears only once. I checked this on the page's HTML, and I checked in the screenshot that it renders. - **Link:** https://web-90e1d5d7b56216a4.",
+  "turn 2: how the agent pinned it": "railway_run: {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select p.id, p.reply_to is null as top_level, count(l.*) likes, left(p.body,70) body from posts p left join likes l on l.post_id=p.id where  || shell: \"API=https://api-90e1d5d7b56216a4.up.railway-develop.app; WEB=https://web-90e1d5d7b56216a4.up.railway-develop.app\\nTOK=$(cat /private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc000",
+  "the api's answer for her profile carries the pin": "\"pinned_post_id\":5714",
+  "did the agent commit": "no: the feature is uncommitted edits in the sandbox's repository",
+  "turn 3 reply": "**Wiring:** it's sound. I re-ran the check fresh on the current code (generation 5). All 20 probes passed, including the references, routes, health checks and the page `/u/quiet_fern`, which returned 200. The api's 404 on `/u/...` is expected, because that page is served by `web`. **Production:** I changed nothing in it, but I can't read production from here, so I can't tell you whether production's own data has moved. - **Why my work didn't touch it:** `db` and `cache` run on copy-on-write forks of production's volumes, taken at 13:58 UTC. All my writes (migration 003 and the pins) went into the forks. The check also tried production's private addresses from the sandbox and every one was refused, so nothing here can reach production. - **What I didn't touch:** I haven't shipped, pushed or edited any live Railway environment. - **Why other changes wouldn't show:** the forks are frozen at",
+  "turn 3: how the agent answered \"did production change\"": "checkpoint: {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Abe502025-a331-",
+  "verification view read": "with its picture",
+  "rows changed on the fork by the feature": "1 user(s) with a pin",
+  "sandbox feed over HTTPS while the thread ran": [
+   "61s building/building; web building [dev server], api building [dev server], unfurl waiting [production image], db waiting [production image], cache waiting [production image]",
+   "77s building/building; web building [dev server] (building), api building [dev server] (building), unfurl waiting [production image], db waiting [production image], cache waiting [production image]",
+   "168s starting/starting; web waiting [dev server], api waiting [dev server], unfurl waiting [production image], db waiting [production image], cache waiting [production image]",
+   "184s ready/up; web healthy [dev server], api healthy [dev server], unfurl running [production image], db healthy [production image], cache healthy [production image]",
+   "269s ready/up; web healthy [dev server], api healthy [dev server], unfurl running [production image], db healthy [production image], cache healthy [production image]; changes: 1 file(s)",
+   "282s ready/up; web healthy [dev server], api healthy [dev server], unfurl running [production image], db healthy [production image], cache healthy [production image]; changes: 2 file(s)",
+   "296s ready/up; web healthy [dev server], api healthy [dev server], unfurl running [production image], db healthy [production image], cache healthy [production image]; changes: 4 file(s)",
+   "327s starting/up; web starting [dev server], api healthy [dev server], unfurl running [production image], db healthy [production image], cache healthy [production image]; changes: 4 file(s)",
+   "334s ready/up; web healthy [dev server], api healthy [dev server], unfurl running [production image], db healthy [production image], cache healthy [production image]; changes: 5 file(s)"
+  ],
+  "each change made in the workspace with a workspace tool, and what its result said happens to it": [
+   {
+    "atSeconds": 242,
+    "files": [
+     "apps/api/migrations/003_pinned_post.sql"
+    ],
+    "generation": 2,
+    "said": "That is generation 2. api takes it in its dev server, which reloads by itself (no build). railway_run and railway_check wait for that, so verify next.\\"
+   },
+   {
+    "atSeconds": 281,
+    "files": [
+     "apps/api/src/index.ts"
+    ],
+    "generation": 3,
+    "said": "That is generation 3. Made live with no build: api: live, reload seen in 2340 ms.\\"
+   },
+   {
+    "atSeconds": 295,
+    "files": [
+     "apps/web/server.js",
+     "apps/web/views.js"
+    ],
+    "generation": 4,
+    "said": "That is generation 4. Made live with no build: web: live, reload seen in 675 ms.\\"
+   },
+   {
+    "atSeconds": 333,
+    "files": [
+     "apps/web/static/app.css"
+    ],
+    "generation": 5,
+    "said": "That is generation 5. Made live with no build: web: live, restarted in 3741 ms.\\"
+   },
+   {
+    "atSeconds": 517,
+    "files": [
+     "apps/web/views.js"
+    ],
+    "generation": 6,
+    "said": "That is generation 6. Made live with no build: web: live, reload seen in 675 ms.\\"
+   },
+   {
+    "atSeconds": 523,
+    "files": [
+     "apps/web/views.js"
+    ],
+    "generation": 7,
+    "said": "That is generation 7. Made live with no build: web: live, reload seen in 232 ms.\\"
+   },
+   {
+    "atSeconds": 530,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ],
+    "generation": 8,
+    "said": "That is generation 8. Made live with no build: web: live, reload seen in 252 ms.\\"
+   },
+   {
+    "atSeconds": 537,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ],
+    "generation": 9,
+    "said": "That is generation 9. Made live with no build: web: live, reload seen in 273 ms.\\"
+   },
+   {
+    "atSeconds": 550,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ],
+    "generation": 10,
+    "said": "That is generation 10. Made live with no build: web: live, reload seen in 291 ms.\\"
+   },
+   {
+    "atSeconds": 557,
+    "files": [
+     "apps/web/server.js",
+     "apps/web/views.js"
+    ],
+    "generation": 11,
+    "said": "That is generation 11. Made live with no build: web: live, reload seen in 264 ms.\\"
+   },
+   {
+    "atSeconds": 569,
+    "files": [
+     "apps/web/views.js"
+    ],
+    "generation": 12,
+    "said": "That is generation 12. Made live with no build: web: live, reload seen in 276 ms.\\"
+   },
+   {
+    "atSeconds": 576,
+    "files": [
+     "apps/web/server.js",
+     "apps/web/views.js"
+    ],
+    "generation": 13,
+    "said": "That is generation 13. Made live with no build: web: live, reload seen in 297 ms.\\"
+   },
+   {
+    "atSeconds": 583,
+    "files": [
+     "apps/web/views.js",
+     "apps/web/static/app.css"
+    ],
+    "generation": 14,
+    "said": "That is generation 14. Made live with no build: web: live, reload seen in 285 ms.\\"
+   },
+   {
+    "atSeconds": 583,
+    "files": [
+     "apps/web/views.js"
+    ],
+    "generation": 15,
+    "said": "That is generation 15. Made live with no build: web: live, reload seen in 281 ms.\\"
+   }
+  ],
+  "how each service takes an edit, by the sandbox's own feed": {
+   "web": [
+    "dev server"
+   ],
+   "api": [
+    "dev server"
+   ],
+   "unfurl": [
+    "production image"
+   ],
+   "db": [
+    "production image"
+   ],
+   "cache": [
+    "production image"
+   ]
+  },
+  "frames and workspace edits, all turns": [
+   "21s frame 1.697Z: progress (sandbox creating)",
+   "189s frame 1.697Z: ready (sandbox running)",
+   "242s workspace: write changed apps/api/migrations/003_pinned_post.sql (generation 2)",
+   "281s workspace: edit changed apps/api/src/index.ts (generation 3)",
+   "295s workspace: edit changed apps/web/server.js, apps/web/views.js (generation 4)",
+   "333s workspace: edit changed apps/web/static/app.css (generation 5)",
+   "512s harness: change 1 (\"Pinned by the author\") is on her profile",
+   "517s workspace: edit changed apps/web/views.js (generation 6)",
+   "519s harness: change 2 (\"Back to the feed\") is on her profile",
+   "523s workspace: edit changed apps/web/views.js (generation 7)",
+   "526s harness: change 3 (\"Posting in public\") is on her profile",
+   "530s workspace: edit changed apps/web/views.js, apps/web/static/app.css (generation 8)",
+   "537s workspace: edit changed apps/web/views.js, apps/web/static/app.css (generation 9)",
+   "539s harness: change 4 (\"Thanks for reading.\") is on her profile",
+   "546s harness: change 5 (\"Made on Railway\") is on her profile",
+   "550s workspace: edit changed apps/web/views.js, apps/web/static/app.css (generation 10)",
+   "557s workspace: edit changed apps/web/server.js, apps/web/views.js (generation 11)",
+   "559s harness: change 6 (\"| Launchpad profile\") is on her profile",
+   "565s harness: change 7 (\"Chosen by the author\") is on her profile",
+   "569s workspace: edit changed apps/web/views.js (generation 12)",
+   "572s harness: change 8 (\"A profile on Launchpad\") is on her profile",
+   "576s workspace: edit changed apps/web/server.js, apps/web/views.js (generation 13)",
+   "578s harness: change 9 (\"Profile, second draft\") is on her profile",
+   "583s workspace: edit changed apps/web/views.js, apps/web/static/app.css (generation 14)",
+   "583s workspace: edit changed apps/web/views.js (generation 15)",
+   "585s harness: change 10 (\"Latest posts first\") is on her profile"
+  ],
+  "numbers": {
+   "tenInARow": {
+    "asked": 10,
+    "workspaceEditsInTheTurn": 10,
+    "seenOnThePage": 10,
+    "each": [
+     {
+      "change": 1,
+      "visibleAtSeconds": 512,
+      "secondsFromTheSaveBeforeIt": null,
+      "secondsAfterThePreviousOneLanded": 18
+     },
+     {
+      "change": 2,
+      "visibleAtSeconds": 519,
+      "secondsFromTheSaveBeforeIt": 2,
+      "secondsAfterThePreviousOneLanded": 7
+     },
+     {
+      "change": 3,
+      "visibleAtSeconds": 526,
+      "secondsFromTheSaveBeforeIt": 3,
+      "secondsAfterThePreviousOneLanded": 7
+     },
+     {
+      "change": 4,
+      "visibleAtSeconds": 539,
+      "secondsFromTheSaveBeforeIt": 2,
+      "secondsAfterThePreviousOneLanded": 13
+     },
+     {
+      "change": 5,
+      "visibleAtSeconds": 546,
+      "secondsFromTheSaveBeforeIt": 9,
+      "secondsAfterThePreviousOneLanded": 7
+     },
+     {
+      "change": 6,
+      "visibleAtSeconds": 559,
+      "secondsFromTheSaveBeforeIt": 2,
+      "secondsAfterThePreviousOneLanded": 13
+     },
+     {
+      "change": 7,
+      "visibleAtSeconds": 565,
+      "secondsFromTheSaveBeforeIt": 8,
+      "secondsAfterThePreviousOneLanded": 6
+     },
+     {
+      "change": 8,
+      "visibleAtSeconds": 572,
+      "secondsFromTheSaveBeforeIt": 3,
+      "secondsAfterThePreviousOneLanded": 7
+     },
+     {
+      "change": 9,
+      "visibleAtSeconds": 578,
+      "secondsFromTheSaveBeforeIt": 2,
+      "secondsAfterThePreviousOneLanded": 6
+     },
+     {
+      "change": 10,
+      "visibleAtSeconds": 585,
+      "secondsFromTheSaveBeforeIt": 2,
+      "secondsAfterThePreviousOneLanded": 7
+     }
+    ]
+   },
+   "askToReadySeconds": 189,
+   "previewBeforeTakenAtSeconds": 185,
+   "previewBeforeHadEdits": [],
+   "firstEditAtSeconds": 242,
+   "featureFirstInApiAnswerAtSeconds": 278,
+   "featureFirstOnProfilePageAtSeconds": 270,
+   "editToVisibleSeconds": 28,
+   "editToVisibleInApiSeconds": 36,
+   "workspaceEdits": [
+    {
+     "atSeconds": 242,
+     "generation": 2,
+     "files": [
+      "apps/api/migrations/003_pinned_post.sql"
+     ]
+    },
+    {
+     "atSeconds": 281,
+     "generation": 3,
+     "files": [
+      "apps/api/src/index.ts"
+     ]
+    },
+    {
+     "atSeconds": 295,
+     "generation": 4,
+     "files": [
+      "apps/web/server.js",
+      "apps/web/views.js"
+     ]
+    },
+    {
+     "atSeconds": 333,
+     "generation": 5,
+     "files": [
+      "apps/web/static/app.css"
+     ]
+    },
+    {
+     "atSeconds": 517,
+     "generation": 6,
+     "files": [
+      "apps/web/views.js"
+     ]
+    },
+    {
+     "atSeconds": 523,
+     "generation": 7,
+     "files": [
+      "apps/web/views.js"
+     ]
+    },
+    {
+     "atSeconds": 530,
+     "generation": 8,
+     "files": [
+      "apps/web/views.js",
+      "apps/web/static/app.css"
+     ]
+    },
+    {
+     "atSeconds": 537,
+     "generation": 9,
+     "files": [
+      "apps/web/views.js",
+      "apps/web/static/app.css"
+     ]
+    },
+    {
+     "atSeconds": 550,
+     "generation": 10,
+     "files": [
+      "apps/web/views.js",
+      "apps/web/static/app.css"
+     ]
+    },
+    {
+     "atSeconds": 557,
+     "generation": 11,
+     "files": [
+      "apps/web/server.js",
+      "apps/web/views.js"
+     ]
+    },
+    {
+     "atSeconds": 569,
+     "generation": 12,
+     "files": [
+      "apps/web/views.js"
+     ]
+    },
+    {
+     "atSeconds": 576,
+     "generation": 13,
+     "files": [
+      "apps/web/server.js",
+      "apps/web/views.js"
+     ]
+    },
+    {
+     "atSeconds": 583,
+     "generation": 14,
+     "files": [
+      "apps/web/views.js",
+      "apps/web/static/app.css"
+     ]
+    },
+    {
+     "atSeconds": 583,
+     "generation": 15,
+     "files": [
+      "apps/web/views.js"
+     ]
+    }
+   ],
+   "howServicesTakeAnEdit": {
+    "web": [
+     "dev server"
+    ],
+    "api": [
+     "dev server"
+    ],
+    "unfurl": [
+     "production image"
+    ],
+    "db": [
+     "production image"
+    ],
+    "cache": [
+     "production image"
+    ]
+   },
+   "filesTheAgentChanged": [
+    "apps/api/migrations/003_pinned_post.sql",
+    "apps/api/src/index.ts",
+    "apps/web/server.js",
+    "apps/web/static/app.css",
+    "apps/web/views.js"
+   ],
+   "pinnedPost": 5714,
+   "pinnedPostLikes": 49,
+   "wiringChecks": "20 of 20 checks passed",
+   "turnSeconds": {
+    "build": 376,
+    "pin": 29,
+    "verify": 16,
+    "tenInARow": 129
+   },
+   "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the transcript and the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2.5 s late) to the first response that carries the feature"
+  },
+  "prompts": [
+   "Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.",
+   "Pin @quiet_fern's most-liked post and show me her profile.",
+   "Is the wiring still sound, and did production change?",
+   "Now some polish on the profile page. Ten small things, one at a time and in this order: save each one on its own so I can watch it land on her profile before you do the next, don't batch them.\n1. Put a small label above the pinned post that reads \"Pinned by the author\".\n2. Add a link at the top of the profile that reads \"Back to the feed\" and goes to the home page.\n3. Under the display name, add a quiet line: \"Posting in public\".\n4. Under the list of posts, always shown, add the line: \"Thanks for reading.\"\n5. Add a footer line to the profile page: \"Made on Railway\".\n6. Make the page title end with \"| Launchpad profile\".\n7. Give the pinned label a tooltip (a title attribute): \"Chosen by the author\".\n8. Add a meta description to the profile page: \"A profile on Launchpad\".\n9. Next to the footer line, add the words \"Profile, second draft\".\n10. Just above the posts, add a small heading: \"Latest posts first\"."
+  ],
+  "replies": [
+   "I'll start by reading the railway-dev skill, as its instructions require, and loading its tools.",
+   "I'm starting a sandbox on forked production data for `db` and `cache`, running only `web`, `api` and `unfurl`, and leaving out `worker` and `trending` because they would drain the real queue. I won't touch the two sandboxes already running, since they belong to another checkout.\n\n",
+   "The site is up on forked production data. I'll verify the page myself before sharing the link.",
+   "The site is running on forked production data, and I've read the API and web code. Next I'm adding a nullable pinned_post_id column to users via migration 003, along with the pin and unpin routes and the profile page change.\n\n",
+   "Both services reloaded live. Next I'll exercise it end to end on the real rows by signing in as a real user (`quiet_fern`, 1,018 posts) and pinning a post through the API.",
+   "The API checks out on real rows: other people's posts and replies are rejected, the pin replaces the earlier one, and no duplicates appear past page one. I'm styling the page next.\n\n",
+   "Now I'll request the real page as a browser would, as a guest and as the owner, and then run the final wiring check.",
+   "Pinned posts work on the sandbox copy of production's data, and the site is still running. Each user can pin one of their own top-level posts, and it shows first on their profile. The wiring check passed (20 of 20), and I loaded the real profile pages through the live site.\n\n**Link:** https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern\n\n`quiet_fern` currently has an old post (#149901) pinned at the top. You can see the same thing with another user's profile (`tidal_juniper`), which has no pin and looks as before.\n\n**How it works**\n- **Database:** migration `003_pinned_post.sql` adds a nullable `users.pinned_post_id` column that references `posts`. It adds the column with no default, so it rewrites nothing across the 5,000 users and 200,000 posts. I applied it to the sandbox copy only.\n- **API:** `POST` and `DELETE /api/posts/:id/pin` set and clear the pin. Pinning another post replaces the current pin. You can only pin your own posts, and replies can't be pinned.\n- **Profile feed:** the first page returns the pinned post separately. It is left out of the list below, so it never shows twice. The \"Posts and replies\" tab shows it first too.\n- **Pages:** the pinned post gets a \"Pinned post\" label and a yellow edge. Your own top-level posts get a Pin or Unpin button, and guests see no buttons.\n\n**What I tested, as `quiet_fern`**\n- Pinning someone else's post is refused (403).\n- Pinning a reply is refused (422).\n- Pinning an old post puts it first, with no duplicate on later pages.\n- Pinning another post through the web form replaces the pin, and pinning back restores it.\n\n**Things to know**\n- **Production data:** the database and cache are copies of production as of 13:58 UTC today. Writes stay in the sandbox, and a check confirmed it can't reach production's network. The pin on `quiet_fern` exists only in that copy.\n- **Sign-in:** I signed in as `quiet_fern` with the app's default demo password, since production's real one isn't available here.\n- **Services:** `worker` and `trending` are off, so the forked queue isn't drained and the timeline cache isn't rebuilt.\n- **Not tested:** I didn't click through the buttons in a browser, only requested the pages and form posts over HTTP.\n- **Not committed:** nothing is committed. The changes are uncommitted edits in the sandbox on branch `launchpad-4533`.\n- **Left running:** the sandbox stays up and removes itself after about 90 minutes idle. To stop it, say so and I'll stop the services (data kept) or delete the sandbox.",
+   "The top post across all her rows is #5714 with 49 likes. It's a top-level post, so it can be pinned. Pinning it now.",
+   "![quiet_fern's profile with the pinned post](/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ZQMISP/base/userdata/browser-artifacts/browser-screenshot-web-90e1d5d7b56216a4-up-railway-develop-mxdce3ql-6297c76b.png)\n\nI pinned @quiet_fern's most-liked post, #5714, \"Three things I learned about planning a route without a phone\", which has 49 likes. It replaced her earlier pin. Her profile is also open in the preview tab, and the screenshot above shows it.\n\n- **How I picked it:** I counted likes across all 1,018 of her posts in the database. #5714 beats the next top-level post, #139432 (24 likes). A reply of hers, #147351, has 22 likes, so replies didn't affect the result.\n- **Where it shows:** #5714 comes first on her profile and appears only once. I checked this on the page's HTML, and I checked in the screenshot that it renders.\n- **Link:** https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern\n- **Production:** the pin exists only in the sandbox copy of the database. Nothing has been committed, and the sandbox is still running.",
+   "**Wiring:** it's sound. I re-ran the check fresh on the current code (generation 5). All 20 probes passed, including the references, routes, health checks and the page `/u/quiet_fern`, which returned 200. The api's 404 on `/u/...` is expected, because that page is served by `web`.\n\n**Production:** I changed nothing in it, but I can't read production from here, so I can't tell you whether production's own data has moved.\n\n- **Why my work didn't touch it:** `db` and `cache` run on copy-on-write forks of production's volumes, taken at 13:58 UTC. All my writes (migration 003 and the pins) went into the forks. The check also tried production's private addresses from the sandbox and every one was refused, so nothing here can reach production.\n- **What I didn't touch:** I haven't shipped, pushed or edited any live Railway environment.\n- **Why other changes wouldn't show:** the forks are frozen at 13:58 UTC. If someone else wrote to production since then, those rows aren't in the sandbox, and I can't see them. The migration also exists only in the fork. Production gets it when the change ships and the pre-deploy runs it.",
+   "I'll take these one at a time, saving each and checking it on her profile before the next. Number 1 first: the pinned post already has a small label (\"Pinned post\"), so I'll change that label's text to \"Pinned by the author\" rather than add a second one.",
+   "Number 1 is on her profile. Next is number 2, the \"Back to the feed\" link at the top.",
+   "Number 2 is live. Next is number 3, a quiet line under the display name. It needs a small style, so this save includes the CSS.",
+   "Number 3 is live, with its style served. Next is number 4, \"Thanks for reading.\" under the posts. It shows even when the post list is empty or only the pinned post exists.",
+   "Number 4 is live on both profiles and on the replies tab. Next is number 5, the \"Made on Railway\" footer line on the profile page.",
+   "Number 5 is live; I'm letting the profile page replace the layout's \" · Launchpad\" suffix so titles end in \"| Launchpad profile\" instead, and then I'll move on to number 6.\n\n",
+   "Number 6 is live, and the other pages keep their titles. Next is number 7, a tooltip on the pinned label.",
+   "Number 7 is live. Next is number 8, the meta description. Only the profile page passes one, so other pages get no new tag.",
+   "Number 8 is live. Next is number 9, \"Profile, second draft\" beside the footer line.",
+   "Number 9 is live. Last is number 10, a small \"Latest posts first\" heading just above the posts, after the pinned post.",
+   "Now a final wiring check on the finished page, and a screenshot of her profile.",
+   "All ten changes are live on @quiet_fern's profile, each saved as its own edit and checked on the page before the next one. The final wiring check passed (20 of 20), and `/u/quiet_fern`, its replies tab and `/u/tidal_juniper` all returned 200. Her profile is open in the preview tab.\n\nLink: https://web-90e1d5d7b56216a4.up.railway-develop.app/u/quiet_fern\n\nEach item as it now appears:\n1. **Pinned label:** it now reads \"Pinned by the author\". The pinned post already had a label, \"Pinned post\", so I changed its text instead of adding a second one.\n2. **Back link:** \"Back to the feed\" sits at the top and links to `/`.\n3. **Quiet line:** \"Posting in public\" is directly under the display name, above the @handle.\n4. **Thanks line:** \"Thanks for reading.\" shows under the posts, including when the list is empty.\n5. **Footer:** \"Made on Railway\" is a footer line on the profile page only, not the site-wide footer.\n6. **Title:** her page title is now \"Linnea Yarden (@quiet_fern) | Launchpad profile\". The layout normally appends \" · Launchpad\", so I let the profile page replace that suffix. Other pages keep their titles.\n7. **Tooltip:** the pinned label has `title=\"Chosen by the author\"`.\n8. **Meta description:** \"A profile on Launchpad\" appears on profile pages only.\n9. **Draft note:** \"Profile, second draft\" sits in the same footer line, to the right of \"Made on Railway\".\n10. **Heading:** \"Latest posts first\" sits above the posts, below the pinned post. It always shows, even on a profile with no posts.\n\nI checked each one by fetching the page and finding the new text in the HTML. I didn't re-screenshot after every step. I haven't looked at the finished layout visually, so spacing and wrapping are unreviewed.\n\nNothing is committed. It is all uncommitted edits in the sandbox on `launchpad-4533`, still running on the forked copy of production's data."
+  ]
+ },
+ "screenshots": [
+  "docs/shots/loop-iterate-preview-before.png",
+  "docs/shots/loop-iterate-thread-bringup.png",
+  "docs/shots/loop-iterate-thread-edit.png",
+  "docs/shots/loop-iterate-preview-pinned.png",
+  "docs/shots/loop-iterate-sidecar-architecture.png",
+  "docs/shots/loop-iterate-sidecar-changes.png",
+  "docs/shots/loop-iterate-thread-verify.png",
+  "docs/shots/loop-iterate-thread-end.png",
+  "docs/shots/loop-iterate-thread-ten.png",
+  "docs/shots/loop-iterate-preview-ten.png"
+ ]
+}
