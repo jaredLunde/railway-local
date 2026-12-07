@@ -141,8 +141,10 @@ test("a new automatic template replaces the others of its slice; each other slic
   assert.deepEqual(gone([at(keep, 0), at("auto-launchpad-aaaaaaaa-22222222", 1), at("auto-launchpad-bbbbbbbb-11111111", 1), at("auto-launchpad-app-aaaaaaaa-22222222", 1), at("auto-other-aaaaaaaa-22222222", 1), at("pinned-posts", 1), at("auto-launchpad-mine", 1)]), ["auto-launchpad-aaaaaaaa-22222222"]);
   // Another slice keeps only its latest.
   assert.deepEqual(gone([at("auto-launchpad-bbbbbbbb-11111111", 2), at("auto-launchpad-bbbbbbbb-22222222", 1)]), ["auto-launchpad-bbbbbbbb-11111111"]);
-  // The cap: the new one and the two other slices saved most recently.
-  assert.deepEqual(gone([at("auto-launchpad-bbbbbbbb-11111111", 1), at("auto-launchpad-cccccccc-11111111", 3), at("auto-launchpad-dddddddd-11111111", 2)]), ["auto-launchpad-cccccccc-11111111"]);
+  // The cap (eight slices): the new one and the seven other slices with the latest dates; the eighth other goes.
+  const others = ["b", "c", "d", "e", "f", "0", "1", "2"].map((digit, index) => at(`auto-launchpad-${digit.repeat(8)}-11111111`, index === 1 ? 9 : index + 1));
+  assert.deepEqual(gone(others), ["auto-launchpad-cccccccc-11111111"]);
+  assert.deepEqual(gone(others.filter(entry => !entry.name.includes("-bbbbbbbb-"))), [], "seven others and the new one are eight");
   // The age.
   assert.deepEqual(gone([at("auto-launchpad-bbbbbbbb-11111111", 15), at("auto-launchpad-cccccccc-11111111", 13)]), ["auto-launchpad-bbbbbbbb-11111111"]);
   // The earlier one-part names are asked for by no start any more.
