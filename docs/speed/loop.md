@@ -2825,6 +2825,36 @@ healthy", with the change live; by the daemon owner's reading that is main's lat
 0.78 s. The harness now records, for an edit answered with no word of how it went live, the reply's other fields,
 `/state` at that moment and the daemon's `/wait` for its generation.
 
+### On a fork, on main f97604d: an edit during a production build, and the install forms (2026-12-07 07:31Z to 07:47Z; HOST SHARED)
+
+One fork of the small sandbox (2 vCPU, 2.2 GB), one daemon by `ps` in it. Other runs' quiet markers were up for
+parts of this sitting, so no figure here is a timing to quote; what happened is what is recorded. Rows:
+`run24-*.txt` beside the earlier ones.
+
+- **First edits after the api containers started** (stamped by each replica): 896, 928, 643, 874 ms, all "reload
+  seen"; the replicas' own lines 798/820, 887/885, 459/602, 801/800 ms after the write and the daemon's figure
+  824, 887, 606, 799. The 8.6 s "not confirmed" another sitting saw on a first edit was not met.
+- **An edit while a production build is in hand.** Ten seconds after an edit the build began (`building: 71`);
+  3 s into it an api edit: 1009 ms, "reload seen", and `/state` at once said `superseded: 1` with no `building`.
+  Three more edits 1040, 632, 1118 ms. The build of the last generation was done 18 s after the last edit
+  (10 s of quiet and about 7 s of build); 1009 MB of memory available at the end.
+- **yarn (classic 1.22): the install form works.** With yarn detected (an apply after the lockfile arrived), a
+  dependency added to `package.json`: `yarn install --no-lockfile --non-interactive` in the dev container,
+  "installed" in 4.2 s, the module there, `yarn.lock` untouched. Yarn berry was not tried.
+- **pnpm (9.15): the install form does NOT work in the dev container.** `pnpm install --no-lockfile` ends with
+  `EROFS: read-only file system` on a temporary file it opens in the project directory, which is the read-only
+  source mount. The daemon then builds the image instead, as it is written to. Not fixed here.
+- **The manager is detected at an apply, not at the edit.** A `pnpm-lock.yaml` added to an npm service was synced,
+  and the next dependency was installed with npm's form (4.3 s); pnpm was detected, and in the image, only after
+  the next apply.
+- **A dependency added to the manifest alone leaves the lockfile behind**, with every manager: the in-place
+  installs do not write it. Where the builder installs with a frozen lockfile (pnpm and yarn here), the next
+  build of the image fails on it (`ERR_PNPM_OUTDATED_LOCKFILE`; "Your lockfile needs to be updated"). Seen on the
+  builds the pnpm fallback started and on a yarn build. The answer "installed ... the production image is
+  rebuilt before a check" does not say so.
+- A new file that nothing imports is not followed by bun's watcher: "restarted" after the wait (7.2 s; 11.2 s on
+  the first after a start). As designed; it is why this sitting's edits change a file that is imported.
+
 ## Bring-up: where ask → running and checked goes
 
 Measure and proposal only: nothing in `src/` or `mcp/` was changed for this section. The subject is the S1 measure
