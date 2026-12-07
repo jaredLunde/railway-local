@@ -57,57 +57,57 @@
  [
   "mcp/remote.ts",
   "export async function containersIn",
-  475
+  486
  ],
  [
   "mcp/remote.ts",
   "export async function feedOf",
-  684
+  666
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1465
+  1447
  ],
  [
   "mcp/remote.ts",
   "export function sandboxStartedAs",
-  115
+  127
  ],
  [
   "mcp/remote.ts",
   "export function siteFor",
-  78
+  90
  ],
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1336
+  1318
  ],
  [
   "mcp/remote.ts",
   "export function startUp",
-  278
+  289
  ],
  [
   "mcp/remote.ts",
   "export function writeTarget",
-  131
+  143
  ],
  [
   "mcp/remote.ts",
   "function spawnJob",
-  261
+  272
  ],
  [
   "mcp/remote.ts",
   "interface JobFile",
-  163
+  175
  ],
  [
   "mcp/remote.ts",
   "interface TargetFile",
-  88
+  100
  ],
  [
   "mcp/server.ts",
@@ -122,7 +122,7 @@
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2723
+  2682
  ],
  [
   "mcp/server.ts",
@@ -132,7 +132,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1982
+  1944
  ],
  [
   "mcp/server.ts",
@@ -167,12 +167,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3304
+  3266
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3322
+  3284
  ],
  [
   "mcp/server.ts",
@@ -182,12 +182,12 @@
  [
   "mcp/server.ts",
   "function localNote(",
-  2623
+  2582
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  3105
+  3064
  ],
  [
   "mcp/server.ts",
@@ -197,7 +197,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1719
+  1681
  ],
  [
   "mcp/server.ts",
@@ -242,12 +242,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1857
+  1903
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1671
+  1717
  ],
  [
   "src/cli.ts",
@@ -267,12 +267,12 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1727
+  1773
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1649
+  1695
  ],
  [
   "src/cli.ts",
@@ -312,7 +312,7 @@
  [
   "src/dev-mode.ts",
   "export function classifyEdit",
-  156
+  183
  ],
  [
   "src/environment.ts",

@@ -596,21 +596,6 @@ test("a whole-tree sync to a sandbox never carries a .env, a private key or the 
   }
 });
 
-/**
- * Runs `body` on the OLD path, which since the flip is reached only by RAILWAY_MCP_WORKSPACE=0 (decision
- * workspace-is-the-only-path). What is asserted inside is a pin of the old path: it goes when that path is deleted.
- */
-async function onOldPath<T>(body: () => T | Promise<T>): Promise<T> {
-  const before = process.env.RAILWAY_MCP_WORKSPACE;
-  process.env.RAILWAY_MCP_WORKSPACE = "0";
-  try {
-    return await body();
-  } finally {
-    if (before === undefined) delete process.env.RAILWAY_MCP_WORKSPACE;
-    else process.env.RAILWAY_MCP_WORKSPACE = before;
-  }
-}
-
 test("the server lists railway_run, and it is a text tool that may change things", async () => {
   const { createServer } = await import("../mcp/server.ts");
   // The default is the workspace path: railway_run takes a command with nothing else required, and the list holds the workspace tools.
@@ -622,15 +607,6 @@ test("the server lists railway_run, and it is a text tool that may change things
     assert.equal(framed("railway_run"), false);
     for (const name of ["railway_read", "railway_search", "railway_list", "railway_edit", "railway_write", "railway_open", "railway_ship"]) assert.ok(tools.some((tool: any) => tool.name === name), name);
   }
-  // The old path's list, behind the `0` escape until it is deleted.
-  await onOldPath(async () => {
-  const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
-  const { tools } = await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {});
-  const run = tools.find((tool: any) => tool.name === "railway_run");
-  assert.deepEqual([run.inputSchema.required, run.annotations.readOnlyHint, run._meta], [["service", "command"], false, undefined]);
-  assert.equal(framed("railway_run"), false);
-  assert.equal(tools.length, 12);
-  });
 });
 
 // ---- templates: a sandbox saved by name, and started from again -----------------
@@ -982,18 +958,17 @@ test("the fork tree carries each fork's result: the text for the agent, the lean
   for (const marker of ["data-dense", "data-verdict", "data-candidate", "data-kept", "tree.forks.length > 4", 'data.tool === "railway_fork" || data.tool === "railway_sweep"']) assert.ok(app.includes(marker), marker);
 });
 
-test("the tools for n-way work: fork takes a count to the limit, names and a size; sweep is framed; down keeps one; up takes a size", () => onOldPath(async () => {
-  // The schemas as the old path lists them (no `sandbox` on a tool): behind the `0` escape until that path is deleted.
+test("the tools for n-way work: fork takes a count to the limit, names and a size; sweep is framed; down keeps one; up takes a size", async () => {
   const { createServer } = await import("../mcp/server.ts");
   const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
   const { tools } = await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {});
   const tool = (name: string) => tools.find((candidate: any) => candidate.name === name);
-  assert.deepEqual(Object.keys(tool("railway_fork").inputSchema.properties).sort(), ["count", "cwd", "instance", "label", "labels", "size"]);
+  assert.deepEqual(Object.keys(tool("railway_fork").inputSchema.properties).sort(), ["count", "cwd", "instance", "label", "labels", "sandbox", "size"]);
   assert.match(tool("railway_fork").inputSchema.properties.count.description, /1 to 24/);
   assert.deepEqual(tool("railway_fork").inputSchema.properties.size.enum, ["small", "medium", "large"]);
   const sweep = tool("railway_sweep");
   assert.deepEqual([sweep.inputSchema.required, sweep.annotations.destructiveHint, Boolean(sweep._meta?.ui)], [["service", "candidates"], true, true]);
-  assert.deepEqual(Object.keys(sweep.inputSchema.properties).sort(), ["candidates", "command", "cwd", "instance", "measure", "measure_service", "question", "service", "timeout_seconds"]);
+  assert.deepEqual(Object.keys(sweep.inputSchema.properties).sort(), ["candidates", "command", "cwd", "instance", "measure", "measure_service", "question", "sandbox", "service", "timeout_seconds"]);
   assert.ok(framed("railway_sweep"));
   assert.ok("keep" in tool("railway_down").inputSchema.properties && "size" in tool("railway_up").inputSchema.properties);
   assert.deepEqual(toUpArgs(toOptions({ only: ["api"] }, defaults)).slice(1), ["--only", "api"]);
@@ -1001,7 +976,7 @@ test("the tools for n-way work: fork takes a count to the limit, names and a siz
   assert.ok(toSandboxUpArgs(toOptions({ only: ["api"] }, defaults), { backend: "raildev", size: "small" }).join(" ").includes("--size small --only api"));
   // A sandbox that cannot be asked is an error in its own words, never "stopped".
   assert.match(new Unreachable({ id: "abc", domains: {} }, "Failed to fetch: error decoding response body").message, /could not be asked what is running: Failed to fetch.*not the slice stopping: nothing is known to have stopped/);
-}));
+});
 
 test("a checkout has one sandbox: a start under another instance name is recognised, so it can be refused with the way to fork", async () => {
   const { sandboxStartedAs, writeTarget } = await import("../mcp/remote.ts");
@@ -1027,7 +1002,7 @@ test("a checkout has one sandbox: a start under another instance name is recogni
 // ---- speed: one exec per call, waiting on the event, the check that still stands ------------------------------------
 
 import { logsScript, parseRun, runScript } from "../mcp/fanout.ts";
-import { LOOK_COMMAND, checkStands, feedFailures, nextChange, noteLook, pendingOf, settle, wiringOf, writeCheck } from "../mcp/remote.ts";
+import { LOOK_COMMAND, feedFailures, nextChange, noteLook, pendingOf, settle } from "../mcp/remote.ts";
 import type { Site } from "../mcp/remote.ts";
 
 test("a command goes to the sandbox as ONE script: mounts, the container by its labels, the guard, the command, the measurement", () => {
@@ -1105,30 +1080,6 @@ test("the feed says a bring-up will not come up by waiting: a failed build, a cr
   assert.deepEqual(feedFailures(undefined, since), []);
 });
 
-test("a check that passed still stands only while nothing it reads has changed, and never when it failed", () => {
-  const site = speedSite();
-  const plan = planInSandbox(demoPlan().evaluated.project, site.root, {});
-  const box = { id: "box-1", domains: {} } as never;
-  const passed = [{ group: "Reference", ok: true, subject: "api", what: "DATABASE_URL", target: "db", detail: "logged in" }] as never;
-  assert.equal(checkStands(site, undefined, box, plan), undefined, "never checked");
-  const record = { at: new Date().toISOString(), sandbox: "box-1", wiring: wiringOf(plan), data: "[]", results: passed };
-  writeCheck(site, undefined, record);
-  assert.equal(checkStands(site, undefined, box, plan)?.record.sandbox, "box-1");
-  assert.equal(wiringOf(plan), wiringOf(planInSandbox(demoPlan().evaluated.project, site.root, {})), "the same file gives the same digest");
-  assert.equal(checkStands(site, undefined, { id: "box-2", domains: {} } as never, plan), undefined, "another sandbox");
-  assert.equal(checkStands(site, undefined, box, plan, Date.now() + 61 * 60_000), undefined, "an hour on");
-  writeCheck(site, undefined, { ...record, wiring: "something else" });
-  assert.equal(checkStands(site, undefined, box, plan), undefined, "the Railway file evaluates to other wiring");
-  writeCheck(site, undefined, { ...record, results: [{ ...(passed as any)[0], ok: false }] as never });
-  assert.equal(checkStands(site, undefined, box, plan), undefined, "a failed check is always run again");
-  // A railway_up that ended after the check.
-  writeCheck(site, undefined, { ...record, at: new Date(Date.now() - 60_000).toISOString() });
-  const exit = join(site.stateDir, "mcp", "up.exit");
-  writeFileSync(exit, "0\n");
-  writeFileSync(join(site.stateDir, "mcp", "sandbox-up-base.json"), JSON.stringify({ id: "1", pid: 1, startedAt: new Date(Date.now() - 30_000).toISOString(), args: [], log: join(site.stateDir, "mcp", "none.log"), exit }));
-  assert.equal(checkStands(site, undefined, box, plan), undefined, "a railway_up since");
-});
-
 test("status waits by default for what is in flight, up to a limit the hosts allow; read-only sandbox calls do not queue", async () => {
   const { createServer } = await import("../mcp/server.ts");
   const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
@@ -1144,24 +1095,7 @@ test("status waits by default for what is in flight, up to a limit the hosts all
 // ---- the decisions of 2026-12-05 (docs/speed/mcp.md section 4), one test each ---------------------------------------
 
 import { failingNow, forksToMake } from "../mcp/fanout.ts";
-import { ALWAYS_FRESH, canCheckGroups, progressLine, readJob as jobOf, reuseOf, upVerified } from "../mcp/remote.ts";
-
-test("decision 1: an isolation probe is never carried over from an earlier check, and nothing is carried until the check can run a group alone", () => {
-  const results = [
-    { group: "Reference", ok: true, subject: "api", what: "DATABASE_URL", target: "db", detail: "logged in" },
-    { group: "Isolation", ok: true, subject: "sandbox", what: "private address", target: "10.0.0.1", detail: "rejected" },
-    { group: "Route", ok: true, subject: "web", what: "GET /", target: "router", detail: "200" },
-  ] as never[];
-  const { carried, rerun } = reuseOf(results);
-  assert.deepEqual(carried.map((entry: any) => entry.group), ["Reference", "Route"]);
-  assert.deepEqual(rerun, ALWAYS_FRESH);
-  assert.ok(ALWAYS_FRESH.includes("Isolation"));
-  // Until src/check.ts can run a group alone, every railway_check runs every probe: there is no path that skips isolation.
-  const source = readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8");
-  assert.match(source, /input\.fresh === true \|\| !remote\.canCheckGroups\(\) \? undefined/);
-  assert.equal(typeof canCheckGroups(), "boolean");
-  assert.match(source, /verified \$\{at\} UTC, not re-run/, "each carried probe says when it was verified");
-});
+import { progressLine, readJob as jobOf, upVerified } from "../mcp/remote.ts";
 
 test("decision 2: READY is never reported before the inner up's own result exists, and never over a failure in it", () => {
   const head = "✓ sandbox abc reused\n✓ synced rlocal (1 file) in 1.0s\n  running rlocal up inside the sandbox\n";
@@ -1384,11 +1318,14 @@ test("with no channel attached the workspace tools say so and change nothing; ou
     for (const name of ["railway_read", "railway_write", "railway_edit", "railway_search", "railway_list", "railway_open", "railway_ship"]) assert.ok(names.includes(name), name);
     const run = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.find((tool: any) => tool.name === "railway_run");
     for (const key of ["where", "edits", "check", "once", "rerun"]) assert.ok(run.inputSchema.properties[key], key);
-    // Outside workspace mode: since the flip that is RAILWAY_MCP_WORKSPACE=0, not the variable's absence (`done` removes it).
+    // The `0` escape is gone: a server started with it says so for every tool, and the list is the one list.
     process.env.RAILWAY_MCP_WORKSPACE = "0";
-    const plain = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.map((tool: any) => tool.name);
-    assert.ok(!plain.includes("railway_read"), "beside the old path, not instead of it, until the workspace path is the only one");
-    assert.equal((await server.callTool("railway_read", { path: "a" })).isError, true);
+    assert.deepEqual((await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.map((tool: any) => tool.name), names);
+    for (const tool of ["railway_read", "railway_status", "railway_up", "railway_down", "railway_no_such_tool"]) {
+      const refused = await server.callTool(tool, { path: "a" });
+      assert.equal(refused.isError, true, tool);
+      assert.equal(refused.content[0]!.text, "Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of working (this machine's files edited and sent into a sandbox), which the server no longer has. The code is in the sandbox's workspace. Unset RAILWAY_MCP_WORKSPACE and start the server again.", tool);
+    }
   } finally {
     done();
   }
