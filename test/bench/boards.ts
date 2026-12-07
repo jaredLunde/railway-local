@@ -296,10 +296,11 @@ if (!argv.includes("--child")) {
   for (let run = 1; run <= runs && !stopping; run += 1) {
     for (const id of only) {
      // A run marked for the host is repeated once (the coordinator's rule), then the round goes on with what it has.
-     for (let attempt = 1; attempt <= 2; attempt += 1) {
+     // BENCH_HOST_ATTEMPTS raises that: the run is repeated inside the same round until one is not marked, that many times at most.
+     for (let attempt = 1; attempt <= Math.max(2, Number(process.env.BENCH_HOST_ATTEMPTS) || 2); attempt += 1) {
       if (stopping) break;
       const out = join(tmp, `${id}-${run}-${attempt}.json`);
-      console.log(`\n######## ${id} run ${run}/${runs}${attempt > 1 ? " (again: the first was marked for the host)" : ""}  (${BOARDS.find(board => board.id === id)!.title})`);
+      console.log(`\n######## ${id} run ${run}/${runs}${attempt > 1 ? ` (again, attempt ${attempt}: the one before was marked for the host)` : ""}  (${BOARDS.find(board => board.id === id)!.title})`);
       const code: number = await new Promise(resolve => {
         const from = snapshot();
         current = spawn(process.execPath, [...NODE_ARGS, from.runner, "--child", id, "--out", out, ...(argv.includes("--keep-tree") ? ["--keep-tree"] : [])], { stdio: "inherit", env: from.env });
