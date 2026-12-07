@@ -1269,6 +1269,8 @@ interface BringUpOptions {
   seed?: Promise<Seed> | undefined;
   /** Workspace path: this machine is a copy of a seeded one (a fork). Its workspace came with its disk; it is never seeded. */
   copy?: boolean;
+  /** This machine's disk is a template's (an automatic one, or a named save or capture): the records another bring-up left on it are settled before anything reads them (`templateRecordsShell`). */
+  templateDisk?: "automatic" | "named";
   /** Workspace path: the idle timeout the sandbox was created with, written into its own seed record (the daemon's linger is half of it, at most ten minutes). */
   /** A resume: the id of the sandbox, now gone, that this copy carries on (written into the copy's own record as `continues`). */
   continues?: string;
@@ -1380,7 +1382,10 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     const early = Boolean(options.copy) && Boolean(options.ready);
     // The copied machine's dockerd is started by its first client (the platform activates it by its socket): asked
     // for at once, in the background, so it comes up while the trees are checked and the session starts.
-    const stage: string[] = [...(options.before?.first ? [options.before.first] : []), ...(early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)])];
+    // A template's disk: what another bring-up recorded there is settled after the disk is checked as saved and before
+    // the daemon's session is started or `rlocal up` plans anything.
+    const records = options.templateDisk ? [templateRecordsShell(slug, options.templateDisk, { publicDomains: box.domains, frameOrigins: framing })] : [];
+    const stage: string[] = [...(options.before?.first ? [options.before.first] : []), ...records, ...(early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)])];
     // What this start made of the data, on the disk before the daemon is asked anything (ready-says-data).
     if (options.ready) stage.push(startDataShell(slug, box.id, dataSaid(options.ready)));
     /** The bundle goes through the Files API, beside the exec that waits for it. */
@@ -1456,6 +1461,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       `rc=$?; ${CPU_LINE}; exit $rc`,
     ].filter(Boolean).join("\n");
 
+    let recordsSettled = false;
     let staged = false;
     let reached = false;
     let stale: string | undefined;
@@ -1507,6 +1513,13 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           mark("capture:disk", { box: box.id, whole: disk.whole, ...(disk.tree ? { tree: disk.tree } : {}), ...(disk.why ? { why: disk.why } : {}) });
           say(`${disk.whole ? sym.ok : sym.warn} ${c.dim(disk.say)}`);
         }
+      } else if (line.startsWith("template-records ")) {
+        const records = /^template-records dropped=(\d+) state=(\S+)$/.exec(line);
+        if (records) {
+          recordsSettled = true;
+          mark("template:records", { box: box.id, dropped: Number(records[1]), state: records[2]! });
+          if (options.templateDisk === "automatic") say(`${sym.ok} ${c.dim(`the template's disk is kept for its built images only: ${records[1]} record(s) of the bring-up it was saved from dropped${records[2] === "none" ? "" : ` (and its ${records[2]!.split(",").join(", ")})`}, so this bring-up plans from this checkout alone; each image is used only where its build record matches the code in the sandbox`)}`);
+        }
       } else if (line.startsWith("data ")) {
         const cleared = /^data cleared=(\d+)$/.exec(line);
         if (cleared) {
@@ -1517,6 +1530,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           say(`${sym.warn} ${c.dim(`the template's copy of ${line.slice(10)} could not be removed: that store holds the data it was saved with`)}`);
         }
       } else if (line === "staged") {
+        // Never silently: a template's disk whose records were not settled may still plan from another bring-up's.
+        if (options.templateDisk && !recordsSettled) say(`${sym.warn} ${c.dim("the records another bring-up left on the template's disk could not be settled (the step said nothing): what is planned here may follow them; rlocal status in the sandbox says what each service runs")}`);
         staged = true;
         for (const sync of syncs) sync.commit();
         if (handing) writeHanded(loaded, now => void (now[box.id] = handing!));
@@ -2397,6 +2412,49 @@ function templateChecks(restored: TemplateInside | undefined, whole = false): st
 }
 
 /**
+ * What another bring-up left in the state directory of a template's disk, and what a start from that disk does with
+ * each. The rule: nothing another bring-up recorded decides what this one runs. Pure: the lists, unit-tested.
+ *
+ * `sandboxBound` holds for every start from a disk that is not this sandbox's own (an automatic template, a named
+ * save, a capture): the addresses and the frame origins are this sandbox's, so they are written into the state and
+ * into the plan the daemon was last handed (`applied-up.json`) before the daemon is started, as this bring-up has
+ * them. `dropped` and `stateKeys` hold for an AUTOMATIC template only, whose disk is taken for its built images and
+ * nothing else: the link to an environment and its snapshot (found live: a disk whose lineage once forked a volume
+ * made a later start, with none forked and no tree list, run the image the environment deployed in place of a build
+ * of the code in the sandbox), the image decisions remembered about that link, the slice and its tree list, the
+ * start timeout, the plan the daemon was handed, the dev commands another tree proved, the record of what was
+ * verified there, the production set's files, and the feed's own record of routes and probes. A named save keeps
+ * those: they are the work that was saved. KEPT on both, by design: the build records and their images (proven
+ * against the tree by fingerprint, src/build.ts), the generated secrets and ports, the hold port and the feed's token.
+ */
+export const TEMPLATE_RECORDS = {
+  sandboxBound: ["publicDomains", "frameOrigins"],
+  stateKeys: ["environment", "images", "slice", "startTimeout"],
+  dropped: ["applied-up.json", "environment.json", "dev.json", "feed.json", "probes.json", "changes-inputs.json", "compose.early.json", "workspace/verified.json", "beside"],
+} as const;
+
+/**
+ * Shell: settles the records of a template's disk for this bring-up (`TEMPLATE_RECORDS`), before the daemon's session
+ * is started and before `rlocal up` reads anything. Says `template-records dropped=<n> state=<keys>`; never fails the start
+ * (a state file that cannot be read is left: the up inside writes its own).
+ */
+export function templateRecordsShell(slug: string, kind: "automatic" | "named", bound: { publicDomains: Record<string, string>; frameOrigins: string[] }, dir = `${remoteProjectDir(slug)}/.railway/local`): string {
+  const script = [
+    `const fs = require("fs"); const dir = ${JSON.stringify(dir)}; const kind = ${JSON.stringify(kind)}; const bound = ${JSON.stringify(bound)};`,
+    `let dropped = 0; const keys = [];`,
+    `if (kind === "automatic") for (const name of ${JSON.stringify(TEMPLATE_RECORDS.dropped)}) { try { if (fs.existsSync(dir + "/" + name)) { fs.rmSync(dir + "/" + name, { recursive: true, force: true }); dropped += 1; } } catch {} }`,
+    `const settle = (file, at) => { try { const all = JSON.parse(fs.readFileSync(dir + "/" + file, "utf8")); const record = at ? all[at] : all; if (!record || typeof record !== "object") return;`,
+    `  if (kind === "automatic" && !at) for (const key of ${JSON.stringify(TEMPLATE_RECORDS.stateKeys)}) if (key in record) { delete record[key]; keys.push(key); }`,
+    `  if (Object.keys(bound.publicDomains).length) record.publicDomains = bound.publicDomains; else delete record.publicDomains;`,
+    `  if (bound.frameOrigins.length) record.frameOrigins = bound.frameOrigins; else if (at) record.frameOrigins = []; else delete record.frameOrigins;`,
+    `  const partial = dir + "/" + file + ".settling"; fs.writeFileSync(partial, JSON.stringify(all, null, 2) + "\\n", { mode: 0o600 }); fs.renameSync(partial, dir + "/" + file); } catch {} };`,
+    `settle("state.json"); if (kind === "named") settle("applied-up.json", "options");`,
+    `console.log("template-records dropped=" + dropped + " state=" + (keys.join(",") || "none"));`,
+  ].join(" ");
+  return `r=$(node -e ${quote(script)} 2>/dev/null) && ${signal("$r")} || true`;
+}
+
+/**
  * Shell for a start from an AUTOMATIC template on the environment's data: every Docker volume of the project on the
  * template's disk is removed, with the containers that hold it (nothing runs yet: the hold). A data service whose
  * platform volume was not forked (a cache, the bucket store) keeps its data in such a volume, and the disk carries
@@ -2785,6 +2843,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
    * (a pre-deploy's claim) has not run on this data and must run again. The workspace is seeded, not inherited.
    */
   const templateReady = began.path === "automatic-template" ? { ready: { kind: "restore" as const, data: dataAtStart({ path: "automatic-template", templateData: began.data === "template" }) } } : {};
+  /** A disk that is not this sandbox's own: an automatic template, or a named save or capture started just now. */
+  const templateDisk = began.path === "automatic-template" ? { templateDisk: "automatic" as const } : began.path === "template" || began.path === "capture" ? { templateDisk: "named" as const } : {};
   let up = await bringUp(loaded, record, args, undefined, record, {
     environment: environmentFacts,
     // A running sandbox that was handed the snapshot before still holds it (in memory), and its data is the data that snapshot is for.
@@ -2806,6 +2866,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     // Started just now from a template a person named: the same, on the template's own data. Its workspace is the work that was saved (workspaceOnStart).
     ...(!fromCapture && named && began.path === "template" ? { copy: true, ready: { kind: "restore" as const, data: dataAtStart({ path: "template" }) } } : {}),
     ...templateReady,
+    ...templateDisk,
   });
   if (named && began.path === "template" && seedIfNone(up.refused)) {
     // The named template's disk holds no workspace (saved before this path, or not by rlocal): the one case the checkout's code goes in.

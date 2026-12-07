@@ -40,6 +40,9 @@ export interface Where {
   session?: false;
 }
 
+/** What an edit's reply says, in place of a mode, of a service it concerns whose image is not made from this workspace. */
+export const NOT_REACHED = "this edit does not reach it: it runs an image that is not built from this workspace, and nothing here rebuilds it";
+
 /** What starting the production set beside the dev servers took: in all, and per service the production image it runs there and whether that image was built for it now. */
 export interface Promotion {
   ok: boolean;
@@ -3179,7 +3182,9 @@ export class WorkspaceCore {
     // What each service the edit concerns is running: whether the edit reaches a dev server, a restart or a build.
     const said = this.options.modes?.() ?? {};
     // Only of the services this edit touches (those `rebuilds` names).
-    const modes = Object.fromEntries(Object.entries(said).flatMap(([name, each]) => (rebuilds.includes(each.key ?? name) ? [[name, each.mode]] : [])));
+    // A service whose image is not made from this workspace is not rebuilt by any edit: said as that, never as a build
+    // (found live: "api is rebuilt for it" of a service that ran the image its environment deployed).
+    const modes = Object.fromEntries(Object.entries(said).flatMap(([name, each]) => (rebuilds.includes(each.key ?? name) ? [[name, /not built from this workspace/.test(each.chosen) ? NOT_REACHED : each.mode]] : [])));
     did("which services it rebuilds");
     return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), steps } as EditResult & { generation: number; rebuilds: string[] };
   }
