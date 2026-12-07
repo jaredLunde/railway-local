@@ -890,3 +890,20 @@ with stand-in replies.
   `lastLive.generation` is the applied generation.
 - `/dev` not served: a 404 (a daemon with no dev mode) and a 423 (the workspace not open) each say what to do next.
 - Not built: `verified.images` is not yet said outside a check's own result (status and ship name no images).
+
+## An edit answers for its own generation (2026-12-06, branch `edit-confirms`)
+
+The S1 board's largest share was `railway_status` called after each edit (about 4 s a turn, 37 to 41 s of ten
+edits) while the edit itself was live in about 1 s. On a laptop nobody asks for status after a save.
+
+- `railway_edit` and `railway_write` send `confirm: true` with the one `/edit` request and read the reply's own
+  `lastLive` (when its generation is the edit's) or `buildFailed`. No second request and no exec is made by the
+  tools. **Unit**, against a stand-in reply: whether the daemon waits and returns these on `/edit` is the daemon
+  owner's to confirm (asked; not answered when this was written), and until it does the result is as it was.
+- The result says per service "live, reload seen in N ms", "live, restarted", "live, served on the next request",
+  or "NOT CONFIRMED live (the file may not be one the server loads)"; a dev server that broke leads with "THE EDIT
+  IS SAVED BUT NOT LIVE" and its lines. `structuredContent.edit` is `live`, `unconfirmed`, `failed` or `building`,
+  and `.live` holds the per-service rows.
+- The last line, after every note: when everything is confirmed live, that no status call is needed. An edit that
+  starts a build returns at once and ends, as before, with the line that the generation is building and what waits.
+- The skill's step after an edit reads the edit's result; status is for starts, builds and failures.

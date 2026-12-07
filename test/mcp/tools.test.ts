@@ -2940,3 +2940,111 @@ test("the production gate in words: a check says the promotion as its own step a
   assert.match(locked, /^The dev command was not set: the workspace is not open right now\. Call railway_status \(it waits and says when it is open\), then send the same railway_run dev= call again\.\nThe workspace daemon/);
   assert.equal(devRefusal("something else broke"), "something else broke");
 });
+
+test("an edit answers for its own generation: live per service from the daemon's one reply, a dev server's failure with its lines, a build said to be waited for with status; the last line says when no status call is needed", async () => {
+  const { describeEdit, editOutcome } = await import("../../mcp/workspace.ts");
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 7, applied: 7 } as never;
+  const operations = [{ op: "replace" as const, path: "a.ts", old: "x", new: "y" }];
+  const synced = { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy", ms: 380 }, worker: { how: "restarted", confirmed: true, said: "restarted", ms: 910 }, web: { how: "served on request", confirmed: true, said: "served on request" } };
+  const live = { where, ok: true, generation: 7, modes: { api: "dev server", worker: "restarts on edit", web: "dev server" }, lastLive: { generation: 7, kind: "sync", ms: 912, synced } };
+  const all = editOutcome(live);
+  assert.equal(all.state, "live");
+  assert.equal(all.how, "Made live with no build: api: live, reload seen in 380 ms; worker: live, restarted in 910 ms; web: live, served on the next request (nothing to reload).");
+  assert.equal(all.last, "Generation 7 is live in every service this edit touches: no railway_status call is needed. Request what you changed now; live is not verified, only railway_check verifies.");
+  assert.deepEqual(all.live!.api, { how: "reload seen", confirmed: true, ms: 380, said: synced.api.said });
+  assert.match(describeEdit(live, operations), /That is generation 7\. Made live with no build: api: live, reload seen in 380 ms/);
+  // Not confirmed in the daemon's bound: said per service, and the last line does not send the agent to status.
+  const unsure = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 5003, synced: { api: { how: "not confirmed", confirmed: false, said: "synced, reload not confirmed", ms: 5003 } } } });
+  assert.equal(unsure.state, "unconfirmed");
+  assert.equal(unsure.how, "Made live with no build: api: NOT CONFIRMED live in 5003 ms (the file may not be one the server loads).");
+  assert.match(unsure.last, /^Not everything is confirmed live: request what you changed and read the answer/);
+  assert.doesNotMatch(unsure.last, /no railway_status call is needed/);
+  // The daemon's lastLive is of ANOTHER generation: it is not this edit's, and nothing is claimed live.
+  const other = editOutcome({ ...live, lastLive: { generation: 6, kind: "sync", ms: 1, synced } });
+  assert.equal(other.state, "none");
+  assert.equal(other.last, "");
+  assert.doesNotMatch(other.how, /live,/);
+  // A dev server that broke on the edit: saved, not live, its lines, and no status call.
+  const broke = editOutcome({ where, ok: true, generation: 8, modes: { api: "dev server" }, buildFailed: { generation: 8, service: "api", lines: ["api's dev server failed after the edit: it exited 1", "SyntaxError: Unexpected token", "  at src/index.ts:12"] } });
+  assert.equal(broke.state, "failed");
+  assert.equal(broke.how, "THE EDIT IS SAVED BUT NOT LIVE: api's dev server failed after the edit: it exited 1\n  SyntaxError: Unexpected token\n    at src/index.ts:12");
+  assert.match(broke.last, /the next edit clears it, and its result says whether it is live\. No railway_status call is needed for this\.$/);
+  // A build was started: the call did not wait, and says what does.
+  const building = editOutcome({ where, ok: true, generation: 9, rebuilds: ["web"], modes: { web: "production image" } });
+  assert.equal(building.state, "building");
+  assert.match(building.how, /web is rebuilt for it/);
+  assert.equal(building.last, "", "the line that the generation is building, and what waits for it, ends the result as before");
+  assert.equal(editOutcome({ where, ok: true, generation: 9, rebuilds: ["web"] }).state, "building", "a daemon without modes: a rebuild is a build");
+  // No service touched, or a daemon that says nothing of this generation: the words as they were, and no last line.
+  assert.deepEqual([editOutcome({ where, ok: true, generation: 9 }).state, editOutcome({ where, ok: true, generation: 9 }).how, editOutcome({ where, ok: true, generation: 9 }).last], ["none", "No service is built from these files, so nothing is rebuilt.", ""]);
+  for (const each of [all, unsure, broke, building]) assert.doesNotMatch(`${each.how} ${each.last}`.replace("live is not verified, only railway_check verifies", ""), /verified/i);
+  // Through the tool: ONE /edit request that asks for the confirmation, no second request, the structured result, and the line that ends it.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-confirms-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  mkdirSync(join(root, "svc"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  writeFileSync(join(root, "svc/a.ts"), "one\ntwo\n");
+  const daemon = new StandInDaemon({ "svc/a.ts": "one\ntwo\n" });
+  const asked: Array<{ route: string; body: Record<string, unknown> }> = [];
+  let answerWith: (reply: Record<string, unknown>) => Record<string, unknown> = reply => reply;
+  const channel = {
+    request: async (route: string, body: Record<string, unknown>) => {
+      asked.push({ route, body });
+      const reply = (await daemon.request(route, body)) as Record<string, unknown>;
+      return route === "/edit" && reply.ok ? answerWith(reply) : reply;
+    },
+  };
+  const before = process.env.RAILWAY_MCP_WORKSPACE;
+  const skillBefore = process.env.RAILWAY_MCP_SKILL;
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  process.env.RAILWAY_MCP_SKILL = "0";
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  const edit = (old: string, to: string) => server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/a.ts", old, new: to, hash: hashOf(daemon.files.get("svc/a.ts")!) }] });
+  try {
+    answerWith = reply => ({ ...reply, modes: { api: "dev server" }, lastLive: { generation: reply.generation, kind: "sync", ms: 402, synced: { api: synced.api } } });
+    const done = await edit("two", "TWO");
+    assert.deepEqual(asked.map(each => each.route), ["/edit"], "one request: no /state, no /wait, no second exec");
+    assert.equal(asked[0]!.body.confirm, true);
+    const text = done.content[0]!.text;
+    assert.match(text, /Made live with no build: api: live, reload seen in 380 ms\./);
+    assert.match(text, /On this machine svc\/a\.ts is now OLD/, "the note about the local copy is still said");
+    assert.doesNotMatch(text, /is building: the public addresses still answer/, "an edit confirmed live is not also called building");
+    assert.match(text, /\nGeneration \d+ is live in every service this edit touches: no railway_status call is needed\. Request what you changed now; live is not verified, only railway_check verifies\.(\nBefore you go on: [^\n]*)?$/, "and it is the last line, after every note (only the once-a-session reminder to read the skill may follow)");
+    const structured = done.structuredContent as { edit?: string; live?: Record<string, { how: string; confirmed: boolean; ms?: number }>; lastLive?: { generation?: number }; modes?: unknown };
+    assert.equal(structured.edit, "live");
+    assert.deepEqual([structured.live!.api!.how, structured.live!.api!.confirmed, structured.live!.api!.ms], ["reload seen", true, 380]);
+    assert.equal(typeof structured.lastLive!.generation, "number");
+    // A build: returns as before, with the line that says what waits for it.
+    answerWith = reply => ({ ...reply, rebuilds: ["web"], modes: { web: "production image" } });
+    const built = await edit("one", "ONE");
+    assert.match(built.content[0]!.text, /web is rebuilt for it[^\n]*\n[\s\S]*\nGeneration \d+ is building: [^\n]*Ask through railway_run \(it waits for the build\) or wait with railway_status, then look\./);
+    assert.doesNotMatch(built.content[0]!.text, /no railway_status call is needed/);
+    assert.equal((built.structuredContent as { edit?: string }).edit, "building");
+    // A dev server that broke: the edit is not an error (the file is saved), and the failure leads what is said of it.
+    answerWith = reply => ({ ...reply, modes: { api: "dev server" }, buildFailed: { generation: reply.generation, service: "api", lines: ["api's dev server failed after the edit: it exited 1", "SyntaxError: Unexpected token"] } });
+    const failed = await edit("ONE", "ONE!");
+    assert.notEqual(failed.isError, true);
+    assert.match(failed.content[0]!.text, /THE EDIT IS SAVED BUT NOT LIVE: api's dev server failed after the edit: it exited 1\n  SyntaxError: Unexpected token/);
+    assert.equal((failed.structuredContent as { edit?: string }).edit, "failed");
+    // Today's daemon (nothing about this generation): the result is as it was, with no last line about status.
+    answerWith = reply => reply;
+    const plain = await edit("TWO", "two");
+    assert.doesNotMatch(plain.content[0]!.text, /railway_status call/);
+    assert.equal("edit" in (plain.structuredContent as object), false);
+    // railway_write answers the same way.
+    answerWith = reply => ({ ...reply, modes: { api: "dev server" }, lastLive: { generation: reply.generation, kind: "sync", ms: 402, synced: { api: synced.api } } });
+    const wrote = await server.callTool("railway_write", { cwd: root, target: "sandbox", files: [{ path: "svc/b.ts", content: "new\n" }] });
+    assert.match(wrote.content[0]!.text, /no railway_status call is needed/);
+  } finally {
+    if (skillBefore === undefined) delete process.env.RAILWAY_MCP_SKILL;
+    else process.env.RAILWAY_MCP_SKILL = skillBefore;
+    if (before !== undefined) process.env.RAILWAY_MCP_WORKSPACE = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

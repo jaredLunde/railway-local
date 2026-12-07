@@ -65,6 +65,10 @@ export interface EditReply {
   rebuilds?: string[];
   /** How each service this edit touches takes it (the daemon's dev loop): "dev server", "restarts on edit" or "production image". */
   modes?: Record<string, string>;
+  /** The daemon's confirmation for THIS edit's generation, when it was made live with no build: the reply waited for it. */
+  lastLive?: LastLive;
+  /** A dev server that broke on this edit: its first line is the daemon's sentence. */
+  buildFailed?: { generation: number; service?: string; lines?: string[] };
   /** What each write and replace made, in the order asked: the region as the file now stands, with context (1-based, inclusive). */
   after?: After[];
   /** Why nothing was changed: the operation (0-based) and what the daemon found. */
@@ -809,6 +813,49 @@ export function describeDevSet(service: string, asked: ReturnType<typeof devRequ
   return [head, ...(reply.fellBack || reply.ok === false ? (reply.lines ?? []).slice(0, 12).map(line => `  ${line}`) : []), now ? `${service} is now: ${now.mode}${now.command ? ` (${now.command})` : ""}.${now.chosen ? ` ${now.chosen.trim()}` : ""}` : ""].filter(Boolean).join("\n");
 }
 
+/** What an edit's result says of its own generation, and what it hands back as structured content. */
+export interface EditOutcome {
+  /** "live": every service it touches is confirmed live. "unconfirmed": made live, not all confirmed. "failed": a dev server broke on it. "building": a build was started. "none": nothing is said (no service, or a daemon that does not confirm). */
+  state: "live" | "unconfirmed" | "failed" | "building" | "none";
+  /** The sentence after "That is generation N." */
+  how: string;
+  /** The result's last line: whether a status call is needed. "" when nothing is known. */
+  last: string;
+  /** Per service, for structuredContent.live. */
+  live?: Record<string, { how: string; confirmed: boolean; ms?: number; said?: string }>;
+}
+
+/**
+ * An edit answers for its OWN generation (the laptop baseline: nobody asks for status after a save). When the daemon
+ * made it live with no build, its reply carries `lastLive` for that generation and each service says how: a reload
+ * seen, a restart, served on the next request, or not confirmed in the daemon's bound. A dev server that broke says so
+ * with its lines. A build that was started is not waited for: the result ends, as before, with the line that the generation is building and what waits for it (buildingLine). "Live" here is never
+ * "verified": only a check verifies. Pure.
+ */
+export function editOutcome(reply: EditReply): EditOutcome {
+  const broke = devFailure(reply.buildFailed);
+  if (broke) return { state: "failed", how: [`THE EDIT IS SAVED BUT NOT LIVE: ${broke}`, ...(reply.buildFailed!.lines ?? []).slice(1).slice(-14).map(line => `  ${line}`)].join("\n"), last: "Fix the code with another edit: the next edit clears it, and its result says whether it is live. No railway_status call is needed for this." };
+  const synced = reply.lastLive?.kind === "sync" && reply.lastLive.generation === reply.generation ? Object.entries(reply.lastLive.synced ?? {}) : [];
+  if (synced.length) {
+    const said = synced.map(([name, row]) => {
+      const took = typeof row.ms === "number" ? ` in ${row.ms} ms` : "";
+      if (row.confirmed === false || row.how === "not confirmed") return `${name}: NOT CONFIRMED live${took} (the file may not be one the server loads)`;
+      return row.how === "reload seen" ? `${name}: live, reload seen${took}` : row.how === "restarted" ? `${name}: live, restarted${took}` : row.how === "served on request" ? `${name}: live, served on the next request (nothing to reload)` : `${name}: ${row.said ?? row.how ?? "live"}`;
+    });
+    const live = Object.fromEntries(synced.map(([name, row]) => [name, { how: row.how ?? "", confirmed: row.confirmed !== false && row.how !== "not confirmed", ...(typeof row.ms === "number" ? { ms: row.ms } : {}), ...(row.said ? { said: row.said } : {}) }]));
+    const all = Object.values(live).every(row => row.confirmed);
+    return {
+      state: all ? "live" : "unconfirmed",
+      how: `Made live with no build: ${said.join("; ")}.`,
+      last: all ? `Generation ${reply.generation} is live in every service this edit touches: no railway_status call is needed. Request what you changed now; live is not verified, only railway_check verifies.` : "Not everything is confirmed live: request what you changed and read the answer (railway_logs shows the dev server's own output). A railway_status call would not tell you more.",
+      live,
+    };
+  }
+  const builds = Object.entries(reply.modes ?? {}).filter(([, mode]) => mode === "production image").map(([name]) => name);
+  if (builds.length || (!reply.modes && reply.rebuilds?.length)) return { state: "building", how: describeModes(reply.modes) || `Rebuilding ${reply.rebuilds!.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.`, last: "" };
+  return { state: "none", how: describeModes(reply.modes) || "No service is built from these files, so nothing is rebuilt.", last: "" };
+}
+
 /** What railway_edit and railway_write return: the generation produced and what rebuilds, or exactly why nothing was changed. */
 export function describeEdit(reply: EditReply, operations: Operation[], help = ""): string {
   if (!reply.ok && reply.refused?.message) {
@@ -827,7 +874,7 @@ export function describeEdit(reply: EditReply, operations: Operation[], help = "
   // Each changed file with the hash it has NOW: the next edit of it carries that, so a chain of edits needs no read between them.
   const hashNow = (path: string): string => (typeof reply.hashes?.[path] === "string" ? ` (hash ${reply.hashes[path]})` : "");
   const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}${hashNow(operation.to)}` : operation.op === "delete" ? `${operation.path} (deleted)` : `${operation.path}${hashNow(operation.path)}`)))];
-  const building = describeModes(reply.modes) || (reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "No service is built from these files, so nothing is rebuilt.");
+  const building = editOutcome(reply).how;
   return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, describeAfter(reply.after)].filter(Boolean).join("\n");
 }
 
@@ -1163,7 +1210,8 @@ export const NO_LOCAL_DAEMON =
 /** A refusal as a result carries it: never with the file's hash now, in words or in data (only a read gives a hash). */
 const quiet = ({ currentHash: _hash, ...rest }: NonNullable<EditReply["refused"]>): Omit<NonNullable<EditReply["refused"]>, "currentHash"> => rest;
 
-export type ToolText = { text: string; structured: Record<string, unknown>; isError?: boolean };
+/** `last`: a line that must end the result, after every note the server adds (an edit's word on whether a status call is needed). */
+export type ToolText = { text: string; structured: Record<string, unknown>; isError?: boolean; last?: string };
 
 /**
  * The five file tools, each one request on the channel and one reply. `seen` is this server's memory of file
@@ -1189,12 +1237,14 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
   if (name === "railway_edit" || name === "railway_write") {
     const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, hash: input.hash, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, hash: input.hash, edits: input.edits });
     const settled = await settleEdit(operations, channel, async sent => {
-      const answer = (await channel.request("/edit", { operations: sent })) as EditReply;
+      // confirm: the daemon answers for this edit's own generation (made live and confirmed, or its dev server's failure) in the one reply.
+      const answer = (await channel.request("/edit", { operations: sent, confirm: true })) as EditReply;
       return { edit: answer, whole: answer };
     });
     const reply = settled.whole;
     noteEdit(seen, key, reply);
-    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.modes ? { modes: reply.modes } : {}), ...(reply.refused ? { refused: quiet(reply.refused) } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+    const outcome = reply.ok ? editOutcome(reply) : undefined;
+    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), ...(outcome?.last ? { last: outcome.last } : {}), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.modes ? { modes: reply.modes } : {}), ...(outcome && outcome.state !== "none" ? { edit: outcome.state } : {}), ...(outcome?.live ? { live: outcome.live } : {}), ...(reply.ok && reply.lastLive ? { lastLive: reply.lastLive } : {}), ...(reply.ok && reply.buildFailed ? { buildFailed: reply.buildFailed } : {}), ...(reply.refused ? { refused: quiet(reply.refused) } : {}) }, ...(reply.ok ? {} : { isError: true }) };
   }
   throw new Error(`Not a workspace file tool: ${name}`);
 }
