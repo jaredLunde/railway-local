@@ -1003,6 +1003,8 @@ async function serve(flags: Flags): Promise<void> {
   /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
   /** Per service key: what the sync in flight is doing there now (src/dev-mode.ts `SYNC_STEP`). */
   const syncDoing = new Map<string, { what: string; since: string }>();
+  /** The services whose dev server has reloaded since its containers last started (src/dev-mode.ts `SyncOptions.reloads`). An apply may start them anew: emptied then. */
+  const reloadSeen = new Set<string>();
   const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
     const plan = devPlan();
     const edit = classifyEdit(paths, plan, definitionDir());
@@ -1029,6 +1031,7 @@ async function serve(flags: Flags): Promise<void> {
           startMs: key => stages.startBudget(plan.services.find(service => service.key === key), { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000,
           onReady: key => core.serviceReady(key),
           onStep: (key, what) => void (what ? syncDoing.set(key, { what, since: new Date().toISOString() }) : syncDoing.delete(key)),
+          reloads: reloadSeen,
         });
         lastSyncEnd = Date.now();
         const commandOf = (name: string) => plan.services.find(service => service.name === name)?.dev?.command ?? "";
@@ -1105,6 +1108,7 @@ async function serve(flags: Flags): Promise<void> {
       busy += 1;
       let said = "";
       const done = queue.then(async () => {
+        reloadSeen.clear();
         const status = await applyOnce(env, text => (said += text), signal).finally(() => (busy -= 1));
         // Whatever was applied, the dev containers may be others now.
         forgetDevContainers?.();

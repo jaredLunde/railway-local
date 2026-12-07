@@ -391,6 +391,13 @@ export interface SyncOptions {
   onReady?: (key: string) => void;
   /** Told what is being done in a service as it begins (`SYNC_STEP`), and undefined when the service is done or has failed. */
   onStep?: (key: string, what: string | undefined) => void;
+  /**
+   * The services whose dev server has been seen to reload since its containers last started (a Set does). The short
+   * wait of a runtime's own watch form is for these only: the first reload after a start is slow (measured on
+   * 2 CPUs: 2.2 s for a first reload, 0.4 s for the next), and a restart at 1.5 s made it 6.7 s. Kept here as
+   * reloads are seen and as containers are restarted; absent, every service counts as seen.
+   */
+  reloads?: { has(key: string): boolean; add(key: string): void; delete(key: string): void };
 }
 
 export const RELOAD_WAIT_MS = 5000;
@@ -473,6 +480,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         step(target.key, SYNC_STEP.install);
         const installed = deps.install ? await deps.install(target.key, names, target.install) : { ok: false, lines: ["this daemon cannot run an install in a container"] };
         if (!installed.ok) return void (outcome.buildInstead ??= `${target.name}: \`${target.install}\` did not succeed in its dev container (${installed.lines.slice(-1)[0] ?? "no output"}), so its image is built`);
+        options.reloads?.delete(target.key);
         const bounced = await deps.restart(names);
         if (!bounced.ok) return fail(target.name, [`${target.name} could not be restarted after the install${bounced.detail ? `: ${bounced.detail}` : ""}`]);
         const at = deps.now();
@@ -490,7 +498,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       // that is said "not confirmed" as before, after the same shorter wait.
       const own = target.reload === "watches" && target.own === true;
       const unfollowed = own && target.paths.some(path => !neverLoaded(path));
-      const reloadMs = own ? Math.min(options.reloadMs ?? RELOAD_WAIT_MS, OWN_RELOAD_WAIT_MS) : options.reloadMs ?? RELOAD_WAIT_MS;
+      const reloadMs = own && (options.reloads?.has(target.key) ?? true) ? Math.min(options.reloadMs ?? RELOAD_WAIT_MS, OWN_RELOAD_WAIT_MS) : options.reloadMs ?? RELOAD_WAIT_MS;
       let restartedFor: string | undefined;
       if (target.reload === "watches") {
         step(target.key, SYNC_STEP.reload);
@@ -499,6 +507,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
           const up = await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS, options.since(target.key));
           if (up !== true) return fail(target.name, up ? [`${target.name}'s dev server failed after the edit: ${up.why}`, ...up.lines.slice(-12)] : [`${target.name}'s dev server reloaded and is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
           outcome.seen[target.name] = at;
+          options.reloads?.add(target.key);
           return done("reload seen", true, "the dev server's own reload was seen in its output after the write, and it is healthy", Math.max(0, Math.round(at - options.since(target.key))));
         }
         // A newer edit arrived while its reload was waited for: nothing was restarted, and the next sync waits anew.
@@ -522,12 +531,14 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
           const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: 0, settleMs: 0 });
           if (at === undefined) return unconfirmed();
           outcome.seen[target.name] = at;
+          options.reloads?.add(target.key);
           outcome.notSeen.pop();
           return done("reload seen", true, "the dev server's own reload was seen in its output after the write (late), and it is healthy", Math.max(0, Math.round(at - options.since(target.key))));
         }
         if (late && !late.exited) return fail(target.name, [`${target.name}'s dev server failed after the edit: ${late.why}`, ...late.lines.slice(-12)]);
       }
       step(target.key, SYNC_STEP.restart);
+      options.reloads?.delete(target.key);
       const restarted = await deps.restart(names);
       if (!restarted.ok) return fail(target.name, [`${target.name} could not be restarted${restarted.detail ? `: ${restarted.detail}` : ""}`]);
       const restartedAt = restarted.at ?? deps.now();

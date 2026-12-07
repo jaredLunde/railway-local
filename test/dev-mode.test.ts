@@ -1037,6 +1037,17 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
     assert.equal(ran.synced.api!.how, "reload seen", JSON.stringify([paths, named]));
   }
   assert.deepEqual(["a/NOTES.md", "x.MD", "docs/a.rst", "robots.txt", "a.mdx", "src/index.ts", "README"].map(cannotImport), [true, true, true, false, false, false, false]);
+  // The first reload after a start is slow: until one has been seen, a runtime's own watch form gets the long wait
+  // and is not restarted at 1.5 s. Once seen, the short wait; a restart forgets it.
+  const reloads = new Set<string>();
+  // A reload printed 2.2 s after the write: inside the long wait, outside the short one.
+  const bounded = (fake: ReturnType<typeof fakeDocker>): SyncDeps => ({ ...fake.deps, outputSince: async (names, sinceMs, options) => (sinceMs + options.timeoutMs >= 3300 ? fake.deps.outputSince(names, sinceMs, options) : undefined) });
+  const firstly = fakeDocker({ reloadsAt: { api: 3300 } });
+  const first = await syncEdit([target("api", { command: "bun --watch run src/index.ts", own: true })], bounded(firstly), { since: () => 1100, reloads });
+  assert.deepEqual([first.synced.api!.how, first.synced.api!.printedAfterMs, reloads.has("api"), firstly.did.some(step => step.startsWith("restart"))], ["reload seen", 2200, true, false]);
+  const secondly = fakeDocker({ reloadsAt: { api: 3300 } });
+  const second = await syncEdit([target("api", { command: "bun --watch run src/index.ts", own: true })], bounded(secondly), { since: () => 1100, reloads });
+  assert.deepEqual([second.synced.api!.how, reloads.has("api")], ["restarted", false]);
   // What is being done is said as it begins, for /state while it runs, and cleared when the service is done.
   const steps: string[] = [];
   await syncEdit([target("api", { paths: ["package.json", "migrations/3.sql"], preDeploy: true, install: "bun install --no-save" })], { ...fakeDocker().deps, install: async () => ({ ok: true, lines: [] }) }, { since: () => 1100, onStep: (key, what) => void steps.push(`${key}: ${what}`) });
