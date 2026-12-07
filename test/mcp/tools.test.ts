@@ -3934,3 +3934,121 @@ test("a duration rlocal printed as 2m60s is said as 3m0s; a question about which
   assert.match(source, /Six tools carry an MCP App/);
   assert.equal(source.match(/_meta: withApp,/g)?.length, 6);
 });
+
+test("a listing asks each sandbox's daemon at once, beside the read that locates its workspace: the read is waited for only when the daemon did not answer where a sandbox of this project keeps it", async () => {
+  // Measured (a server's first status where nothing runs, three other sandboxes in the environment): the read ran to
+  // its 3 s bound for every sandbox, and only then was each daemon asked (2 to 3.4 s on a new connection): 6.0 to 7.3 s
+  // a status, 3.9 to 5.4 s with the two asked together.
+  const { survey, setLocate } = await import("../../mcp/sandboxes.ts");
+  const live = [
+    { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "launchpad-same", status: "RUNNING" },
+    { id: "bbbbbbbb-0000-4000-8000-000000000002", name: "other-project", status: "RUNNING" },
+    { id: "cccccccc-0000-4000-8000-000000000003", name: "launchpad-silent", status: "RUNNING" },
+  ] as never[];
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  // The first's read never returns; the second's says another directory after 80 ms; the third's says the same directory.
+  setLocate(async (_environment, id) => (id.startsWith("aaaa") ? new Promise<string>(() => {}) : id.startsWith("bbbb") ? (await sleep(80), "/work/other") : "/work/launchpad"));
+  const awake = setTimeout(() => {}, 5000);
+  try {
+    const asked: string[] = [];
+    const timed: Array<{ id: string; locateMs: number; stateMs?: number }> = [];
+    const began = Date.now();
+    const rows = await survey(live, "env", "/work/launchpad", {
+      locateMs: 400,
+      timeoutMs: 400,
+      timed: row => timed.push(row),
+      state: async (sandbox, projectDir) => {
+        const name = (sandbox as { name: string }).name;
+        asked.push(`${name} at ${projectDir}`);
+        if (name === "launchpad-same") return { where: { branch: "same", generation: 2, applied: 2 } };
+        if (name === "other-project" && projectDir === "/work/other") return { where: { branch: "other", generation: 5, applied: 5 } };
+        throw new Error(`no workspace daemon answers at ${projectDir}`);
+      },
+    });
+    assert.ok(Date.now() - began < 350, `nobody waited for a read that never returns: ${Date.now() - began} ms`);
+    const doing = Object.fromEntries(rows.map(row => [row.name, row.doing]));
+    assert.equal(doing["launchpad-same"]!.where?.branch, "same", "answered where this project keeps its workspace: its read was not waited for");
+    assert.equal(doing["other-project"]!.where?.branch, "other", "not there: asked again where its own record says its workspace is");
+    assert.equal(doing["launchpad-silent"]!.error, "no workspace daemon answers at /work/launchpad", "the read says the same place: the daemon's own refusal is the answer, asked once");
+    assert.deepEqual(asked.sort(), ["launchpad-same at /work/launchpad", "launchpad-silent at /work/launchpad", "other-project at /work/launchpad", "other-project at /work/other"]);
+    assert.equal(timed.find(row => row.id.startsWith("aaaa"))?.locateMs, 0);
+  } finally {
+    clearTimeout(awake);
+    setLocate(undefined);
+  }
+});
+
+test("rlocal's own duration never prints sixty seconds: 179.6 s is 3m0s, 59.96 s is 1m0s", async () => {
+  const { duration } = await import("../../src/ui.ts");
+  assert.deepEqual([179_600, 179_400, 59_960, 59_940, 61_000, 3_599_600, 999.6, 812, 12_100].map(duration), ["3m0s", "2m59s", "1m0s", "59.9s", "1m1s", "60m0s", "1.0s", "812ms", "12.1s"]);
+});
+
+test("a fork's and a sweep's result are drawn from the look this server already has of the base, not from one more exec", () => {
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /remote\.snapshot\(\{ tool: "railway_fork", site, withForks: true, \.\.\.\(remote\.lookedAt\(saved\) \? \{ kept: true \} : \{\}\) \}\);/);
+  assert.match(server, /remote\.snapshot\(\{ tool: "railway_sweep", site, withForks: true, \.\.\.\(remote\.lookedAt\(fresh\) \? \{ kept: true \} : \{\}\) \}\);/);
+});
+
+test("while a fork job runs the server opens its connection to each fork as it comes up: once starting, once ready, and it ends with the job", async () => {
+  const { warmForks } = await import("../../mcp/server.ts");
+  const site = {} as Parameters<typeof warmForks>[0];
+  let steps: { label: string; step: string }[] = [{ label: "fork-1", step: "queued" }, { label: "fork-2", step: "booting" }];
+  let inFlight = 2;
+  let looks = 0;
+  const asked: string[] = [];
+  warmForks(site, async label => (asked.push(label), label === "fork-2" ? Promise.reject(new Error("no daemon yet")) : undefined), { progress: () => ((looks += 1), steps), inFlight: () => inFlight, everyMs: 5 });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 25));
+  await tick();
+  assert.deepEqual(asked, [], "a fork that does not exist yet is not asked");
+  steps = [{ label: "fork-1", step: "starting" }, { label: "fork-2", step: "booting" }];
+  await tick();
+  assert.deepEqual(asked, ["fork-1"], "asked once while its slice starts, not at every look");
+  steps = [{ label: "fork-1", step: "ready" }, { label: "fork-2", step: "ready" }, { label: "fork-3", step: "failed" }];
+  inFlight = 0;
+  await tick();
+  assert.deepEqual(asked.sort(), ["fork-1", "fork-1", "fork-2"], "asked again when ready; a refusal is nothing; a failed fork is not asked");
+  const seen = looks;
+  await tick();
+  assert.equal(looks, seen, "the job is over: nothing looks any more");
+});
+
+test("an export's small bundle comes back on an exec's own output, used only with its checksum; anything else is read by the Files API", async () => {
+  const { readSmall } = await import("../../src/sandbox.ts");
+  const { createHash } = await import("node:crypto");
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const bytes = Buffer.from(Array.from({ length: 5000 }, (_, at) => (at * 31) % 256));
+  const sum = createHash("sha256").update(bytes).digest("hex");
+  const wrapped = bytes.toString("base64").replace(/(.{76})/g, "$1\n");
+  const files: string[] = [];
+  const viaFiles = async (path: string) => (files.push(path), Buffer.from("from the Files API"));
+  assert.deepEqual(await readSmall(async () => ({ status: 0, output: `${sum}\n${wrapped}\n` }), viaFiles, "/work/.rlocal/a.bundle"), bytes);
+  assert.deepEqual(files, [], "whole and checked: the Files API is not asked");
+  const other = [
+    async () => ({ status: 0, output: `${sum}\n${wrapped.slice(0, 2000)}` }),
+    async () => ({ status: 7, output: "" }),
+    async () => ({ status: 0, output: "" }),
+    async () => ({ status: 0, output: `sh: sha256sum: not found\n${wrapped}` }),
+    async () => Promise.reject(new Error("the exec did not open")),
+  ];
+  for (const run of other) assert.equal(String(await readSmall(run, viaFiles, "/b")), "from the Files API");
+  assert.equal(files.length, other.length, "cut short, too large, empty, no checksum, no exec: each read by the Files API");
+  // The script itself, in a real shell, where this machine has the two commands it uses.
+  if (spawnSync("sh", ["-c", "command -v sha256sum && command -v base64"]).status === 0) {
+    const dir = mkdtempSync(join(tmpdir(), "read-small-"));
+    try {
+      const path = join(dir, "it's a.bundle");
+      writeFileSync(path, bytes);
+      const sh = async (script: string) => {
+        const ran = spawnSync("sh", ["-c", script], { encoding: "utf8" });
+        return { status: ran.status ?? 1, output: `${ran.stdout}${ran.stderr}` };
+      };
+      assert.deepEqual(await readSmall(sh, viaFiles, path), bytes);
+      assert.equal(String(await readSmall(sh, viaFiles, path, 100)), "from the Files API", "over the limit: not sent on the exec's output");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});

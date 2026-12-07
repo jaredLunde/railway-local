@@ -2089,12 +2089,16 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   remote.startFork(site, named.length ? { labels: named, ...(size ? { size } : {}) } : { count, ...(label ? { label } : {}), ...(size ? { size } : {}) }, labels);
   marks.spawnMs = Date.now() - at;
   trace({ fork: { beforeStart: { ...marks, totalMs: Date.now() - began } } });
+  warmForks(site, fork => sandboxChanges({ cwd: input.cwd, instance: input.instance, fork }, true));
   // The job writes each fork's progress as its first act; the view and the text start from it.
   for (const until = Date.now() + 4000; Date.now() < until && remote.forksInFlight(site).length < already + count; ) await remote.nextChange(site, until - Date.now());
   // The count that ran beside the start: for the capacity line, and said if it shows the plan has no room after all.
   if (!first) room = await asking;
   const overAfter = !first && room?.limit !== undefined && room.live.length + count > room.limit ? `THE PLAN MAY REFUSE SOME OF THESE: it lets ${room.limit} sandboxes run in this environment at once and ${room.live.length} were running when this was counted, beside the job's start (the count before it, minutes old, had room). The platform makes the forks it has room for and refuses the rest: railway_status says which came up.` : "";
-  const canvas = await remote.snapshot({ tool: "railway_fork", site, withForks: true });
+  // The answer is about the forks. What runs in the base is said from this server's last look there when it has one:
+  // a new look is an exec in a sandbox the platform is copying at that very moment (measured: 3 to 4 s of a 4.7 s
+  // call, and once it came back with no containers, so the result called the base's services stopped).
+  const canvas = await remote.snapshot({ tool: "railway_fork", site, withForks: true, ...(remote.lookedAt(saved) ? { kept: true } : {}) });
   const data = Object.keys(saved.volumes ?? {});
   const memory = each ? SANDBOX_SIZES[each].memoryGB : undefined;
   const lead = [
@@ -2305,7 +2309,9 @@ async function sweepNow(input: SweepInput): Promise<ToolResult> {
     sumMs: rows.reduce((sum, row) => sum + (row.result.ms ?? 0), 0),
   };
   remote.writeSweep(site, sweep);
-  const canvas = await remote.snapshot({ tool: "railway_sweep", site, withForks: true });
+  // The base was looked at by this very call (the measure tried there, or `reference`): the comparison is drawn from
+  // that look, not from one more exec after the last candidate has ended.
+  const canvas = await remote.snapshot({ tool: "railway_sweep", site, withForks: true, ...(remote.lookedAt(fresh) ? { kept: true } : {}) });
   await forkCode(canvas, input, false);
   const shown = onScreen("railway_sweep", canvas.mode);
   const truth = canvas.data ? dataTruthLine(canvas.data).split(" A question about")[0]! : "";
@@ -2659,6 +2665,40 @@ async function forkCode(canvas: Canvas, input: { cwd?: unknown; instance?: unkno
     const line = codeAgainstBase(base, theirs[at]);
     if (line) fork.differs = [line, ...fork.differs];
   });
+}
+
+/**
+ * While a fork job runs, this server opens its connection to each fork as the fork comes up, by asking it the question
+ * the next railway_status will ask (its /git, kept as sandboxChanges keeps it). Without it the first status after the
+ * forks are up waits for a new connection to every fork (measured: 2.3 s of a 3.6 s call, against 0.36 s on a held
+ * one, and under a 2.5 s bound that drops the line when the connection is slower). Nothing waits for it; it ends with
+ * the job, or at the limit. `deps` are a test's.
+ */
+export function warmForks(
+  site: remote.Site,
+  ask: (label: string) => Promise<unknown>,
+  deps: { progress?: () => { label: string; step: string }[]; inFlight?: () => number; everyMs?: number; limitMs?: number } = {},
+): { stop(): void } {
+  const progress = deps.progress ?? (() => remote.forkProgress(site));
+  const inFlight = deps.inFlight ?? (() => remote.forksInFlight(site).length);
+  const asked = new Set<string>();
+  const until = Date.now() + (deps.limitMs ?? 10 * 60_000);
+  const look = (): void => {
+    // Once when its slice is starting (the daemon is up before the slice is) and once when it is ready: the first can be too early.
+    for (const entry of progress()) {
+      if (entry.step !== "starting" && entry.step !== "ready") continue;
+      const key = `${entry.label} ${entry.step}`;
+      if (asked.has(key)) continue;
+      asked.add(key);
+      void Promise.resolve()
+        .then(() => ask(entry.label))
+        .catch(() => undefined);
+    }
+    if (Date.now() >= until || inFlight() === 0) clearInterval(timer);
+  };
+  const timer = setInterval(look, deps.everyMs ?? 1000);
+  timer.unref?.();
+  return { stop: () => clearInterval(timer) };
 }
 
 /** The phase a status answer reports, read back from what it hands the model. */

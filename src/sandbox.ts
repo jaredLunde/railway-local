@@ -4357,7 +4357,31 @@ export function severalSaid(wanted: string, found: Extract<Resume, { how: "sever
 /** How this file reaches a sandbox's workspace: the platform's id, its environment, the directory inside. */
 export const targetOf = (box: Pick<Box, "id" | "environment">, slug: string): SandboxTarget => ({ sandboxId: box.id, environmentId: box.environment!, projectDir: remoteProjectDir(slug) });
 
-/** An export's three ways into a sandbox: the daemon on the held connection, one exec for the bundle, the Files API for its bytes. */
+/** A bundle no larger than this comes back on an exec's own output; a larger one, or one that did not arrive whole, by the Files API. */
+export const SMALL_BUNDLE_BYTES = 256 * 1024;
+
+/**
+ * The bytes of a file in a sandbox. The Files API takes 2.8 to 3.0 s for a 72 KB bundle (measured in three destroys,
+ * the same with its connection already used), and an exec that prints the file takes 1.3 s, so a small file is read by
+ * an exec: its SHA-256 on the first line, then its bytes in base64. What arrives is used only when it has that
+ * checksum; anything else (too large, a failed exec, output cut short) is read by the Files API as before.
+ */
+export async function readSmall(run: (script: string) => Promise<{ status: number; output: string }>, read: (path: string) => Promise<Buffer>, path: string, limit = SMALL_BUNDLE_BYTES): Promise<Buffer> {
+  const file = `'${path.replaceAll("'", `'\\''`)}'`;
+  const began = performance.now();
+  const said = (how: string, data: Buffer): Buffer => (mark("export:read", { how, bytes: data.length, ms: Math.round(performance.now() - began) }), data);
+  try {
+    const ran = await run(`[ "$(wc -c < ${file})" -le ${limit} ] || exit 7; sha256sum < ${file} | cut -d' ' -f1; base64 < ${file}`);
+    if (ran.status === 0) {
+      const at = ran.output.indexOf("\n");
+      const data = Buffer.from(ran.output.slice(at + 1).replace(/\s+/g, ""), "base64");
+      if (at > 0 && createHash("sha256").update(data).digest("hex") === ran.output.slice(0, at).trim()) return said("exec", data);
+    }
+  } catch {}
+  return said("files", await read(path));
+}
+
+/** An export's three ways into a sandbox: the daemon on the held connection, one exec for the bundle, and for its bytes an exec when it is small, the Files API otherwise. */
 export function farOf(box: Pick<Box, "id" | "environment">, slug: string): Far & { close(): Promise<void> } {
   const target = targetOf(box, slug);
   const ask = async <T>(route: string): Promise<T> => {
@@ -4372,7 +4396,7 @@ export function farOf(box: Pick<Box, "id" | "environment">, slug: string): Far &
       return { generation: reply.where.generation, leftOut: reply.leftOut ?? [] };
     },
     run: script => execOnce(target, script, { cwd: target.projectDir }),
-    read: path => downloadFile(target, path),
+    read: path => readSmall(script => execOnce(target, script), path => downloadFile(target, path), path),
     close: async () => void (await ask("/close")),
   };
 }
