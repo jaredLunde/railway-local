@@ -242,7 +242,9 @@ try {
   check("at ready no production set is up", !rows0.some(row => row.project === SET) && !state0.production?.set, `${rows0.filter(row => row.project === SET).length} containers of ${SET}`);
 
   // One daemon, by ps, before anything is asked of it and again at the end of the base's part.
-  const daemons = async (): Promise<number> => Number((await base.sh("ps -eo args | grep -c '[u]p --serve'")).output.trim().split("\n").pop());
+  // The daemon is `rlocal-daemon up --serve --durable`, the child of its session `rlocal-session up --serve --durable`
+  // (two lines by design): the daemon's own lines are what is counted.
+  const daemons = async (): Promise<number> => Number((await base.sh("ps -eo args | grep -c '^[r]local-daemon '")).output.trim().split("\n").pop());
   numbers.daemonsAtReady = await daemons();
   check("one daemon runs in the sandbox at ready", numbers.daemonsAtReady === 1, `${numbers.daemonsAtReady} by ps`);
   // Memory through the whole sitting: MemAvailable once a second, kept in the sandbox, read at the end.

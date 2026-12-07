@@ -528,7 +528,13 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         // given as long again to answer before anything is restarted; what it printed says which it was.
         const late = restartedFor ? undefined : await untilHealthy(target.key, names, options.lateMs ?? RELOAD_LATE_MS, options.since(target.key));
         if (late === true) {
-          const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: 0, settleMs: 0 });
+          // Healthy again, so a reload happened; its line may not have reached this process yet (measured on a
+          // starved 2-CPU guest: both replicas printed 2.6 s and 4.4 s after the write and the answer was "not
+          // confirmed"). The line is watched for until RELOAD_WAIT_MS after the write, a second at least, before
+          // that is said: the wait falls on the slow tail only, and what is answered is the reload's real time.
+          const left = Math.max(1000, (options.reloadMs ?? RELOAD_WAIT_MS) - (deps.now() - options.since(target.key)));
+          const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: left, settleMs: 0, ...(options.signal ? { signal: options.signal } : {}) });
+          if (options.signal?.aborted) return void (outcome.superseded = true);
           if (at === undefined) return unconfirmed();
           outcome.seen[target.name] = at;
           options.reloads?.add(target.key);

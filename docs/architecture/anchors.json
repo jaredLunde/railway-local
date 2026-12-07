@@ -772,37 +772,37 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  2009
+  2012
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3272
+  3279
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1926
+  1929
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1926
+  1929
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3241
+  3244
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  805
+  808
  ],
  [
   "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
-  1723
+  1726
  ],
  [
   "test/bench/boards.ts",

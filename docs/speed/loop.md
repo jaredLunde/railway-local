@@ -2725,6 +2725,106 @@ Rows: `run19.jsonl`. One small sandbox, one daemon by `ps`, this run's own quiet
 Still there: reloads of 1.0 to 1.5 s among the ordinary ones with nothing building (601 to 610: 1523, 474, 1249,
 520, 1557, 521, 1048, 538, 494, 756), on a host at load 12 to 15.
 
+### Where a reload's time goes, measured inside the containers (2026-12-07 06:31Z to 06:37Z; HOST SHARED after 06:34:31Z)
+
+Rows: `run22-timing.jsonl`, `run22-timing2.jsonl`. One small sandbox (2 vCPU, 2.2 GB), one daemon by `ps`, api
+with two replicas; 48 edits of an api source file, each replica's own log timestamps beside the daemon's clock
+and the guest's `/proc/stat` over the same interval.
+
+- **The daemon's figure is the reload's.** What the daemon answers and what the replicas stamp on their own
+  reload lines differ by 10 to 30 ms. Nothing is added by watching.
+- **The replicas reload together**, not one after the other: their lines are within tens of milliseconds.
+- **A reload is CPU-bound.** Over a reload the guest is 93 to 98 % busy, 30 to 55 % of it system time. 21 of 24
+  ordinary reloads took 406 to 698 ms.
+- **The long tail is the host's.** The reloads above a second had 30 to 45 % steal in the guest over the same
+  interval: the two vCPUs were not given the time. Nothing in rlocal shortens that.
+- **The first reload after a container starts: 1.48 s and 1.66 s, measured and not ours.** 64 % of the guest's
+  time over it is system time, inside bun's first restart of the process. A trivial program does not show it
+  and the api's does. Which system calls it is was not looked for; the daemon's part is the long wait a service
+  gets until its first reload has been seen (above), so that it is waited for and not restarted.
+- **"not confirmed" where both replicas had reloaded: 3 of 48** (their lines 1.8, 2.6 and 4.4 s after the write).
+  At the 1.5 s bound the service was not healthy (its process was restarting), a moment later it was, and the
+  line had not been printed yet; the answer was given then. Now (branch `not-running-and-late-reload`) the line
+  is watched for until 5 s after the write before "not confirmed" is said, and "reload seen" is answered with the
+  reload's own time. The cost is on those edits only. Unit-tested; not yet met live, being a tail of a loaded host.
+
+What the 1.5 s bound does, so that it is not misread: for a command that watches by itself (`bun --watch`,
+`node --watch`), a source file, and a service that is **healthy** with nothing printed at 1.5 s, the containers
+are **restarted** (the file is taken as one the watcher does not follow); "not confirmed" is said at the bound
+only for files no service loads (a test, a README). The late watch above is the other case: not healthy at the
+bound.
+
+### A command in a service whose container has stopped, live (2026-12-07, same sandbox)
+
+Refused in 70 to 230 ms with why. Two faults found and corrected on `not-running-and-late-reload`: only the
+first replica was looked at, and the sentence promised that fixing the edit would start the container, which
+it did not where another replica kept the service healthy (api-1, stopped by hand, stayed stopped: the reload
+was seen in api-2 and nothing was restarted).
+
+Run live on the corrected code (07:09Z to 07:11Z, api with two replicas, HOST SHARED: this run's own suite was
+running):
+
+| | answer | ms |
+| --- | --- | --- |
+| both running, `hostname` in api | api-1's | 635 |
+| api-1 stopped | **api-2's**, exit 0 | 706 |
+| both stopped | refused, both named with their state and exit code, no `buildFailed` | 99; 227 |
+| both stopped, a command in db | runs | 430; 293 |
+| both stopped, a command in the workspace | runs | 70 |
+| both stopped, then an edit to an api source file | "restarted" (not healthy at the bound), both running | 8557 |
+| both stopped, then an edit that is built (the definition) | new containers; a command in api waited for them | 8564 |
+
+So what starts a service none of whose containers runs is its own next edit (restarted, because its dev server
+does not answer) or the next apply, and the sentence says that. The first wording written on this branch ("not
+started by an edit its dev server reloads") was false for this case and was corrected after this run. A single
+stopped replica beside a running one is not this case: commands run in the other, and it stays stopped until
+an apply. `rlocal up` itself was not run here; the built edit is the same apply.
+
+### A check beside the dev servers, live (2026-12-07; two sittings of `test/harness/beside-live.ts`)
+
+Run on raildev, smallest sandbox (2 vCPU, 2.2 GB), launchpad's api with db, cache and media, from branch `beside`
+(`c7af6a3` at 06:08Z to 06:20Z, then `c31c87c` at 07:07Z to 07:17Z; decision checks-run-beside-the-dev-servers). Times
+are wall times on the machine that ran the harness: `reply` is the daemon's `/edit` with `wait`, `public` is to the first
+new answer through the sandbox's public domain (150 ms polls). The second sitting's superseded step fell inside a
+Backboard restart (07:12:47Z to 07:13:15Z) and is DISTURBED.
+
+| step | first sitting | second sitting |
+|---|---|---|
+| first edit after a check (three each): how | reload seen, 3 of 3 | reload seen, 3 of 3 |
+| the same: reply | 1.44, 1.00, 1.24 s | 1.06, 1.94, 0.79 s |
+| the same: public | 1.47, 1.02, 1.25 s | 1.08, 1.96, 0.84 s |
+| dev containers across checks and edits | same ids | same ids |
+| check with the image to build (of which the promotion) | 23.0 s (16.9 s) | 22.7 s (16.6 s) |
+| check after an edit (of which the promotion) | 18.5, 19.1, 20.5 s (12.5, 11.5, 12.8 s) | 23.6, 21.2, 19.8 s (16.3, 12.0, 13.0 s) |
+| the same check asked again | 0.69 s, from the record | 0.58, 1.15, 0.55 s, from the record |
+| a check an edit overtakes | not shown (the build ended first) | "superseded by an edit ... Ask again" 4.4 s after the edit; DISTURBED |
+| the seal for a fork (of which the set taken down) | 5.5 s (2.9 s), nothing promoted or built | 6.3 s (1.8 s), nothing promoted or built |
+| fork ready, in dev mode | 58.6 s | 55.8 s |
+| first edit in the fork, and the next | not measured (the harness's own fault) | reload seen 4.66 s, then 0.98 s |
+| check in the fork | 21.5 s, image not rebuilt, pre-deploy held from the copied record | 38.6 s after two edits, image built |
+| lowest MemAvailable with the set up | not sampled | 1,069 MB of 2,259 MB (268 one-second samples); nothing OOM-killed by Docker's word |
+
+Before this, on 1 vCPU with a check switching modes in place: first edit after a check 23.3 s, first edit in a fork
+29.4 s, check after edits 91.6 s (81.4 s building), repeated check 0.4 s. The sizes differ (1 vCPU then, 2 now), so the
+check times are not a like-for-like comparison; the first edit after a check is, in kind: it was a build and is a reload.
+
+Not exercised: the prune of old image tags against a set that is up (a manifest edit is an install in the dev
+container, 4.9 s, not a build), a service that only consumes, a job on a schedule, the whole app.
+
+**Open: the first edit after a bring-up.** Asked 21 s after READY in the first sitting (a bring-up that built from
+nothing, with the automatic template's save to follow): the `/edit` reply came in 0.42 s with `ok`, no `lastLive`,
+and `rebuilds: ["api"]`; the first new public answer came 32.5 s after the request; the dev containers were the same
+before and after. Captured: the reply's fields named here, `/state`'s lock ("open" for the 21 s before the edit),
+`/saved` answering ok, the container ids. Not captured: the reply's other fields, `/state` during the 32 s (whether
+a hold, a build beside or the save was in hand), the api container's own log, the client's lines about the template.
+So whether the edit waited behind the save's capture, behind a build, or was live sooner and unseen is not known.
+In the second sitting (started from that template, no save after it) the first edit, asked 45 s after READY, was
+answered in 8.56 s as "synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is
+healthy", with the change live; by the daemon owner's reading that is main's late reload watch, changed since
+(not-running-and-late-reload), and not this branch's. The edits asked 100 s after READY were reloads in 1.06 s and
+0.78 s. The harness now records, for an edit answered with no word of how it went live, the reply's other fields,
+`/state` at that moment and the daemon's `/wait` for its generation.
+
 ## Bring-up: where ask → running and checked goes
 
 Measure and proposal only: nothing in `src/` or `mcp/` was changed for this section. The subject is the S1 measure

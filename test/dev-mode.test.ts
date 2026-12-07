@@ -428,6 +428,20 @@ test("dev mode: a file the program reads and does not import is not followed by 
   const left = await syncEdit([target("web", { paths: ["README.md", "src/app.test.js"], command: "node --watch server.js", own: true })], papers.deps, { since: () => 1100 });
   assert.deepEqual([left.synced.web!.how, left.synced.web!.confirmed, left.notSeen, papers.did, papers.now()], ["not confirmed", false, ["web"], ["wait p-web-1 since 1100 settle 0"], 1000 + 1500]);
   assert.match(left.synced.web!.said, /printed nothing in 1\.5 s after the write/);
+  // Not healthy at the bound and healthy soon after, its line not yet printed (measured: both replicas printed 4.4 s
+  // after the write and the answer was "not confirmed"): the line is watched for until 5 s after the write, and the
+  // answer is "reload seen" with the reload's own time. Nothing is restarted.
+  const tail = fakeDocker({ reloadsAt: {}, healthyAfter: { web: 2700 } });
+  const waits: number[] = [];
+  const caught = await syncEdit([target("web", { paths: ["server.js"], command: "node --watch server.js", own: true })], { ...tail.deps, outputSince: async (names, sinceMs, options) => (waits.push(options.timeoutMs), waits.length === 1 ? tail.deps.outputSince(names, sinceMs, options) : 5500) }, { since: () => 1100 });
+  assert.deepEqual([caught.synced.web!.how, caught.synced.web!.confirmed, caught.synced.web!.printedAfterMs, caught.seen, caught.notSeen, tail.did], ["reload seen", true, 4400, { web: 5500 }, [], ["wait p-web-1 since 1100 settle 0"]]);
+  assert.equal(waits[0], 1500);
+  assert.ok(waits[1]! >= 1000 && waits[1]! <= 5000 - 1400, `the second watch is what is left of 5 s after the write: ${waits[1]}`);
+  // And when the line never comes: "not confirmed", after that watch and not before; still nothing restarted.
+  const never = fakeDocker({ reloadsAt: {}, healthyAfter: { web: 2700 } });
+  const unseen = await syncEdit([target("web", { paths: ["server.js"], command: "node --watch server.js", own: true })], never.deps, { since: () => 1100 });
+  assert.deepEqual([unseen.synced.web!.how, unseen.synced.web!.confirmed, unseen.notSeen, never.did.filter(line => line.startsWith("restart"))], ["not confirmed", false, ["web"], []]);
+  assert.ok(never.now() >= 1100 + 5000, `watched until 5 s after the write: ${never.now()}`);
   // One of them beside a file that may be read: restarted.
   const mixed = fakeDocker({ reloadsAt: {} });
   assert.equal((await syncEdit([target("web", { paths: ["README.md", "index.html"], command: "node --watch server.js", own: true })], mixed.deps, { since: () => 1100 })).synced.web!.how, "restarted");
