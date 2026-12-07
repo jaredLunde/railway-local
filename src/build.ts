@@ -161,7 +161,7 @@ export async function buildService(service: LocalService, state: StateDir, railp
   if (build.buildCommand) prepare.push("--build-cmd", build.buildCommand);
   if (build.startCommand) prepare.push("--start-cmd", build.startCommand);
   for (const [name, value] of Object.entries(env)) prepare.push("--env", `${name}=${value}`);
-  if ((await run(railpack ?? "railpack", prepare, process.env, log)) !== 0) return finish(false);
+  if ((await run(railpack ?? "railpack", prepare, process.env, log, undefined, undefined, options.abort)) !== 0) return finish(false);
 
   let provider: string | undefined;
   try {
@@ -198,10 +198,12 @@ export async function buildService(service: LocalService, state: StateDir, railp
   const scan = (text: string) => (resolved ??= frontendDigest(text));
   let code = await run("docker", args, { ...process.env, ...env }, log, seen, scan, options.abort);
   // A digest this machine no longer has (its cache was pruned) and cannot fetch says nothing about the code: ask by tag.
-  if (code !== 0 && frontend !== RAILPACK_FRONTEND && /railpack-frontend/.test(seen.join("").slice(-4000))) {
+  // Not for a build that was stopped: its output ends where the frontend is named, and building it once more, with
+  // nothing to stop it, is what kept a superseded production build running beside the edits (found live on 2 CPUs).
+  if (code !== 0 && !options.abort?.aborted && frontend !== RAILPACK_FRONTEND && /railpack-frontend/.test(seen.join("").slice(-4000))) {
     log.write("\nThe frontend could not be had by its digest. Building once more, asking for it by tag.\n\n");
     args = argsWith(RAILPACK_FRONTEND);
-    code = await run("docker", args, { ...process.env, ...env }, log, seen, scan);
+    code = await run("docker", args, { ...process.env, ...env }, log, seen, scan, options.abort);
   }
   if (resolved && frontend === RAILPACK_FRONTEND) {
     try {
@@ -209,10 +211,10 @@ export async function buildService(service: LocalService, state: StateDir, railp
     } catch {}
   }
   // The builder's own process going away (a starved or freshly started machine) says nothing about the code: build once more.
-  if (code !== 0 && builderWentAway(seen.join(""))) {
+  if (code !== 0 && !options.abort?.aborted && builderWentAway(seen.join(""))) {
     log.write("\nThe builder stopped answering before it built anything (not an error in this service). Building once more.\n\n");
     await new Promise(resolve => setTimeout(resolve, 3000));
-    code = await run("docker", args, { ...process.env, ...env }, log);
+    code = await run("docker", args, { ...process.env, ...env }, log, undefined, undefined, options.abort);
   }
   return finish(code === 0, provider ? { provider } : {});
 }

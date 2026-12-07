@@ -965,6 +965,20 @@ async function serve(flags: Flags): Promise<void> {
       return { ok: ran.status === 0, lines: stages.lastLines(row?.name ?? containerName(current.plan, oneShot), 12) };
     },
     lastLines: async name => stages.lastLines(name, 12),
+    // Whether a source file of the service names the file: git's own search of the service's directory, the edited
+    // files and other prose aside (a text file may be one a server serves, so it is not prose here). Not a repository, or git failing: not known, and nothing is said "not loaded".
+    named: (key, paths) =>
+      new Promise(resolvedWith => {
+        const service = current.plan.services.find(each => each.key === key);
+        const root = first.evaluated.root;
+        const context = service?.build?.context;
+        if (!context) return resolvedWith(undefined);
+        const names = [...new Set(paths.map(path => path.split("/").pop()!))];
+        const asked = spawn("git", ["-C", root, "grep", "-q", "-I", "-F", "--untracked", ...names.flatMap(name => ["-e", name]), "--", relative(root, context) || ".", ":(exclude,glob)**/*.md", ":(exclude,glob)**/*.markdown", ":(exclude,glob)**/*.rst", ":(exclude,glob)**/*.adoc"], { stdio: "ignore" });
+        const bound = setTimeout(() => asked.kill("SIGKILL"), 2000);
+        asked.on("error", () => (clearTimeout(bound), resolvedWith(undefined)));
+        asked.on("close", code => (clearTimeout(bound), resolvedWith(code === 0 ? true : code === 1 ? false : undefined)));
+      }),
     // As root, at the mounted source: the dependency directory is the container's own volume, whoever the image runs as.
     install: async (key, names, command) => {
       const mount = current.plan.services.find(service => service.key === key)?.dev?.mount;

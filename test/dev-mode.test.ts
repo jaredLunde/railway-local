@@ -9,7 +9,7 @@ import type { Options } from "../src/load.ts";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
 import type { LaunchSaid } from "../src/dev-command.ts";
-import { annotateDev, classifyEdit, devTrialVerdict, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { annotateDev, cannotImport, classifyEdit, devTrialVerdict, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { diffApplied } from "../src/diff.ts";
@@ -777,6 +777,13 @@ test("the production gate: the production image is built by itself only after ed
     writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 2;\n");
     await core.barrier();
     assert.equal(builds[base]!.signal.aborted, true);
+    // Stopped at the edit, and no longer said to be building from that moment, while its process is still ending.
+    assert.equal((core.state() as Gate).production.building, undefined);
+    // A stopped image build is not built once more: both retries in src/build.ts are for a build nothing stopped,
+    // and each can itself be stopped (found live: the retry by tag ran to its end beside seven edits).
+    const build = readFileSync(join(import.meta.dirname, "..", "src", "build.ts"), "utf8");
+    assert.equal((build.match(/if \(code !== 0 && !options\.abort\?\.aborted && /g) ?? []).length, 2);
+    assert.equal((build.match(/await run\("docker", args, \{ \.\.\.process\.env, \.\.\.env \}, log(?:, seen, scan|, undefined, undefined), options\.abort\)/g) ?? []).length, 4);
     await sleep(1300);
     const state = core.state() as Gate;
     assert.deepEqual([builds.length, state.production.superseded >= 1, state.production.generation, state.production.live, state.production.building], [base + 2, true, core.workspace.generation, core.workspace.generation, undefined]);
@@ -1018,6 +1025,18 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   const fake = fakeDocker({ healthyAfter: { api: 400 } });
   const ran: string[] = [];
   const live = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...fake.deps, install: async (key, names, command) => (ran.push(`${key} ${names.join(",")} ${command}`), { ok: true, lines: [] }) }, { since: () => 1100 });
+  // Prose that no source file of the service names: answered at once as "not loaded", nothing waited for or restarted.
+  const prose = fakeDocker();
+  const note = await syncEdit([target("api", { paths: ["NOTES.md"], command: "bun --watch run src/index.ts", own: true })], { ...prose.deps, named: async () => false }, { since: () => 1100 });
+  assert.deepEqual([note.ok, note.synced.api!.how, note.synced.api!.confirmed, prose.did], [true, "not loaded", false, []]);
+  assert.equal(note.synced.api!.said, "not loaded: no running service loads NOTES.md (not a file api's runtime imports, and no source file of api names it); nothing was waited for or restarted");
+  // Named by a source file, not known, a file with code beside it, or a text file a server may serve: as before.
+  for (const [paths, named] of [[["NOTES.md"], true], [["NOTES.md"], undefined], [["NOTES.md", "src/index.ts"], false], [["robots.txt"], false]] as const) {
+    const other = fakeDocker({ reloadsAt: { api: 1300 } });
+    const ran = await syncEdit([target("api", { paths: [...paths] })], { ...other.deps, named: async () => named }, { since: () => 1100 });
+    assert.equal(ran.synced.api!.how, "reload seen", JSON.stringify([paths, named]));
+  }
+  assert.deepEqual(["a/NOTES.md", "x.MD", "docs/a.rst", "robots.txt", "a.mdx", "src/index.ts", "README"].map(cannotImport), [true, true, true, false, false, false, false]);
   // What is being done is said as it begins, for /state while it runs, and cleared when the service is done.
   const steps: string[] = [];
   await syncEdit([target("api", { paths: ["package.json", "migrations/3.sql"], preDeploy: true, install: "bun install --no-save" })], { ...fakeDocker().deps, install: async () => ({ ok: true, lines: [] }) }, { since: () => 1100, onStep: (key, what) => void steps.push(`${key}: ${what}`) });

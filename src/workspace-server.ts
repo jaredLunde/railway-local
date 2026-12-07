@@ -811,7 +811,9 @@ export class WorkspaceCore {
       production: {
         ...(this.production ? { generation: this.production.generation, at: this.production.at } : {}),
         live: this.applied,
-        ...(this.productionRun ? { building: this.productionOf } : {}),
+        // A build an edit has stopped is not said to be building: it is of a tree that is no longer the tree, and
+        // what is left of it is its process ending.
+        ...(this.productionRun && !this.productionAbort?.signal.aborted ? { building: this.productionOf } : {}),
         byItself: Boolean(quiet && quiet.ms > 0),
         ...(quiet ? { quietMs: quiet.ms, why: quiet.why } : {}),
         builds: this.productionBuilds,
