@@ -57,22 +57,22 @@
  [
   "mcp/remote.ts",
   "export async function containersIn",
-  476
+  496
  ],
  [
   "mcp/remote.ts",
   "export async function feedOf",
-  656
+  676
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1437
+  1457
  ],
  [
   "mcp/remote.ts",
   "export function sandboxStartedAs",
-  117
+  137
  ],
  [
   "mcp/remote.ts",
@@ -82,32 +82,32 @@
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1308
+  1328
  ],
  [
   "mcp/remote.ts",
   "export function startUp",
-  279
+  299
  ],
  [
   "mcp/remote.ts",
   "export function writeTarget",
-  133
+  153
  ],
  [
   "mcp/remote.ts",
   "function spawnJob",
-  262
+  282
  ],
  [
   "mcp/remote.ts",
   "interface JobFile",
-  165
+  185
  ],
  [
   "mcp/remote.ts",
   "interface TargetFile",
-  90
+  110
  ],
  [
   "mcp/server.ts",

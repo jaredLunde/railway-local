@@ -83,6 +83,26 @@ export function siteFor(options: Options): Site {
   return { evaluated, root: evaluated.root, stateDir, slug: projectSlug(evaluated.project.name, options.instance), remoteProject: projectSlug(evaluated.project.name), ...(options.instance ? { instance: options.instance } : {}) };
 }
 
+/**
+ * siteFor for the path of a workspace tool's request (mcp/server.ts channelFor), which runs on EVERY read, edit, search,
+ * list and run and needs only where the checkout's records are and the project's name. Evaluating the Railway file is
+ * a child process (about 54 ms on this machine, measured: it was the whole of the server's own share of a
+ * railway_read, and twice over in a railway_run), so the last evaluation is kept and used again while the file it
+ * found is the same file with the same size and modification time. A changed file is evaluated again. Every other
+ * caller of siteFor evaluates as before: only this path is hot.
+ */
+const sitesKept = new Map<string, { file: string; mtimeMs: number; size: number; site: Site }>();
+export function siteForChannel(options: Options): Site {
+  const file = findConfigFile(options.cwd, options.file);
+  const stat = statSync(file);
+  const key = `${options.cwd}\0${options.file ?? ""}\0${options.environment ?? ""}\0${options.instance ?? ""}`;
+  const kept = sitesKept.get(key);
+  if (kept && kept.file === file && kept.mtimeMs === stat.mtimeMs && kept.size === stat.size) return kept.site;
+  const site = siteFor(options);
+  sitesKept.set(key, { file, mtimeMs: stat.mtimeMs, size: stat.size, site });
+  return site;
+}
+
 const mcpDir = (site: Site): string => join(site.stateDir, "mcp");
 
 // ---- where a project copy runs -------------------------------------------------

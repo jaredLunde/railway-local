@@ -1600,3 +1600,33 @@ import "./mcp/sandboxes.test.ts";
 import "./mcp/inside.test.ts";
 import "./mcp/ship.test.ts";
 import "./mcp/tools.test.ts";
+
+test("the workspace tools' path evaluates the Railway file once, and again only when the file changes", async () => {
+  const { mkdirSync: dir, mkdtempSync: scratch, rmSync: remove, writeFileSync: write, utimesSync, realpathSync } = await import("node:fs");
+  const { siteFor, siteForChannel } = await import("../mcp/remote.ts");
+  // A small Railway file, under this repository (test/.tmp, ignored) so that its import of the SDK resolves.
+  dir(join(import.meta.dirname, ".tmp"), { recursive: true });
+  const root = realpathSync(scratch(join(import.meta.dirname, ".tmp", "site-kept-")));
+  process.on("exit", () => remove(root, { recursive: true, force: true }));
+  dir(join(root, ".railway"), { recursive: true });
+  const file = join(root, ".railway", "railway.ts");
+  const source = 'import { defineRailway, project, redis } from "railway/iac";\n\nexport default defineRailway(() => project("kept", { resources: [redis("cache")] }));\n';
+  write(file, source);
+  const options = { cwd: root, environment: "local", maxReplicas: 2 };
+  const first = siteForChannel(options as never);
+  // The same file, unchanged: the very same evaluation, no child process.
+  const began = performance.now();
+  for (let turn = 0; turn < 20; turn += 1) assert.equal(siteForChannel(options as never), first);
+  assert.ok(performance.now() - began < 200, `twenty kept answers took ${Math.round(performance.now() - began)} ms`);
+  assert.deepEqual([first.slug, first.root, first.stateDir], [siteFor(options as never).slug, root, join(root, ".railway", "local")]);
+  // Another instance of the same checkout is its own site.
+  assert.notEqual(siteForChannel({ ...options, instance: "b" } as never).slug, first.slug);
+  // The file changes (its size, or only its time): evaluated again.
+  write(file, `${source}\n// edited\n`);
+  const second = siteForChannel(options as never);
+  assert.notEqual(second, first);
+  utimesSync(file, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+  assert.notEqual(siteForChannel(options as never), second);
+  // siteFor itself keeps nothing: every other caller evaluates as before.
+  assert.notEqual(siteFor(options as never), siteFor(options as never));
+});
