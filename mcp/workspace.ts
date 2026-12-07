@@ -191,6 +191,10 @@ export interface RunReply {
   edit?: EditReply;
   /** The build of the generation the command needed failed: nothing was run, and this is why. */
   buildFailed?: { generation: number; service: string; lines: string[] };
+  /** The generation is failed and the command RAN, against what was running before the failed edit (`ranOn`). Never with `buildFailed`. */
+  ranBesideFailure?: { generation: number; service?: string; lines?: string[]; said?: string };
+  /** With `buildFailed`: nothing ran because the service asked for is itself not running. The daemon's sentence, shown as given. */
+  notRunning?: { service?: string; said?: string };
   check?: CheckSummary;
   /** What the sandbox's router answered on the generation that is live, when the daemon counts it (mcp/pages.ts `Seen`). */
   seen?: { generation: number; errors: Array<{ service?: string; method?: string; path: string; status: number; count: number; lastAt?: string; beforeLastPass?: boolean }> };
@@ -681,6 +685,9 @@ export function daemonFailure(failed: { lines?: string[] } | undefined): string 
   return first && /'s (dev server|pre-deploy command) failed\b/.test(first) ? first.replace(/[.:]\s*$/, "") : undefined;
 }
 
+/** What a refusal on a failed generation says was not done: a check, or a command asked for with one, is never run on it; a command by itself still runs beside it. */
+const NOT_ON_IT = "nothing was checked or run on it (a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit)";
+
 /** The first line of why, whole: the first of the output's lines that reads as an error, else its last line. "" when there is none. Pure. */
 export function whyOf(lines: string[]): string {
   const kept = lines.map(line => line.trim()).filter(Boolean);
@@ -1025,14 +1032,19 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   if (reply.buildFailed && said) {
     const what = /'s pre-deploy command failed/.test(said) ? "pre-deploy command" : "dev server";
     const why = /: \S/.test(said) ? "" : whyOf(reply.buildFailed.lines.slice(1));
-    return [...lines, `NOT RUN: ${said}${why ? `: ${why}` : ""}. Generation ${reply.buildFailed.generation} is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit (${what === "pre-deploy command" ? "the file it ran, or what it needs" : "the code it could not start on"}) and run this again.`, `This is the ${what} failing, not your command:`, ...reply.buildFailed.lines.slice(1).slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for it."].join("\n");
+    return [...lines, `NOT RUN: ${said}${why ? `: ${why}` : ""}. ${reply.notRunning?.said ? `${reply.notRunning.said.trim()} Fix it with railway_edit` : `Generation ${reply.buildFailed.generation} is not running, so ${NOT_ON_IT}: fix it with railway_edit`} (${what === "pre-deploy command" ? "the file it ran, or what it needs" : "the code it could not start on"}) and run this again.`, `This is the ${what} failing, not your command:`, ...reply.buildFailed.lines.slice(1).slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for it."].join("\n");
   }
   if (reply.buildFailed) {
     const why = whyOf(reply.buildFailed.lines);
-    return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service})${why ? `: ${why}` : ""}. There is no running code for it, so no command runs, in any service, until it builds: fix the code with railway_edit and run this again.`, "This is the build failing, not your command:", ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
+    return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service})${why ? `: ${why}` : ""}. ${reply.notRunning?.said ? `${reply.notRunning.said.trim()} Fix` : `There is no running code for it, so ${NOT_ON_IT}: fix`} the code with railway_edit and run this again.`, "This is the build failing, not your command:", ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
   }
   if (reply.unknown) return [...lines, `NOT RUN: "${reply.unknown.name}" was started at ${reply.unknown.startedAt} and its outcome is not known (no session, no recorded result). It may have run in part. Look at what it changed before deciding; it runs again only with rerun="${reply.unknown.name}", and only when the person says so.`].join("\n");
   if (reply.running) return [...lines, `Still running as "${reply.running.name}" (since ${reply.running.since}); this call's time ran out, the command did not stop. Read it later: railway_run name="${reply.running.name}".`, tail(reply.output) || "(no output yet)"].join("\n");
+  // The generation is failed and the command ran all the same, against what was running before it: the daemon's sentence first, with the first line of why.
+  if (reply.ranBesideFailure) {
+    const why = whyOf(daemonFailure(reply.ranBesideFailure) ? (reply.ranBesideFailure.lines ?? []).slice(1) : (reply.ranBesideFailure.lines ?? []));
+    lines.push(`${(reply.ranBesideFailure.said ?? `Generation ${reply.ranBesideFailure.generation} failed${reply.ranBesideFailure.service ? ` in ${reply.ranBesideFailure.service}` : ""}: this command ran against what was running before the failed edit.`).trim()}${why ? ` Why it failed: ${why}.` : ""} Fix it with railway_edit; a check is refused until it is.`);
+  }
   const head = reply.recorded ? `"${reply.recorded.name}" had already run (at ${reply.recorded.at}); it was not run again. Its recorded result: exit ${reply.exitCode}` : `exit ${reply.exitCode}`;
   lines.push(`${head}, on generation ${reply.ranOn ?? reply.where.applied}${reply.edit?.ok ? (liveSaid(reply.lastLive, reply.ranOn) ? ` (your edit made it; it was made live with no build: ${liveSaid(reply.lastLive, reply.ranOn)})` : ` (your edit made it; the build was waited for)`) : liveSaid(reply.lastLive, reply.ranOn) ? ` (made live with no build: ${liveSaid(reply.lastLive, reply.ranOn)})` : ""}.${reply.changedTo ? ` The command changed files: the workspace is now at generation ${reply.changedTo}.` : ""}`);
   lines.push(tail(reply.output) || "(no output)");
@@ -1458,6 +1470,8 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   return {
     text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...requestSaid, ...(settled?.notes ?? [])].join("\n"),
     structured: {
+      ...(reply.ranBesideFailure ? { ranBesideFailure: { generation: reply.ranBesideFailure.generation, ...(reply.ranBesideFailure.service ? { service: reply.ranBesideFailure.service } : {}) } } : {}),
+      ...(reply.notRunning?.service ? { notRunning: reply.notRunning.service } : {}),
       ...(local ? { requestInstead: { where: "workspace", command: instead ?? null, address, ...(again && again.exitCode !== undefined ? { exitCode: again.exitCode } : {}) } } : {}), where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed, ...(reply.check.failures?.length ? { failures: reply.check.failures } : {}) } } : {}), ...(notRun ? { ran: false } : {}) },
     ...(notRun ? { isError: true } : {}),
   };

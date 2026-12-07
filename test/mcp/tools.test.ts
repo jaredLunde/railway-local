@@ -2856,7 +2856,7 @@ test("the dev loop in words: status says each service's mode and how it was chos
   assert.equal(devFailure(undefined), undefined);
   const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 9, applied: 8 } as never;
   const notRun = describeRun({ where, buildFailed: broke } as never);
-  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\. Generation 9 is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit \(the code it could not start on\) and run this again\.\nThis is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
+  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\. Generation 9 is not running, so nothing was checked or run on it \(a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit\): fix it with railway_edit \(the code it could not start on\) and run this again\.\nThis is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
   assert.doesNotMatch(notRun, /failed to build/);
   assert.match(describeRun({ where, buildFailed: { generation: 9, service: "api", lines: ["error TS2304"] } } as never), /NOT RUN: generation 9 failed to build \(api\)/);
   // The one argument: a command, "image", or "auto".
@@ -3217,12 +3217,29 @@ test("loop faults: a request to localhost that did not get there from a service'
   // The refusal: the line that begins NOT RUN carries what failed, the first line of why (whole, however long) and what to do.
   const long = `ERROR:  column "pinned_post_id" of relation "users" already exists ${"x".repeat(300)}`;
   const predeploy = describeRun({ where, output: "", buildFailed: { generation: 2, service: "api", lines: ["api's pre-deploy command failed on this edit", "$ bun run src/migrate.ts", "applying 003_fix_duplicate_handles.sql", long, "error: script \"migrate\" exited with code 1"] } } as never).split("\n");
-  assert.equal(predeploy[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. Generation 2 is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  assert.equal(predeploy[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. Generation 2 is not running, so nothing was checked or run on it (a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit): fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  // The daemon's barrier as it is now: a command runs beside a failed generation, with the daemon's line first; one in a service that is itself not running is refused in the daemon's words.
+  const failure = ["api's pre-deploy command failed on this edit", "applying 003.sql", long];
+  const beside = describeRun({ where, exitCode: 0, ranOn: 35, output: " ?column? \n----------\n       42", ranBesideFailure: { generation: 36, service: "api", lines: failure, said: "Generation 36 failed in api: this command ran against what was running before the failed edit (generation 35)." } } as never).split("\n");
+  assert.equal(beside[1], `Generation 36 failed in api: this command ran against what was running before the failed edit (generation 35). Why it failed: ${long}. Fix it with railway_edit; a check is refused until it is.`);
+  assert.equal(beside[2], "exit 0, on generation 35.");
+  assert.equal(beside[5], "       42");
+  const stopped = "Nothing was run: api is not running (its container is exited, exit 1), and generation 36 failed in api. Fix the edit and it is started again; its output is in its logs. A command in a service that is running, or in the workspace, still runs.";
+  const refused = describeRun({ where, output: "", buildFailed: { generation: 36, service: "api", lines: failure }, notRunning: { service: "api", said: stopped } } as never).split("\n");
+  assert.equal(refused[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. ${stopped} Fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  assert.doesNotMatch(refused.join("\n") + beside.join("\n"), /no command runs, in any service/);
+  {
+    const ran = await runTool({ service: "db", command: "psql -c 'select 42'" }, { request: async () => ({ where, exitCode: 0, ranOn: 35, output: "42", ranBesideFailure: { generation: 36, service: "api", lines: failure, said: "Generation 36 failed in api: this command ran against what was running before the failed edit (generation 35)." } }) } as never, new Map() as never);
+    assert.equal(ran.isError, undefined, "it ran: not an error");
+    assert.deepEqual((ran.structured as { ranBesideFailure?: unknown; exitCode?: number }).ranBesideFailure, { generation: 36, service: "api" });
+    const not = await runTool({ service: "api", command: "bun test" }, { request: async () => ({ where, output: "", buildFailed: { generation: 36, service: "api", lines: failure }, notRunning: { service: "api", said: stopped } }) } as never, new Map() as never);
+    assert.deepEqual([not.isError, (not.structured as { notRunning?: unknown }).notRunning], [true, "api"]);
+  }
   assert.equal(predeploy[2], "This is the pre-deploy command failing, not your command:");
   assert.equal(daemonFailure({ lines: ["api's pre-deploy command failed on this edit", "x"] }), "api's pre-deploy command failed on this edit");
   assert.equal(daemonFailure({ lines: ["src/index.ts(2,1): error TS1128"] }), undefined);
   const build = describeRun({ where, output: "", buildFailed: { generation: 4, service: "api", lines: ["#12 building", "src/index.ts(2,1): error TS1128: Declaration or statement expected.", "exit code: 2"] } } as never).split("\n");
-  assert.equal(build[1], "NOT RUN: generation 4 failed to build (api): src/index.ts(2,1): error TS1128: Declaration or statement expected. There is no running code for it, so no command runs, in any service, until it builds: fix the code with railway_edit and run this again.");
+  assert.equal(build[1], "NOT RUN: generation 4 failed to build (api): src/index.ts(2,1): error TS1128: Declaration or statement expected. There is no running code for it, so nothing was checked or run on it (a command with no check still runs, in the workspace or in a service that is running, against what ran before the failed edit): fix the code with railway_edit and run this again.");
   assert.equal(build.at(-1), "Fix it with railway_edit; the next run waits for the new build.");
   assert.deepEqual([whyOf(["a", "b"]), whyOf([]), whyOf(["ok", "fatal: bad", "later"])], ["b", "", "fatal: bad"]);
 
