@@ -965,6 +965,20 @@ async function serve(flags: Flags): Promise<void> {
       return { ok: ran.status === 0, lines: stages.lastLines(row?.name ?? containerName(current.plan, oneShot), 12) };
     },
     lastLines: async name => stages.lastLines(name, 12),
+    // Whether a source file of the service names the file: git's own search of the service's directory, the edited
+    // files and other prose aside (a text file may be one a server serves, so it is not prose here). Not a repository, or git failing: not known, and nothing is said "not loaded".
+    named: (key, paths) =>
+      new Promise(resolvedWith => {
+        const service = current.plan.services.find(each => each.key === key);
+        const root = first.evaluated.root;
+        const context = service?.build?.context;
+        if (!context) return resolvedWith(undefined);
+        const names = [...new Set(paths.map(path => path.split("/").pop()!))];
+        const asked = spawn("git", ["-C", root, "grep", "-q", "-I", "-F", "--untracked", ...names.flatMap(name => ["-e", name]), "--", relative(root, context) || ".", ":(exclude,glob)**/*.md", ":(exclude,glob)**/*.markdown", ":(exclude,glob)**/*.rst", ":(exclude,glob)**/*.adoc"], { stdio: "ignore" });
+        const bound = setTimeout(() => asked.kill("SIGKILL"), 2000);
+        asked.on("error", () => (clearTimeout(bound), resolvedWith(undefined)));
+        asked.on("close", code => (clearTimeout(bound), resolvedWith(code === 0 ? true : code === 1 ? false : undefined)));
+      }),
     // As root, at the mounted source: the dependency directory is the container's own volume, whoever the image runs as.
     install: async (key, names, command) => {
       const mount = current.plan.services.find(service => service.key === key)?.dev?.mount;
@@ -989,6 +1003,8 @@ async function serve(flags: Flags): Promise<void> {
   /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
   /** Per service key: what the sync in flight is doing there now (src/dev-mode.ts `SYNC_STEP`). */
   const syncDoing = new Map<string, { what: string; since: string }>();
+  /** The services whose dev server has reloaded since its containers last started (src/dev-mode.ts `SyncOptions.reloads`). An apply may start them anew: emptied then. */
+  const reloadSeen = new Set<string>();
   const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
     const plan = devPlan();
     const edit = classifyEdit(paths, plan, definitionDir());
@@ -1015,6 +1031,7 @@ async function serve(flags: Flags): Promise<void> {
           startMs: key => stages.startBudget(plan.services.find(service => service.key === key), { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000,
           onReady: key => core.serviceReady(key),
           onStep: (key, what) => void (what ? syncDoing.set(key, { what, since: new Date().toISOString() }) : syncDoing.delete(key)),
+          reloads: reloadSeen,
         });
         lastSyncEnd = Date.now();
         const commandOf = (name: string) => plan.services.find(service => service.name === name)?.dev?.command ?? "";
@@ -1091,6 +1108,7 @@ async function serve(flags: Flags): Promise<void> {
       busy += 1;
       let said = "";
       const done = queue.then(async () => {
+        reloadSeen.clear();
         const status = await applyOnce(env, text => (said += text), signal).finally(() => (busy -= 1));
         // Whatever was applied, the dev containers may be others now.
         forgetDevContainers?.();
@@ -1212,6 +1230,15 @@ async function serve(flags: Flags): Promise<void> {
       if (!where.service) return { argv: ["sh", "-c"] };
       const service = first.plan.services.find(candidate => candidate.name === where.service || candidate.key === where.service);
       return service ? { argv: ["docker", "exec", containerName(first.plan, service.key), "sh", "-c"] } : { error: `no service named ${where.service} in this slice` };
+    },
+    // Docker's own word for the service's container, for a command asked while a generation is failed.
+    serviceRunning: async name => {
+      const service = first.plan.services.find(candidate => candidate.name === name || candidate.key === name);
+      if (!service) return undefined;
+      const asked = await docker(["inspect", "--format", "{{.State.Running}} {{.State.Status}} {{.State.ExitCode}}", containerName(first.plan, service.key)]);
+      if (asked.status !== 0) return { running: false, why: "it has no container" };
+      const [running, status, code] = asked.stdout.trim().split(" ");
+      return running === "true" ? { running: true } : { running: false, why: `its container is ${status}${status === "exited" ? `, exit ${code}` : ""}` };
     },
     // The commit the workspace was seeded from: the sandbox's own record, written at the seed (src/seed.ts) beside the workspace.
     base: () => {

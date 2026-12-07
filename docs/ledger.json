@@ -399,7 +399,7 @@
     {
       "id": "A11",
       "section": "A",
-      "statement": "The local follower is removed for a sandbox and for the default local path (S8, where the daemon applies each save); it is kept only for `rlocal up` on this machine under `RLOCAL_WORKSPACE=0`, until the daemon's share of the old path is deleted; and the architecture says so",
+      "statement": "The local follower is deleted: nothing starts or is one, for a sandbox or on this machine (S8, where the daemon applies each save), and the switch that asked for it (`RLOCAL_WORKSPACE`, `RAILWAY_MCP_WORKSPACE`) is read nowhere; and the architecture says so",
       "evidence": "architecture document; architecture test",
       "checks": [
         {
@@ -407,7 +407,7 @@
           "path": "docs/ARCHITECTURE.md",
           "flags": "mi",
           "mustContain": [
-            "follower (is|was|has been) (removed|kept only for)"
+            "follower (itself )?(is|was|has been) (removed|deleted)"
           ]
         },
         {

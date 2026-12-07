@@ -256,6 +256,15 @@ export function neverLoaded(path: string): boolean {
  * in the source of a service that runs its image as built, or when it forces a build (a manifest, a lockfile, the
  * builder's own inputs, `.dockerignore`). Otherwise the edit is already in every mounted container: a sync. Pure.
  */
+/**
+ * A file no runtime imports as code: prose. Narrow on purpose (decision of the S1 measurements: a note beside the
+ * source cost 5 s and a restart of the service). A site may still read such a file at start, which is why the sync
+ * also asks whether a source file of the service names it (`SyncDeps.named`) before saying "not loaded". Pure.
+ */
+export function cannotImport(path: string): boolean {
+  return /\.(?:md|markdown|rst|adoc)$/i.test(path);
+}
+
 export function classifyEdit(paths: string[], plan: Pick<LocalPlan, "root" | "services">, iac: string | undefined): EditClass {
   if (iac === undefined) return { kind: "build", why: "the project's definition is at the root of the tree: any change may be a change to it", targets: [] };
   const definition = iac.replace(/\/+$/, "");
@@ -328,13 +337,19 @@ export interface SyncDeps {
    * what reads as an error since `sinceMs` (its lines). Asked while a reloaded service is not yet healthy.
    */
   broken?(names: string[], sinceMs: number): Promise<{ why: string; lines: string[]; exited?: boolean } | undefined>;
+  /**
+   * Whether a source file of the service names one of `paths` (by its file name), the paths themselves and other
+   * prose aside. Undefined when it cannot be told; then nothing is said "not loaded".
+   */
+  named?(key: string, paths: string[]): Promise<boolean | undefined>;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
 
 export interface Synced {
   /** How the edit became live. */
-  how: "reload seen" | "restarted" | "served on request" | "not confirmed" | "installed" | "pre-deploy run";
+  how: "reload seen" | "restarted" | "served on request" | "not confirmed" | "installed" | "pre-deploy run" | "not loaded";
+  /** "not loaded": prose no source file of the service names; nothing was waited for or restarted. */
   /** False for "served on request" (the command's rule says the next request sees the files) and "not confirmed" (a watching server printed nothing after the write and is healthy): no reload was seen. */
   confirmed: boolean;
   /** In words, for a tool's result. */
@@ -376,6 +391,13 @@ export interface SyncOptions {
   onReady?: (key: string) => void;
   /** Told what is being done in a service as it begins (`SYNC_STEP`), and undefined when the service is done or has failed. */
   onStep?: (key: string, what: string | undefined) => void;
+  /**
+   * The services whose dev server has been seen to reload since its containers last started (a Set does). The short
+   * wait of a runtime's own watch form is for these only: the first reload after a start is slow (measured on
+   * 2 CPUs: 2.2 s for a first reload, 0.4 s for the next), and a restart at 1.5 s made it 6.7 s. Kept here as
+   * reloads are seen and as containers are restarted; absent, every service counts as seen.
+   */
+  reloads?: { has(key: string): boolean; add(key: string): void; delete(key: string): void };
 }
 
 export const RELOAD_WAIT_MS = 5000;
@@ -445,6 +467,12 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       // of it. No server loads such a file, so there is no reload to wait for (found on the S1 board: every new
       // migration waited the 5 s out and was said "not confirmed").
       if (target.onlyPreDeploy !== undefined) return done("pre-deploy run", true, `pre-deploy run: ${target.onlyPreDeploy}`);
+      // Prose that no source file of the service names: no running service loads it. Answered at once, with no wait
+      // and no restart (measured on 2 CPUs: a note beside the source waited 1.5 s and restarted both replicas, 5.1 s).
+      if (!target.install && target.paths.length > 0 && target.paths.every(cannotImport) && (await deps.named?.(target.key, target.paths).catch(() => undefined)) === false) {
+        const files = target.paths.map(path => path.split("/").pop()!);
+        return done("not loaded", false, `not loaded: no running service loads ${files.slice(0, 3).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""} (not a file ${target.name}'s runtime imports, and no source file of ${target.name} names ${files.length > 1 ? "them" : "it"}); nothing was waited for or restarted`);
+      }
       if (target.install) {
         // A manifest or a lockfile changed: the same install, in the dev containers' own dependency directory, then a
         // restart (a watcher does not watch its dependencies). The production image is of the old manifest until it
@@ -452,6 +480,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         step(target.key, SYNC_STEP.install);
         const installed = deps.install ? await deps.install(target.key, names, target.install) : { ok: false, lines: ["this daemon cannot run an install in a container"] };
         if (!installed.ok) return void (outcome.buildInstead ??= `${target.name}: \`${target.install}\` did not succeed in its dev container (${installed.lines.slice(-1)[0] ?? "no output"}), so its image is built`);
+        options.reloads?.delete(target.key);
         const bounced = await deps.restart(names);
         if (!bounced.ok) return fail(target.name, [`${target.name} could not be restarted after the install${bounced.detail ? `: ${bounced.detail}` : ""}`]);
         const at = deps.now();
@@ -469,7 +498,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       // that is said "not confirmed" as before, after the same shorter wait.
       const own = target.reload === "watches" && target.own === true;
       const unfollowed = own && target.paths.some(path => !neverLoaded(path));
-      const reloadMs = own ? Math.min(options.reloadMs ?? RELOAD_WAIT_MS, OWN_RELOAD_WAIT_MS) : options.reloadMs ?? RELOAD_WAIT_MS;
+      const reloadMs = own && (options.reloads?.has(target.key) ?? true) ? Math.min(options.reloadMs ?? RELOAD_WAIT_MS, OWN_RELOAD_WAIT_MS) : options.reloadMs ?? RELOAD_WAIT_MS;
       let restartedFor: string | undefined;
       if (target.reload === "watches") {
         step(target.key, SYNC_STEP.reload);
@@ -478,6 +507,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
           const up = await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS, options.since(target.key));
           if (up !== true) return fail(target.name, up ? [`${target.name}'s dev server failed after the edit: ${up.why}`, ...up.lines.slice(-12)] : [`${target.name}'s dev server reloaded and is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
           outcome.seen[target.name] = at;
+          options.reloads?.add(target.key);
           return done("reload seen", true, "the dev server's own reload was seen in its output after the write, and it is healthy", Math.max(0, Math.round(at - options.since(target.key))));
         }
         // A newer edit arrived while its reload was waited for: nothing was restarted, and the next sync waits anew.
@@ -501,12 +531,14 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
           const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: 0, settleMs: 0 });
           if (at === undefined) return unconfirmed();
           outcome.seen[target.name] = at;
+          options.reloads?.add(target.key);
           outcome.notSeen.pop();
           return done("reload seen", true, "the dev server's own reload was seen in its output after the write (late), and it is healthy", Math.max(0, Math.round(at - options.since(target.key))));
         }
         if (late && !late.exited) return fail(target.name, [`${target.name}'s dev server failed after the edit: ${late.why}`, ...late.lines.slice(-12)]);
       }
       step(target.key, SYNC_STEP.restart);
+      options.reloads?.delete(target.key);
       const restarted = await deps.restart(names);
       if (!restarted.ok) return fail(target.name, [`${target.name} could not be restarted${restarted.detail ? `: ${restarted.detail}` : ""}`]);
       const restartedAt = restarted.at ?? deps.now();
