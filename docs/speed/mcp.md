@@ -851,3 +851,23 @@ Decision workspace-is-the-only-path, stage 3. Everything above that speaks of a 
 longer imports `src/watch.ts`, the old words file and the old skill are deleted, and the stage between a
 sandbox's creation and the start inside it is "Prepare sandbox". The `0` escape (`workspaceMode()`) is still
 read, until the client's and the daemon's shares are deleted. **Unit** only; no live run on this branch.
+
+## The dev loop's fields, said by the tools (2026-12-06, branch `cutover/delete-tools`)
+
+Built to the names the daemon owner fixed for stage 1 (`/state` `modes` and `lastLive`, `/edit` `modes`, `POST /dev`);
+the daemon side is on its own branch, so every claim here is **unit**, against stand-in replies.
+
+- `railway_edit` / `railway_write`: `structuredContent.modes` is the daemon's object as given, and the result says
+  per touched service whether the edit goes to a dev server, a restart or a build. Without `modes` the words are as
+  they were.
+- `railway_status`: after the state, one block "How each service takes an edit" with each service's mode, its
+  command, the daemon's `chosen` sentence, a failed dev server with its lines, and what the last edit made live
+  with no build said of itself. `structuredContent.modes` and `.lastLive` carry the objects. It costs no request:
+  it is read from the `/state` reply the status already asks for. A reload seen is "live"; the block says it is not
+  a check.
+- A `buildFailed` whose first line is the daemon's "…'s dev server failed after …" leads with that line in run,
+  check, logs and a sweep's row, in place of "failed to build".
+- `railway_run service=<name> dev=<command | "image" | "auto">` sets, forbids or clears a dev command: one `/dev`
+  request, nothing run, no file written; a fall-back is said whole with the lines given.
+- Not done: the wait's answer after an edit made live with no build still describes no build (`/wait` and `/run`
+  do not carry `lastLive`; saying it would cost a `/state` request per run). Stage 2's `promotion` is not built on.

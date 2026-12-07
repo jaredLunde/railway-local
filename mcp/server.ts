@@ -60,7 +60,7 @@ import type { Address, Looked } from "./ship.ts";
 import { describePages, pagesFor, requestPages, seenSaid } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, describeDev, devFailure, devOf, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1301,7 +1301,11 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const described = remote.boxOf(site, fork);
     // What the sandbox's own daemon says of it as an agent's home (a turn nobody carries out, a machine too small): first, as given.
     const homeChannel = !gone && canvas.job?.state !== "running" ? channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }) : undefined;
-    const homeSaid = homeChannel ? describeHome(homeStateOf(await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined)), "status") : "";
+    const homeState = homeChannel ? await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined) : undefined;
+    const homeSaid = homeChannel ? describeHome(homeStateOf(homeState), "status") : "";
+    // The same answer says how each service takes an edit (the daemon's dev loop), after the state: never as a verdict.
+    const dev = devOf(homeState);
+    const devSaid = describeDev(dev);
     // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
     if (!gone && described) attachRelay(site, described);
     // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
@@ -1312,8 +1316,12 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const otherName = described ? `${described.name ?? described.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` : "";
     const otherNaming = fork ? `fork="${fork}"` : `sandbox="${described?.name ?? described?.id.slice(0, 8) ?? ""}"`;
     const lead = inside ? [homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }), verifyInside(addressesInside(site))].join("\n") : caller && described ? [homeLine({ kind: "sandbox-inside-other", name: callerBox?.name ?? caller.slice(0, 8), other: otherName, naming: otherNaming, ...(fork && remote.readTarget(site.stateDir, site.instance)?.home === fork ? { kept: true } : {}) }), verifyInside(addressesInside(site), { name: otherName, naming: otherNaming })].join("\n") : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
-    answer.content[0].text = [homeSaid, lead, answer.content[0].text].filter(Boolean).join("\n");
-    if (answer.structuredContent) answer.structuredContent.summary = [homeSaid, lead, String(answer.structuredContent.summary ?? "")].filter(Boolean).join("\n");
+    answer.content[0].text = [homeSaid, lead, answer.content[0].text, devSaid].filter(Boolean).join("\n");
+    if (answer.structuredContent) {
+      answer.structuredContent.summary = [homeSaid, lead, String(answer.structuredContent.summary ?? "")].filter(Boolean).join("\n");
+      if (dev.modes) answer.structuredContent.modes = dev.modes;
+      if (dev.lastLive) answer.structuredContent.lastLive = dev.lastLive;
+    }
   }
   // The copy on this machine against the sandbox: asked from this machine about its home, the files that are now old here are named.
   // (When the person's uncommitted work was carried in at the seed, the difference from the base includes files that are the same here: only what is uncommitted in the sandbox, and what this server edited, is counted then.)
@@ -2095,7 +2103,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
         }
         if (channel) {
           const waited = await channel.request("/wait", { needs, timeoutSec: 900 }, { timeoutMs: (900 + 30) * 1000 }).then(reply => reply as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; timedOut?: boolean }, () => undefined);
-          if (waited?.buildFailed) return stopped("Build failed", `generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""} in this fork, so the command was not run: ${(waited.buildFailed.lines ?? []).slice(-3).join(" | ")}`);
+          if (waited?.buildFailed) return stopped(devFailure(waited.buildFailed) ? "Dev server failed" : "Build failed", `${devFailure(waited.buildFailed) ?? `generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}`} in this fork, so the command was not run: ${(waited.buildFailed.lines ?? []).slice(-3).join(" | ")}`);
           if (waited?.timedOut) return stopped("Not run", `this fork was still building generation ${waited.where.generation} after ${900} s, so the command was not run on it`);
           if (waited) under.generation = waited.where.applied;
         }
@@ -2674,6 +2682,7 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   if (channel) {
     const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof seenSaid>[0] };
     routerSaw = seenSaid(waited.seen);
+    if (waited.buildFailed && devFailure(waited.buildFailed)) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: ${maskUrlPasswords(devFailure(waited.buildFailed)!)}`, `So there is no running code for generation ${waited.buildFailed.generation} to check. This is the dev server failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(1).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for it."].join("\n") }], isError: true };
     if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
     lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}.`;
     // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.

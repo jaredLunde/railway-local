@@ -1449,7 +1449,7 @@ test("what the daemon says of a sandbox as an agent's home leads railway_open an
   // railway_open asks after the host is registered (the size is judged only then); status puts it before the home line; the by-name status too.
   const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   assert.ok(server.indexOf("const registered = await registerHost(") < server.indexOf("const asHome: HomeState = channel ? homeStateOf("));
-  assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text\]\.filter\(Boolean\)\.join\("\\n"\);/);
+  assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text, devSaid\]\.filter\(Boolean\)\.join\("\\n"\);/);
   assert.match(server, /homeSaid = describeHome\(homeStateOf\(state\), "status", ours \? undefined : nameOf\(facts\)\);/);
   // Before a home exists, where the size is chosen: one clause, said as seen once.
   assert.match(HOME_NEEDS, /^A sandbox that an agent runs inside \(opened with railway_open\) needs medium or more: seen once, 1 vCPU \/ 2\.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU/);
@@ -2718,4 +2718,144 @@ test("the fork tree's line about code is each repository's own word: same code o
   const { join } = await import("node:path");
   const root = join(import.meta.dirname, "..", "..", "mcp");
   for (const name of readdirSync(root).filter(file => file.endsWith(".ts"))) assert.doesNotMatch(readFileSync(join(root, name), "utf8"), /treeDifference/, name);
+});
+
+test("an edit's result passes the daemon's per-service modes through and says where the edit goes: a dev server, a restart or a build; never that it is live or verified", async () => {
+  const { describeEdit, describeModes } = await import("../../mcp/workspace.ts");
+  assert.equal(describeModes(undefined), "");
+  assert.equal(describeModes({}), "");
+  const said = describeModes({ api: "dev server", worker: "restarts on edit", web: "production image" });
+  assert.equal(said, "api takes it in its dev server, which reloads by itself (no build); worker is restarted on it (no build); web is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.");
+  assert.doesNotMatch(said, /verified|is live|now live/i);
+  // A mode this server does not know is said as the daemon gave it.
+  assert.match(describeModes({ api: "something new" }), /^api: something new\./);
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 2, applied: 1 } as never;
+  const operations = [{ op: "replace" as const, path: "a.ts", old: "x", new: "y" }];
+  // With modes, they are the sentence; "Rebuilding" is not also said. Without them, the words are as they were.
+  const withModes = describeEdit({ where, ok: true, generation: 2, rebuilds: [], modes: { api: "dev server" } }, operations);
+  assert.match(withModes, /That is generation 2\. api takes it in its dev server/);
+  assert.doesNotMatch(withModes, /Rebuilding|nothing is rebuilt/);
+  assert.match(describeEdit({ where, ok: true, generation: 2, rebuilds: ["api"] }, operations), /Rebuilding api for it/);
+  // Through the tool: structuredContent.modes is the daemon's object, as given.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-modes-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const daemon = new StandInDaemon({ "svc/a.ts": "one\ntwo\n" });
+  const modes = { api: "dev server", web: "production image" };
+  const channel = {
+    request: async (route: string, body: Record<string, unknown>) => {
+      const reply = (await daemon.request(route, body)) as Record<string, unknown>;
+      return route === "/edit" && reply.ok ? { ...reply, modes } : reply;
+    },
+  };
+  const before = process.env.RAILWAY_MCP_WORKSPACE;
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  try {
+    const edited = await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/a.ts", old: "two", new: "TWO", hash: hashOf(daemon.files.get("svc/a.ts")!) }] });
+    assert.deepEqual((edited.structuredContent as { modes?: unknown }).modes, modes);
+    assert.match(edited.content[0]!.text, /api takes it in its dev server, which reloads by itself \(no build\); web is rebuilt for it/);
+    // A daemon that sends none (today's): no field, the earlier words.
+    server.setWorkspaceChannels(() => daemon as never);
+    const plain = await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/a.ts", old: "one", new: "ONE", hash: hashOf(daemon.files.get("svc/a.ts")!) }] });
+    assert.equal("modes" in (plain.structuredContent as object), false);
+  } finally {
+    if (before !== undefined) process.env.RAILWAY_MCP_WORKSPACE = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the dev loop in words: status says each service's mode and how it was chosen, a failed dev server leads a failure, live is never said as verified, and railway_run dev= sets a dev command with one request", async () => {
+  const { describeDev, describeDevSet, describeRun, devFailure, devOf, devRequest, RUN_PROPERTIES } = await import("../../mcp/workspace.ts");
+  // /state as the daemon gives it (the names are the daemon's).
+  const state = {
+    where: {},
+    modes: {
+      api: { mode: "dev server", chosen: "Its package.json has a dev script, so it runs as a dev server.", command: "bun --hot src/index.ts", reloadSeenAt: "2026-12-06T23:40:01.000Z" },
+      web: { mode: "production image", chosen: "No dev command was found for it, so an edit rebuilds its image. A dev command can be given." },
+      worker: { mode: "restarts on edit", chosen: "It was restarted on the edit. A dev command can be given.", failed: { at: "2026-12-06T23:41:07.000Z", lines: ["error: Cannot find module './queue'", "  at worker.ts:3"] } },
+      broken: { nothing: true },
+    },
+    lastLive: { generation: 7, kind: "sync", ms: 412, at: "2026-12-06T23:40:01.000Z", synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy", ms: 380 } } },
+  };
+  const dev = devOf(state);
+  assert.deepEqual(Object.keys(dev.modes!), ["api", "web", "worker"], "a row without a mode is not a mode");
+  const said = describeDev(dev);
+  assert.equal(
+    said,
+    [
+      "How each service takes an edit (this is not a check: only railway_check verifies):",
+      "  api: dev server (bun --hot src/index.ts). Its package.json has a dev script, so it runs as a dev server.",
+      "  web: production image. No dev command was found for it, so an edit rebuilds its image. A dev command can be given.",
+      "  worker: restarts on edit. It was restarted on the edit. A dev command can be given.",
+      "  worker's DEV SERVER FAILED at 23:41:07 UTC:",
+      "    error: Cannot find module './queue'",
+      "      at worker.ts:3",
+      "The last edit (generation 7) was made live with no build in 412 ms: api: the dev server's own reload was seen in its output after the write, and it is healthy.",
+    ].join("\n"),
+  );
+  // Live is not verified: the word appears once, to say what this is not.
+  assert.equal(said.split(/verif/i).length - 1, 1);
+  // A build made the last edit live: nothing is said of a sync. No modes (a daemon without the dev loop): nothing at all.
+  assert.doesNotMatch(describeDev({ modes: dev.modes, lastLive: { generation: 8, kind: "build", ms: 9000 } }), /made live/);
+  assert.equal(describeDev(devOf({ where: {} })), "");
+  assert.equal(describeDev(devOf(undefined)), "");
+  // A dev server that broke arrives as buildFailed; its first line is the daemon's sentence and leads.
+  const broke = { generation: 9, service: "api", lines: ["api's dev server failed after the edit: it exited 1", "SyntaxError: Unexpected token", "  at src/index.ts:12"] };
+  assert.equal(devFailure(broke), "api's dev server failed after the edit: it exited 1");
+  assert.equal(devFailure({ lines: ["api's dev server failed after it was restarted on the edit: not healthy in 30 s"] }), "api's dev server failed after it was restarted on the edit: not healthy in 30 s");
+  assert.equal(devFailure({ lines: ["error TS2304: Cannot find name 'x'"] }), undefined);
+  assert.equal(devFailure(undefined), undefined);
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 9, applied: 8 } as never;
+  const notRun = describeRun({ where, buildFailed: broke } as never);
+  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\nSo there is no running code for generation 9\. This is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
+  assert.doesNotMatch(notRun, /failed to build/);
+  assert.match(describeRun({ where, buildFailed: { generation: 9, service: "api", lines: ["error TS2304"] } } as never), /NOT RUN: generation 9 failed to build \(api\)/);
+  // The one argument: a command, "image", or "auto".
+  assert.deepEqual(devRequest("api", " bun --hot src/index.ts "), { service: "api", command: "bun --hot src/index.ts" });
+  assert.deepEqual(devRequest("api", "image"), { service: "api", forbid: true });
+  assert.deepEqual(devRequest("api", "auto"), { service: "api", clear: true });
+  assert.match(RUN_PROPERTIES.dev.description, /No file is written/);
+  const fell = describeDevSet("api", devRequest("api", "bun dev"), { ok: true, service: "api", fellBack: "bun dev did not come up healthy in 30 s, so api restarts on edit.", lines: ["error: script not found"], modes: { api: { mode: "restarts on edit", chosen: "The command given did not come up. A dev command can be given." } } });
+  assert.equal(fell, "THE COMMAND DID NOT COME UP HEALTHY. bun dev did not come up healthy in 30 s, so api restarts on edit.\n  error: script not found\napi is now: restarts on edit. The command given did not come up. A dev command can be given.");
+  assert.match(describeDevSet("api", devRequest("api", "image"), { ok: true, service: "api", modes: { api: { mode: "production image" } } }), /^api runs its image as built: no dev command\.\napi is now: production image\.$/);
+  // Through the tool: ONE /dev request, nothing run, and the reply's modes in the structured result.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-dev-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const asked: Array<{ route: string; body: unknown }> = [];
+  const channel = { request: async (route: string, body: unknown) => (asked.push({ route, body }), route === "/dev" ? { ok: true, service: "api", modes: { api: { mode: "dev server", command: "bun --hot src/index.ts", chosen: "A dev command was given." } } } : {}) };
+  const before = process.env.RAILWAY_MCP_WORKSPACE;
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  try {
+    const set = await server.callTool("railway_run", { cwd: root, target: "sandbox", service: "api", dev: "bun --hot src/index.ts" });
+    assert.deepEqual(asked.filter(each => each.route === "/dev" || each.route === "/run"), [{ route: "/dev", body: { service: "api", command: "bun --hot src/index.ts" } }]);
+    assert.match(set.content[0]!.text, /api's dev command is set: bun --hot src\/index\.ts\napi is now: dev server \(bun --hot src\/index\.ts\)\. A dev command was given\./);
+    assert.deepEqual((set.structuredContent as { modes?: unknown }).modes, { api: { mode: "dev server", command: "bun --hot src/index.ts", chosen: "A dev command was given." } });
+    const both = await server.callTool("railway_run", { cwd: root, target: "sandbox", service: "api", dev: "x", command: "ls" });
+    assert.equal(both.isError, true);
+    assert.match(both.content[0]!.text, /Give dev or command, not both/);
+    const none = await server.callTool("railway_run", { cwd: root, target: "sandbox", dev: "x" });
+    assert.match(none.content[0]!.text, /dev needs service/);
+    assert.equal(asked.filter(each => each.route === "/dev").length, 1);
+    // The argument is listed on the tool.
+    const handlers = (server.createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
+    const run = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.find((tool: any) => tool.name === "railway_run");
+    assert.equal(typeof run.inputSchema.properties.dev.description, "string");
+  } finally {
+    if (before !== undefined) process.env.RAILWAY_MCP_WORKSPACE = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
 });
