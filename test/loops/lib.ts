@@ -106,14 +106,15 @@ export function newRun(suite: string): Run {
       const result = failed.length === 0 && !crashed ? "PASS" : "FAIL";
       // Which code ran: the commit the run is quoted for (LOOP_COMMIT, else this checkout's HEAD), and whether src/, mcp/ and bin/ here are exactly that commit's.
       const rev = (...args: string[]) => spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" });
-      const commit = rev("rev-parse", "--short", process.env.LOOP_COMMIT ?? "HEAD").stdout.trim();
+      // Full, as the ledger reads it (test/ledger/lib.ts report-green `commit`: HEAD or an ancestor of it).
+      const commit = rev("rev-parse", process.env.LOOP_COMMIT ?? "HEAD").stdout.trim();
       const drift = rev("status", "--porcelain", "--", "src", "mcp", "bin").stdout.trim() + rev("diff", "--name-only", commit, "--", "src", "mcp", "bin").stdout.trim();
-      const code = { commit, head: rev("rev-parse", "--short", "HEAD").stdout.trim(), productIsThatCommit: commit !== "" && drift === "" };
+      const code = { head: rev("rev-parse", "HEAD").stdout.trim(), productIsThatCommit: commit !== "" && drift === "" };
       mkdirSync(REPORTS, { recursive: true });
       const report = join(REPORTS, `${suite}.json`);
       writeFileSync(
         report,
-        `${JSON.stringify({ suite, startedAt: run.startedAt.toISOString(), durationMs, result, passed: run.checks.length - failed.length, total: run.checks.length, code, ...(crashed ? { crashed: run.oneLine(crashed, 600) } : {}), model: run.model, target: "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)", ...extra, timings: run.timings, numbers: run.numbers, checks: run.checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })), observations: run.observations, screenshots: run.screenshots }, null, 2)}\n`,
+        `${JSON.stringify({ suite, startedAt: run.startedAt.toISOString(), durationMs, result, passed: run.checks.length - failed.length, total: run.checks.length, commit, code, ...(crashed ? { crashed: run.oneLine(crashed, 600) } : {}), model: run.model, target: "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)", ...extra, timings: run.timings, numbers: run.numbers, checks: run.checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })), observations: run.observations, screenshots: run.screenshots }, null, 2)}\n`,
       );
       console.log(`\n${result}  ${run.checks.length - failed.length}/${run.checks.length} checks passed in ${(durationMs / 1000).toFixed(0)}s  (report: ${relative(REPO, report)})`);
       process.exit(result === "PASS" ? 0 : 1);

@@ -23,9 +23,10 @@
 // calls, status polls, calls repeated with the same arguments, wrong first moves, and the pass count.
 //
 // The harnesses write the boards' reports (test/reports/<suite>.json) and screenshots (docs/shots), which the proof
-// page and the storyboards read. This wrapper keeps its own copy of the new report as
-// test/reports/bench-threads-<board>-<run>.json and then puts the report and the screenshots that were there back,
-// so last night's green runs stay the boards' evidence. History: test/reports/bench-boards-threads.json.
+// page, the storyboards and the ledger read. This wrapper keeps its own copy of the new report as
+// test/reports/bench-threads-<board>-<run>.json. A green run's report and screenshots stay as the board's evidence;
+// a run that was not green is rolled back to the report and screenshots that were there, so a board never loses
+// its last green run to a red one. History: test/reports/bench-boards-threads.json.
 // A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
@@ -69,7 +70,10 @@ function commitOf(dir: string, paths: string[]): { head: string; dirtyFiles: num
   const git = (...args: string[]) => (spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout ?? "").trim();
   const dirty = git("status", "--porcelain", "--", ...paths).split("\n").filter(Boolean);
   const hash = dirty.length ? (spawnSync("sh", ["-c", `git -C ${JSON.stringify(dir)} diff HEAD -- ${paths.join(" ")} | shasum | cut -c1-10`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout ?? "").trim() : "";
-  return { head: git("rev-parse", "--short=10", "HEAD"), dirtyFiles: dirty.length, dirtyHash: hash };
+  // LOOP_COMMIT names the commit whose code under these paths is what runs, when this checkout is test-only commits
+  // past it: it is recorded only if these paths here are exactly that commit's (else HEAD, as before).
+  const named = dir === REPO && process.env.LOOP_COMMIT && spawnSync("git", ["-C", dir, "diff", "--quiet", process.env.LOOP_COMMIT, "--", ...paths]).status === 0 ? process.env.LOOP_COMMIT : "HEAD";
+  return { head: git("rev-parse", "--short=10", named), dirtyFiles: dirty.length, dirtyHash: hash };
 }
 
 // How the thread reaches the workspace. The storyboard harnesses are door B: the thread stays on this machine and
@@ -238,9 +242,12 @@ for (const id of only) {
     .sort((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""));
   const mine = `bench-threads-${id}-${roundId}.json`;
   if (report) writeFileSync(join(REPORTS, mine), `${JSON.stringify(report, null, 1)}\n`);
-  // Put back what was there: the board's report and its screenshots stay last night's.
-  if (existsSync(join(backup, harness.report))) copyFileSync(join(backup, harness.report), reportPath);
-  for (const name of readdirSync(SHOTS)) {
+  // A green run is the board's new evidence: its report and screenshots stay. Anything else (a failed check, a
+  // crash, no report written) is rolled back, so the board keeps the last green run it had; this wrapper's own copy
+  // of the failed report is kept above either way.
+  const kept = Boolean(report && report.passed === report.total && report.total > 0 && code === 0);
+  if (!kept && existsSync(join(backup, harness.report))) copyFileSync(join(backup, harness.report), reportPath);
+  for (const name of kept ? [] : readdirSync(SHOTS)) {
     const before = shotsBefore.get(name);
     const path = join(SHOTS, name);
     if (!statSync(path).isFile()) continue;
@@ -287,6 +294,7 @@ for (const id of only) {
     numbers: report?.numbers ?? {},
     failedChecks: (report?.checks ?? []).filter((check: any) => check.result === "FAIL" || check.ok === false).map((check: any) => String(check.name).slice(0, 160)),
     report: report ? `test/reports/${mine}` : null,
+    boardReport: kept ? `test/reports/${harness.report} is this run` : `test/reports/${harness.report} put back as it was (this run was not green)`,
     log: log.replace(REPO, "."),
   };
   save();
