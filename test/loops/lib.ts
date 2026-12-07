@@ -619,6 +619,20 @@ export function startsOf(steps: Step[]): Array<{ up: string; upSaid: string; fir
 }
 
 /**
+ * Every workspace edit of these steps (railway_edit, railway_write, a railway_run that carried edits) with its result
+ * WHOLE, every line (a one-line excerpt once cut the sentence that said the edit was held), and whether the reply
+ * carried a hold: the product writes "… is written and waits for a hold)" and "Written, not building: … (its hold runs
+ * N s more …)" (mcp/workspace.ts) when an edit lands while something holds the public address, e.g. the automatic save.
+ */
+export function editRepliesOf(steps: Step[]): Array<{ tool: string; edit: string; reply: string; held: boolean; holdSeconds: number | null; heldBy: string | null }> {
+  return steps.filter(step => /^railway_(edit|write)$/.test(step.tool) || (step.tool === "railway_run" && step.input?.edits !== undefined)).map(step => {
+    const text = step.output.replace(/\\+n/g, "\n").replace(/\\+"/g, '"');
+    const held = /Written, not building|is written and waits for a hold/.test(text);
+    return { tool: step.tool, edit: inputText(step).slice(0, 300), reply: text.slice(0, 8000), held, holdSeconds: held ? Number(/its hold runs (\d+) s more/.exec(text)?.[1] ?? NaN) || null : null, heldBy: held ? (/until the (.+?) ends \(its hold/.exec(text)?.[1] ?? null) : null };
+  });
+}
+
+/**
  * Of what code each check was: every railway_check of these steps with its "image" rows, the lines of its result that
  * say whether each code service's image is the one built from the workspace as it is (src/cli.ts, the rows with
  * what: "image"). This is the answer to "was the checked set built from the edited code", in the product's own words.
