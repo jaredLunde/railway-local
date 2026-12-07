@@ -393,13 +393,13 @@ test("a sandbox up becomes `rlocal sandbox up`: the sandbox's flags, then the sl
   assert.deepEqual(toSandboxUpArgs(toOptions({ all: true }, defaults), { backend: "raildev", project: "p", environment: "e" }).slice(4), ["--idle-minutes", "120", "--railway-project", "p", "--railway-environment", "e", "--all"]);
 });
 
-test("the lines around the inner up are read back: created, sized, forked data, credentials by name, synced", () => {
+test("the lines around the inner up are read back: created, sized, forked data, credentials by name, the start inside", () => {
   const log = [
     "✓ raildev project 4fbc created; ledger /x.json",
     "✓ sandbox 8dac5221 running in us-west2 after 10.2s, 4 vCPU / 7.7 GB, 4 domains published",
     "✓ volume db forked from the environment, mounted at /data/db; writes stay in the sandbox",
     "✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)",
-    "✓ synced rlocal (whole tree, 220 KB) and the project (2 changed, 1 removed, 3 KB) in 5.4s",
+    "✓ synced rlocal (whole tree, 220 KB) in 5.4s",
     "  running rlocal up inside the sandbox",
     "",
     "Plan",
@@ -408,13 +408,14 @@ test("the lines around the inner up are read back: created, sized, forked data, 
   ].join("\n");
   const sandbox = parseSandboxLog(log);
   assert.deepEqual([sandbox.id, sandbox.region, sandbox.size, sandbox.domains, sandbox.createdIn, sandbox.reused], ["8dac5221", "us-west2", "4 vCPU / 7.7 GB", 4, "10.2s", false]);
-  assert.deepEqual([sandbox.volumes, sandbox.credentials, sandbox.synced, sandbox.inside, sandbox.step], [["db"], { db: ["POSTGRES_PASSWORD"] }, "2 changed, 1 removed, 3 KB", true, "up"]);
+  assert.deepEqual([sandbox.volumes, sandbox.credentials, sandbox.inside, sandbox.step], [["db"], { db: ["POSTGRES_PASSWORD"] }, true, "up"]);
   // The same log still reads as the inner up's progress.
   assert.deepEqual([parseUpLog(log).step, parseUpLog(log).built], ["build", ["api"]]);
   const early = parseSandboxLog("✓ raildev project 4fbc created; ledger /x.json\n");
   assert.deepEqual([early.step, early.inside, early.id], ["create", false, undefined]);
-  const again = parseSandboxLog("✓ sandbox 8dac5221 reused, 4 vCPU / 7.7 GB\n✓ synced rlocal (no changes) and the project (no changes) in 2.9s\n");
-  assert.deepEqual([again.reused, again.size, again.synced, again.step], [true, "4 vCPU / 7.7 GB", "no changes", "up"]);
+  // Reached and rlocal sent, the start inside not yet begun: the sandbox is being prepared.
+  const again = parseSandboxLog("✓ sandbox 8dac5221 reused, 4 vCPU / 7.7 GB\n✓ synced rlocal (no changes) in 2.9s\n");
+  assert.deepEqual([again.reused, again.size, again.inside, again.step], [true, "4 vCPU / 7.7 GB", false, "prepare"]);
   assert.equal(parseSandboxLog("! a 4 vCPU / 8 GB sandbox was not available (no room); using the default size\n").sizeFallback, "4 vCPU / 8 GB");
 });
 
@@ -517,7 +518,7 @@ test("the fork tool draws the tree and tells the model so; status lists each for
   assert.match(words, /try-index-1 {2}READY {2}https:\/\/api-0c41be77a2d91f03\.up\.railway-develop\.app/);
   assert.match(words, /try-index-3 {2}FORKING/);
   assert.deepEqual((leanStatus(forking) as any).forks.map((fork: any) => fork.state), ["ready", "starting", "forking"]);
-  assert.equal(forkTreeFixture(["ready", "ready"]).forks[1]!.differs[0], "2 files differ from base: apps/api/src/index.ts, apps/api/src/migrate.ts");
+  assert.equal(forkTreeFixture(["ready", "ready"]).forks[1]!.differs[0], "code differs from base: launchpad-try-2 at 4c1d9e2, base at 9a0b7f3; 2 uncommitted files here");
 });
 
 test("the app draws the sandbox strip, the fork tree and passes its place back when it refreshes", () => {
@@ -593,12 +594,6 @@ test("a whole-tree sync to a sandbox never carries a .env, a private key or the 
   } finally {
     rm(root, { recursive: true, force: true });
   }
-});
-
-test("a sandbox that is followed says so, to the model and in the view", () => {
-  const followed = sandboxFacts("running", { following: ["Following apps/api, .railway into the raildev sandbox.", "Last change applied 15:02:11: apps/api/src/index.ts -> api rebuilt (41 s)."] });
-  assert.match(describeSandbox(followed), /Following apps\/api, \.railway into the raildev sandbox\..*Edits you save are applied there by themselves/);
-  assert.ok(appDocument().includes("data-following"));
 });
 
 /**
@@ -680,13 +675,13 @@ test("starting from a template: the command line, the lines it prints, and what 
     "✓ sandbox 5b33c24a-c32b running in us-west1 after 14.2s, 4 vCPU / 7.7 GB, 4 domains published",
     "✓ started from template pinned-posts (saved 2026-12-05 04:14 UTC from sandbox 300521d0): its disk, with the images already built there",
     "✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it",
-    "✓ synced rlocal (no changes) and the project (2 changed, 0 removed, 1 KB) in 3.1s",
+    "✓ synced rlocal (no changes) in 3.1s",
     "✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)",
     "  running rlocal up inside the sandbox",
   ].join("\n");
   const progress = parseSandboxLog(log);
   assert.equal(progress.template, "pinned-posts");
-  assert.deepEqual([progress.id, progress.volumes, progress.inside, progress.synced, progress.credentials.db], ["5b33c24a-c32b", ["db"], true, "2 changed, 0 removed, 1 KB", ["POSTGRES_PASSWORD"]]);
+  assert.deepEqual([progress.id, progress.volumes, progress.inside, progress.credentials.db], ["5b33c24a-c32b", ["db"], true, ["POSTGRES_PASSWORD"]]);
   assert.equal(parseSandboxLog("✓ volume db forked from the environment, mounted at /data/db; writes stay in the sandbox\n").template, undefined);
   const view = sandboxFacts("running", { template: "pinned-posts", volumes: [{ name: "db", mountPath: "/data/db", credentials: ["POSTGRES_PASSWORD"] }] });
   const words = describeSandbox(view);
@@ -873,7 +868,7 @@ test("a fork still being brought up by railway_fork reads as a start in flight, 
   write("a-3", { pid: process.pid, step: "ready", id: "sbx-3", endedAt: new Date().toISOString() });
   write("a-4", { pid: 999_999_999, step: "booting", id: "sbx-4" });
   write("a-5", { pid: process.pid, step: "failed", error: "raildev GraphQL (200): no stacker has room", endedAt: new Date().toISOString() });
-  writeFileSync(join(stateDir, "mcp", "forks", "fork-a-1.log"), "✓ synced rlocal (no changes) and the project (no changes) in 3.1s\n");
+  writeFileSync(join(stateDir, "mcp", "forks", "fork-a-1.log"), "✓ synced rlocal (no changes) in 3.1s\n");
   // In flight: status says STARTING (not STOPPED), railway_up and railway_run wait instead of acting.
   const flying = readSandboxJob(site, "a-1")!;
   assert.deepEqual([flying.job.state, flying.file.shared, flying.job.sandbox?.inside], ["running", true, true]);
@@ -1116,9 +1111,9 @@ test("a check that passed still stands only while nothing it reads has changed, 
   const box = { id: "box-1", domains: {} } as never;
   const passed = [{ group: "Reference", ok: true, subject: "api", what: "DATABASE_URL", target: "db", detail: "logged in" }] as never;
   assert.equal(checkStands(site, undefined, box, plan), undefined, "never checked");
-  const record = { at: new Date().toISOString(), sandbox: "box-1", wiring: wiringOf(plan), applies: 0, data: "[]", results: passed };
+  const record = { at: new Date().toISOString(), sandbox: "box-1", wiring: wiringOf(plan), data: "[]", results: passed };
   writeCheck(site, undefined, record);
-  assert.equal(checkStands(site, undefined, box, plan)?.edits, 0);
+  assert.equal(checkStands(site, undefined, box, plan)?.record.sandbox, "box-1");
   assert.equal(wiringOf(plan), wiringOf(planInSandbox(demoPlan().evaluated.project, site.root, {})), "the same file gives the same digest");
   assert.equal(checkStands(site, undefined, { id: "box-2", domains: {} } as never, plan), undefined, "another sandbox");
   assert.equal(checkStands(site, undefined, box, plan, Date.now() + 61 * 60_000), undefined, "an hour on");
@@ -1169,7 +1164,7 @@ test("decision 1: an isolation probe is never carried over from an earlier check
 });
 
 test("decision 2: READY is never reported before the inner up's own result exists, and never over a failure in it", () => {
-  const head = "✓ sandbox abc reused\n✓ synced rlocal (1 file) and the project (no changes) in 1.0s\n  running rlocal up inside the sandbox\n";
+  const head = "✓ sandbox abc reused\n✓ synced rlocal (1 file) in 1.0s\n  running rlocal up inside the sandbox\n";
   const site = speedSite();
   const put = (log: string) => {
     writeFileSync(join(site.stateDir, "mcp", "up.log"), log);
@@ -1548,16 +1543,16 @@ test("after keep-one in workspace mode home is the kept fork: a call that names 
   assert.equal(hasFork(stateDir, "try-2"), false, "no sandbox recorded: nothing to follow");
 });
 
-// ---- the two wordings: the workspace model's in workspace mode, the old path's only when it is off ---------------
+// ---- the wording: the workspace model's, and nothing of the old path's --------------------------------------------
 
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 const OLD_WORDING = /synced (in|over)|as last synced|carries your edits over|edits stay in your own checkout|checkout is the only|you edit here|one working tree|fix in your checkout|edit (in )?(your|its) own (tree|checkout)/i;
 const NEW_WORDING = /edit[^.\n]*\bin the sandbox|sandbox is the workspace/i;
 
 test("the skill and the server's own text teach the workspace model: the sandbox is the workspace, and nothing tells an agent to edit locally for a sandbox", () => {
   const root = join(import.meta.dirname, "..", "mcp");
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]));
-  for (const file of [...walk(join(root, "skill")), join(root, "server.ts")]) assert.doesNotMatch(readFileSync(file, "utf8"), OLD_WORDING, file);
+  for (const file of [...walk(join(root, "skill")), ...readdirSync(root).filter(name => name.endsWith(".ts")).map(name => join(root, name)), join(root, "app", "canvas.html")]) assert.doesNotMatch(readFileSync(file, "utf8"), OLD_WORDING, file);
   const skill = readFileSync(join(root, "skill", "railway", "SKILL.md"), "utf8");
   assert.match(skill, NEW_WORDING);
   assert.match(readFileSync(join(root, "server.ts"), "utf8"), NEW_WORDING);
@@ -1565,12 +1560,13 @@ test("the skill and the server's own text teach the workspace model: the sandbox
   assert.match(skill, /Files on this machine\s+are not the workspace/);
   assert.match(skill, /Status begins with one line that says where your\s+workspace is and how to edit it\. Follow it/);
   for (const tool of ["railway_search", "railway_read", "railway_list", "railway_edit", "railway_write", "railway_run", "railway_open", "railway_ship"]) assert.ok(skill.indexOf(`\`${tool}\``) > skill.indexOf("## Tool reference"), `${tool} is in the reference section, and only there`);
-  // The old words still exist, in the two places that go when the old path goes.
-  assert.match(readFileSync(join(root, "skill-local-edit", "railway", "SKILL.md"), "utf8"), OLD_WORDING);
-  assert.match(readFileSync(join(root, "words-local-edit.ts"), "utf8"), OLD_WORDING);
+  // The old words went with the old path: its words file and its skill are gone, and nothing reads the follower.
+  assert.equal(existsSync(join(root, "skill-local-edit")), false);
+  assert.equal(existsSync(join(root, "words-local-edit.ts")), false);
+  for (const name of readdirSync(root).filter(name => name.endsWith(".ts"))) assert.doesNotMatch(readFileSync(join(root, name), "utf8"), /src\/watch\.ts["']|localEditTools|staleCodeNote/, name);
 });
 
-test("in workspace mode nothing the server says is the old model: instructions, tool descriptions, the sandbox's status line, the skill it serves; with the mode off, the old words, unchanged", async () => {
+test("in workspace mode nothing the server says is the old model: instructions, tool descriptions, the sandbox's status line, the skill it serves", async () => {
   const { createServer } = await import("../mcp/server.ts");
   const { describeSandbox: sandboxLine } = await import("../mcp/model.ts");
   const said = async () => {
@@ -1580,7 +1576,7 @@ test("in workspace mode nothing the server says is the old model: instructions, 
     const skill = (await handlers.get("resources/read")!({ method: "resources/read", params: { uri: "skill://railway/SKILL.md" } }, {})).contents[0].text as string;
     return { instructions: String(server._instructions), tools, skill };
   };
-  const view = { backend: "raildev", id: "8b85f791-aa6c", label: "base", state: "running", steps: [], previews: [], volumes: [], synced: "no changes" } as never;
+  const view = { backend: "raildev", id: "8b85f791-aa6c", label: "base", state: "running", steps: [], previews: [], volumes: [] } as never;
   process.env.RAILWAY_MCP_WORKSPACE = "1";
   try {
     const now = await said();
@@ -1600,16 +1596,8 @@ test("in workspace mode nothing the server says is the old model: instructions, 
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
   }
-  // The mode off is RAILWAY_MCP_WORKSPACE=0 since the flip: the old words, unchanged, until the old path is deleted.
-  await onOldPath(async () => {
-    const then = await said();
-    assert.match(then.instructions, /Edit code in your own working tree, then use these tools/);
-    assert.match(then.tools, /your working tree is synced into it on every railway_up, so you still edit here/);
-    assert.match(then.tools, /your working tree is synced in on each railway_up/);
-    assert.match(then.skill, /Your edits stay in your own checkout/);
-    assert.match(sandboxLine(view), /your working tree is synced in on every railway_up \(last: no changes\)/);
-    assert.ok(then.instructions.length < 2050);
-  });
+  // The line no longer depends on a flag: there is one model.
+  assert.match(sandboxLine(view), /The sandbox is the workspace: the code is in it/);
 });
 
 // ---- experience invariant E3 (docs/ARCHITECTURE.md, section 8) ---------------------------------------------------------

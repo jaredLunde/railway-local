@@ -138,7 +138,8 @@ test("the app's sandbox strip shows what changed from the sandbox's own git (bra
   const { join } = await import("node:path");
   const app = appDocument();
   assert.match(app, /data-changes="\$\{esc\(ch\.branch\)\}"/);
-  assert.match(app, /changes \|\| synced/, "in workspace mode it takes the place of what was synced from a checkout");
+  assert.match(app, /volumes \+ changes \+/, "it is the one line about the code: nothing is said of a checkout synced in");
+  assert.doesNotMatch(app, /data-synced|data-following|sandbox\.synced|sandbox\.following/);
   const design = readFileSync(join(import.meta.dirname, "..", "..", "mcp", "app", "DESIGN.md"), "utf8");
   assert.match(design, /read from the sandbox's own git through its daemon \(`mcp\/changes\.ts`/);
   assert.match(design, /never from a checkout on this machine/);
@@ -2696,4 +2697,25 @@ test("this server's sandboxes on the production platform have no workspace path:
     }
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the fork tree's line about code is each repository's own word: same code only at one tree with nothing uncommitted, and nothing when either did not answer", async () => {
+  const { codeAgainstBase } = await import("../../mcp/changes.ts");
+  const at = (head: string, tree: string, uncommitted: string[] = [], branch = "launchpad-a") => ({ branch, head, tree, uncommitted: uncommitted.map(path => ({ code: " M", path })) });
+  const base = at("9a0b7f3aaaaaaaa", "t1");
+  assert.equal(codeAgainstBase(base, at("9a0b7f3aaaaaaaa", "t1")), "same code as base");
+  assert.equal(codeAgainstBase(base, at("9a0b7f3aaaaaaaa", "t1", ["a.ts", "b.ts"])), "same commit as base (9a0b7f3); 2 uncommitted files here");
+  assert.equal(codeAgainstBase(at("9a0b7f3aaaaaaaa", "t1", ["c.ts"]), at("9a0b7f3aaaaaaaa", "t1")), "same commit as base (9a0b7f3); 1 uncommitted file in base");
+  assert.equal(codeAgainstBase(base, at("4c1d9e2bbbbbbbb", "t2", ["a.ts"])), "code differs from base: launchpad-a at 4c1d9e2, base at 9a0b7f3; 1 uncommitted file here");
+  // Two commits that hold the same tree are the same code.
+  assert.equal(codeAgainstBase(base, at("4c1d9e2bbbbbbbb", "t1")), "same code as base");
+  // Not asked, or not answered in time: no line, never "same".
+  assert.equal(codeAgainstBase(undefined, at("4c1d9e2bbbbbbbb", "t2")), undefined);
+  assert.equal(codeAgainstBase(base, undefined), undefined);
+  assert.equal(codeAgainstBase(base, at("4c1d9e2bbbbbbbb", "")), undefined);
+  // Nothing in mcp/ reads the sync manifests any more.
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = join(import.meta.dirname, "..", "..", "mcp");
+  for (const name of readdirSync(root).filter(file => file.endsWith(".ts"))) assert.doesNotMatch(readFileSync(join(root, name), "utf8"), /treeDifference/, name);
 });

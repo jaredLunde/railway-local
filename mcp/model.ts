@@ -267,9 +267,6 @@ export interface SandboxProgress {
   size?: string;
   domains?: number;
   createdIn?: string;
-  /** What the sync sent: "whole tree, 31 KB", "2 changed, 0 removed, 1 KB", "no changes". */
-  synced?: string;
-  syncedIn?: string;
   /** Environment volumes forked into it, by service name. */
   volumes: string[];
   /** Services that took over the credentials their forked data was created with. */
@@ -280,7 +277,7 @@ export interface SandboxProgress {
   sizeFallback?: string;
   /** The saved template the sandbox was started from: its disk and built images, and its own fork of the template's data. */
   template?: string;
-  step: "create" | "sync" | "up";
+  step: "create" | "prepare" | "up";
 }
 
 /** Reads the lines `rlocal sandbox up` prints (with NO_COLOR) around the inner `rlocal up`. */
@@ -290,12 +287,12 @@ export function parseSandboxLog(log: string): SandboxProgress {
     const line = raw.trimEnd();
     const running = /^✓ sandbox (\S+) running in (\S+) after ([^,]+), ([^,]+), (\d+) domains published/.exec(line);
     if (running) {
-      Object.assign(progress, { id: running[1], region: running[2], createdIn: running[3], ...(running[4] === "size unknown" ? {} : { size: running[4] }), domains: Number(running[5]), step: "sync" });
+      Object.assign(progress, { id: running[1], region: running[2], createdIn: running[3], ...(running[4] === "size unknown" ? {} : { size: running[4] }), domains: Number(running[5]), step: "prepare" });
       continue;
     }
     const reused = /^✓ sandbox (\S+) reused(?:, ([^(]+?))?(?: \(.*\))?$/.exec(line);
     if (reused) {
-      Object.assign(progress, { id: reused[1], reused: true, ...(reused[2] && reused[2] !== "size unknown" ? { size: reused[2].trim() } : {}), step: "sync" });
+      Object.assign(progress, { id: reused[1], reused: true, ...(reused[2] && reused[2] !== "size unknown" ? { size: reused[2].trim() } : {}), step: "prepare" });
       continue;
     }
     const volume = /^✓ volume (\S+) forked from the (?:environment|template)/.exec(line);
@@ -306,8 +303,6 @@ export function parseSandboxLog(log: string): SandboxProgress {
     if (credentials) progress.credentials[credentials[1]!] = credentials[2]!.split(", ");
     const fallback = /^! a (.+?) sandbox was not available/.exec(line);
     if (fallback) progress.sizeFallback = fallback[1]!;
-    const synced = /^✓ synced rlocal \(.*?\) and the project \((.*?)\) in (.+)$/.exec(line);
-    if (synced) Object.assign(progress, { synced: synced[1], syncedIn: synced[2], step: "up" });
     if (/^\s+running rlocal up inside the sandbox/.test(line)) Object.assign(progress, { inside: true, step: "up" });
   }
   return progress;
@@ -406,7 +401,7 @@ export interface SandboxView {
   id: string;
   /** "base", or a fork's label. */
   label: string;
-  state: "creating" | "syncing" | "starting" | "running" | "gone";
+  state: "creating" | "preparing" | "starting" | "running" | "gone";
   region?: string;
   size?: string;
   /** Create, sync, then the slice: the stages before and around the services' own. */
@@ -419,11 +414,9 @@ export interface SandboxView {
   volumes: Array<{ name: string; mountPath: string; credentials: string[] }>;
   /** The saved template it was started from, if it was: the volumes are then its own forks of the data the template was saved with. */
   template?: string;
-  synced?: string;
   /** Workspace mode: what the sandbox's own git says of the work in it (mcp/changes.ts). Never read from a checkout on this machine. */
   changes?: { branch: string; head: string; base?: string; commits: number; uncommitted: number; files: string[] };
   /** Present while a follower sends working-tree edits in by itself: its own status lines. */
-  following?: string[];
   idleMinutes?: number;
   note?: string;
 }
@@ -441,7 +434,7 @@ export interface ForkView {
   panelUrl?: string;
   createdAt?: string;
   size?: string;
-  /** What sets it apart from the base: code synced into it since, and data that diverges. */
+  /** What sets it apart from the base: code that differs, and data that diverges. */
   differs: string[];
   stages?: StageStep[];
   /** What was tried in it and how it came out (railway_sweep): the fork tree is then the comparison table. */
@@ -1077,7 +1070,7 @@ export function describeCanvas(canvas: Canvas): string {
   }
   if (canvas.job) {
     const seconds = Math.round(canvas.job.elapsedMs / 1000);
-    const where = canvas.job.sandbox && !canvas.job.sandbox.inside ? (canvas.job.sandbox.step === "create" ? (canvas.sandbox?.id ? "reaching the sandbox" : "creating the sandbox") : "syncing your working tree into the sandbox") : `step "${canvas.job.progress.step}"`;
+    const where = canvas.job.sandbox && !canvas.job.sandbox.inside ? (canvas.job.sandbox.step === "create" ? (canvas.sandbox?.id ? "reaching the sandbox" : "creating the sandbox") : "preparing the sandbox") : `step "${canvas.job.progress.step}"`;
     if (canvas.job.state === "running") lines.push(`up job ${canvas.job.id}: running for ${seconds}s, ${where}.`);
     else if (canvas.job.state === "failed") lines.push(`up job ${canvas.job.id}: FAILED after ${seconds}s. ${canvas.job.progress.error ?? ""}`.trimEnd());
     else lines.push(`up job ${canvas.job.id}: finished in ${canvas.job.progress.readyIn ?? `${seconds}s`}.`);
@@ -1097,11 +1090,10 @@ export function describeSandbox(sandbox: SandboxView): string {
   const facts = [sandbox.size, sandbox.region, sandbox.backend === "raildev" ? "Railway's development environment" : ""].filter(Boolean).join(", ");
   if (!sandbox.id && sandbox.state === "gone") return "Target: a Railway sandbox. None exists for this project right now.";
   const head = sandbox.id ? `Runs in sandbox ${sandbox.id}${sandbox.label !== "base" ? ` (fork "${sandbox.label}")` : ""}${facts ? ` (${facts})` : ""}` : "Runs in a Railway sandbox that is being created";
-  // The workspace model: the code is in the sandbox. The old path's line (a checkout copied in on every start) is said only on the old path.
-  const parts = [sandbox.workspace && sandbox.inside ? `${head}. You are inside it: the code is here, and is read and edited with your own file tools and shell.` : sandbox.workspace ? `${head}. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.` : `${head}; your working tree is synced in on every railway_up${sandbox.synced ? ` (last: ${sandbox.synced})` : ""}.`];
-  if (sandbox.template) parts.push(`  started from the saved template "${sandbox.template}": its disk with the images already built there, ${sandbox.workspace ? "nothing rebuilt unless the code is changed." : "nothing rebuilt unless your working tree differs from what was saved."}`);
+  // The code is in the sandbox.
+  const parts = [sandbox.inside ? `${head}. You are inside it: the code is here, and is read and edited with your own file tools and shell.` : `${head}. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.`];
+  if (sandbox.template) parts.push(`  started from the saved template "${sandbox.template}": its disk with the images already built there, nothing rebuilt unless the code is changed.`);
   for (const volume of sandbox.volumes) parts.push(`  data: ${volume.name} runs on a copy-on-write fork of ${sandbox.template ? `the ${volume.name} data saved in template "${sandbox.template}" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now)` : `the environment's ${volume.name} volume`}, mounted at ${volume.mountPath}${volume.credentials.length ? `, with the credentials that data was created with (${volume.credentials.join(", ")})` : ""}. Writes stay in the sandbox.`);
-  if (sandbox.following?.length) parts.push(`  ${sandbox.following.join(" ")}${/^Following/.test(sandbox.following[0] ?? "") ? " Edits you save are applied there by themselves; railway_up is only needed to change the slice." : ""}`);
   if (sandbox.previews.length) parts.push(`  preview: ${sandbox.previews.map(preview => `${preview.name} ${preview.url}`).join("  ")}`);
   if (sandbox.panelUrl) parts.push(`  dashboard panel: ${sandbox.panelUrl}`);
   if (sandbox.note) parts.push(`  ${sandbox.note}`);
@@ -1128,7 +1120,7 @@ export function forkState(input: { created: boolean; log?: string; exitCode?: nu
   if (!input.created) return { state: "forking", detail: "taking a copy of the disk and volumes" };
   if (input.log === undefined) return { state: "starting", detail: "booting from the copy" };
   const progress = parseUpLog(input.log);
-  if (input.exitCode === undefined) return { state: "starting", detail: progress.step === "plan" ? "syncing and planning" : progress.step === "build" ? "building" : "starting services", progress };
+  if (input.exitCode === undefined) return { state: "starting", detail: progress.step === "plan" ? "planning" : progress.step === "build" ? "building" : "starting services", progress };
   if (input.exitCode === 0) return { state: "ready", detail: progress.readyIn ? `ready in ${progress.readyIn}` : "ready", progress };
   return { state: "failed", detail: progress.error ?? `rlocal up exited ${input.exitCode}`, progress };
 }

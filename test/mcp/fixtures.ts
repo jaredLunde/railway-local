@@ -186,7 +186,7 @@ export function sandboxFacts(state: SandboxView["state"], extra: Partial<Sandbox
     label: "base",
     state,
     ...(state === "creating" ? {} : { region: "us-west2", size: "4 vCPU / 7.7 GB" }),
-    steps: [done("build", "Create sandbox", 0, "ready in 10.2s"), done("predeploy", "Sync working tree", 1, "whole tree, 10 KB"), done("deploy", "Start slice", 2)],
+    steps: [done("build", "Create sandbox", 0, "ready in 10.2s"), done("predeploy", "Prepare sandbox", 1), done("deploy", "Start slice", 2)],
     previews: state === "creating" ? [] : [{ name: "api", url: `https://api-${HASH}.up.railway-develop.app` }],
     ...(state === "creating" ? {} : { panelUrl: PANEL }),
     volumes: [],
@@ -206,7 +206,7 @@ export function forkTreeFixture(states: Array<ForkTree["forks"][number]["state"]
       detail: state === "ready" ? "ready in 38.4s" : state === "starting" ? "starting services" : state === "forking" ? (index === states.indexOf("forking") ? "taking a copy of the disk and volumes" : "waiting its turn") : state === "failed" ? "api: healthcheck failed" : "destroyed",
       ...(state === "forking" ? {} : { url: `https://api-${hashes[index]}.up.railway-develop.app`, previews: [{ name: "api", url: `https://api-${hashes[index]}.up.railway-develop.app` }], panelUrl: PANEL.replace(SANDBOX_ID, "fork"), size: "4 vCPU / 7.7 GB" }),
       ...(state === "forking" ? { previews: [] } : {}),
-      differs: state === "forking" ? [] : [index === 1 && state === "ready" ? "2 files differ from base: apps/api/src/index.ts, apps/api/src/migrate.ts" : "same code as base", "db: its own fork of base's data, diverging since the fork"],
+      differs: state === "forking" ? [] : [index === 1 && state === "ready" ? "code differs from base: launchpad-try-2 at 4c1d9e2, base at 9a0b7f3; 2 uncommitted files here" : "same code as base", "db: its own fork of base's data, diverging since the fork"],
     })) as ForkTree["forks"],
   };
 }
@@ -270,12 +270,12 @@ function sandboxScenes(): Scene[] {
     {
       name: "sandbox-ready",
       title: "bring-up in a sandbox, ready, db on forked data",
-      canvas: buildCanvas({ ...base("railway_status", onFork, { only: ["api"] }), forks: { "db-data": "the environment's db volume" }, containers: containersFor(onFork.plan), job: { ...job("succeeded", { step: "ready", readyIn: "2m8s", built: ["api"], builds: built, started: ["db", "cache", "uploads", "api"], starts: { ...dataUp, api: { ok: true, detail: "healthy at /health (2 replicas)", ms: 45_100 } }, predeploys: { api: { ok: true, detail: "bun run src/migrate.ts", ms: 35_900 } } }, 128_000), sandbox: progress("up", { id: SANDBOX_ID, synced: "whole tree, 10 KB" }) }, sandbox: sandboxFacts("running", { volumes: forkVolume, synced: "2 changed, 0 removed, 1 KB" }) }),
+      canvas: buildCanvas({ ...base("railway_status", onFork, { only: ["api"] }), forks: { "db-data": "the environment's db volume" }, containers: containersFor(onFork.plan), job: { ...job("succeeded", { step: "ready", readyIn: "2m8s", built: ["api"], builds: built, started: ["db", "cache", "uploads", "api"], starts: { ...dataUp, api: { ok: true, detail: "healthy at /health (2 replicas)", ms: 45_100 } }, predeploys: { api: { ok: true, detail: "bun run src/migrate.ts", ms: 35_900 } } }, 128_000), sandbox: progress("up", { id: SANDBOX_ID }) }, sandbox: sandboxFacts("running", { volumes: forkVolume }) }),
     },
     {
       name: "sandbox-template",
       title: "bring-up in a sandbox started from a saved template: nothing rebuilt, its own fork of the saved data",
-      canvas: buildCanvas({ ...base("railway_status", onFork, { only: ["api"] }), forks: { "db-data": "the db data saved in template handles-fixed" }, containers: containersFor(onFork.plan), job: { ...job("succeeded", { step: "ready", readyIn: "31.4s", built: [], builds: {}, started: ["db", "cache", "uploads", "api"], starts: { ...dataUp, api: { ok: true, detail: "healthy at /health (2 replicas)", ms: 21_300 } }, predeploys: { api: { ok: true, detail: "bun run src/migrate.ts", ms: 4_200 } } }, 52_000), sandbox: progress("up", { id: SANDBOX_ID, synced: "no changes", template: "handles-fixed" }) }, sandbox: sandboxFacts("running", { volumes: forkVolume, synced: "no changes", template: "handles-fixed" }) }),
+      canvas: buildCanvas({ ...base("railway_status", onFork, { only: ["api"] }), forks: { "db-data": "the db data saved in template handles-fixed" }, containers: containersFor(onFork.plan), job: { ...job("succeeded", { step: "ready", readyIn: "31.4s", built: [], builds: {}, started: ["db", "cache", "uploads", "api"], starts: { ...dataUp, api: { ok: true, detail: "healthy at /health (2 replicas)", ms: 21_300 } }, predeploys: { api: { ok: true, detail: "bun run src/migrate.ts", ms: 4_200 } } }, 52_000), sandbox: progress("up", { id: SANDBOX_ID, template: "handles-fixed" }) }, sandbox: sandboxFacts("running", { volumes: forkVolume, template: "handles-fixed" }) }),
     },
     { name: "sandbox-check", title: "railway_check in a sandbox", canvas: buildCanvas({ ...base("railway_check", onFork, { only: ["api"] }), forks: { "db-data": "the environment's db volume" }, containers: containersFor(onFork.plan), checks: [...passingChecks(onFork.plan), LONG_ANSWER, ...ISOLATION], sandbox: sandboxFacts("running", { volumes: forkVolume }) }) },
     { name: "sandbox-show", title: "railway_show in a sandbox", canvas: buildCanvas({ ...base("railway_show", onFork, { only: ["api"] }), forks: { "db-data": "the environment's db volume" }, containers: containersFor(onFork.plan), sandbox: sandboxFacts("running", { volumes: forkVolume }) }) },

@@ -93,7 +93,7 @@ try {
   await useTarget("raildev");
   const home = prepareCopy("mcp2-home");
   const other = prepareCopy("mcp2-other");
-  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_CWD: home.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "60", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" });
+  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_CWD: home.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "60", RAILWAY_MCP_SKILL: "0" });
   const traceFile = join(home.project, "..", "mcp-trace.jsonl");
   process.env.RAILWAY_MCP_TRACE = traceFile;
   const server = await import("../../mcp/server.ts");
@@ -363,7 +363,7 @@ try {
   const insideCalls = async (steps: Array<[string, string, Record<string, unknown>]>, seconds: number): Promise<Record<string, { ms: number; isError: boolean; text: string }>> => {
     const script = `const server = await import("/opt/rlocal/mcp/server.ts"); console.log("__env " + JSON.stringify({ sandbox: process.env.RAILWAY_SANDBOX_ID ?? null })); const skill = async () => ({ content: (await server.createServer()._requestHandlers.get("resources/read")({ method: "resources/read", params: { uri: "skill://railway/SKILL.md" } }, {})).contents }); for (const [name, tool, args] of JSON.parse(process.env.STEPS)) { const t = Date.now(); const r = tool === "__skill" ? await skill() : await server.callTool(tool, args); console.log("__step " + JSON.stringify({ name, ms: Date.now() - t, isError: r.isError === true, text: r.content.map(c => c.text).join("\\n") })); } process.exit(0);`;
     const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
-    const command = `cd /work/${site.slug} && printf '%s' ${quote(script)} > /tmp/mcp2-inside.mjs && STEPS=${quote(JSON.stringify(steps))} RAILWAY_MCP_WORKSPACE=1 RAILWAY_MCP_INSIDE=${base.id} RAILWAY_MCP_SANDBOX_NAME=${quote(name)} RAILWAY_MCP_SKILL=1 RAILWAY_MCP_CWD=/work/${site.slug} node --experimental-strip-types --disable-warning=ExperimentalWarning /tmp/mcp2-inside.mjs 2>&1`;
+    const command = `cd /work/${site.slug} && printf '%s' ${quote(script)} > /tmp/mcp2-inside.mjs && STEPS=${quote(JSON.stringify(steps))} RAILWAY_MCP_INSIDE=${base.id} RAILWAY_MCP_SANDBOX_NAME=${quote(name)} RAILWAY_MCP_SKILL=1 RAILWAY_MCP_CWD=/work/${site.slug} node --experimental-strip-types --disable-warning=ExperimentalWarning /tmp/mcp2-inside.mjs 2>&1`;
     // Always the BASE: after a keep, a call that names no sandbox follows home to the kept fork, and this server is the base's.
     const ran = await remote.shellIn(site, remote.boxOf(site, "base")!, command, seconds * 1000);
     track();

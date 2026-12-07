@@ -844,3 +844,10 @@ Cost removed: an edit is one request again (no read inside the call). Cost added
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
 local target of a project with no Railway file, an edit's result loads the plan once more to say what runs.
 
+## The old path's share in `mcp/` is deleted (2026-12-06, branch `cutover/delete-tools`)
+
+Decision workspace-is-the-only-path, stage 3. Everything above that speaks of a follower, of `applyOf`, of the
+"your working tree is synced in" line or of a "Sync working tree" stage describes code that is gone: `mcp/` no
+longer imports `src/watch.ts`, the old words file and the old skill are deleted, and the stage between a
+sandbox's creation and the start inside it is "Prepare sandbox". The `0` escape (`workspaceMode()`) is still
+read, until the client's and the daemon's shares are deleted. **Unit** only; no live run on this branch.

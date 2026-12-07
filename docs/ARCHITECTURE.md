@@ -548,11 +548,10 @@ never do. "Runs" says where its processes execute.
   - **What changed** (`mcp/changes.ts`): branch, commit, base and uncommitted changes read from
     the workspace's own git by one `/git` request to its daemon, outside the build barrier; no
     checkout on this machine is read.
-- **Two wordings, one per path, until the old path is deleted.** In workspace mode the server's
-  instructions, tool descriptions, status lines and skill (`mcp/skill/`) say the workspace
-  model: the sandbox is the workspace and the code is edited there. With workspace mode off they
-  say what the old path does, from `mcp/words-local-edit.ts` and `mcp/skill-local-edit/`, which
-  hold every sentence about editing a checkout and are deleted with that path.
+- **One wording.** The server's instructions, tool descriptions, status lines and skill
+  (`mcp/skill/`) say the workspace model: the sandbox is the workspace and the code is edited
+  there. The old path's words file and its skill, which held every sentence about editing a
+  checkout, are deleted; nothing in `mcp/` reads the follower's record.
 - **Reaches rlocal only through:** `bin/rlocal` as a child process, and these imports, pinned by
   `test/architecture.test.ts`:
 
@@ -562,10 +561,9 @@ never do. "Runs" says where its processes execute.
   | `src/evaluate.ts`, `src/graph.ts`, `src/link.ts` | `evaluate`, `findConfigFile`, `projectSlug`, `mapTrees`, `projectRoot`, `warmToken` |
   | `src/plan.ts`, `src/state.ts`, `src/ui.ts` | `CRON_KEY`, `ROUTER_KEY`, `STORAGE_KEY`, `StateDir`, `mask` |
   | `src/docker.ts` | `containerLogs`, `dockerAvailable`, `sleep` |
-  | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachById`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
+  | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachById`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `useTarget` |
   | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `disconnect`, `lendConnection`, `lentPathFor`, `startSession`, `requestServer` |
   | `src/raildev.ts` | `heldToken`, `listCaptures`, `listTemplates`, `liveSandboxes`, `mintToken`, `panelUrl`, `sandboxRoom`, `templateName` |
-  | `src/watch.ts` | `describeApplied`, `editInFlight`, `following`, `followingLines`, `stopFollowing` |
   | `src/settle.ts` | `settleShellLine` |
   | `src/state-feed.ts` | `FEED_PATH`, `FULL_FEED_FILE` |
 
@@ -935,9 +933,9 @@ Where the local-checkout assumption is built in:
 | | A sandbox is planned from the local IaC file | `src/sandbox.ts:1028`, `src/sandbox.ts:1008`, `mcp/remote.ts:81` |
 | | One checkout, one sandbox; a template is tied to the checkout that saved it | `mcp/remote.ts:118`, `mcp/server.ts:1171`, `src/sandbox.ts:2421` |
 | Tools | Every tool takes a local directory; none reads, writes, searches or runs git inside a sandbox. `railway_run` runs in a service container, not in the tree | `mcp/server.ts:72`, `mcp/server.ts:86` |
-| | "Stale" means "a local save not yet applied" | `src/watch.ts:280`, `mcp/remote.ts:573` |
-| | Server instructions and result wording tell the agent to edit its own tree | `mcp/server.ts:390`, `mcp/words-local-edit.ts:27`, `mcp/remote.ts:1235` |
-| Skill | "Your edits stay in your own checkout"; "either way you edit here"; "You have one working tree"; "Save the edit" | `mcp/skill-local-edit/railway/SKILL.md:8`, `mcp/skill-local-edit/railway/SKILL.md:12`, `mcp/skill-local-edit/railway/SKILL.md:91`, `mcp/skill-local-edit/railway/SKILL.md:130`, `mcp/skill-local-edit/railway/references/templates.md:35` |
+| | "Stale" means "a local save not yet applied" | `src/watch.ts:280` (the MCP server's note built on it is deleted) |
+| | Server instructions and result wording tell the agent to edit its own tree | `mcp/server.ts:390` (the old words file and the "Sync working tree" step are deleted) |
+| Skill | "Your edits stay in your own checkout"; "either way you edit here"; "You have one working tree"; "Save the edit" | the old path's skill, deleted with it |
 | Harnesses | Each copies a project to a local directory, points the host at it, and edits there | `test/loops/lib.ts:234`, `test/parallel/mcp.ts:94`, `test/parallel/t3.ts:271`, `test/story/t3.ts:248`, `test/t3/uber.ts:296`, `test/bench/speed.ts:501`, `test/harness/sync.ts` |
 | Unit tests | Pin the sync rules and the follower's behaviour | `test/sync.test.ts`, `test/mcp.test.ts` |
 | Panel | Tells the person to run `rlocal sandbox up` from a checkout; Changes renders the shipped local diff | `packages/frontend/src/components/sandbox-panel/SandboxPanelChanges.tsx`, `packages/frontend/src/components/sandbox-panel/SandboxBringUp.tsx`, `packages/frontend/src/components/sandbox-panel/useRlocalChanges.ts` |
