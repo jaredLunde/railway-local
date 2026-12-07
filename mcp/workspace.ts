@@ -188,6 +188,17 @@ export interface RunReply {
   seen?: { generation: number; errors: Array<{ service?: string; method?: string; path: string; status: number; count: number; lastAt?: string; beforeLastPass?: boolean }> };
   /** The last generation made live, and how (the daemon's dev loop). It is this run's only when its generation is `ranOn`. */
   lastLive?: LastLive;
+  /** A check's own first step, when a service was in dev mode: it was put on its production image, and this is what that took. */
+  promotion?: Promotion;
+}
+
+/** What putting the dev-mode services on their production images took (the daemon's `promotion`). */
+export interface Promotion {
+  ok: boolean;
+  ms: number;
+  services: Record<string, { image: string; built: boolean }>;
+  service?: string;
+  lines?: string[];
 }
 
 // ---- what the server remembers per workspace ---------------------------------------------------------------------
@@ -248,6 +259,8 @@ export interface Passed {
   where: Where;
   buildFailed?: { generation: number; service?: string; lines?: string[] };
   timedOut?: boolean;
+  /** The last generation made live, and how: the wait's own when its generation is `where.applied`. */
+  lastLive?: LastLive;
 }
 
 /**
@@ -262,6 +275,8 @@ export function logsLead(passed: Passed): string {
   if (passed.buildFailed && devFailure(passed.buildFailed)) return [`${head} ${devFailure(passed.buildFailed)}`, `So nothing runs generation ${passed.buildFailed.generation}: the lines below are generation ${where.applied}'s, the last that runs, NOT your latest edit's. What the dev server printed:`, ...(passed.buildFailed.lines ?? []).slice(1).slice(-8).map(line => `  ${line}`), `Generation ${where.applied}'s lines:`].join("\n");
   if (passed.buildFailed) return [`${head} Generation ${passed.buildFailed.generation} FAILED TO BUILD${passed.buildFailed.service ? ` (${passed.buildFailed.service})` : ""}, so nothing runs it: the lines below are generation ${where.applied}'s, the last that runs, NOT your latest edit's. The end of the failed build:`, ...(passed.buildFailed.lines ?? []).slice(-8).map(line => `  ${line}`), `Generation ${where.applied}'s lines:`].join("\n");
   if (passed.timedOut) return `${head} Generation ${where.generation} was STILL BUILDING when the wait for it ran out: the lines below are generation ${where.applied}'s, NOT your latest edit's. Call railway_logs again, or railway_run, which waits for the build.`;
+  const live = liveSaid(passed.lastLive, where.applied);
+  if (live) return `${head} Every edit saved before this call is live: generation ${where.applied} was made live with no build (${live}). The lines below are from the containers running it (a dev server goes on in the same log; nothing was restarted for a build).`;
   return `${head} Every edit saved before this call was built and started first: the lines below are from the containers running generation ${where.applied} (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier lines).`;
 }
 
@@ -705,6 +720,81 @@ export function liveSaid(lastLive: LastLive | undefined, generation: number | un
   return Object.entries(lastLive.synced ?? {}).filter(([, row]) => row.said).map(([name, row]) => `${name}: ${row.said}`).join("; ");
 }
 
+/**
+ * The check's own first step, said before its verdict: the services that ran as dev servers were put on their
+ * production images, how long that took, and which images were built now or were already built. What passes after it
+ * is verified on those images. "" when there was none (nothing was in dev mode) or it failed (promotionFailure). Pure.
+ */
+export function describePromotion(promotion: Promotion | undefined): string {
+  const rows = Object.entries(promotion?.services ?? {});
+  if (!promotion?.ok || rows.length === 0) return "";
+  return `Before the probes, as the check's own step (${promotion.ms} ms): ${rows.map(([name, row]) => `${name} was put on its production image ${row.image} (${row.built ? "built now" : "already built, reused"})`).join("; ")}. What passed is verified on ${rows.length === 1 ? "that image" : "those images"}, not on a dev server.`;
+}
+
+/**
+ * A promotion that failed: nothing was checked, and the daemon's own sentence says so (the first of the check's
+ * `failures`), with the lines it gave. Undefined when the promotion did not fail. Pure.
+ */
+export function promotionFailure(promotion: Promotion | undefined, check: { failures?: unknown[] } | undefined): string | undefined {
+  if (!promotion || promotion.ok) return undefined;
+  const given = (check?.failures ?? []).filter((each): each is string => typeof each === "string");
+  const sentence = given[0] ?? `the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: nothing was checked`;
+  const lines = given.length > 1 ? given.slice(1) : (promotion.lines ?? []);
+  return [`NOT CHECKED: ${sentence}`, `That was the check's first step (${promotion.ms} ms): a check runs on the production image, never on a dev server. This is the image failing to build or start, not the wiring:`, ...lines.slice(-14).map(line => `  ${line}`), "Fix it; the next check builds the production image again."].join("\n");
+}
+
+/** The production gate, as /state gives it under `production` (the names are the daemon's). */
+export interface ProductionState {
+  /** The generation whose production image is built. */
+  generation?: number;
+  /** The generation that is live. */
+  live?: number;
+  /** A production build in flight, and of which generation. */
+  building?: number;
+  /** Whether this machine builds the production image by itself after a quiet period. */
+  byItself?: boolean;
+  quietMs?: number;
+  /** The daemon's sentence on why it does or does not. */
+  why?: string;
+  failed?: { generation?: number; lines?: string[] };
+}
+
+/** `production` out of a /state reply; undefined from a daemon without the gate. Pure. */
+export function productionGateOf(reply: unknown): ProductionState | undefined {
+  const read = (reply as { production?: unknown } | null | undefined)?.production;
+  return read && typeof read === "object" ? (read as ProductionState) : undefined;
+}
+
+/**
+ * Where the production image stands against what is live, for a status: built for the live generation, being built,
+ * built by itself after a quiet period, or waiting for a check (the daemon's `why` says which, and why: a machine with
+ * one CPU does not build beside a dev server). It is about images, never a verdict: only railway_check verifies. Pure.
+ */
+export function describeProductionGate(production: ProductionState | undefined): string {
+  if (!production || production.live === undefined) return "";
+  const why = production.why?.trim() ? ` ${production.why.trim()}` : "";
+  const failed = production.failed ? [`THE PRODUCTION IMAGE${production.failed.generation === undefined ? "" : ` OF GENERATION ${production.failed.generation}`} FAILED TO BUILD (what is live is not touched by this; a check would fail on it):`, ...(production.failed.lines ?? []).slice(-8).map(line => `  ${line}`)] : [];
+  const state =
+    production.building !== undefined
+      ? `Production image: a build of generation ${production.building} is in flight${production.generation !== undefined ? ` (the last one built is generation ${production.generation}'s)` : ""}; generation ${production.live} is live.`
+      : production.generation === production.live
+        ? `Production image: built for generation ${production.live}, the one that is live. Built is not checked: railway_check runs on it.`
+        : production.byItself
+          ? `Production image: not yet built for generation ${production.live}, which is live${production.generation !== undefined ? ` (the last one built is generation ${production.generation}'s)` : ""}. It is built by itself once edits have been quiet for ${Math.round((production.quietMs ?? 0) / 1000)} s.${why}`
+          : `Production image: not built for generation ${production.live}, which is live${production.generation !== undefined ? ` (the last one built is generation ${production.generation}'s)` : ""}. It waits for a check: railway_check builds it as its first step.${why}`;
+  return [state, ...failed].join("\n");
+}
+
+/**
+ * A /dev request the daemon did not serve, for an agent: what to do next, in one sentence. A workspace that is not
+ * open (423) and a daemon with no dev mode (404); any other failure is returned as it came. Pure.
+ */
+export function devRefusal(message: string): string {
+  if (/\(404\)|\b404\b/.test(message)) return "The dev command was not set: this sandbox's daemon has no dev mode (it was started before there was one), so every edit there is built. Start the slice again with railway_up to get a daemon that has it, then set the dev command.";
+  if (/did not serve \/dev|\(423\)|\b423\b/.test(message)) return `The dev command was not set: the workspace is not open right now. Call railway_status (it waits and says when it is open), then send the same railway_run dev= call again.\n${message}`;
+  return message;
+}
+
 /** What `dev` on railway_run asks of the daemon's /dev: a command, "image" (run the image as built) or "auto" (what rlocal finds). Pure. */
 export function devRequest(service: string, dev: string): { service: string; command?: string; forbid?: true; clear?: true } {
   const asked = dev.trim();
@@ -781,6 +871,8 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   // A route last seen failing before the last passing check is history: said last, never as a failure.
   const failing = (reply.seen?.errors ?? []).filter(entry => entry.status >= 500 && !entry.beforeLastPass);
   if (reply.seen && failing.length) lines.push(`REQUESTS FAILED on generation ${reply.seen.generation}, by the sandbox's own router's count: ${failing.slice(0, 8).map(entry => `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"})`).join("; ")}. Look before you report.`);
+  if (reply.check && promotionFailure(reply.promotion, reply.check)) return [...lines, promotionFailure(reply.promotion, reply.check)!].join("\n");
+  if (reply.check && describePromotion(reply.promotion)) lines.push(describePromotion(reply.promotion));
   if (reply.check) {
     lines.push(reply.check.failed ? `Check: ${reply.check.failed} of ${reply.check.passed + reply.check.failed} FAILED.` : `Check: all ${reply.check.passed} passed, on the same generation.`);
     for (const failure of reply.check.failures ?? []) lines.push(failureLine(failure));
@@ -1149,7 +1241,9 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
     if (!of) throw new Error('dev needs service: the service whose dev command it is (railway_run service="api" dev="<command>").');
     if (text(input.command).trim()) throw new Error("Give dev or command, not both: dev sets how the service takes an edit; a command is run. Nothing was done.");
     const asked = devRequest(of, input.dev);
-    const reply = (await channel.request("/dev", asked, { timeoutMs: 120_000 })) as Record<string, unknown>;
+    const reply = (await channel.request("/dev", asked, { timeoutMs: 120_000 }).catch(error => {
+      throw new Error(devRefusal(error instanceof Error ? error.message : String(error)));
+    })) as Record<string, unknown>;
     const dev = devOf(reply);
     return { text: describeDevSet(of, asked, reply), structured: { ok: reply.ok !== false, service: of, ...(typeof reply.fellBack === "string" ? { fellBack: reply.fellBack } : {}), ...(dev.modes ? { modes: dev.modes } : {}), ...(dev.lastLive ? { lastLive: dev.lastLive } : {}) }, ...(reply.ok === false ? { isError: true } : {}) };
   }

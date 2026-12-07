@@ -2880,3 +2880,60 @@ test("a run on a generation made live with no build says what the dev loop said 
   assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, lastLive } as never), /exit 0, on generation 7 \(made live with no build: api: /);
   assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7 } as never), /exit 0, on generation 7\.\n/);
 });
+
+test("the production gate in words: a check says the promotion as its own step and names the images, a failed promotion is NOT CHECKED in the daemon's sentence, status says where the production image stands, and the wait path says a no-build sync", async () => {
+  const { describeProductionGate, describePromotion, describeRun, devRefusal, logsLead, productionGateOf, promotionFailure } = await import("../../mcp/workspace.ts");
+  const promotion = { ok: true, ms: 8421, services: { api: { image: "rlocal-launchpad-api:g7", built: true }, web: { image: "rlocal-launchpad-web:g6", built: false } } };
+  const said = describePromotion(promotion);
+  assert.equal(said, "Before the probes, as the check's own step (8421 ms): api was put on its production image rlocal-launchpad-api:g7 (built now); web was put on its production image rlocal-launchpad-web:g6 (already built, reused). What passed is verified on those images, not on a dev server.");
+  assert.equal(describePromotion(undefined), "", "nothing was in dev mode: no step to say");
+  assert.equal(describePromotion({ ok: true, ms: 3, services: {} }), "");
+  assert.equal(promotionFailure(promotion, { failures: [] }), undefined);
+  // A promotion that failed: the daemon's sentence, its lines, and never "Wiring: 1 of 1 checks FAILED".
+  const failedPromotion = { ok: false, ms: 5120, services: {}, service: "api", lines: ["error TS2304"] };
+  const check = { passed: 0, failed: 1, failures: ["the production image of this generation could not be built or started (api): nothing was checked", "error TS2304: Cannot find name 'x'"] };
+  const notChecked = promotionFailure(failedPromotion, check)!;
+  assert.match(notChecked, /^NOT CHECKED: the production image of this generation could not be built or started \(api\): nothing was checked\nThat was the check's first step \(5120 ms\): a check runs on the production image, never on a dev server\./);
+  assert.match(notChecked, /\n  error TS2304: Cannot find name 'x'\nFix it; the next check builds the production image again\.$/);
+  assert.match(promotionFailure(failedPromotion, undefined)!, /NOT CHECKED: the production image of this generation could not be built or started \(api\): nothing was checked[\s\S]*\n  error TS2304\n/);
+  // Through the daemon's check: the step leads what ran, structured carries it, and a failure is no verdict.
+  const { daemonCheck } = await import("../../mcp/server.ts");
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 7, applied: 7 };
+  const passing = await daemonCheck({ request: async () => ({ where, output: "", exitCode: 0, ranOn: 7, check: { passed: 3, failed: 0 }, promotion }) } as never);
+  assert.match(passing.said, /^Before the probes, as the check's own step \(8421 ms\)[^\n]*\nEvery probe was RUN NOW/);
+  assert.deepEqual((passing.ran.structured as { promotion?: unknown }).promotion, promotion);
+  assert.equal(passing.summary?.passed, 3);
+  const failing = await daemonCheck({ request: async () => ({ where, output: "", check, promotion: failedPromotion }) } as never);
+  assert.equal(failing.summary, undefined, "nothing was checked: there is no verdict to draw");
+  assert.equal(failing.ran.isError, true);
+  assert.match(failing.text, /NOT CHECKED: the production image of this generation could not be built or started \(api\)/);
+  assert.doesNotMatch(failing.text, /Wiring: 1 of 1/);
+  assert.equal(((failing.ran.structured as { promotion?: { ms?: number } }).promotion ?? {}).ms, 5120);
+  // No promotion in the reply (today's daemon, or nothing in dev mode): the words as they were.
+  const plain = await daemonCheck({ request: async () => ({ where, output: "", exitCode: 0, ranOn: 7, check: { passed: 3, failed: 0 } }) } as never);
+  assert.match(plain.said, /^Every probe was RUN NOW/);
+  assert.equal("promotion" in plain.ran.structured, false);
+  // railway_run check=true says the same.
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, check: { passed: 3, failed: 0 }, promotion } as never), /Before the probes, as the check's own step \(8421 ms\)[^\n]*\nCheck: all 3 passed/);
+  assert.match(describeRun({ where, output: "", check, promotion: failedPromotion } as never), /NOT CHECKED: the production image/);
+  // Status: where the production image stands. Never a verdict.
+  const gate = (production: object) => describeProductionGate(productionGateOf({ production }));
+  assert.equal(gate({ generation: 7, live: 7, byItself: true, quietMs: 20000, why: "This machine has 4 CPUs, so it builds beside the dev servers.", builds: 2, superseded: 1 }), "Production image: built for generation 7, the one that is live. Built is not checked: railway_check runs on it.");
+  assert.equal(gate({ generation: 5, live: 7, building: 7, byItself: true, quietMs: 20000, builds: 3, superseded: 1 }), "Production image: a build of generation 7 is in flight (the last one built is generation 5's); generation 7 is live.");
+  assert.equal(gate({ generation: 5, live: 7, byItself: true, quietMs: 20000, why: "This machine has 4 CPUs, so it builds beside the dev servers.", builds: 3, superseded: 1 }), "Production image: not yet built for generation 7, which is live (the last one built is generation 5's). It is built by itself once edits have been quiet for 20 s. This machine has 4 CPUs, so it builds beside the dev servers.");
+  // The 1-CPU rule: no build by itself; it waits for a check, and the daemon's sentence says why.
+  assert.equal(gate({ live: 7, byItself: false, quietMs: 0, why: "This machine has 1 CPU, so a production build would starve the dev server: it is built when a check asks.", builds: 0, superseded: 0 }), "Production image: not built for generation 7, which is live. It waits for a check: railway_check builds it as its first step. This machine has 1 CPU, so a production build would starve the dev server: it is built when a check asks.");
+  assert.match(gate({ generation: 5, live: 7, byItself: true, quietMs: 20000, builds: 3, superseded: 0, failed: { generation: 6, lines: ["error TS2304"] } }), /\nTHE PRODUCTION IMAGE OF GENERATION 6 FAILED TO BUILD[^\n]*\n  error TS2304$/);
+  for (const each of [gate({ generation: 7, live: 7, byItself: true }), gate({ live: 7, byItself: false })]) assert.doesNotMatch(each, /verified/i);
+  assert.equal(describeProductionGate(productionGateOf({ where: {} })), "", "a daemon without the gate says nothing");
+  // The wait path: logs say a no-build sync as run does, only for the generation that is live.
+  const lastLive = { generation: 7, kind: "sync", ms: 412, synced: { api: { said: "the dev server's own reload was seen in its output after the write, and it is healthy" } } };
+  assert.match(logsLead({ where, lastLive } as never), /Every edit saved before this call is live: generation 7 was made live with no build \(api: the dev server's own reload was seen/);
+  assert.match(logsLead({ where, lastLive: { ...lastLive, generation: 6 } } as never), /Every edit saved before this call was built and started first/);
+  assert.match(logsLead({ where } as never), /Every edit saved before this call was built and started first/);
+  // /dev not served: what to do next, in one sentence each.
+  assert.match(devRefusal("The workspace daemon refused /dev (404): no such route"), /^The dev command was not set: this sandbox's daemon has no dev mode[^\n]*Start the slice again with railway_up[^\n]*$/);
+  const locked = devRefusal("The workspace daemon for this directory answers, but it is sealed: it did not serve /dev, and nothing was read, changed or run. It is sealed for a fork or a save, and whoever sealed it lifts it when that ends: call again shortly.");
+  assert.match(locked, /^The dev command was not set: the workspace is not open right now\. Call railway_status \(it waits and says when it is open\), then send the same railway_run dev= call again\.\nThe workspace daemon/);
+  assert.equal(devRefusal("something else broke"), "something else broke");
+});

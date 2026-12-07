@@ -872,3 +872,21 @@ the daemon side is on its own branch, so every claim here is **unit**, against s
 - A run on a generation made live with no build says what the dev loop said of it (`lastLive.synced[name].said`,
   from the `/run` reply itself, no added request), and only when `lastLive.generation` is the generation the run
   was on. Not done: the check's and the logs' wait (`/wait`) does not say it. Stage 2's `promotion` is not built on.
+
+## The production gate, said by the tools (2026-12-06, same branch; stage 2 names)
+
+Against the daemon owner's built names (`promotion`, `/state` `production`, `lastLive` on `/wait`); **unit** only,
+with stand-in replies.
+
+- `railway_check` (and `railway_run check=true`): when the reply carries `promotion`, it is said before the probes
+  as the check's own step, with its time and, per service, the production image and whether it was built now or
+  reused; what passed is said to be verified on those images. `structuredContent.promotion` is the daemon's object.
+- A promotion that failed is `NOT CHECKED`, in the daemon's sentence with its lines, never "Wiring: 1 of 1 checks
+  FAILED": no verdict is drawn and the result is an error.
+- `railway_status`: one line on where the production image stands against the live generation (built, a build in
+  flight, built by itself after the quiet period, or waiting for a check), with the daemon's `why` (the 1-CPU rule)
+  and a failed production build with its lines. From the `/state` the status already asks for.
+- The `/wait` path: a check's lead and the logs' first line say a no-build sync as a run does, only when
+  `lastLive.generation` is the applied generation.
+- `/dev` not served: a 404 (a daemon with no dev mode) and a 423 (the workspace not open) each say what to do next.
+- Not built: `verified.images` is not yet said outside a check's own result (status and ship name no images).
