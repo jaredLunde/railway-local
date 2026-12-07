@@ -137,6 +137,31 @@ test("the phase says whether the agent can stop polling", () => {
   assert.equal(buildCanvas({ tool: "railway_status", plan, project: evaluated.project, cwd: plan.root, containers: [] }).phase, "stopped");
 });
 
+test("the DATA line calls a local volume NEW EMPTY only when it was looked for and is not there", async () => {
+  const { dataLine } = await import("../mcp/server.ts");
+  const of = (volumes: Array<Record<string, unknown>>, name = "db") => ({ nodes: [{ name, off: false, volumes }] }) as unknown as Parameters<typeof dataLine>[0];
+  const named = { name: "db-data", mountPath: "/d", source: "volume" };
+  // Looked for and not there: this start creates it empty.
+  assert.match(dataLine(of([{ ...named, exists: false }])), /^DATA: db = NEW EMPTY volume \(not the environment's data\)\./);
+  // It exists: it may hold rows from earlier runs here, or only this run's own. Not called new, not called empty.
+  const kept = dataLine(of([{ ...named, exists: true }]));
+  assert.match(kept, /^DATA: db = this machine's own volume, kept between runs \(not the environment's data: it holds only what runs here have written, and may not be empty\)\./);
+  assert.doesNotMatch(kept, /NEW EMPTY|on an empty volume/);
+  // Nobody looked: neither is claimed.
+  const unknown = dataLine(of([named]));
+  assert.match(unknown, /db = this machine's own volume \(not the environment's data; whether it already holds rows from runs here was not looked at\)/);
+  assert.doesNotMatch(unknown, /NEW EMPTY/);
+  // The closing sentence holds for all three, and the fork and the mounted directory keep their words.
+  for (const line of [kept, unknown]) assert.match(line, /A result on a volume that is not the environment's data says nothing about real data: say which it was\./);
+  assert.match(dataLine(of([{ ...named, source: "fork", forkOf: "db in production" }])), /^DATA: db = fork of db in production \(its real rows/);
+  assert.match(dataLine(of([{ ...named, source: "directory", hostPath: "/mnt/x" }])), /^DATA: db = existing data in a mounted directory\./);
+  // In a sandbox that could not be asked, the volume is the sandbox's own, and still not called new or empty.
+  const there = dataLine({ ...of([named]), sandbox: {} } as unknown as Parameters<typeof dataLine>[0]);
+  assert.match(there, /db = the sandbox's own volume \(not the environment's data; whether it already holds rows from runs there was not looked at\)/);
+  assert.doesNotMatch(there, /this machine|NEW EMPTY/);
+  assert.equal(dataLine({ nodes: [] }), "");
+});
+
 test("volumes say whether they are a new volume or a mounted directory", () => {
   const canvas = scene("fork");
   assert.deepEqual(node(canvas, "db").volumes, [{ name: "db-data", mountPath: "/var/lib/postgresql/data", source: "directory", hostPath: "/mnt/forks/prod-db-2026-12-04" }]);
@@ -1351,6 +1376,12 @@ test("the local-change note is information only: it names the files changed on t
   const note = localChangeNote(before, { head: "aaaaaaaa1", dirty: { "notes.md": "1", "apps/api/src/index.ts": "9" } });
   assert.match(note, /^Note: 1 project file changed on this machine since this session attached \(apps\/api\/src\/index\.ts\)\. The sandbox is the workspace, so this result did not see those changes: they are not in the sandbox\./);
   assert.match(note, /Nothing was blocked\.$/);
+  // Only what exists is offered: a sandbox started from a commit that holds the changes, or the same edit made there.
+  assert.match(note, /The sandbox was started from this checkout's commit, and nothing made on this machine since then reaches it\. To work on them in a sandbox: commit them and start a sandbox from this checkout, or make the same edit in the sandbox with railway_edit\./);
+  assert.doesNotMatch(note, /import|brought in|merge there/);
+  const headOnly = localChangeNote(before, { head: "bbbbbbbb2", dirty: { "notes.md": "1" } });
+  assert.match(headOnly, /did not see that: it is not in the sandbox\..*To work on it in a sandbox: start a sandbox from this checkout as it is now\. Nothing was blocked\.$/);
+  assert.doesNotMatch(headOnly, /import|brought in|merge there/);
   assert.match(localChangeNote(before, { head: "bbbbbbbb2", dirty: { "notes.md": "1" } }), /this checkout's HEAD moved \(aaaaaaaa to bbbbbbbb\)/);
   assert.equal(new Seen().of("home/base", "x"), undefined);
   assert.equal(hashOf("a").length, 16);
