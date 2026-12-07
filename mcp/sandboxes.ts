@@ -338,12 +338,30 @@ export async function survey(live: Listed[], environment: string, ownProjectDir:
       const began = Date.now();
       let tookLocate = 0;
       try {
+        type State = { where: Where; lock?: string; step?: Doing["step"] };
+        const said = (state: State): Row => ({ ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } });
         // A sandbox this checkout started is where this checkout put it; any other says where its workspace is.
-        const projectDir = await projectDirOf(environment, sandbox.id, options.labels?.[sandbox.id] ? ownProjectDir : undefined, ownProjectDir, locateMs);
+        const own = options.labels?.[sandbox.id] ? ownProjectDir : undefined;
+        const locating = projectDirOf(environment, sandbox.id, own, ownProjectDir, locateMs);
+        // The read that locates another's workspace and the question to its daemon are asked AT ONCE, the question at
+        // the directory a sandbox of this project has (measured: a server's first listing waited the read's whole 3 s
+        // for every sandbox, then 2 to 3.4 s for each daemon's first answer, one after the other: 7.1 of a 7.3 s status).
+        // A daemon that answers there is that sandbox's own, whatever the read says later; one that does not is asked
+        // again only where the read says its workspace is, when that is somewhere else. The read is kept for later calls.
+        // Its bound is the row's whole time (nothing is waited for before it now): a daemon's first answer on a new
+        // connection took up to 3.7 s by itself, and over 4 s once with the read going beside it.
+        const guessed = own ? undefined : ask(sandbox, ownProjectDir, locateMs + stateMs).then(state => ({ state: state as State }), (error: unknown) => ({ error }));
+        const first = guessed ? await guessed : undefined;
+        if (first && "state" in first) {
+          options.timed?.({ id: sandbox.id, locateMs: 0, stateMs: Date.now() - began });
+          return said(first.state);
+        }
+        const projectDir = await locating;
         tookLocate = Date.now() - began;
-        const state = (await ask(sandbox, projectDir, stateMs)) as { where: Where; lock?: string; step?: Doing["step"] };
+        if (first && projectDir === ownProjectDir) throw first.error;
+        const state = (await ask(sandbox, projectDir, stateMs)) as State;
         options.timed?.({ id: sandbox.id, locateMs: tookLocate, stateMs: Date.now() - began - tookLocate });
-        return { ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } };
+        return said(state);
       } catch (error) {
         options.timed?.({ id: sandbox.id, locateMs: tookLocate || Date.now() - began });
         return { ...sandbox, ...marks, doing: { error: error instanceof Error ? error.message : String(error) } };
