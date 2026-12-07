@@ -72,7 +72,7 @@ export interface EditReply {
   /** The edit starts a build, or one is already in hand: the reply did not wait (/wait does). */
   building?: boolean;
   /** A hold was in force when the edit was written (the automatic save's): nothing is started until it ends. */
-  hold?: { by: string; until: string };
+  hold?: { by: string; until: string; passes?: string[]; waits?: string[] };
   /** Still being made live when the reply's own bound ran out. */
   timedOut?: boolean;
   /** What each write and replace made, in the order asked: the region as the file now stands, with context (1-based, inclusive). */
@@ -1055,8 +1055,31 @@ export function describeEdit(reply: EditReply, operations: Operation[], help = "
   // Under a hold the generation is written, not building: the one sentence that says so (the daemon owner's, 2026-12-07).
   if (reply.hold) {
     const seconds = Math.max(1, Math.ceil((Date.parse(reply.hold.until) - Date.now()) / 1000));
+    const changed = `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}.`;
+    const first = whereLine(reply.where).replace(/; (\d+) is building\)/, "; $1 is written and waits for a hold)");
+    const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? ""));
+    // The daemon says which services the hold does not keep from the public address (`passes`: the dev server takes
+    // the change by itself, and a request passes once its reload is seen) and which wait for its end (`waits`).
+    if (reply.hold.passes || reply.hold.waits) {
+      const passes = reply.hold.passes ?? [];
+      const waits = reply.hold.waits ?? [];
+      const others = Object.entries(reply.modes ?? {}).filter(([name]) => !passes.includes(name) && !waits.includes(name)).map(([name, mode]) => `${name}: ${mode}.`);
+      const held = [
+        `Written, not building: the ${reply.hold.by} holds every build, install and restart until it ends (its hold runs ${seconds} s more unless it is renewed).`,
+        passes.length ? `${list(passes)} take${passes.length === 1 ? "s" : ""} it in ${passes.length === 1 ? "its" : "their"} dev server, which reloads by itself from the file: the public address answers clients that are not browsers with it once that reload is seen (a second or so), without waiting for the ${reply.hold.by}.` : "",
+        waits.length ? `${list(waits)} need${waits.length === 1 ? "s" : ""} an install, a restart or a build for it, which starts when the ${reply.hold.by} ends: until then the public address holds clients that are not browsers for ${waits.length === 1 ? "it" : "them"}.` : "",
+        ...others,
+        !passes.length && !waits.length && !others.length ? "No running service is made from these files." : "",
+        `railway_run and railway_check wait for the ${reply.hold.by} to end.`,
+      ];
+      return [first, changed, held.filter(Boolean).join(" "), describeAfter(reply.after)].filter(Boolean).join("\n");
+    }
+    // A daemon that does not say which: one truth all the same. Nothing is being rebuilt under a hold, so the
+    // sentence of a build in hand ("Rebuilding <service> for it", "A build is in hand") is not printed before this one.
+    const inHand = editOutcome(reply).state === "building" && !reply.modes;
+    const made = inHand && reply.rebuilds?.length ? ` ${list(reply.rebuilds)} ${reply.rebuilds.length === 1 ? "is" : "are"} made from what changed.` : "";
     const held = `Written, not building: a dev server reloads by itself from the file, and the public address holds clients that are not browsers until the ${reply.hold.by} ends (its hold runs ${seconds} s more unless it is renewed); a build, if this edit needs one, starts then.`;
-    return [whereLine(reply.where).replace(/; (\d+) is building\)/, "; $1 is written and waits for a hold)"), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, held, describeAfter(reply.after)].filter(Boolean).join("\n");
+    return [first, `${changed}${inHand ? made : ` ${building}`}`, held, describeAfter(reply.after)].filter(Boolean).join("\n");
   }
   return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, describeAfter(reply.after)].filter(Boolean).join("\n");
 }

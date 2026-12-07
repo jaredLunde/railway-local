@@ -596,6 +596,50 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
 }
 
 /**
+ * The targets of an edit that their dev server takes by itself: nothing is installed, no pre-deploy command is run
+ * and no restart is the rule (a command that watches, or one that serves each request from the files). An edit that
+ * is a build has none. Pure.
+ */
+export function takenByItself(edit: EditClass): EditTarget[] {
+  return edit.kind === "sync" ? edit.targets.filter(target => !target.install && !target.preDeploy && target.reload !== "none") : [];
+}
+
+/**
+ * Whether a service's dev server has taken an edit by itself, asked while nothing may be started (a hold over a
+ * capture): read only. It reads the containers' output and asks their health; it restarts nothing, installs nothing,
+ * runs nothing and records nothing, so it is `syncEdit`'s judgement with every step that acts left out. True when
+ * the reload was seen and the service is healthy, when its command serves each request from the files and it is
+ * healthy, when no running service loads what changed, or when a watching server printed nothing and is healthy and
+ * the file is not one it must be restarted for (what `syncEdit` calls "not confirmed" and leaves as it is). False
+ * whenever `syncEdit` would act (a restart is due) or the service is not healthy: then the sync at the hold's end
+ * decides. Only for a target of `takenByItself`.
+ */
+export async function reloadWatched(target: EditTarget, deps: Pick<SyncDeps, "containers" | "outputSince" | "healthy" | "broken" | "named" | "now" | "sleep">, options: { since: number; signal?: AbortSignal; reloadMs?: number; healthMs?: number }): Promise<boolean> {
+  if (target.install || target.preDeploy || target.reload === "none") return false;
+  const names = await deps.containers(target.key);
+  if (names.length === 0) return false;
+  if (target.paths.length > 0 && target.paths.every(cannotImport) && (await deps.named?.(target.key, target.paths).catch(() => undefined)) === false) return true;
+  const healthy = async (since?: number): Promise<boolean> => {
+    const began = deps.now();
+    for (let wait = 25; ; wait = Math.min(250, wait * 2)) {
+      if (options.signal?.aborted) return false;
+      if (await deps.healthy(target.key, names).catch(() => false)) return true;
+      if (deps.now() - began >= (options.healthMs ?? RELOAD_HEALTH_MS)) return false;
+      if (since !== undefined && deps.broken && deps.now() - began >= BROKEN_AFTER_MS && (await deps.broken(names, since).catch(() => undefined))) return deps.healthy(target.key, names).catch(() => false);
+      await deps.sleep(wait);
+    }
+  };
+  if (target.reload === "on-request") return healthy();
+  const at = await deps.outputSince(names, options.since, { timeoutMs: options.reloadMs ?? RELOAD_WAIT_MS, settleMs: 0, ...(options.signal ? { signal: options.signal } : {}) });
+  if (options.signal?.aborted) return false;
+  if (at !== undefined) return healthy(options.since);
+  // Nothing printed: a file the server does not load is left as it is when the service is healthy; a file a runtime's
+  // own watch form does not follow is a restart, which is the sync's to make.
+  if (target.own === true && target.paths.some(path => !neverLoaded(path))) return false;
+  return deps.healthy(target.key, names).catch(() => false);
+}
+
+/**
  * How long a dev command that has never come up may run without answering before it is given up (it has not exited
  * and printed nothing that reads as an error). A command that has come up once is no longer on trial and has the
  * service's own start bound. `RLOCAL_DEV_TRIAL_MS` says otherwise.

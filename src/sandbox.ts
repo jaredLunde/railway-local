@@ -1515,10 +1515,12 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           say(`${disk.whole ? sym.ok : sym.warn} ${c.dim(disk.say)}`);
         }
       } else if (line.startsWith("template-records ")) {
-        const records = /^template-records dropped=(\d+) state=(\S+)$/.exec(line);
+        const records = /^template-records dropped=(\d+) state=(\S+)(?: unread=(\S+))?$/.exec(line);
         if (records) {
           recordsSettled = true;
-          mark("template:records", { box: box.id, dropped: Number(records[1]), state: records[2]! });
+          mark("template:records", { box: box.id, dropped: Number(records[1]), state: records[2]!, ...(records[3] ? { unread: records[3] } : {}) });
+          // Never silently: a record that could not be read or written back still says what another bring-up said.
+          if (records[3]) say(`${sym.warn} ${c.dim(templateRecordsUnread(records[3]))}`);
           if (options.templateDisk === "automatic") say(`${sym.ok} ${c.dim(`the template's disk is kept for its built images only: ${records[1]} record(s) of the bring-up it was saved from dropped${records[2] === "none" ? "" : ` (and its ${records[2]!.split(",").join(", ")})`}, so this bring-up plans from this checkout alone; each image is used only where its build record matches the code in the sandbox`)}`);
         }
       } else if (line.startsWith("data ")) {
@@ -1868,6 +1870,15 @@ const relativeTo = (root: string, path: string): string => (path.startsWith(`${r
 /** Marks a template as rlocal's own, so cleaning up old ones never touches a template a person saved. */
 const AUTO_PREFIX = "auto-";
 const autoStem = (slug: string): string => `${AUTO_PREFIX}${slug.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 32)}-`;
+
+/**
+ * Whether a template's name is one rlocal gives its automatic templates (`auto-<project>-<slice>-<inputs>`), whoever
+ * asked for it: one named by hand with `--from-template` is the same disk, saved for its built images only, and its
+ * records are another bring-up's all the same. Pure.
+ */
+export function automaticNamed(name: string | undefined): boolean {
+  return name !== undefined && /^auto-.+-[0-9a-f]{8}-[0-9a-f]{8}$/.test(name);
+}
 
 const hex8 = (lines: string[]): string => createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 8);
 
@@ -2541,17 +2552,23 @@ export const TEMPLATE_RECORDS = {
 export function templateRecordsShell(slug: string, kind: "automatic" | "named", bound: { publicDomains: Record<string, string>; frameOrigins: string[] }, dir = `${remoteProjectDir(slug)}/.railway/local`): string {
   const script = [
     `const fs = require("fs"); const dir = ${JSON.stringify(dir)}; const kind = ${JSON.stringify(kind)}; const bound = ${JSON.stringify(bound)};`,
-    `let dropped = 0; const keys = [];`,
+    `let dropped = 0; const keys = []; const unread = [];`,
     `if (kind === "automatic") for (const name of ${JSON.stringify(TEMPLATE_RECORDS.dropped)}) { try { if (fs.existsSync(dir + "/" + name)) { fs.rmSync(dir + "/" + name, { recursive: true, force: true }); dropped += 1; } } catch {} }`,
     `const settle = (file, at) => { try { const all = JSON.parse(fs.readFileSync(dir + "/" + file, "utf8")); const record = at ? all[at] : all; if (!record || typeof record !== "object") return;`,
     `  if (kind === "automatic" && !at) for (const key of ${JSON.stringify(TEMPLATE_RECORDS.stateKeys)}) if (key in record) { delete record[key]; keys.push(key); }`,
     `  if (Object.keys(bound.publicDomains).length) record.publicDomains = bound.publicDomains; else delete record.publicDomains;`,
     `  if (bound.frameOrigins.length) record.frameOrigins = bound.frameOrigins; else if (at) record.frameOrigins = []; else delete record.frameOrigins;`,
-    `  const partial = dir + "/" + file + ".settling"; fs.writeFileSync(partial, JSON.stringify(all, null, 2) + "\\n", { mode: 0o600 }); fs.renameSync(partial, dir + "/" + file); } catch {} };`,
+    `  const partial = dir + "/" + file + ".settling"; fs.writeFileSync(partial, JSON.stringify(all, null, 2) + "\\n", { mode: 0o600 }); fs.renameSync(partial, dir + "/" + file); } catch (error) { if (!error || error.code !== "ENOENT") unread.push(file); } };`,
     `settle("state.json"); if (kind === "named") settle("applied-up.json", "options");`,
-    `console.log("template-records dropped=" + dropped + " state=" + (keys.join(",") || "none"));`,
+    `console.log("template-records dropped=" + dropped + " state=" + (keys.join(",") || "none") + (unread.length ? " unread=" + unread.join(",") : ""));`,
   ].join(" ");
   return `r=$(node -e ${quote(script)} 2>/dev/null) && ${signal("$r")} || true`;
+}
+
+/** The warning for records of a template's disk that could not be read or written back (`unread`: their names, comma-separated). Pure. */
+export function templateRecordsUnread(unread: string): string {
+  const files = unread.split(",").filter(Boolean);
+  return `${files.join(", ")} on the template's disk could not be read or written back, so ${files.length === 1 ? "it was" : "they were"} left as the bring-up it was saved from wrote ${files.length === 1 ? "it" : "them"}: the public addresses and what is planned here may follow that bring-up until this one writes its own; rlocal status in the sandbox says what each service runs`;
 }
 
 /**
@@ -2961,7 +2978,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
    */
   const templateReady = began.path === "automatic-template" ? { ready: { kind: "restore" as const, data: dataAtStart({ path: "automatic-template", templateData: began.data === "template" }) } } : {};
   /** A disk that is not this sandbox's own: an automatic template, or a named save or capture started just now. */
-  const templateDisk = began.path === "automatic-template" ? { templateDisk: "automatic" as const } : began.path === "template" || began.path === "capture" ? { templateDisk: "named" as const } : {};
+  const templateDisk = began.path === "automatic-template" || (began.path === "template" && automaticNamed(named)) ? { templateDisk: "automatic" as const } : began.path === "template" || began.path === "capture" ? { templateDisk: "named" as const } : {};
   let up = await bringUp(loaded, record, args, undefined, record, {
     environment: environmentFacts,
     // A running sandbox that was handed the snapshot before still holds it (in memory), and its data is the data that snapshot is for.

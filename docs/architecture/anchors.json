@@ -537,12 +537,12 @@
  [
   "mcp/workspace.ts",
   "const fixed = refused.reason === \"no-match\" && operation?.op === \"repl",
-  1472
+  1495
  ],
  [
   "mcp/workspace.ts",
   "export async function settleEdit",
-  1458
+  1481
  ],
  [
   "mcp/workspace.ts",
@@ -587,7 +587,7 @@
  [
   "mcp/workspace.ts",
   "if (local?.plain && instead) again = (await channel.request(\"/run\", { ",
-  1527
+  1550
  ],
  [
   "mcp/workspace.ts",
@@ -677,12 +677,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  2024
+  2036
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1832
+  1844
  ],
  [
   "src/cli.ts",
@@ -697,17 +697,17 @@
  [
   "src/cli.ts",
   "await besideDown(local.slug, besideDeps(state.dir, local.slug));",
-  2883
+  2895
  ],
  [
   "src/cli.ts",
   "await besideDown(slug, besideDeps(stateDir, slug));",
-  1387
+  1399
  ],
  [
   "src/cli.ts",
   "besideCleared = besideDown(slug, besideDeps(stateDir, slug)).then(() =",
-  1461
+  1473
  ],
  [
   "src/cli.ts",
@@ -717,47 +717,47 @@
  [
   "src/cli.ts",
   "const asking = async () => await ensureGuard(resolveAttached(Object.fr",
-  1406
+  1418
  ],
  [
   "src/cli.ts",
   "const dead = deadReferences(plan, service.name);",
-  2119
+  2131
  ],
  [
   "src/cli.ts",
   "const devMode = applyMode(process.env, true, state.state.applied);",
-  1851
+  1863
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1894
+  1906
  ],
  [
   "src/cli.ts",
   "const guardNow = guardAtStart(async () => await ensureGuard(resolveAtt",
-  1144
+  1154
  ],
  [
   "src/cli.ts",
   "const guarded = await guardGate(async () => await ensureGuard(resolveA",
-  2862
+  2874
  ],
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2220
+  2232
  ],
  [
   "src/cli.ts",
   "const startMs = plan.services.some(service => deadReferences(plan, ser",
-  1211
+  1223
  ],
  [
   "src/cli.ts",
   "const took = await feed.routerTookUp(plan.router.port, routerFile);",
-  2176
+  2188
  ],
  [
   "src/cli.ts",
@@ -767,7 +767,7 @@
  [
   "src/cli.ts",
   "for (const row of rows.filter(each => each.state === \"running\" && each",
-  1358
+  1370
  ],
  [
   "src/cli.ts",
@@ -777,12 +777,12 @@
  [
   "src/cli.ts",
   "haveVariables: () => !first.state.state.environment || existsSync(join",
-  1402
+  1414
  ],
  [
   "src/cli.ts",
   "if (Date.now() - replacedAt > 60_000) {",
-  1707
+  1719
  ],
  [
   "src/cli.ts",
@@ -797,12 +797,12 @@
  [
   "src/cli.ts",
   "if (loaded.plan.slug === slug) current = loaded;",
-  1481
+  1493
  ],
  [
   "src/cli.ts",
   "if (probe.failing !== undefined && now - probe.failing >= DEAD_REFEREN",
-  2520
+  2532
  ],
  [
   "src/cli.ts",
@@ -822,47 +822,47 @@
  [
   "src/cli.ts",
   "if (request.method === \"POST\" && request.url === \"/identity\") {",
-  1466
+  1478
  ],
  [
   "src/cli.ts",
   "if (row) results.push({ group: \"Health\", ok: row.ok, subject: service.",
-  1448
+  1460
  ],
  [
   "src/cli.ts",
   "if (sourceStamp() !== stamp || !mine()) {",
-  1511
+  1523
  ],
  [
   "src/cli.ts",
   "imagesOfTree: () => {",
-  1244
+  1256
  ],
  [
   "src/cli.ts",
   "part of a check: the daemon was not asked",
-  2778
+  2790
  ],
  [
   "src/cli.ts",
   "rendered.oneShot.filter(key => (changed.has(key) || changed.has(owner(",
-  2048
+  2060
  ],
  [
   "src/cli.ts",
   "request.url === \"/plan\"",
-  1476
+  1488
  ],
  [
   "src/cli.ts",
   "return undefined;",
-  2184
+  2181
  ],
  [
   "src/cli.ts",
   "writeAppliedPlan(state.dir, planOptions(flags));",
-  2166
+  2178
  ],
  [
   "src/compose.ts",
@@ -1222,7 +1222,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  2934
+  2951
  ],
  [
   "src/sandbox.ts",
@@ -1252,12 +1252,12 @@
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4562
+  4579
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4486
+  4503
  ],
  [
   "src/sandbox.ts",
@@ -1267,12 +1267,12 @@
  [
   "src/sandbox.ts",
   "await destroySandbox(facts.id, environment).catch(() => {});",
-  2877
+  2894
  ],
  [
   "src/sandbox.ts",
   "await destroySandbox(gone, environment, { discard: true }).catch(() =>",
-  3436
+  3453
  ],
  [
   "src/sandbox.ts",
@@ -1287,7 +1287,7 @@
  [
   "src/sandbox.ts",
   "const FORK_WAIT_MS",
-  3207
+  3224
  ],
  [
   "src/sandbox.ts",
@@ -1302,17 +1302,17 @@
  [
   "src/sandbox.ts",
   "const child = spawn(\"curl\", [\"-sS\", \"-D\", \"-\", \"-o\", \"/dev/null\", \"--m",
-  3152
+  3169
  ],
  [
   "src/sandbox.ts",
   "const destroyed = await destroySandbox(record.id, record.environment!,",
-  3012
+  3029
  ],
  [
   "src/sandbox.ts",
   "const destroyingName = (target: Target = backend.target): string => sa",
-  4523
+  4540
  ],
  [
   "src/sandbox.ts",
@@ -1322,7 +1322,7 @@
  [
   "src/sandbox.ts",
   "const exported = await exportOnce(farOf({ id: box.id, environment: sav",
-  4658
+  4675
  ],
  [
   "src/sandbox.ts",
@@ -1332,22 +1332,22 @@
  [
   "src/sandbox.ts",
   "const images = await connectionTo(targetOf(box, loaded.plan.slug)).req",
-  3888
+  3905
  ],
  [
   "src/sandbox.ts",
   "const insideCopy: TemplateInside = { ...record, ...(held ? { sync: hel",
-  3918
+  3935
  ],
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4692
+  4709
  ],
  [
   "src/sandbox.ts",
   "const origin = { kind: \"rlocal.origin\", start: began.path, ...(began.p",
-  2933
+  2950
  ],
  [
   "src/sandbox.ts",
@@ -1367,12 +1367,12 @@
  [
   "src/sandbox.ts",
   "const sealedSave = !automatic",
-  3922
+  3939
  ],
  [
   "src/sandbox.ts",
   "const stray = (await sandboxRoom(environment).catch(() => ({ live: [] ",
-  3346
+  3363
  ],
  [
   "src/sandbox.ts",
@@ -1381,18 +1381,18 @@
  ],
  [
   "src/sandbox.ts",
-  "const templateDisk = began.path === \"automatic-template\" ? { templateD",
-  2964
+  "const templateDisk = began.path === \"automatic-template\" || (began.pat",
+  2981
  ],
  [
   "src/sandbox.ts",
   "const templateSyncKey = (name: string, savedAt: string): string => `te",
-  2580
+  2597
  ],
  [
   "src/sandbox.ts",
   "const templatesFile",
-  3602
+  3619
  ],
  [
   "src/sandbox.ts",
@@ -1402,17 +1402,17 @@
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  3855
+  3872
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  2621
+  2638
  ],
  [
   "src/sandbox.ts",
   "export const HOME_LIVE",
-  2076
+  2087
  ],
  [
   "src/sandbox.ts",
@@ -1427,17 +1427,17 @@
  [
   "src/sandbox.ts",
   "export const TEMPLATE_RECORDS = {",
-  2530
+  2541
  ],
  [
   "src/sandbox.ts",
   "export const forkOrder",
-  2475
+  2486
  ],
  [
   "src/sandbox.ts",
   "export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): b",
-  2005
+  2016
  ],
  [
   "src/sandbox.ts",
@@ -1452,22 +1452,22 @@
  [
   "src/sandbox.ts",
   "export function autoTemplateName(loaded: Pick<Loaded, \"evaluated\" | \"p",
-  1880
+  1891
  ],
  [
   "src/sandbox.ts",
   "export function automaticSaveRefused(answer: { known?: boolean; images",
-  2588
+  2605
  ],
  [
   "src/sandbox.ts",
   "export function chooseResume",
-  4248
+  4265
  ],
  [
   "src/sandbox.ts",
   "export function chooseStart",
-  1730
+  1732
  ],
  [
   "src/sandbox.ts",
@@ -1487,7 +1487,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  3052
+  3069
  ],
  [
   "src/sandbox.ts",
@@ -1512,7 +1512,7 @@
  [
   "src/sandbox.ts",
   "export function previewLine(name: string, headers: string[], framed: b",
-  3130
+  3147
  ],
  [
   "src/sandbox.ts",
@@ -1532,7 +1532,7 @@
  [
   "src/sandbox.ts",
   "export function templateRecordsShell(slug: string, kind: \"automatic\" |",
-  2541
+  2552
  ],
  [
   "src/sandbox.ts",
@@ -1542,7 +1542,7 @@
  [
   "src/sandbox.ts",
   "export function workspaceOnStart",
-  1776
+  1778
  ],
  [
   "src/sandbox.ts",
@@ -1557,22 +1557,22 @@
  [
   "src/sandbox.ts",
   "for (const name of Object.keys(box.domains)) ask(name, true);",
-  3115
+  3132
  ],
  [
   "src/sandbox.ts",
   "function noteDestroying(loaded: Loaded, boxes: Array<Pick<Box, \"id\" | ",
-  4551
+  4568
  ],
  [
   "src/sandbox.ts",
   "function previewProbes(box: Box, saved: Pick<Saved, \"previewHeaders\">)",
-  3081
+  3098
  ],
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  3691
+  3708
  ],
  [
   "src/sandbox.ts",
@@ -1597,42 +1597,42 @@
  [
   "src/sandbox.ts",
   "if (/please try again|No template named/i.test(String(second))) throw ",
-  2855
+  2872
  ],
  [
   "src/sandbox.ts",
   "if (credentials) recordCredentialNames",
-  1544
+  1546
  ],
  [
   "src/sandbox.ts",
   "if (early && !early.some(line => line.includes(PREVIEW_UNREAD))) retur",
-  3092
+  3109
  ],
  [
   "src/sandbox.ts",
   "if (held) sync[templateSyncKey(name, record.savedAt)] = held;",
-  4129
+  4146
  ],
  [
   "src/sandbox.ts",
   "if (sources.size > 1) return { how: \"ambiguous\", candidates: fits.map(",
-  4253
+  4270
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [fork], environment);",
-  4645
+  4662
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => b",
-  4679
+  4696
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, gone, environment);",
-  4631
+  4648
  ],
  [
   "src/sandbox.ts",
@@ -1642,37 +1642,37 @@
  [
   "src/sandbox.ts",
   "return line.some(text => text.includes(PREVIEW_UNREAD)) && !named.has(",
-  3095
+  3112
  ],
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4667
+  4684
  ],
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4667
+  4684
  ],
  [
   "src/sandbox.ts",
   "submodules are not carried into a sandbox yet",
-  1563
+  1565
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  3393
- ],
- [
-  "src/sandbox.ts",
-  "templateDisk: \"named\",",
   3410
  ],
  [
   "src/sandbox.ts",
+  "templateDisk: \"named\",",
+  3427
+ ],
+ [
+  "src/sandbox.ts",
   "was not saved from this checkout",
-  2663
+  2680
  ],
  [
   "src/seed.ts",
@@ -1817,72 +1817,72 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  2093
+  2103
  ],
  [
   "src/workspace-server.ts",
   "async handle(route: string, body: unknown, id?: string): Promise<{ sta",
-  2477
+  2551
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3388
+  3476
  ],
  [
   "src/workspace-server.ts",
   "const NOT_KEPT = new Set([404, 423, 503]);",
-  746
+  755
  ],
  [
   "src/workspace-server.ts",
   "const beside = promotion.superseded ? undefined : await this.options.c",
-  3397
+  3485
  ],
  [
   "src/workspace-server.ts",
   "const changes = route === \"/edit\" || (route === \"/run\" && !(body as { ",
-  2495
+  2569
  ],
  [
   "src/workspace-server.ts",
-  "const hold = this.held && this.held.until > Date.now() ? { hold: { by:",
-  3206
+  "const hold = held ? { hold: { by: held.by, until: new Date(held.until)",
+  3294
  ],
  [
   "src/workspace-server.ts",
   "const modes = Object.fromEntries(Object.entries(said).flatMap(([name, ",
-  3201
+  3275
  ],
  [
   "src/workspace-server.ts",
   "const restart = this.down && !this.failure;",
-  1317
+  1327
  ],
  [
   "src/workspace-server.ts",
   "const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && ",
-  3429
+  3517
  ],
  [
   "src/workspace-server.ts",
   "const syncing = !this.down && this.pendingPaths.size > 0 ? this.option",
-  1336
+  1346
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  2010
+  2020
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  2010
+  2020
  ],
  [
   "src/workspace-server.ts",
   "export const KEPT_REPLIES = { count: 400, ms: 60 * 60_000 };",
-  743
+  752
  ],
  [
   "src/workspace-server.ts",
@@ -1897,112 +1897,112 @@
  [
   "src/workspace-server.ts",
   "if (!passed) return this.writeVerified({ ...base, failed: true, failur",
-  3142
+  3216
  ],
  [
   "src/workspace-server.ts",
   "if (!this.options.promote || this.devServices().length === 0) return P",
-  931
+  940
  ],
  [
   "src/workspace-server.ts",
   "if ((kept.sandbox ?? \"\") !== (this.options.sandbox?.id ?? \"\") || this.",
-  1523
+  1533
  ],
  [
   "src/workspace-server.ts",
   "if ((route === \"/wait\" || route === \"/run\") && this.awaitingUp) return",
-  2858
+  2932
  ],
  [
   "src/workspace-server.ts",
   "if (Date.now() >= deadline) return { generation, applied: this.applied",
-  2106
+  2116
  ],
  [
   "src/workspace-server.ts",
   "if (passed.timedOut) return { where: this.where(), ...(edit ? { edit }",
-  3368
+  3456
  ],
  [
   "src/workspace-server.ts",
   "if (route === \"/images\") {",
-  2865
+  2939
  ],
  [
   "src/workspace-server.ts",
   "if (this.besideOf && generation > this.besideOf.generation) void this.",
-  1423
+  1433
  ],
  [
   "src/workspace-server.ts",
   "if (this.held) return;",
-  1312
+  1322
  ],
  [
   "src/workspace-server.ts",
   "if (this.lock !== \"open\") return { status: 423, reply: { where: this.w",
-  2892
+  2957
  ],
  [
   "src/workspace-server.ts",
   "if (this.options.affects && !this.down && !this.failure && this.pendin",
-  1323
+  1333
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3351
+  3439
  ],
  [
   "src/workspace-server.ts",
   "planChanged(): void {",
-  865
+  874
  ],
  [
   "src/workspace-server.ts",
   "private async guardNow(): Promise<{ guard?: Record<string, unknown> }>",
-  2644
+  2718
  ],
  [
   "src/workspace-server.ts",
   "private async recordCheck(generation: number, check: CheckAnswer, pass",
-  3137
+  3211
  ],
  [
   "src/workspace-server.ts",
   "private onProduction(generation: number): boolean {",
-  839
+  848
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  888
+  897
  ],
  [
   "src/workspace-server.ts",
   "return { generation: this.applied, errors: [...this.seenErrors.values(",
-  2302
+  2376
  ],
  [
   "src/workspace-server.ts",
   "saved(): { ok: boolean; sandboxId?: string; reason?: string } {",
-  1585
+  1595
  ],
  [
   "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
-  1807
+  1817
  ],
  [
   "src/workspace-server.ts",
   "this.besideOf = { generation, at };",
-  950
+  959
  ],
  [
   "src/workspace-server.ts",
   "} else if (!promoted.notHealthy || promoted.superseded) void this.endB",
-  951
+  960
  ],
  [
   "test/architecture.test.ts",

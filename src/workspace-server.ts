@@ -420,6 +420,15 @@ export interface CoreOptions {
    * before anything was restarted.
    */
   syncEdit?: (paths: string[], context: { signal: AbortSignal; at: number; generations: number }) => Promise<BuildOutcome> | undefined;
+  /**
+   * Asked under a hold over a capture, where nothing is started: of `paths` (every path changed since what is
+   * applied), the services whose dev server takes the change by itself (no install, no restart, no build, no
+   * pre-deploy command). With `reloaded`, the router's hold passes a request for such a service once its reload is
+   * seen, instead of holding it until the hold lifts.
+   */
+  reloadOnly?: (paths: string[]) => string[];
+  /** Whether `service`'s dev server has taken `paths` by itself: read only (nothing started, nothing recorded). `at` is when the first of the changes was counted. */
+  reloaded?: (service: string, paths: string[], context: { at: number; signal: AbortSignal }) => Promise<boolean>;
   /** Told of each generation made live, as /state's `lastLive` has it: by a build, or (`sync`) with none. */
   onLive?: (live: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"] }) => void;
   /** The plan edits are classified against, when an `up` chose it (src/applied-plan.ts): /state's `plan`. */
@@ -983,7 +992,7 @@ export class WorkspaceCore {
   }
 
   /** What the router's hold answered (design 4.2, "counted"): `stale` is a request passed to a service whose pending generation was not applied, which the hold makes zero by construction. */
-  readonly holds = { passed: 0, held: 0, refused: 0, stale: 0, public: 0 };
+  readonly holds = { passed: 0, held: 0, refused: 0, stale: 0, public: 0, reloaded: 0 };
   /** How long an edit or a run waits out a seal (tests shorten it). */
   sealedWaitMs = SEALED_WAIT_MS;
   /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
@@ -1086,6 +1095,7 @@ export class WorkspaceCore {
   close(): void {
     clearTimeout(this.startTimer);
     clearTimeout(this.holdTimer);
+    for (const watch of this.reloadWatches.values()) watch.abort.abort();
     clearTimeout(this.sealerTimer);
     clearInterval(this.lagTimer);
     clearInterval(this.awaitTimer);
@@ -2134,11 +2144,24 @@ export class WorkspaceCore {
     const up = () => (this.down ? this.upAgain.has(service) : live() >= generation);
     const touched = this.down ? !up() : generation > live() && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
     const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(live()), ...(this.workspace.generation > live() ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
+    // Under a hold over a capture nothing is started, so no sync moves `live` until the hold lifts; a dev server
+    // takes a file from the mounted tree all the same. A service whose reload of this generation (or a later one)
+    // was seen, read only, is passed now, labelled with that generation: the request cannot get the version before.
+    const reloaded = () => {
+      const seen = this.reloadedHeld.get(service);
+      return !this.down && seen !== undefined && seen.generation >= generation && seen.generation > live() ? seen : undefined;
+    };
+    const passReloaded = (seen: { generation: number }) => {
+      this.holds.reloaded += 1;
+      return { status: 200 as const, headers: { "X-Rlocal-Generation": String(seen.generation), "X-Rlocal-Reload": "seen" }, body: "" };
+    };
     const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Hold": "refused", "X-Rlocal-Generation": String(live()), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
     if (!touched) {
       this.holds.passed += 1;
       return pass();
     }
+    const already = reloaded();
+    if (already) return passReloaded(already);
     this.holds.held += 1;
     const failed = () => (this.failure && this.failure.generation >= generation && !this.building ? refuse(`rlocal: generation ${this.failure.generation} failed to build: ${this.failure.lines.slice(-3).join(" | ") || "see railway_status"}; this is not your service answering`) : undefined);
     if (options.wait === false) this.holds.refused += 1;
@@ -2151,7 +2174,8 @@ export class WorkspaceCore {
     // that asks a sibling while it starts must not wait for its own readiness (docs/decisions.md "public-hold-3").
     const boundMs = options.boundMs ?? HOLD_BOUND_MS;
     const deadline = Date.now() + boundMs;
-    while (!up() && !failed() && Date.now() < deadline) {
+    while (!up() && !reloaded() && !failed() && Date.now() < deadline) {
+      this.watchReload(service);
       await new Promise<void>(resolve => {
         const timer = setTimeout(resolve, Math.min(1000, Math.max(1, deadline - Date.now())));
         this.waiters.push(() => {
@@ -2161,8 +2185,55 @@ export class WorkspaceCore {
       });
     }
     if (up()) return pass();
+    const seen = reloaded();
+    if (seen) return passReloaded(seen);
     this.holds.refused += 1;
     return failed() ?? refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round(boundMs / 1000)} s; this is not your service answering`);
+  }
+
+  /**
+   * Service -> the generation its dev server was seen to take by itself while a hold over a capture was in force, and
+   * when. In memory only and never `applied`: the sync that runs when the hold lifts is what confirms the generation
+   * and records it. It lets the router's hold pass a request that would otherwise wait out a save it has no part in.
+   */
+  private readonly reloadedHeld = new Map<string, { generation: number; at: number }>();
+  private readonly reloadWatches = new Map<string, { generation: number; abort: AbortController }>();
+
+  /**
+   * Whether the failure on record is of the tree as it is now. One of an older generation says nothing of what is
+   * pending (found live: every bring-up's first daemon kept "launchpad is not running here any more" of generation 1
+   * with generation 1 applied, and no edit under a hold was passed on its reload).
+   */
+  private failedPending(): boolean {
+    return this.failure !== undefined && this.failure.generation >= this.workspace.generation;
+  }
+
+  /** Starts, once per service and generation, the read-only watch for a dev server's own reload under a hold. Starts nothing in the workload. */
+  private watchReload(service: string): void {
+    if (!this.held || this.down || this.failedPending() || this.lock !== "open" || this.building || !this.options.reloadOnly || !this.options.reloaded) return;
+    const generation = this.workspace.generation;
+    const paths = [...this.pendingPaths];
+    // A generation whose changes are not known is not judged.
+    if (generation <= this.liveOf(service) || paths.length === 0) return;
+    const watching = this.reloadWatches.get(service);
+    if (watching && watching.generation >= generation) return;
+    watching?.abort.abort();
+    let byItself = false;
+    try {
+      byItself = this.options.reloadOnly(paths).includes(service);
+    } catch {}
+    const abort = new AbortController();
+    this.reloadWatches.set(service, { generation, abort });
+    if (!byItself) return;
+    void this.options
+      .reloaded(service, paths, { at: this.pendingSince || Date.now(), signal: abort.signal })
+      .catch(() => false)
+      .then(seen => {
+        // A newer edit arrived meanwhile: what was seen may be the reload of the one before.
+        if (!seen || abort.signal.aborted || this.workspace.generation !== generation) return;
+        this.reloadedHeld.set(service, { generation, at: Date.now() });
+        for (const waiter of this.waiters.splice(0)) waiter();
+      });
   }
 
   /** Service -> the newest generation whose apply has that service's own replicas up and ready. */
@@ -2262,7 +2333,10 @@ export class WorkspaceCore {
     if (held && !entry.daemonGone && entry.generation !== undefined) {
       let needed = 0;
       for (const raise of this.raised) if (raise.at <= entry.arrived && (!raise.services || raise.services.includes(entry.service))) needed = Math.max(needed, raise.generation);
-      if (entry.generation < needed) {
+      // Not stale: passed on the service's own reload of that generation, seen under a hold before it was answered
+      // (a public site's label is the daemon's file, which is not written until the hold lifts).
+      const reloaded = this.reloadedHeld.get(entry.service);
+      if (entry.generation < needed && !(reloaded && reloaded.generation >= needed && reloaded.at <= entry.answered)) {
         this.router.stale += 1;
         if (this.router.staleSamples.length < 10) this.router.staleSamples.push(`${entry.method} ${entry.service}${entry.path} answered by generation ${entry.generation}; generation ${needed} was raised before it arrived`);
       }
@@ -3203,7 +3277,21 @@ export class WorkspaceCore {
     // Under a hold nothing is started: the files are written, a dev server takes them from the mounted tree by itself,
     // and the router holds clients that are not browsers on the public address until the hold ends. Said, so that
     // the reply never reads as "building" (found live: 34 s behind an automatic save, with the dev server reloaded in one).
-    const hold = this.held && this.held.until > Date.now() ? { hold: { by: this.held.by, until: new Date(this.held.until).toISOString() } } : {};
+    // Which of them the hold does not keep from the public address: a service whose dev server takes everything
+    // pending by itself is passed once its reload is seen (`passes`, and the watch starts now); one that needs an
+    // install, a restart or a build waits for the hold's end (`waits`).
+    const held = this.held && this.held.until > Date.now() ? this.held : undefined;
+    const reached = Object.entries(modes).filter(([, mode]) => mode !== NOT_REACHED).map(([name]) => ({ name, key: said[name]?.key ?? name }));
+    let split: { passes: string[]; waits: string[] } | undefined;
+    if (held && this.options.reloadOnly && this.options.reloaded && !this.down && !this.failedPending() && this.lock === "open") {
+      let byItself: string[] = [];
+      try {
+        byItself = this.options.reloadOnly([...this.pendingPaths]);
+      } catch {}
+      split = { passes: reached.filter(each => byItself.includes(each.key)).map(each => each.name), waits: reached.filter(each => !byItself.includes(each.key)).map(each => each.name) };
+      for (const each of reached) if (byItself.includes(each.key)) this.watchReload(each.key);
+    }
+    const hold = held ? { hold: { by: held.by, until: new Date(held.until).toISOString(), ...(split ?? {}) } } : {};
     return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), ...hold, steps } as EditResult & { generation: number; rebuilds: string[] };
   }
 

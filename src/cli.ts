@@ -15,7 +15,7 @@ import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage, imageOfTree } from "./build.ts";
 import { applyMode, besideCheckOn, besideDeps, besideDown, besideSaid, besideUp, endConsumers, joinStores } from "./beside.ts";
 import type { BesideUp } from "./beside.ts";
-import { annotateDev, classifyEdit, devTrialVerdict, ensureLaunchHere, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
+import { annotateDev, classifyEdit, devTrialVerdict, ensureLaunchHere, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, reloadWatched, syncEdit, takenByItself, updateDevState } from "./dev-mode.ts";
 import type { ModeSaid, SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
@@ -1015,6 +1015,27 @@ async function serve(flags: Flags): Promise<void> {
   const syncDoing = new Map<string, { what: string; since: string }>();
   /** The services whose dev server has reloaded since its containers last started (src/dev-mode.ts `SyncOptions.reloads`). An apply may start them anew: emptied then. */
   const reloadSeen = new Set<string>();
+  /** Output older than this is not the edit's: the newest write among the target's paths (never older than two seconds before `at`), and never older than the last evidence used for the service. */
+  const writtenSince = (plan: LocalPlan, target: { paths: string[] } | undefined, key: string, at: number): number => {
+    const directory = plan.services.find(service => service.key === key)?.build?.context ?? "";
+    let written = 0;
+    for (const path of target?.paths ?? []) {
+      try {
+        written = Math.max(written, statSync(join(directory, path)).mtimeMs);
+      } catch {}
+    }
+    const own = written ? Math.max(at - 2000, Math.min(Math.floor(written), Date.now())) : at - 1000;
+    return Math.max(own, (lastEvidence.get(key) ?? 0) + 1);
+  };
+  /** Of `paths`, the services whose dev server takes the change by itself (src/dev-mode.ts `takenByItself`): asked under a hold, where nothing is started. */
+  const reloadOnly = (paths: string[]): string[] => takenByItself(classifyEdit(paths, devPlan(), definitionDir())).map(target => target.key);
+  /** Whether `service`'s dev server has taken `paths` by itself: read only (src/dev-mode.ts `reloadWatched`); nothing is recorded, the sync at the hold's end confirms. */
+  const reloaded = async (service: string, paths: string[], context: { at: number; signal: AbortSignal }): Promise<boolean> => {
+    const plan = devPlan();
+    const target = takenByItself(classifyEdit(paths, plan, definitionDir())).find(each => each.key === service);
+    if (!target) return false;
+    return reloadWatched(target, syncDeps, { since: writtenSince(plan, target, service, context.at), signal: context.signal });
+  };
   const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
     const plan = devPlan();
     const edit = classifyEdit(paths, plan, definitionDir());
@@ -1022,18 +1043,7 @@ async function serve(flags: Flags): Promise<void> {
     busy += 1;
     const done = queue.then(async () => {
       try {
-        const sinceOf = (key: string): number => {
-          const target = edit.targets.find(each => each.key === key);
-          const directory = plan.services.find(service => service.key === key)?.build?.context ?? "";
-          let written = 0;
-          for (const path of target?.paths ?? []) {
-            try {
-              written = Math.max(written, statSync(join(directory, path)).mtimeMs);
-            } catch {}
-          }
-          const own = written ? Math.max(context.at - 2000, Math.min(Math.floor(written), Date.now())) : context.at - 1000;
-          return Math.max(own, (lastEvidence.get(key) ?? 0) + 1);
-        };
+        const sinceOf = (key: string): number => writtenSince(plan, edit.targets.find(each => each.key === key), key, context.at);
         const outcome = await syncEdit(edit.targets, syncDeps, {
           since: sinceOf,
           signal: context.signal,
@@ -1166,6 +1176,8 @@ async function serve(flags: Flags): Promise<void> {
     restartServices: () => building({ signal: new AbortController().signal }, { RLOCAL_SAME_DATA: "sealed and unsealed" }),
     build: options => building(options).then(outcome => (outcome.ok && devFailed.clear(), outcome)),
     syncEdit: syncing,
+    reloadOnly,
+    reloaded,
     // An edit made live with no build runs no `up`: its line in the events file is written here.
     onLive: live => {
       if (live.kind === "sync") stages.emitEditLive(join(stateDir, feed.EVENTS_FILE), live);
