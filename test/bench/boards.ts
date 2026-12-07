@@ -26,7 +26,7 @@
 // ship copy, a fixture this benchmark may not modify): its plan and its verification are measured live, the apply and
 // deploy seconds are those of last night's test/reports/ship.json and are marked `recorded`.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -802,6 +802,8 @@ async function bringUp(input: Record<string, unknown>, options: { pole?: Pole; a
   // What the person is told of the data, word for word (the status's own lines), kept with the run.
   const dataSaid = words(settled.result).split("\n").filter(line => /^\s*data: |^DATA: /.test(line)).map(line => line.trim().slice(0, 600));
   if (dataSaid.length) ((facts.dataLines ??= []) as string[]).push(...dataSaid);
+  // How the start says it began, word for word: the first lines of the start job's own log on this machine.
+  if (sandbox) ((facts.upFirstLines ??= []) as Array<{ as: string; lines: string[] }>).push({ as: options.as ?? "railway_up", lines: upFirstLines(t0) });
   track();
   await sleep(250);
   const marks = hostMarks(t0);
@@ -977,8 +979,45 @@ async function noteDaemons(when: string): Promise<void> {
   if (lines.length !== 1) note(`FINDING: ${lines.length} rlocal-daemon process line(s) in the sandbox ${when} (exactly one expected)`);
 }
 
+/** The first lines of the newest start-job log written since `since` under this checkout's state (colour codes removed); what is kept says how the sandbox began. */
+function upFirstLines(since: number): string[] {
+  const logs: Array<{ file: string; at: number }> = [];
+  const walk = (dir: string, depth: number): void => {
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { return; }
+    for (const name of names) {
+      const file = join(dir, name);
+      if (name.endsWith(".log") && /up/.test(name)) { try { logs.push({ file, at: statSync(file).mtimeMs }); } catch { /* gone */ } }
+      else if (depth < 4 && !name.includes(".")) walk(file, depth + 1);
+    }
+  };
+  walk(join(projectDir, ".railway"), 0);
+  const newest = logs.filter(log => log.at >= since - 1000).sort((x, y) => y.at - x.at)[0];
+  if (!newest) return ["no start-job log found"];
+  let text = "";
+  try { text = readFileSync(newest.file, "utf8").slice(0, 32 * 1024); } catch { return ["start-job log not readable"]; }
+  const lines = text.replace(/\u001b\[[0-9;]*m/g, "").split("\n").map(line => line.trim()).filter(Boolean);
+  const said = lines.filter(line => /started from|starting from nothing|automatic template|forked from|resum/i.test(line)).slice(0, 8);
+  return (said.length ? said : lines.slice(0, 6)).map(line => line.slice(0, 700));
+}
+
+/** The production set's containers right after a check: each one's start time and the first healthy probe still in Docker's kept log (at most five probes are kept). Not a timed step. */
+async function noteSet(as: string, promotion: unknown): Promise<void> {
+  const base = recordOf(projectDir);
+  if (!base?.id) return;
+  const asked = new Date().toISOString();
+  const ran = await execIn(projectDir, boxOf(base.id), `for c in $(docker ps -a --format '{{.Names}}' | grep -- '-v-'); do docker inspect --format '{{.Name}}|{{.Config.Image}}|{{.State.Status}}|{{.State.StartedAt}}|{{if .State.Health}}{{.State.Health.Status}}|{{range .State.Health.Log}}{{.End}}={{.ExitCode}},{{end}}{{else}}no healthcheck|{{end}}' $c; done; true`, { timeoutMs: 30_000 }).catch(error => ({ output: `not read: ${String(error).slice(0, 160)}` }));
+  const containers = ran.output.split("\n").map(line => line.trim()).filter(line => line.includes("|")).map(line => {
+    const [name, image, status, startedAt, health, log] = line.split("|");
+    const probes = (log ?? "").split(",").filter(Boolean).map(each => each.split("="));
+    return { name: (name ?? "").replace(/^\//, ""), image, status, startedAt, health, firstHealthyKept: probes.find(probe => probe[1] === "0")?.[0], probesKept: probes.length };
+  });
+  ((facts.checks ??= []) as unknown[]).push({ as, asked, promotion: promotion ?? "none in this check's result", containers: containers.length ? containers : ran.output.trim().slice(0, 300) || "no set container" });
+}
+
 async function check(as?: string): Promise<void> {
   const ran = await tool("railway_check", {}, "verification", as);
+  await noteSet(as ?? "railway_check", ran.result.structuredContent?.promotion);
   const promotion = Number(ran.result.structuredContent?.promotion?.ms);
   if (Number.isFinite(promotion) && promotion > 0) {
     const ms = Math.min(ran.step.ms, Math.round(promotion));
