@@ -2379,7 +2379,8 @@ report):
   pre-deploy command run for the new file, 8.2 s in all. In all six the query after it found the table.
 - The check's promotion as its own step: before the first check (nothing edited yet) 13.6 / 13.5 / 8.7 s, then the
   check itself 11.3 / 11.9 / 12.7 s; before the last check (after ten edits) 18.6 / 18.3 / 19.8 s, then the check
-  11.2 / 11.3 / 11.8 s. Both services switched in place.
+  11.2 / 11.3 / 11.8 s. The first promotion built nothing (both images reused, `built: false`); the last built
+  both images (`built: true`). The record has no time per service.
 - The first edit after a check is edit 1 above: 9.3 to 16.8 s from the write to the new answer on the address
   (the daemon owner measured 23.3 s on a small sandbox).
 
