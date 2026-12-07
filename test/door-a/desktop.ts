@@ -44,7 +44,10 @@ export async function openDesktop(state: DoorState, link?: string): Promise<{ pa
   isolatedKeychain(home);
   const debugPort = await freePort();
   const log = openSync(join(evidenceDir(state), "desktop.log"), "a");
-  const app = spawn(DESKTOP_APP, [`--remote-debugging-port=${debugPort}`, ...(link ? [link] : [])], { env: appEnv(home), detached: true, stdio: ["ignore", log, log] });
+  // The window is filmed by DevTools' screencast, which gets a frame only when the window paints. A window that macOS
+  // reports as covered (the owner at work in front of it) is not painted: run s2-door-a-20261206T234313Z filmed one frame
+  // in 17 minutes. These switches keep a covered window painting; they change nothing the app does.
+  const app = spawn(DESKTOP_APP, [`--remote-debugging-port=${debugPort}`, "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(link ? [link] : [])], { env: appEnv(home), detached: true, stdio: ["ignore", log, log] });
   app.unref();
   state.desktop = { pid: app.pid!, debugPort, home };
   saveState(state);

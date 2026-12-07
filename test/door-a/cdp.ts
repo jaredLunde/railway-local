@@ -130,6 +130,16 @@ export class Page {
     mkdirSync(dir, { recursive: true });
     this.film = { dir, out: join(root, `${label}.mp4`), started: 0, last: -1000, count: 0, bytes: 0, lines: [], fps };
     await this.send("Page.startScreencast", { format: "jpeg", quality: 64, maxWidth: 1920, maxHeight: 1350, everyNthFrame: 1 });
+    // The screencast sends a frame only when the window paints, and a window macOS reports as covered does not paint
+    // (a run filmed one frame in 17 minutes). When no frame has come for two seconds, the window is asked for a picture
+    // of itself instead, once a second: the film is then of the same window, at that pace.
+    const film = this.film;
+    const timer = setInterval(() => {
+      if (this.film !== film) return clearInterval(timer);
+      if (Date.now() - film.last < 2000) return;
+      this.send("Page.captureScreenshot", { format: "jpeg", quality: 64 }).then(({ data }: { data: string }) => this.film === film && Date.now() - film.last >= 1000 && this.keep(film, data), () => {});
+    }, 1000);
+    timer.unref();
     return this.film.out;
   }
 
@@ -137,14 +147,19 @@ export class Page {
     this.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
     const film = this.film;
     if (!film) return;
+    if (Date.now() - film.last < 1000 / film.fps) return;
+    this.keep(film, params.data);
+  }
+
+  /** Writes one picture of the window as the film's next frame. */
+  private keep(film: NonNullable<Page["film"]>, picture: string): void {
     const now = Date.now();
     if (film.started === 0) film.started = now;
-    if (now - film.last < 1000 / film.fps) return;
     film.last = now;
     if (film.bytes > Number(process.env.T3_RECORD_MAX_MB ?? 1200) * 1e6) return;
     const file = `${String(film.count).padStart(6, "0")}.jpg`;
     try {
-      const data = Buffer.from(params.data, "base64");
+      const data = Buffer.from(picture, "base64");
       writeFileSync(join(film.dir, file), data);
       film.bytes += data.length;
     } catch {
