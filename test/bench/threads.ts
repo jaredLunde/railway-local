@@ -130,7 +130,13 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   });
 
 function analyse(trace: any[], report: any) {
-  const calls = trace.filter(entry => entry.tool);
+  // The agent's calls only. A railway_status with `view: true` is the frame drawn in the thread refreshing itself
+  // (mcp/app/canvas.html asks every few seconds, wait_seconds 0): the model neither made it nor read it, so it is
+  // counted beside the agent's calls and never as a poll of the agent's. (Seen 2026-12-07, S2: 75 of 79 status calls
+  // were the frame's; the agent made four.)
+  const isFrames = (entry: any) => entry.tool === "railway_status" && entry.arguments?.view === true;
+  const frameCalls = trace.filter(entry => entry.tool && isFrames(entry));
+  const calls = trace.filter(entry => entry.tool && !isFrames(entry));
   const byTool: Record<string, { calls: number; ms: number }> = {};
   for (const entry of calls) {
     const tool = (byTool[entry.tool] ??= { calls: 0, ms: 0 });
@@ -149,7 +155,7 @@ function analyse(trace: any[], report: any) {
   // The workspace tools: how the thread read and changed the code, which is in the sandbox. An edit is an edit or a write, or a run that carried edits.
   const workspace = calls.filter(entry => /^railway_(read|search|list|edit|write)$/.test(entry.tool) || (entry.tool === "railway_run" && entry.arguments?.edits !== undefined));
   const edits = calls.filter(entry => /^railway_(edit|write)$/.test(entry.tool) || (entry.tool === "railway_run" && entry.arguments?.edits !== undefined));
-  return { byTool, toolMs, workspaceCalls: workspace.length, workspaceEdits: edits.length, railwayCalls: calls.length, statusPolls: byTool.railway_status?.calls ?? 0, repeated, statusAfterReady, errors: calls.filter(entry => entry.isError).length, wrongFirstMoves, otherToolCalls: { shell: transcript.filter(line => line.startsWith("shell ")).length, fileChanges: transcript.filter(line => line.startsWith("file_change")).length, reads: transcript.filter(line => /^(Read|Grep|Glob) /.test(line)).length } };
+  return { byTool, toolMs, workspaceCalls: workspace.length, workspaceEdits: edits.length, railwayCalls: calls.length, statusPolls: byTool.railway_status?.calls ?? 0, frameRefreshes: frameCalls.length, frameRefreshMs: frameCalls.reduce((sum, entry) => sum + Number(entry.ms ?? 0), 0), repeated, statusAfterReady, errors: calls.filter(entry => entry.isError).length, wrongFirstMoves, otherToolCalls: { shell: transcript.filter(line => line.startsWith("shell ")).length, fileChanges: transcript.filter(line => line.startsWith("file_change")).length, reads: transcript.filter(line => /^(Read|Grep|Glob) /.test(line)).length } };
 }
 
 for (const id of only) {
@@ -285,6 +291,7 @@ for (const id of only) {
     timesAre: "under load: measured beside other functional runs, not a quoted timing",
     toolCalls: { railway: stats.railwayCalls, railwayStatus: stats.statusPolls, workspace: stats.workspaceCalls, workspaceEdits: stats.workspaceEdits, ...stats.otherToolCalls },
     toolSecondsByTool: Object.fromEntries(Object.entries(stats.byTool).map(([tool, value]) => [tool, { calls: value.calls, seconds: Math.round(value.ms / 100) / 10 }])),
+    frameRefreshes: { calls: stats.frameRefreshes, seconds: Math.round(stats.frameRefreshMs / 100) / 10, what: "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool" },
     repeatedCalls: stats.repeated,
     statusPollsAfterReady: stats.statusAfterReady,
     toolErrors: stats.errors,
