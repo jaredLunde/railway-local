@@ -94,6 +94,8 @@ export interface LocalService {
   mode?: ServiceMode;
   /** How the mode was chosen: the rule that found the dev command, that it was set, or why there is none. */
   modeChosen?: string;
+  /** What was read of its source to find a dev command, every candidate with its rule, and why each one tried was given up. */
+  devFound?: DevFound;
 }
 
 /** What a service is running: a dev server that reloads by itself, its start command restarted on an edit, or the image as built. */
@@ -952,10 +954,48 @@ export interface DevState {
   set?: Record<string, { command?: string; forbid?: true; at?: string }>;
   /** A dev command (found, or set) that was tried and did not come up healthy: not tried again while it is the one wanted. */
   fellBack?: Record<string, { command: string; why: string; at: string }>;
+  /** Every dev command that was tried for a service and given up, the latest last (six at most): what whoever sets one next reads. */
+  rejected?: Record<string, DevRejected[]>;
   /** Not written any more (a reload not seen demotes nothing: there is no cheap evidence that a watcher is broken). Read by nothing. */
   notSeen?: Record<string, { command: string; at: string; misses?: number }>;
   /** When a reload of the service's dev command was last seen after an edit. */
   seen?: Record<string, { command: string; at: string }>;
+}
+
+/** A dev command that was tried and given up: why, and what was seen of it. */
+export interface DevRejected {
+  command: string;
+  /** One sentence: "did not answer on port 8080 (...)". */
+  why: string;
+  at: string;
+  port?: number;
+  /** Its container's exit code, when it had exited. */
+  exitCode?: number;
+  /** The last lines it printed (secrets rlocal knows removed). */
+  lines?: string[];
+}
+
+/** One command a rule gives (src/dev-command.ts `DevCommand`), or one set by a request, as /state says it. */
+export interface DevCandidate {
+  command: string;
+  rule: string;
+  /** Whose rule: the platform's, rlocal's own, or a request's. */
+  by: string;
+  reload: DevSpec["reload"];
+  /** The one the service runs now. */
+  chosen?: true;
+  rejected?: Omit<DevRejected, "command">;
+}
+
+/** The detection's output, for whoever must choose a command when the found one fails (src/dev-command.ts `DevDetection`, with what was tried). */
+export interface DevFound {
+  language?: string;
+  framework?: string;
+  packageManager?: string;
+  scripts?: Record<string, string>;
+  entryPoints?: string[];
+  start?: string;
+  candidates: DevCandidate[];
 }
 
 /** What is known of a built image's working directory: where it is and its entries (directories end with `/`). */
@@ -985,6 +1025,8 @@ export interface DevInputs {
   files: (context: string) => { exists(path: string): boolean; read(path: string): string | undefined; entries(): string[] };
   /** The dev command the source gives, if any (src/dev-command.ts `findDevCommand`). */
   find: (files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => { command: string; reload: DevSpec["reload"]; rule: string; by: string } | undefined;
+  /** Everything the rules see and give (src/dev-command.ts `detectDev`); its first candidate is what `find` returns. When given, `devFound` is written. */
+  detect?: (files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => Omit<DevFound, "candidates"> & { candidates: Array<{ command: string; reload: DevSpec["reload"]; rule: string; by: string }> };
   /** What is known of the service's built image; undefined before its first build. */
   image: (service: LocalService) => ImageFacts | undefined;
   /** The project's root: only a service whose source is under it is mounted. */
@@ -1006,6 +1048,7 @@ export const DEV_HINT = "a dev command can be given for it (the daemon's /dev re
 export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
   for (const service of plan.services) {
     delete service.dev;
+    delete service.devFound;
     service.mode = "production image";
     const build = service.build;
     if (!build) {
@@ -1027,11 +1070,25 @@ export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
       continue;
     }
     const files = inputs.files(build.context);
-    const found = set?.command ? undefined : inputs.find(files, build.startCommand ?? service.start);
+    const detection = inputs.detect?.(files, build.startCommand ?? service.start);
+    const found = set?.command ? undefined : detection ? detection.candidates[0] : inputs.find(files, build.startCommand ?? service.start);
     const fell = inputs.state.fellBack?.[service.name];
     const wanted = set?.command ?? found?.command;
     const tried = Boolean(wanted && fell && fell.command === wanted);
     const command = tried ? undefined : wanted;
+    if (detection) {
+      const given: DevCandidate[] = [...(set?.command ? [{ command: set.command, rule: "set by a request", by: "request", reload: "watches" as const }] : []), ...detection.candidates.filter(each => each.command !== set?.command)];
+      const rejected = inputs.state.rejected?.[service.name] ?? [];
+      // A command tried before that no rule gives now (one a request set, since replaced): still said, with why it was given up.
+      for (const each of rejected) if (!given.some(known => known.command === each.command)) given.push({ command: each.command, rule: "tried before", by: "request", reload: "watches" });
+      service.devFound = {
+        ...detection,
+        candidates: given.map(each => {
+          const { command: _command, ...why } = rejected.find(row => row.command === each.command) ?? ({} as DevRejected);
+          return { ...each, ...(why.why ? { rejected: why } : {}) };
+        }),
+      };
+    }
     const facts = inputs.image(service);
     // A Dockerfile says where its source goes, and rlocal does not read it: mounted only with a command, at the image's own working directory.
     const mount = facts?.dir || (build.builder === "railpack" ? "/app" : "");
@@ -1053,6 +1110,8 @@ export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
     // reload not confirmed"; whether its watcher is broken cannot be shown cheaply, so nothing is demoted on it.
     const unseen = false;
     service.dev = { ...(command ? { command } : {}), reload: unseen ? "none" : reload, mount, keep: keptDirectories(facts, files.entries()) };
+    // Chosen: the one the service is started with (none when it runs its start command, or its image).
+    for (const each of service.devFound?.candidates ?? []) if (each.command === command) each.chosen = true;
     service.mode = command && reload !== "none" && !unseen ? "dev server" : "restarts on edit";
     service.modeChosen = set?.command && command
       ? `set by a request: ${command}${unseen ? "; no reload was seen after an edit, so it is restarted on an edit" : ""}`

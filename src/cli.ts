@@ -12,15 +12,15 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage } from "./build.ts";
-import { annotateDev, classifyEdit, productionQuiet, makeKeptMountPoints, modesOf, readDevState, readsAsBroken, syncEdit, updateDevState } from "./dev-mode.ts";
+import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage } from "./build.ts";
+import { annotateDev, classifyEdit, productionQuiet, makeKeptMountPoints, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
 import type { SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, linesSince, outputSince, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, addressesByName, linesSince, OutputWatch, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from "./isolation.ts";
@@ -821,6 +821,8 @@ async function serve(flags: Flags): Promise<void> {
 
   let queue: Promise<void> = Promise.resolve();
   let busy = 0;
+  /** Set below, with dev mode's own state: what was learned of the dev containers is forgotten after every apply. */
+  let forgetDevContainers: (() => void) | undefined;
   // The plan as last applied by this daemon: what the hold and the labels judge a change by. An apply that loads a
   // newer one (the definition was edited) puts it here.
   let current = first;
@@ -831,6 +833,8 @@ async function serve(flags: Flags): Promise<void> {
   // was applied has it (a caller's own `up` applies in another process: the file is read again when it changes).
   let devStamp = -1;
   let devPlanOf: LocalPlan | undefined;
+  /** The services the applied Compose file runs (a slice leaves the others out), by key. */
+  let appliedKeys = new Set<string>();
   const devPlan = (): LocalPlan => {
     const file = join(stateDir, "compose.json");
     let stamp = 0;
@@ -843,6 +847,7 @@ async function serve(flags: Flags): Promise<void> {
         applied = (JSON.parse(readFileSync(file, "utf8")) as { services?: Record<string, unknown> }).services;
       } catch {}
       const modes = appliedModes(applied);
+      appliedKeys = new Set(Object.keys(modes));
       annotateDev(current.plan, stateDir, Object.values(modes).includes("dev") ? "dev" : "production", service => imageFacts(service, current.state));
       // What runs is what was applied: a service whose containers run the image as built is that, whatever it could have.
       for (const service of current.plan.services) {
@@ -861,10 +866,40 @@ async function serve(flags: Flags): Promise<void> {
   /** Per service: the time of the output last taken as a reload. Output up to it is never an edit's evidence again. */
   const lastEvidence = new Map<string, number>();
   let lastSyncEnd = 0;
+  /** Container name -> its address, for the health asked after a reload; forgotten when a container is restarted or an apply ends. */
+  const devAddresses = new Map<string, string>();
+  const devContainers = new Map<string, string[]>();
+  const devOutput = new OutputWatch();
+  process.once("exit", () => devOutput.forget());
+  /** What was learned of the dev containers is of containers that may be others now. */
+  forgetDevContainers = (): void => {
+    devAddresses.clear();
+    devContainers.clear();
+    devOutput.forget();
+  };
   const syncDeps: SyncDeps = {
-    containers: async key => (await containersAsync(slug)).filter(row => row.service === key).map(row => row.name),
-    outputSince,
+    // Listed once and kept until an apply, a restart or a failure: an edit that only reloads starts no process.
+    containers: async key => {
+      if (!devContainers.has(key)) devContainers.set(key, (await containersAsync(slug)).filter(row => row.service === key).map(row => row.name));
+      return devContainers.get(key)!;
+    },
+    outputSince: (names, sinceMs, options) => devOutput.since(names, sinceMs, options),
     healthy: async (key, names) => {
+      // Asked from this process where the container's address can be reached (Linux): a connection, not a
+      // `docker exec`. On one CPU each docker command is a tenth of a second or more, and a reload is under one.
+      const probed = current.plan.services.find(service => service.key === key);
+      if (process.platform === "linux" && process.env.RLOCAL_PROBE !== "exec" && probed?.healthcheck?.path) {
+        const missing = names.filter(name => !devAddresses.has(name));
+        if (missing.length) for (const [name, address] of await addressesByName(missing)) devAddresses.set(name, address);
+        if (names.every(name => devAddresses.has(name))) {
+          const env = Object.fromEntries(Object.entries(probed.env).map(([name, entry]) => [name, entry.value]));
+          const answers = await Promise.all(names.map(name => directProbe({ host: devAddresses.get(name)!, env, path: probed.healthcheck!.path! })?.() ?? Promise.resolve("unreachable" as ProbeAnswer)));
+          if (answers.every(answer => answer === "healthy")) return true;
+          if (!answers.includes("unreachable")) return false;
+        }
+        // Not reachable from here (or it has no address: it is not running): its own check, in the container.
+        for (const name of names) devAddresses.delete(name);
+      }
       const rows = await runningFor(names);
       if (rows.some(row => !row.running)) return false;
       if (!current.plan.services.find(service => service.key === key)?.healthcheck) return rows.every(row => row.forMs >= 1000);
@@ -872,6 +907,8 @@ async function serve(flags: Flags): Promise<void> {
       return true;
     },
     restart: async names => {
+      for (const name of names) devAddresses.delete(name);
+      devOutput.forget(names);
       const ran = await docker(["restart", "-t", "3", ...names]);
       return ran.status === 0 ? { ok: true } : { ok: false, detail: ran.stderr.trim().split("\n").pop() ?? "docker restart failed" };
     },
@@ -884,14 +921,14 @@ async function serve(flags: Flags): Promise<void> {
     lastLines: async name => stages.lastLines(name, 12),
     broken: async (names, sinceMs) => {
       const dead = (await runningFor(names)).find(row => !row.running);
-      if (dead) return { why: "its container is not running", lines: stages.lastLines(dead.name, 12) };
+      if (dead) return { why: "its container is not running", lines: stages.lastLines(dead.name, 12), exited: true };
       return readsAsBroken(await linesSince(names, sinceMs)) ? { why: "what it printed since the edit reads as an error", lines: stages.lastLines(names[0]!, 12) } : undefined;
     },
     now: () => Date.now(),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
   };
   /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
-  const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; preDeploy?: string }> }> | undefined => {
+  const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
     if (!serverMode()) return undefined;
     const plan = devPlan();
     const edit = classifyEdit(paths, plan, definitionDir());
@@ -928,6 +965,7 @@ async function serve(flags: Flags): Promise<void> {
         }
         for (const target of edit.targets) if (outcome.seen[target.name]) lastEvidence.set(target.key, outcome.seen[target.name]!);
         for (const name of Object.keys(outcome.synced)) devFailed.delete(name);
+        if (!outcome.ok) forgetDevContainers?.();
         if (!outcome.ok && outcome.service) devFailed.set(outcome.service, { at: new Date().toISOString(), lines: (outcome.lines ?? []).slice(-12) });
         mark("sync:end", { ok: outcome.ok, services: edit.targets.length, superseded: Boolean(outcome.superseded) });
         return { ok: outcome.ok, ...(outcome.superseded ? { superseded: true } : {}), ...(outcome.service ? { service: outcome.service } : {}), ...(outcome.lines ? { lines: outcome.lines } : {}), synced: outcome.synced };
@@ -987,6 +1025,8 @@ async function serve(flags: Flags): Promise<void> {
       let said = "";
       const done = queue.then(async () => {
         const status = await applyOnce(env, text => (said += text), signal).finally(() => (busy -= 1));
+        // Whatever was applied, the dev containers may be others now.
+        forgetDevContainers?.();
         if (status === SUPERSEDED_EXIT) return { ok: false, superseded: true };
         const failedLine = said.split("\n").find(text => /✗|Build failed: /.test(text)) ?? "";
         const service = /Build failed: (\S+)/.exec(said)?.[1] ?? /✗\s+(\S+)/.exec(failedLine)?.[1];
@@ -1033,7 +1073,16 @@ async function serve(flags: Flags): Promise<void> {
     build: options => building(options).then(outcome => (outcome.ok && devFailed.clear(), outcome)),
     syncEdit: syncing,
     modes: () => {
-      const said = modesOf(devPlan(), readDevState(stateDir));
+      const plan = devPlan();
+      const said = modesOf(plan, readDevState(stateDir));
+      for (const service of plan.services) {
+        const each = said[service.name];
+        if (!each) continue;
+        // Only what runs here: a service the slice leaves out has no mode.
+        if (!appliedKeys.has(service.key)) delete said[service.name];
+        // The image as it was pinned when it was built (the plan this daemon loaded names only the moving tag).
+        else if (service.build) each.image = recordedImage(service, current.state) ?? each.image;
+      }
       for (const [name, failed] of devFailed) if (said[name]) said[name] = { ...said[name]!, failed };
       return said;
     },
@@ -1070,6 +1119,8 @@ async function serve(flags: Flags): Promise<void> {
       updateDevState(stateDir, record => {
         if (record.fellBack) delete record.fellBack[service.name];
         if (record.notSeen) delete record.notSeen[service.name];
+        // What is tried again is not "given up" until it fails again: the command asked for, or with clear everything found.
+        if (record.rejected?.[service.name]) record.rejected[service.name] = asked.clear ? [] : record.rejected[service.name]!.filter(row => row.command !== asked.command);
         if (asked.clear) {
           if (record.set) delete record.set[service.name];
         } else (record.set ??= {})[service.name] = asked.forbid ? { forbid: true, at: new Date().toISOString() } : { command: asked.command!, at: new Date().toISOString() };
@@ -1079,7 +1130,8 @@ async function serve(flags: Flags): Promise<void> {
       const outcome = await building({ signal: new AbortController().signal }, { RLOCAL_MODE: "dev" });
       if (generation) core.settle(generation, outcome.ok ? { ok: true } : outcome);
       const fell = readDevState(stateDir).fellBack?.[service.name];
-      return { ok: outcome.ok, service: service.name, ...(fell ? { fellBack: fell.why } : {}), ...(outcome.ok ? {} : { lines: outcome.lines ?? [] }) };
+      const said = modesOf(devPlan(), readDevState(stateDir))[service.name];
+      return { ok: outcome.ok, service: service.name, ...(said ? { mode: said.mode, chosen: said.chosen, ...(said.command ? { command: said.command } : {}), ...(said.found ? { found: said.found } : {}) } : {}), ...(fell ? { fellBack: fell.why } : {}), ...(outcome.ok ? {} : { lines: outcome.lines ?? [] }) };
     },
     // Where a run's command line starts: `sh -c` here, or in a service's container.
     runner: where => {
@@ -1890,14 +1942,17 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       const command = service?.dev?.command;
       if (!service || !command) break;
       const why = `dev command \`${command}\` did not answer${service.port ? ` on port ${service.port}` : ""} (${outcome.reason ?? "it did not come up"}); restarting on edit instead`;
-      updateDevState(state.dir, record => void ((record.fellBack ??= {})[service.name] = { command, why, at: new Date().toISOString() }));
+      // What was seen of it, for whoever chooses the next one (/state modes.<service>.found): whether it had exited and with what, and its last lines.
+      const now = await compose.psAsync();
+      const mine = now.filter(row => row.service === service.key);
+      const seen = mine[0] ? (await docker(["inspect", "--format", "{{.State.Running}} {{.State.ExitCode}}", mine[0].id])).stdout.trim().split(" ") : [];
+      const lines = mine[0] ? stages.lastLines(mine[0].name, 12) : [];
+      recordRejected(state.dir, service.name, { command, why, at: new Date().toISOString(), ...(service.port ? { port: service.port } : {}), ...(seen[0] === "false" && Number.isInteger(Number(seen[1])) ? { exitCode: Number(seen[1]) } : {}), ...(lines.length ? { lines } : {}) });
       annotateDev(plan, state.dir, devMode, each => imageFacts(each, state));
       rendered = loaded.rendered = render(plan, state.dir);
       state.write("compose.json", `${JSON.stringify(rendered.compose, null, 2)}\n`, 0o600);
       line(sym.warn, service.name, c.red(why));
       mark("up:dev-fell-back", { service: service.name });
-      const now = await compose.psAsync();
-      const mine = now.filter(row => row.service === service.key);
       if (mine.length) await docker(["rm", "-f", "-v", ...mine.map(row => row.id)]);
       const again = waves[2]!;
       const scale = again.flatMap(key => {

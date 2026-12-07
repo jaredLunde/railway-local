@@ -5,9 +5,9 @@
 // tested without it.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { findDevCommand } from "./dev-command.ts";
+import { detectDev, findDevCommand } from "./dev-command.ts";
 import { forcesBuild, planDev, preDeployDue } from "./plan.ts";
-import type { DevState, ImageFacts, LocalPlan, LocalService, ServiceMode } from "./plan.ts";
+import type { DevFound, DevRejected, DevState, ImageFacts, LocalPlan, LocalService, ServiceMode } from "./plan.ts";
 
 const DEV_FILE = "dev.json";
 
@@ -36,6 +36,15 @@ export function updateDevState(stateDir: string, change: (state: DevState) => vo
   return state;
 }
 
+/** Records that a dev command was tried for a service and given up: the mode's reason (`fellBack`) and the history a chooser reads (`rejected`, six at most, one per command). */
+export function recordRejected(stateDir: string, service: string, rejected: DevRejected): DevState {
+  return updateDevState(stateDir, record => {
+    (record.fellBack ??= {})[service] = { command: rejected.command, why: rejected.why, at: rejected.at };
+    const rows = ((record.rejected ??= {})[service] ?? []).filter(row => row.command !== rejected.command);
+    record.rejected[service] = [...rows, rejected].slice(-6);
+  });
+}
+
 /** A service's source directory, as `planDev` and the rules read it. */
 export function sourceFiles(context: string): { exists(path: string): boolean; read(path: string): string | undefined; entries(): string[] } {
   return {
@@ -60,7 +69,7 @@ export function sourceFiles(context: string): { exists(path: string): boolean; r
 
 /** Writes `dev`, `mode` and `modeChosen` on every service of the plan, from rlocal's record, the source and what is known of each image. */
 export function annotateDev(plan: LocalPlan, stateDir: string, mode: "dev" | "production", image: (service: LocalService) => ImageFacts | undefined): LocalPlan {
-  return planDev(plan, { mode, state: readDevState(stateDir), files: sourceFiles, find: findDevCommand, image, root: plan.root });
+  return planDev(plan, { mode, state: readDevState(stateDir), files: sourceFiles, find: findDevCommand, detect: detectDev, image, root: plan.root });
 }
 
 /**
@@ -86,11 +95,20 @@ export function makeKeptMountPoints(plan: LocalPlan): string[] {
 
 /** What /state and the feed say of each service's mode, by service name. */
 export interface ModeSaid {
+  /** The service's key (what `rebuilds` names it by). */
+  key: string;
   mode: ServiceMode;
   chosen: string;
   command?: string;
   /** The image its containers are made from: in dev mode the one its source is mounted over, else the image it runs as built. */
   image?: string;
+  /**
+   * The detection's output, for choosing a command when the found one fails: what was read of the source
+   * (language, framework, packageManager, scripts, entryPoints, start), every candidate command with the rule that
+   * gave it (`by`: platform, ours, request), which one is `chosen`, and for each one tried and given up
+   * `rejected`: why (one sentence), the port it did not answer on, its exit code when it had exited, its last lines.
+   */
+  found?: DevFound;
   /** When a reload of the dev command was last seen after an edit; absent until one is. */
   reloadSeenAt?: string;
   /** Its dev server failed after an edit (it exited, or what it printed reads as an error): when, and its last lines. */
@@ -102,7 +120,7 @@ export function modesOf(plan: LocalPlan, state: DevState): Record<string, ModeSa
   for (const service of plan.services) {
     if (!service.mode || service.kind === "database") continue;
     const seen = state.seen?.[service.name];
-    said[service.name] = { mode: service.mode, chosen: service.modeChosen ?? "", ...(service.dev?.command ? { command: service.dev.command } : {}), ...(service.build && service.image ? { image: service.image } : {}), ...(seen && seen.command === service.dev?.command ? { reloadSeenAt: seen.at } : {}) };
+    said[service.name] = { key: service.key, mode: service.mode, chosen: service.modeChosen ?? "", ...(service.dev?.command ? { command: service.dev.command } : {}), ...(service.build && service.image ? { image: service.image } : {}), ...(service.devFound ? { found: service.devFound } : {}), ...(seen && seen.command === service.dev?.command ? { reloadSeenAt: seen.at } : {}) };
   }
   return said;
 }
@@ -200,7 +218,7 @@ export interface SyncDeps {
    * A broken save is known as fast as a good one: whether a container of `names` is not running, or has printed
    * what reads as an error since `sinceMs` (its lines). Asked while a reloaded service is not yet healthy.
    */
-  broken?(names: string[], sinceMs: number): Promise<{ why: string; lines: string[] } | undefined>;
+  broken?(names: string[], sinceMs: number): Promise<{ why: string; lines: string[]; exited?: boolean } | undefined>;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
@@ -213,6 +231,8 @@ export interface Synced {
   /** In words, for a tool's result. */
   said: string;
   ms: number;
+  /** For "reload seen": how long after the write the dev server's output was timed by Docker (its own reload), of `ms`. */
+  printedAfterMs?: number;
   preDeploy?: string;
 }
 
@@ -232,8 +252,10 @@ export interface SyncOptions {
   /** Per service key: output older than this is not this edit's (the write's own time, and never older than the last evidence used). */
   since: (key: string) => number;
   signal?: AbortSignal;
-  /** How long a watcher's own reload is waited for before the container is restarted. */
+  /** How long a watcher's own reload is waited for. */
   reloadMs?: number;
+  /** How long a service that is not healthy at that bound (and has not exited) is given to answer before it is restarted. */
+  lateMs?: number;
   /** How long a service may take to pass its health check after a reload was seen. */
   healthMs?: number;
   /** How long a restarted service may take to come up (its start bound). */
@@ -244,6 +266,7 @@ export interface SyncOptions {
 }
 
 export const RELOAD_WAIT_MS = 5000;
+export const RELOAD_LATE_MS = 5000;
 export const RELOAD_HEALTH_MS = 15_000;
 /** How long a reloaded or restarted service may be unhealthy before its output is read for an error. */
 export const BROKEN_AFTER_MS = 500;
@@ -271,7 +294,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
     if (outcome.ok) Object.assign(outcome, { ok: false, service, lines });
   };
   /** True when healthy; false at the bound; the reason when the service is seen broken first (asked from `BROKEN_AFTER_MS` on). */
-  const untilHealthy = async (key: string, names: string[], ms: number, since?: number): Promise<true | false | { why: string; lines: string[] }> => {
+  const untilHealthy = async (key: string, names: string[], ms: number, since?: number): Promise<true | false | { why: string; lines: string[]; exited?: boolean }> => {
     const began = deps.now();
     for (let wait = 25; ; wait = Math.min(250, wait * 2)) {
       if (await deps.healthy(key, names).catch(() => false)) return true;
@@ -287,8 +310,8 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
   await Promise.all(
     targets.map(async target => {
       const began = deps.now();
-      const done = (how: Synced["how"], confirmed: boolean, said: string) => {
-        outcome.synced[target.name] = { how, confirmed, said, ms: deps.now() - began, ...(target.preDeploySaid ? { preDeploy: target.preDeploySaid } : {}) };
+      const done = (how: Synced["how"], confirmed: boolean, said: string, printedAfterMs?: number) => {
+        outcome.synced[target.name] = { how, confirmed, said, ms: deps.now() - began, ...(printedAfterMs !== undefined ? { printedAfterMs } : {}), ...(target.preDeploySaid ? { preDeploy: target.preDeploySaid } : {}) };
         options.onReady?.(target.key);
       };
       if (target.preDeploy) {
@@ -307,7 +330,7 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
           const up = await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS, options.since(target.key));
           if (up !== true) return fail(target.name, up ? [`${target.name}'s dev server failed after the edit: ${up.why}`, ...up.lines.slice(-12)] : [`${target.name}'s dev server reloaded and is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
           outcome.seen[target.name] = at;
-          return done("reload seen", true, "the dev server's own reload was seen in its output after the write, and it is healthy");
+          return done("reload seen", true, "the dev server's own reload was seen in its output after the write, and it is healthy", Math.max(0, Math.round(at - options.since(target.key))));
         }
         // A newer edit arrived while its reload was waited for: nothing was restarted, and the next sync waits anew.
         if (options.signal?.aborted) return void (outcome.superseded = true);
@@ -316,7 +339,20 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         // README, a test) reloads nothing on a laptop either, and bouncing the service for it would be an outage
         // for nothing. It is said as what it is: synced, not confirmed. Only a dev process that has exited or is
         // not healthy is restarted.
-        if (await deps.healthy(target.key, names).catch(() => false)) return done("not confirmed", false, `synced, reload not confirmed: its dev server printed nothing in ${Math.round((options.reloadMs ?? RELOAD_WAIT_MS) / 1000)} s after the write and is healthy (a file it does not load reloads nothing)`);
+        const unconfirmed = () => done("not confirmed", false, `synced, reload not confirmed: its dev server printed nothing in ${Math.round((options.reloadMs ?? RELOAD_WAIT_MS) / 1000)} s after the write and is healthy (a file it does not load reloads nothing)`);
+        if (await deps.healthy(target.key, names).catch(() => false)) return unconfirmed();
+        // Not healthy at the bound, and its process has not exited: a reload that began late is what this looks
+        // like (measured on one loaded CPU: a watcher that restarted its process 7.5 s after the write). It is
+        // given as long again to answer before anything is restarted; what it printed says which it was.
+        const late = await untilHealthy(target.key, names, options.lateMs ?? RELOAD_LATE_MS, options.since(target.key));
+        if (late === true) {
+          const at = await deps.outputSince(names, options.since(target.key), { timeoutMs: 0, settleMs: 0 });
+          if (at === undefined) return unconfirmed();
+          outcome.seen[target.name] = at;
+          outcome.notSeen.pop();
+          return done("reload seen", true, "the dev server's own reload was seen in its output after the write (late), and it is healthy", Math.max(0, Math.round(at - options.since(target.key))));
+        }
+        if (late && !late.exited) return fail(target.name, [`${target.name}'s dev server failed after the edit: ${late.why}`, ...late.lines.slice(-12)]);
       }
       const restarted = await deps.restart(names);
       if (!restarted.ok) return fail(target.name, [`${target.name} could not be restarted${restarted.detail ? `: ${restarted.detail}` : ""}`]);

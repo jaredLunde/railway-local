@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appliedModes, render } from "../src/compose.ts";
-import { findDevCommand } from "../src/dev-command.ts";
-import { classifyEdit, modesOf, productionQuiet, readDevState, readsAsBroken, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { detectDev, findDevCommand } from "../src/dev-command.ts";
+import { classifyEdit, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
-import { logLineTime, outputSince } from "../src/docker.ts";
+import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { evaluate } from "../src/evaluate.ts";
 import { forcesBuild, keptDirectories, planDev, planLocal, preDeployDue } from "../src/plan.ts";
 import type { DevInputs, DevState, LocalPlan, LocalService } from "../src/plan.ts";
@@ -252,10 +252,22 @@ test("dev mode: no reload seen and the service healthy: nothing is restarted, an
   assert.deepEqual(silent.did, ["wait p-api-1 since 1100 settle 0"], "nothing restarted");
   assert.match(missed.synced.api!.said, /^synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is healthy/);
   // The dev process exited or does not answer, and printed nothing: restarted, and healthy again.
-  const down = fakeDocker({ reloadsAt: {}, healthyAfter: { api: 10_000 } });
+  const down = fakeDocker({ reloadsAt: {}, healthyAfter: { api: 20_000 } });
   const bounced = await syncEdit([target("api")], down.deps, { since: () => 1100, reloadMs: 5000 });
   assert.deepEqual([bounced.ok, bounced.synced.api!.how, bounced.synced.api!.confirmed, down.did], [true, "restarted", true, ["wait p-api-1 since 1100 settle 0", "restart p-api-1"]]);
   assert.match(bounced.synced.api!.said, /^its dev server was not healthy after the edit and no reload was seen, so its containers were restarted and are healthy$/);
+  // Not healthy at the bound because its reload began late (a loaded machine): given as long again, and when it
+  // answers nothing is restarted; what it printed meanwhile says it was a reload.
+  const slow = fakeDocker({ reloadsAt: {}, healthyAfter: { api: 8000 } });
+  let asked = 0;
+  const late = await syncEdit([target("api")], { ...slow.deps, outputSince: async (names, sinceMs, options) => ((asked += 1) === 1 ? slow.deps.outputSince(names, sinceMs, options) : 7600) }, { since: () => 1100, reloadMs: 5000 });
+  assert.deepEqual([late.ok, late.synced.api!.how, late.synced.api!.confirmed, late.seen, late.notSeen, slow.did], [true, "reload seen", true, { api: 7600 }, [], ["wait p-api-1 since 1100 settle 0"]]);
+  assert.match(late.synced.api!.said, /\(late\)/);
+  // Its container exited: restarted, not waited for and not called a broken save.
+  const gone = fakeDocker({ reloadsAt: {}, healthyAfter: { api: 20_000 } });
+  const exited = await syncEdit([target("api")], { ...gone.deps, broken: async () => (gone.did.includes("restart p-api-1") ? undefined : { why: "its container is not running", lines: [], exited: true }) }, { since: () => 1100, reloadMs: 5000 });
+  assert.deepEqual([exited.ok, exited.synced.api!.how, gone.did.at(-1)], [true, "restarted", "restart p-api-1"]);
+  assert.ok(gone.now() < 1000 + 5000 + 2000 + 20_000 + 500, "restarted soon after the bound, not after the whole grace");
 
   const floor = fakeDocker();
   const restarted = await syncEdit([target("api", { reload: "none" })], floor.deps, { since: () => 1100 });
@@ -314,6 +326,51 @@ test("dev mode: a reload is output Docker timed at or after the write, from ever
   const abort = new AbortController();
   setTimeout(() => abort.abort(), 10);
   assert.equal(await outputSince(["a"], since, { timeoutMs: 5000, settleMs: 0, signal: abort.signal }, feed({})), undefined);
+});
+
+test("dev mode: what counts as a reload: the startup line printed again, at once; other output once it is quiet; a request's line never; one follower per container is kept between edits", async () => {
+  const since = Date.parse("2026-12-07T00:30:57.000Z");
+  const starts: string[] = [];
+  const lines = new Map<string, (line: string) => void>();
+  const ends = new Map<string, () => void>();
+  const watch = new OutputWatch(
+    (name, from, onLine, onEnd) => {
+      starts.push(`${name} ${from}`);
+      lines.set(name, onLine);
+      ends.set(name, onEnd ?? (() => {}));
+      return () => void lines.delete(name);
+    },
+    async name => (name === "a" ? lineShape("2026-12-07T00:00:00.000Z web 04e2 listening on 8080") : undefined),
+  );
+  assert.equal(requestLine("GET /api/status 200 945ms"), true);
+  assert.equal(requestLine('10.0.0.1 - - "POST /x HTTP/1.1" 201 12'), true);
+  assert.equal(requestLine("Restarting 'server.js'"), false);
+  // node --watch: "Restarting" comes before the new process is up; the startup line is the reload, the moment it is printed.
+  setTimeout(() => lines.get("a")?.("2026-12-07T00:30:57.200Z GET / 200 3ms"), 5);
+  setTimeout(() => lines.get("a")?.("2026-12-07T00:30:57.250Z Restarting 'server.js'"), 20);
+  setTimeout(() => lines.get("a")?.("2026-12-07T00:30:57.420Z web 04e2 listening on 8080"), 120);
+  const began = Date.now();
+  assert.equal(await watch.since(["a"], since, { timeoutMs: 2000, settleMs: 0 }), since + 420);
+  assert.ok(Date.now() - began < RELOAD_QUIET_MS + 100, "not held for the quiet period once the startup line is printed");
+  // A request's line alone is no reload: nothing seen, at the bound. The same follower: no process started.
+  setTimeout(() => lines.get("a")?.("2026-12-07T00:30:58.300Z GET / 200 3ms"), 10);
+  setTimeout(() => lines.get("a")?.("2026-12-07T00:30:58.320Z GET /api/latest 200 50ms"), 12);
+  assert.equal(await watch.since(["a"], since + 1000, { timeoutMs: RELOAD_QUIET_MS + 200, settleMs: 0 }), undefined);
+  assert.deepEqual(starts, [`a ${(since / 1000).toFixed(3)}`]);
+  // A server with no startup line known (it swaps modules in place): other output, once quiet.
+  setTimeout(() => lines.get("b")?.("2026-12-07T00:30:59.100Z [vite] hmr update /src/App.tsx"), 20);
+  const hmr = Date.now();
+  assert.equal(await watch.since(["b"], since + 2000, { timeoutMs: 2000, settleMs: 0 }), since + 2100);
+  assert.ok(Date.now() - hmr >= RELOAD_QUIET_MS);
+  // Its container stopped: the follower ends; the next asking starts one, and one that ends at once is not started in a loop.
+  ends.get("a")!();
+  const count = starts.length;
+  const gone = watch.since(["a"], since + 3000, { timeoutMs: 120, settleMs: 0 });
+  setTimeout(() => ends.get("a")!(), 10);
+  setTimeout(() => ends.get("a")!(), 30);
+  assert.equal(await gone, undefined);
+  assert.equal(starts.length, count + 2);
+  watch.forget();
 });
 
 test("dev mode: rlocal's record of it is a file in its own state in the workspace, read back as written", () => {
@@ -600,9 +657,56 @@ test("the production gate: the production image is built by itself only after ed
   }
 });
 
+test("the production gate: a superseded build that is still ending when the quiet period is over does not leave the newer tree unbuilt", async () => {
+  // Found live: the build takes longer to stop than the quiet period; the timer fired while it was in hand and nothing asked again.
+  const { root, core, builds } = await gated({ quietMs: 100, buildMs: 800 });
+  try {
+    await core.barrier();
+    await sleep(1200);
+    const base = builds.length;
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 1;\n");
+    await core.barrier();
+    await sleep(300);
+    assert.equal(builds.length, base + 1);
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 2;\n");
+    await core.barrier();
+    await sleep(2200);
+    const state = core.state() as Gate;
+    assert.deepEqual([builds.length, state.production.generation, state.production.building], [base + 2, core.workspace.generation, undefined]);
+  } finally {
+    core.close();
+  }
+});
+
 test("the production gate: which machines build the production image by themselves", () => {
   assert.deepEqual([productionQuiet({}, 1).ms, productionQuiet({}, 2).ms, productionQuiet({}, 8).ms], [0, 10_000, 10_000]);
   assert.match(productionQuiet({}, 1).why, /a build beside a dev server would slow its reloads, so the production image is built when a check, a fork or a save asks for it/);
   assert.equal(productionQuiet({ RLOCAL_PRODUCTION_BUILD: "background", RLOCAL_PRODUCTION_QUIET_MS: "2500" }, 1).ms, 2500);
   assert.equal(productionQuiet({ RLOCAL_PRODUCTION_BUILD: "check" }, 8).ms, 0);
+});
+
+test("dev mode: /state's modes carry what the detection found: the facts, every candidate with its rule, the chosen one, and for each one tried why it was given up", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rlocal-dev-found-"));
+  try {
+    const inputs = (state: DevState) => devInputs(state, { detect: detectDev });
+    const fresh = modesOf(planDev(plan(), inputs({})), {});
+    assert.deepEqual([fresh.api!.found!.language, fresh.api!.found!.packageManager, fresh.api!.found!.scripts, fresh.api!.found!.entryPoints, fresh.api!.found!.start], ["node", "bun", { start: "bun run src/index.ts" }, ["src/index.ts"], "bun run src/index.ts"]);
+    assert.deepEqual(fresh.api!.found!.candidates, [{ command: "bun --watch run src/index.ts", reload: "watches", rule: "bun's own watch form of the start command (bun run src/index.ts)", by: "ours", chosen: true }]);
+    assert.equal(fresh.db, undefined);
+    // Tried and given up: recorded with the port, the exit code and its last lines; the mode's reason is the same sentence.
+    const why = "dev command `bun --watch run src/index.ts` did not answer on port 3000 (its container exited); restarting on edit instead";
+    const state = recordRejected(dir, "api", { command: "bun --watch run src/index.ts", why, at: "2026-12-07T00:00:00.000Z", port: 3000, exitCode: 1, lines: ["error: Cannot find module"] });
+    const fell = modesOf(planDev(plan(), inputs(state)), state);
+    assert.equal(fell.api!.mode, "restarts on edit");
+    assert.ok(fell.api!.chosen.startsWith(why));
+    assert.deepEqual(fell.api!.found!.candidates, [{ command: "bun --watch run src/index.ts", reload: "watches", rule: "bun's own watch form of the start command (bun run src/index.ts)", by: "ours", rejected: { why, at: "2026-12-07T00:00:00.000Z", port: 3000, exitCode: 1, lines: ["error: Cannot find module"] } }]);
+    // A command set by a request is the first candidate and the chosen one; the one given up before is still said.
+    const set = { ...state, set: { api: { command: "bun --hot src/index.ts" } } };
+    assert.deepEqual(modesOf(planDev(plan(), inputs(set)), set).api!.found!.candidates.map(each => [each.command, each.by, each.chosen, Boolean(each.rejected)]), [["bun --hot src/index.ts", "request", true, false], ["bun --watch run src/index.ts", "ours", undefined, true]]);
+    // The same command given up twice is one row, the later; six at most.
+    for (let n = 0; n < 8; n += 1) recordRejected(dir, "api", { command: `try ${n}`, why: "no", at: "t" });
+    assert.deepEqual(readDevState(dir).rejected!.api!.map(row => row.command), ["try 2", "try 3", "try 4", "try 5", "try 6", "try 7"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

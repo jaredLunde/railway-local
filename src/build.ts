@@ -378,6 +378,15 @@ export function imageFacts(service: LocalService, state: StateDir): ImageFacts |
   }
 }
 
+/** The image the last build of this service made, as its record names it (the pinned tag). Reads one small file; hashes nothing. */
+export function recordedImage(service: LocalService, state: StateDir): string | undefined {
+  try {
+    return (JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord).image || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The image the last build of this service made, and whether it is of the tree as it is now (every file the build reads). */
 export function builtImage(service: LocalService, state: StateDir): { image: string; current: boolean } | undefined {
   try {

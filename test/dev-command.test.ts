@@ -2,7 +2,7 @@
 // of src/dev-command.ts, the platform's (express-agent's magicpack) and ours.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FRAMEWORK_FILES, findDevCommand, nodePackageManager, pythonDeps, watchFormOf, type DevFiles } from "../src/dev-command.ts";
+import { FRAMEWORK_FILES, detectDev, findDevCommand, nodePackageManager, platformDevCommand, pythonDeps, watchFormOf, type DevFiles } from "../src/dev-command.ts";
 
 const tree = (files: Record<string, string>): DevFiles => ({ exists: path => path in files, read: path => files[path] });
 const pkg = (body: Record<string, unknown>) => JSON.stringify(body);
@@ -109,4 +109,17 @@ test("ours: where their rules give nothing for a plain entry point, the runtime'
   // Their python main-file rule only runs it again: with no watch form of ours for python it stands, and is restarted on edit.
   assert.equal(found({ "main.py": "" }, "python main.py"), "python main.py | none | platform");
   assert.equal(found({}, "python main.py"), undefined);
+});
+
+test("detection: what was read of the source and every candidate with its rule, the chosen one first", () => {
+  const seen = detectDev(tree({ "package.json": pkg({ scripts: { start: "node server.js", build: "tsc" }, dependencies: { vite: "5" } }), "pnpm-lock.yaml": "", "server.js": "", "vite.config.ts": "" }), "node server.js");
+  assert.deepEqual([seen.language, seen.framework, seen.packageManager, seen.scripts, seen.entryPoints, seen.start], ["node", "vite", "pnpm", { start: "node server.js", build: "tsc" }, ["server.js"], "node server.js"]);
+  // The platform's rule that reloads is first; ours (the watch form of the start command) and the configuration file's follow.
+  assert.deepEqual(seen.candidates.map(each => [each.command, each.by]), [["pnpm exec vite dev", "platform"], ["node --watch server.js", "ours"], ["vite", "platform"]]);
+  assert.match(seen.candidates[0]!.rule, /framework vite/);
+  assert.equal(findDevCommand(tree({ "package.json": pkg({ dependencies: { vite: "5" } }), "pnpm-lock.yaml": "" }))!.command, seen.candidates[0]!.command);
+  // A platform rule that does not reload comes after ours; with nothing known, no candidate and only the facts.
+  assert.deepEqual(detectDev(tree({ "main.py": "", "requirements.txt": "requests\n" })).candidates.map(each => each.command), ["python main.py"]);
+  assert.deepEqual(detectDev(tree({ "run.sh": "" }), "./run.sh"), { start: "./run.sh", candidates: [] });
+  assert.equal(platformDevCommand(tree({ "package.json": pkg({ scripts: { start: "node server.js" } }), "server.js": "" })), undefined, "the platform's rules alone give nothing for a plain entry point");
 });

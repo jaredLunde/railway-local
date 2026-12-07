@@ -1011,8 +1011,150 @@ export function outputSince(names: string[], sinceMs: number, options: { timeout
   });
 }
 
+/** A line a server writes for a request it answered (an access log): output, but not a reload. */
+const REQUEST_LINE = /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b\s+\S+.*\b[1-5]\d\d\b/;
+
+/** Whether a line of output is a request's (an access log line), which says nothing of a reload. Pure. */
+export function requestLine(text: string): boolean {
+  return REQUEST_LINE.test(text);
+}
+
+/** A line as it is compared between a start and a reload: the timestamp Docker put before it removed, every run of digits made one sign. */
+export function lineShape(line: string): string {
+  return lineText(line).replace(/\d+/g, "#");
+}
+
+/** A line of `docker logs --timestamps` without the timestamp and without colour codes. */
+export function lineText(line: string): string {
+  return line.replace(/^\d{4}-\d{2}-\d{2}T\S+Z /, "").replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim();
+}
+
+/** The first thing a container printed when it last started (its startup line), in `lineShape`; undefined when it printed nothing or a request first. */
+export async function startupLine(name: string, run: DockerRun = docker): Promise<string | undefined> {
+  const started = (await run(["inspect", "--format", "{{.State.StartedAt}}", name])).stdout.trim();
+  const at = Date.parse(started);
+  if (!started || Number.isNaN(at)) return undefined;
+  const logged = await run(["logs", "--timestamps", "--since", (at / 1000).toFixed(3), "--until", ((at + 20_000) / 1000).toFixed(3), name]);
+  const lines = `${logged.stdout}\n${logged.stderr}`.split("\n").filter(line => logLineTime(line) !== undefined).sort();
+  const first = lines.find(line => lineText(line));
+  return first && !requestLine(lineText(first)) ? lineShape(first) : undefined;
+}
+
+/** How long output that is not the startup line must have been quiet before it is taken as a reload that is over. */
+export const RELOAD_QUIET_MS = 250;
+
+/**
+ * The output of dev-mode containers, followed for as long as they run: one `docker logs --follow` per container,
+ * started at the first edit that concerns it and kept, so that an edit starts no process to learn whether its
+ * reload was printed (on one CPU a `docker logs` is a tenth of a second or more, and a reload is under one).
+ *
+ * What counts as a reload, after the write: the container's own startup line printed again (a watcher that
+ * restarts the process: the new process is up to where it says so), at once; or any other output that is not a
+ * request's line, once it has been quiet for `RELOAD_QUIET_MS` (a watcher that says "restarting" before the new
+ * process is up, or a server that swaps modules in place and says so). A request's line is never one.
+ * A follower that ends (its container stopped or was replaced) is forgotten, and the next asking starts one anew.
+ */
+export class OutputWatch {
+  private readonly followers = new Map<string, { stop: () => void; from: number; lines: Array<{ at: number; seen: number; shape: string }> }>();
+  private readonly startups = new Map<string, Promise<string | undefined>>();
+  private waiters: Array<() => void> = [];
+  private readonly start: (name: string, since: string, onLine: (line: string) => void, onEnd?: () => void) => () => void;
+  private readonly startup: (name: string) => Promise<string | undefined>;
+
+  constructor(start: (name: string, since: string, onLine: (line: string) => void, onEnd?: () => void) => () => void = followLogsSince, startup: (name: string) => Promise<string | undefined> = name => startupLine(name)) {
+    this.start = start;
+    this.startup = startup;
+  }
+
+  private follow(name: string, sinceMs: number): void {
+    this.followers.get(name)?.stop();
+    const entry: { stop: () => void; from: number; lines: Array<{ at: number; seen: number; shape: string }> } = { stop: () => {}, from: sinceMs, lines: [] };
+    this.followers.set(name, entry);
+    entry.stop = this.start(
+      name,
+      (sinceMs / 1000).toFixed(3),
+      line => {
+        const at = logLineTime(line);
+        if (at === undefined) return;
+        const shape = lineShape(line);
+        if (!shape || requestLine(lineText(line))) return;
+        entry.lines.push({ at, seen: Date.now(), shape });
+        if (entry.lines.length > 200) entry.lines.splice(0, 100);
+        for (const waiter of this.waiters.splice(0)) waiter();
+      },
+      () => {
+        if (this.followers.get(name) === entry) this.followers.delete(name);
+        for (const waiter of this.waiters.splice(0)) waiter();
+      },
+    );
+  }
+
+  /**
+   * The time (Docker's, of the line) of the reload of every container named, once each has one after `sinceMs`
+   * (see the class); with `settleMs`, the startup line too must have been quiet that long (edits close together:
+   * it may be the edit before's). Undefined at `timeoutMs` or when aborted.
+   */
+  async since(names: string[], sinceMs: number, options: { timeoutMs: number; settleMs: number; signal?: AbortSignal }): Promise<number | undefined> {
+    const deadline = Date.now() + options.timeoutMs;
+    // A container that is not running ends its follower at once: started twice at most in one asking, not in a loop.
+    const started = new Map<string, number>();
+    const startups = new Map<string, string | undefined>();
+    for (const name of names) {
+      if (!this.startups.has(name)) this.startups.set(name, this.startup(name).catch(() => undefined));
+      void this.startups.get(name)!.then(shape => {
+        startups.set(name, shape);
+        for (const waiter of this.waiters.splice(0)) waiter();
+      });
+    }
+    while (!options.signal?.aborted) {
+      const now = Date.now();
+      let wake = deadline - now;
+      const reloads: number[] = [];
+      for (const name of names) {
+        const known = this.followers.get(name);
+        if ((!known || known.from > sinceMs) && (started.get(name) ?? 0) < 2) {
+          started.set(name, (started.get(name) ?? 0) + 1);
+          this.follow(name, sinceMs);
+        }
+        const lines = (this.followers.get(name)?.lines ?? []).filter(line => line.at >= sinceMs);
+        const last = lines[lines.length - 1];
+        if (!last) continue;
+        const again = startups.has(name) && startups.get(name) !== undefined ? [...lines].reverse().find(line => line.shape === startups.get(name)) : undefined;
+        // The startup line again: the new process is up, whatever it prints after. With `settleMs` (edits close
+        // together) everything must have gone quiet: the line may be the edit before's.
+        const basis = again && !options.settleMs ? again : last;
+        const quiet = again ? options.settleMs : Math.max(options.settleMs, RELOAD_QUIET_MS);
+        if (now - basis.seen >= quiet) reloads.push((again ?? last).at);
+        else wake = Math.min(wake, quiet - (now - basis.seen));
+      }
+      if (reloads.length === names.length) return Math.max(...reloads);
+      if (deadline - now <= 0) return undefined;
+      await new Promise<void>(resolve => {
+        const done = () => {
+          clearTimeout(timer);
+          options.signal?.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, Math.max(1, wake));
+        this.waiters.push(done);
+        options.signal?.addEventListener("abort", done, { once: true });
+      });
+    }
+    return undefined;
+  }
+
+  /** Ends the followers of these containers (all of them when none is named): they were restarted or replaced. */
+  forget(names?: string[]): void {
+    for (const name of names ?? [...this.followers.keys()]) {
+      this.followers.get(name)?.stop();
+      this.followers.delete(name);
+      this.startups.delete(name);
+    }
+  }
+}
+
 /** `docker logs --timestamps --since <since> --follow <name>`, a line at a time (both streams). Returns what ends it. */
-export function followLogsSince(name: string, since: string, onLine: (line: string) => void): () => void {
+export function followLogsSince(name: string, since: string, onLine: (line: string) => void, onEnd?: () => void): () => void {
   const child = spawn("docker", ["logs", "--timestamps", "--since", since, "--follow", name], { stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [child.stdout, child.stderr]) {
     let rest = "";
@@ -1023,6 +1165,7 @@ export function followLogsSince(name: string, since: string, onLine: (line: stri
     });
   }
   child.on("error", () => {});
+  child.on("exit", () => onEnd?.());
   return () => {
     try {
       child.kill();
@@ -1052,4 +1195,16 @@ export async function runningFor(names: string[], run: DockerRun = docker): Prom
     if (name) rows.set(name.replace(/^\//, ""), { running: running === "true", forMs: Date.now() - (Date.parse(startedAt ?? "") || Date.now()) });
   }
   return names.map(name => ({ name, ...(rows.get(name) ?? { running: false, forMs: 0 }) }));
+}
+
+/** The address of each container on the project's network, by the name asked. A container with none (stopped) is left out. */
+export async function addressesByName(names: string[], run: DockerRun = docker): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  if (names.length === 0) return found;
+  const ran = await run(["inspect", "--format", "{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", ...names]);
+  for (const line of ran.stdout.split("\n")) {
+    const [name, address] = line.trim().split(/\s+/);
+    if (name && address) found.set(name.replace(/^\//, ""), address);
+  }
+  return found;
 }

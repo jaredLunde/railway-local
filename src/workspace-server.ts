@@ -63,7 +63,7 @@ export interface BuildOutcome {
    * The generation was made live with no build and no apply (dev mode, decision edits-reach-a-dev-server): per
    * service name, how (its dev server's own reload seen, a restart, or served on the next request) and what it took.
    */
-  synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; preDeploy?: string }>;
+  synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }>;
 }
 
 export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
@@ -343,7 +343,7 @@ export interface CoreOptions {
    */
   syncEdit?: (paths: string[], context: { signal: AbortSignal; at: number; generations: number }) => Promise<BuildOutcome> | undefined;
   /** What each service is running, by name: `dev server`, `restarts on edit` or `production image`, and how that was chosen. */
-  modes?: () => Record<string, { mode: string; chosen: string; command?: string; image?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
+  modes?: () => Record<string, { key?: string; mode: string; chosen: string; command?: string; image?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
   /**
    * The production gate (decision edits-reach-a-dev-server). Puts every service on the production image of the tree
    * as it is, started as production starts it (its pre-deploy step included): a build when the image is not of this
@@ -754,8 +754,12 @@ export class WorkspaceCore {
       .then(outcome => {
         this.productionRun = undefined;
         this.productionAbort = undefined;
-        if (outcome.superseded || abort.signal.aborted) this.productionSuperseded += 1;
-        else if (outcome.ok && this.workspace.generation === generation) {
+        if (outcome.superseded || abort.signal.aborted) {
+          this.productionSuperseded += 1;
+          // The edit that stopped it may have gone quiet while this build was still ending (found live: the timer
+          // fired, found this run in hand, and nothing asked again): the quiet period is counted anew from here.
+          this.scheduleProduction();
+        } else if (outcome.ok && this.workspace.generation === generation) {
           this.production = { generation, at: new Date().toISOString() };
           this.productionFailed = undefined;
         } else if (!outcome.ok) this.productionFailed = { generation, lines: (outcome.lines ?? []).slice(-12) };
@@ -2702,7 +2706,8 @@ export class WorkspaceCore {
     if (route === "/wait") {
       const passed = await this.barrier(Number(body.needs) || 0, (Number(body.timeoutSec) || 900) * 1000);
       const seen = await this.seen();
-      return { status: 200, reply: { where: this.where(), ...passed, ...(seen ? { seen } : {}) } };
+      // How the generation waited for was made live (a sync says what each service did): beside the wait's own answer.
+      return { status: 200, reply: { where: this.where(), ...passed, ...(this.lastLive && !passed.buildFailed ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) } };
     }
     return { status: 404, reply: { error: `no route ${route}` } };
   }
@@ -2926,7 +2931,8 @@ export class WorkspaceCore {
     const rebuilds = this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [];
     // What each service the edit concerns is running: whether the edit reaches a dev server, a restart or a build.
     const said = this.options.modes?.() ?? {};
-    const modes = Object.fromEntries(Object.entries(said).map(([name, each]) => [name, each.mode]));
+    // Only of the services this edit touches (those `rebuilds` names).
+    const modes = Object.fromEntries(Object.entries(said).flatMap(([name, each]) => (rebuilds.includes(each.key ?? name) ? [[name, each.mode]] : [])));
     did("which services it rebuilds");
     return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), steps } as EditResult & { generation: number; rebuilds: string[] };
   }
@@ -3115,7 +3121,7 @@ export class WorkspaceCore {
       }
     }
     const seen = await this.seen();
-    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(seen ? { seen } : {}) };
+    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }

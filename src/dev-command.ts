@@ -205,7 +205,7 @@ function javaDev(files: DevFiles): DevCommand | undefined {
   const gradleFile = ["build.gradle", "build.gradle.kts"].find(name => files.exists(name));
   if (!maven && !gradleFile) return undefined;
   const content = files.read(maven ? "pom.xml" : gradleFile!) ?? "";
-  const framework = frameworkOf([content], [["spring-boot", "spring-boot"], ["quarkus", "quarkus"], ["micronaut", "micronaut"], ["vertx", "vertx"], ["grails", "grails"]]);
+  const framework = frameworkOf([content], [["spring-boot", "spring-boot"], ["org.springframework.boot", "spring-boot"], ["quarkus", "quarkus"], ["micronaut", "micronaut"], ["vertx", "vertx"], ["grails", "grails"]]);
   const prefix = maven ? (files.exists("mvnw") ? "./mvnw" : "mvn") : files.exists("gradlew") ? "./gradlew" : "gradle";
   const goal = maven ? (framework === "spring-boot" ? "spring-boot:run" : framework === "quarkus" ? "quarkus:dev" : framework === "micronaut" ? "mn:run" : "compile exec:java") : framework === "spring-boot" || framework === "grails" ? "bootRun" : framework === "quarkus" ? "quarkusDev" : "run";
   return { command: `${prefix} ${goal}`, reload: framework === "quarkus" ? "on-request" : "none", rule: framework ? `framework ${framework} (${maven ? "maven" : "gradle"})` : `a ${maven ? "maven" : "gradle"} project`, by: "platform" };
@@ -254,7 +254,74 @@ export function watchFormOf(start: string | undefined, files: DevFiles): DevComm
  * re-runs the entry point without watching it (`python main.py`-like: reload "none") when a watch form exists.
  */
 export function findDevCommand(files: DevFiles, start?: string): DevCommand | undefined {
-  const platform = nodeDev(files) ?? denoDev(files) ?? pythonDev(files) ?? rubyDev(files) ?? phpDev(files) ?? elixirDev(files) ?? goDev(files) ?? javaDev(files) ?? rustDev(files) ?? frameworkFileDev(files);
-  if (platform && platform.reload !== "none") return platform;
-  return watchFormOf(start, files) ?? platform;
+  return detectDev(files, start).candidates[0];
+}
+
+/** The monorepo commit the platform's rules were read at; test/dev-command-drift.test.ts runs this port over magicpack's own test cases at it. */
+export const MAGICPACK_COMMIT = "6f6c85bcf0";
+
+const PLATFORM_RULES: Array<[string, (files: DevFiles) => DevCommand | undefined]> = [["node", nodeDev], ["deno", denoDev], ["python", pythonDev], ["ruby", rubyDev], ["php", phpDev], ["elixir", elixirDev], ["go", goDev], ["java", javaDev], ["rust", rustDev], ["", frameworkFileDev]];
+
+/** The platform's rules alone, in its order: what express-agent's magicpack gives as the dev command, as ported. */
+export function platformDevCommand(files: DevFiles): DevCommand | undefined {
+  for (const [, rule] of PLATFORM_RULES) {
+    const found = rule(files);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** What was read of a service's source to find its dev command, for whoever must choose one when the found one fails. */
+export interface DevDetection {
+  /** By the manifest present: node, deno, python, ruby, php, elixir, go, java, rust. */
+  language?: string;
+  framework?: string;
+  /** Node only: by lockfile. */
+  packageManager?: string;
+  /** package.json's scripts (or deno.json's tasks), as written; long ones cut. */
+  scripts?: Record<string, string>;
+  /** Files that are a way in: the start command's own file, and the main files the rules look for. */
+  entryPoints?: string[];
+  /** The production start command the watch form is made from. */
+  start?: string;
+  /** Every command a rule gives, the preferred first (what `findDevCommand` returns). */
+  candidates: DevCommand[];
+}
+
+const LANGUAGE_FILES: Array<[string, string[]]> = [["node", ["package.json"]], ["deno", ["deno.json", "deno.jsonc"]], ["python", ["requirements.txt", "pyproject.toml", "Pipfile", "setup.py", "uv.lock", ...PYTHON_MAIN]], ["ruby", ["Gemfile"]], ["php", ["composer.json", "index.php", "artisan"]], ["elixir", ["mix.exs"]], ["go", ["go.mod"]], ["java", ["pom.xml", "build.gradle", "build.gradle.kts"]], ["rust", ["Cargo.toml"]]];
+const ENTRY_NAMES = ["index.js", "index.mjs", "index.ts", "server.js", "server.ts", "app.js", "app.ts", "main.js", "main.ts", "src/index.js", "src/index.ts", "src/server.js", "src/server.ts", "src/main.ts", "src/main.rs", "main.go", "app.rb", "config.ru", "index.php", "manage.py", ...PYTHON_MAIN];
+
+/**
+ * Everything the rules see and give for one service: the facts, and every candidate command with its rule. The
+ * first candidate is the one chosen: the platform's first rule that gives a command that reloads; else rlocal's
+ * watch form of the start command; else the platform's command that does not reload. The others follow, each
+ * once. Pure.
+ */
+export function detectDev(files: DevFiles, start?: string): DevDetection {
+  const given = PLATFORM_RULES.map(([, rule]) => rule(files)).filter((found): found is DevCommand => found !== undefined);
+  const platform = given[0];
+  const watch = watchFormOf(start, files);
+  const ordered = platform && platform.reload !== "none" ? [platform, watch, ...given.slice(1)] : [watch, ...given];
+  const candidates: DevCommand[] = [];
+  for (const each of ordered) if (each && !candidates.some(known => known.command === each.command)) candidates.push(each);
+  const language = LANGUAGE_FILES.find(([, names]) => names.some(name => files.exists(name)))?.[0];
+  const pkg = json(files.read("package.json"));
+  const deno = json(files.read("deno.json")) ?? json(files.read("deno.jsonc"));
+  const written = (pkg?.scripts ?? deno?.tasks) as Json | undefined;
+  const scripts = Object.fromEntries(Object.entries(written ?? {}).filter(([, value]) => typeof value === "string").slice(0, 24).map(([name, value]) => [name, String(value).length > 200 ? `${String(value).slice(0, 197)}...` : String(value)]));
+  const framework =
+    (pkg ? frameworkOf([...keysOf(pkg.dependencies), ...keysOf(pkg.devDependencies), ...keysOf(pkg.peerDependencies), ...keysOf(pkg.optionalDependencies)], NODE_FRAMEWORKS) : undefined) ??
+    (language === "python" ? frameworkOf(pythonDeps(files), PYTHON_FRAMEWORKS) : undefined) ??
+    Object.entries(FRAMEWORK_FILES).find(([name]) => files.exists(name))?.[1].id;
+  const startFile = (start ?? "").split(/\s+/).find(word => /\.(?:[cm]?[jt]sx?|py|rb|php)$/.test(word) && files.exists(word.replace(/^\.\//, "")));
+  const entryPoints = [...new Set([...(startFile ? [startFile.replace(/^\.\//, "")] : []), ...ENTRY_NAMES.filter(name => files.exists(name))])];
+  return {
+    ...(language ? { language } : {}),
+    ...(framework ? { framework } : {}),
+    ...(pkg ? { packageManager: nodePackageManager(files) } : {}),
+    ...(Object.keys(scripts).length ? { scripts } : {}),
+    ...(entryPoints.length ? { entryPoints } : {}),
+    ...(start ? { start } : {}),
+    candidates,
+  };
 }
