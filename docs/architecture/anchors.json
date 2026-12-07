@@ -232,52 +232,52 @@
  [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  306
+  307
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  326
+  327
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  1884
+  1921
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1692
+  1729
  ],
  [
   "src/cli.ts",
   "async function sandbox(argv",
-  234
+  235
  ],
  [
   "src/cli.ts",
   "async function serve(flags",
-  778
+  779
  ],
  [
   "src/cli.ts",
   "const WATCH_REFUSED",
-  517
+  518
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1754
+  1791
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1670
+  1707
  ],
  [
   "src/cli.ts",
   "function parse(argv",
-  158
+  159
  ],
  [
   "src/compose.ts",
@@ -707,27 +707,27 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1923
+  1926
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3163
+  3166
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a seal\")",
-  1637
+  1640
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1840
+  1843
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1840
+  1843
  ],
  [
   "test/bench/boards.ts",
