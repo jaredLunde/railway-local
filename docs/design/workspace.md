@@ -1,6 +1,6 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v25, 2026-12-07 (v24 with the check beside the dev servers as the model built: 0.3 rewritten, and each sentence elsewhere that said a check or a seal switches the services to the production image corrected in place, marked "(v25)"; 0.12 lists what v25 changed. v24 was v23 with sections 4.4, 5.2, 5.3 and 16 read whole against the code and the decisions, marked "(v24)"; 0.11. v23 was v22 with sections 4.4, 5, 10, 14, 15 and 16 re-read, marked "(v23)"; 0.10). It describes the system as it is built on main at `5515697`. It answers the review of v21 as it stood after the build (`docs/design/workspace-review.md`, round 21: 2 major, 6 minor). v21 passed round 20 at `c3f5617` (0 blocker, 0 major, 4 minor); round 21 then found it stale against what was built. None of v22 to v25 has been reviewed.
+Status: v26, 2026-12-07 (v25 with what it called planned now built: a check and a status are one exchange each with the daemon, a look is asked by name, and `railway_plan` says when the two Railway files differ; marked "(v26)", listed in 0.13. v25 was v24 with the check beside the dev servers as the model built: 0.3 rewritten, and each sentence elsewhere that said a check or a seal switches the services to the production image corrected in place, marked "(v25)"; 0.12 lists what v25 changed. v24 was v23 with sections 4.4, 5.2, 5.3 and 16 read whole against the code and the decisions, marked "(v24)"; 0.11. v23 was v22 with sections 4.4, 5, 10, 14, 15 and 16 re-read, marked "(v23)"; 0.10). It describes the system as it is built on main at `c8c85ed`. It answers the review of v21 as it stood after the build (`docs/design/workspace-review.md`, round 21: 2 major, 6 minor). v21 passed round 20 at `c3f5617` (0 blocker, 0 major, 4 minor); round 21 then found it stale against what was built. None of v22 to v26 has been reviewed.
 
 ## 0. The model as built (v22). Read this first
 
@@ -12,7 +12,7 @@ and "Words" are the record of earlier rounds; they are history too.
 
 **The marks in this section.**
 
-- **built**: the writer read it in `src/` or `mcp/` at `5515697`. The file and the name to
+- **built**: the writer read it in `src/` or `mcp/` at `c8c85ed`. The file and the name to
   search for are given. Nothing was run for this revision.
 - **measured**: a figure from `docs/speed/loop.md`, measured on raildev by its owner. Not
   run again here.
@@ -45,7 +45,7 @@ off.
 | Git LFS files are not handled by the seed. What a project with LFS files gets is not known. | unknown | nothing in `src/seed.ts` names LFS |
 
 **What the deletion left in the tree** (round 21, g5). The decision workspace-is-the-only-path
-named more for deletion than was deleted. These are still there, read at `5515697`:
+named more for deletion than was deleted. These are still there, read at `c8c85ed`:
 
 - `shipChanges` (`src/state-feed.ts`). It is still called from `src/cli.ts`. For a sandbox it
   returns before it computes or sends anything, because `workspacePath()` is true.
@@ -261,9 +261,9 @@ confirmed". The daemon's owner attributes that one, by reading, to the late relo
 which has changed since (0.2). Neither has been run again. Edits 100 s after ready were
 reloads in about a second.
 
-**planned**, not on main: a check and a status are one exchange each with the daemon; and
-`/state` and `/run` take a named look (`look: "containers"`, the text kept in
-`src/docker.ts`) and never a caller's shell string. `unseal-returns-to-dev`, which v24
+(v26) **Built since v25**: a check and a status are one exchange each with the daemon,
+and `/state` and `/run` take a look by name, never a caller's shell string. 0.13 has it.
+`unseal-returns-to-dev`, which v24
 called planned, is dropped: nothing switches at a seal any more, so there is nothing to
 return from.
 
@@ -451,8 +451,7 @@ local-env-comes-from-the-checkout, apply-lock-stays-on-the-checkout). They keep 
 16.3 as written: the checkout's records are pointers, and the plan the tools draw comes
 from the Railway file in the checkout while the daemon plans from the file in the
 workspace. One of them adds a line to `railway_plan` that says when the two files
-differ. **planned**: the decision calls it "until that line is built", and a search of
-`src/` and `mcp/` did not find it.
+differ. v24 marked it planned. (v26) It is **built**: 0.13.
 
 **The line numbers in 4.4, 5.2 and 5.3.** A citation there of the form `file:line` is as
 the writer of that sentence read it, at the commit its `[code-NN]` tag names. The files
@@ -508,6 +507,74 @@ names, never their values, are written to the checkout's record of the sandbox w
 sync says "staged", not when the bring-up ends. So a status asked while the bring-up
 still runs can name them. **built**: `src/sandbox.ts`, `recordCredentialNames` and
 `lacksCredentialNames`. Read, not run for this revision.
+
+### 0.13 What v26 changed in v25
+
+What 0.3 called planned is on main. Marks as before; "run live" names who ran it.
+
+- **A `railway_check` is one exchange with the daemon.** One `/run` with `check` and
+  `look: "containers"`. The reply carries the verdict, the daemon's own look at the
+  containers (`look`), the repository's facts and the check's standing (`git`), how long
+  the whole check took in the daemon (`checkMs`), and for each probe row when its answer
+  was in (`ms`). Before, a check was `/wait`, `/run`, an exec and `/git`. **built**:
+  `src/workspace-server.ts`, the `/run` reply and `lookNamed`; `src/check.ts`;
+  `mcp/server.ts`.
+- **A `railway_status` asks `/state` once**, with the look and the git facts beside the
+  state. The first answer from a sandbox's daemon is given 10 s, because the connection
+  has to be opened; each later one 4 s. Past the bound the status falls back to an exec
+  in the sandbox and says so in a line, with the bound it used. It also keeps the exec
+  while a start is still running. A view never asks the daemon this way (0.6).
+  **built**: `mcp/server.ts`, `STATE_FIRST_MS`, `STATE_LOOK_MS` and `stateBound`. The
+  result says which was used (`lookedBy`: `daemon` or `exec`).
+- **A look is a name.** `/state` and `/run` take `look: "containers"`. The command behind
+  the name is the daemon's own, kept in one place, and the MCP server's exec uses the
+  same text. A name the daemon does not know is refused in words and nothing is run.
+  `/state` stays a read. **built**: `src/docker.ts`, `LOOKS`; `src/workspace-server.ts`,
+  `lookNamed`.
+- **`railway_plan` says one line when the sandbox's Railway file differs from the
+  checkout's** (decision client-plans-from-the-checkouts-file). It adds no request: the
+  plan's one `/git` request also asks for the sandbox's diff of that file against the
+  commit it was seeded from, and the checkout's own diff against that commit is compared
+  with it. Nothing is said when it cannot be told. **built**: `mcp/changes.ts`,
+  `fileDiffers` and `PLAN_FILE_DIFFERS`; `mcp/server.ts`, `checkoutDiff`.
+
+**Run live, by the tools' owner, before `beside` was merged** (`docs/speed/mcp.md`, "A
+check and a status are one exchange with the daemon each"; `test/mcp/exchanges-live.ts`,
+38 of 38): one large sandbox, 4 vCPU; the old server and the new asked the same things in
+turn, four rounds; the host was loaded by other runs.
+
+| Call | Before | After |
+|---|---|---|
+| `railway_check`, a repeat check asked fresh | `/wait`, `/run`, `/git` and one exec; median 14.2 s | `/run`, no exec; median 8.6 s |
+| `railway_status` | `/git`, `/state` twice and one exec; median 4.5 s | `/state`, no exec; median 1.6 s |
+
+- The two pictures were the same: the daemon's look and the exec's gave the same
+  containers and states, and the status text was the same word for word.
+- A shell string sent as a look was refused and was not run.
+- The plan's line was not said with the same file on both sides, and was said once the
+  file was changed in the sandbox only.
+- Not measured: a check right after an edit. The 10 s first bound was added after the
+  run; unit only.
+- **The caveat.** That run was of a sandbox whose checks switched modes in place. Nothing
+  has been run live since the two were merged together: **unknown** what the figures are
+  with the production set beside the dev servers. A check under the freeze is running as
+  this is written; its result is not in this revision.
+
+**The pages rule is stricter than it now needs to be.** A check also fetches the preview
+pages from the machine the MCP server runs on. They are asked while the check runs only
+when the server last saw that sandbox end a check with nothing changed since, under five
+minutes ago; and the early answers stand only by the daemon's word (`unchangedMs` longer
+than the wait, no promotion in the reply, every page answered by the checked generation).
+Otherwise they are asked again after the verdict. So in practice the pages overlap only a
+repeat fresh check. The rule was written when a check restarted the services. It no
+longer does (0.3), so the pages could go out beside every check, the one after an edit
+included. The rule is still correct. It has not been loosened: that needs its own live
+run. **built**: `mcp/pages.ts`, `standingPages`; `mcp/server.ts`, `onProduction`.
+
+**What a check's length is made of** (**run live**, the same run; the daemon's own stamps,
+four checks): health and routes are in within 0.15 s; the thirteen reference rows by 2.3
+to 5.7 s; the two isolation rows last, by 5.7 to 6.8 s; the whole check 6.6 to 8.2 s in
+the daemon. Nothing is made faster yet: **planned**, isolation first.
 
 ## History of earlier rounds (v21 and before)
 
@@ -5289,7 +5356,7 @@ gain as the design was built. That document is now the as-built record and is ke
 own test (`test/architecture.test.ts`); it has the workspace model, the dev loop (its 3.3,
 "How an edit goes live"), W8, W24 and W25, and I8 in the decision's words. (v24) v23
 listed here what that document lacked or misstated. It was corrected on main since
-(`f1701a4`), and read again at `5515697` none of v23's list is still so: `launch` is said
+(`f1701a4`), and read again at `c8c85ed` none of v23's list is still so: `launch` is said
 as built; the follower and the switch are said as gone; the daemon's lock
 (`takeDaemonLock`), the plan that follows `up` (`handOver`), the edit's own confirmation
 and the build that an edit stops (`supersedeProduction`) are all named. Two things of
@@ -5606,7 +5673,7 @@ it changed:
 - **16.7's last line** said sections 13 and 15 stand. Section 13 is history now; section 15
   opens with the current list.
 - (v24) **What of this section was checked, and what was not.** 16.2 and 16.3 name
-  functions of this repository. Each name was searched for at `5515697` and is still in
+  functions of this repository. Each name was searched for at `c8c85ed` and is still in
   the file the row gives; the rows that had gone stale carry a "(v24)" note. 16.1 and the
   hosted halves of 16.0 and 16.2 describe the platform's monorepo and the Railway CLI.
   They were not read again: they stand as read at the commits their tags name.
@@ -6146,8 +6213,8 @@ home with no checkout. "Daemon" in the last column means a route on the in-sandb
 |---|---|---|
 | `railway_read`, `railway_search`, `railway_list`, `railway_edit`, `railway_write`, `railway_run` on a sandbox | The tool bodies (`fileTool`, `runTool` in `mcp/workspace.ts`): nothing; requests on a `Channel` only. The call: `channelFor` resolves the channel through `siteFor`, `boxOf` and `record(site).environment`; with no fork named, `homeFork` reads `home` from the target file; `railway_run` attaches `localNote` (`git status` and hashes of the checkout). | The call names its sandbox, or Backboard resolves the one a project has (16.2 a). `home`: the base's daemon and Backboard's listing (16.2 b). The note: nothing (16.2, the note's row). |
 | The same six, with a sandbox named (`sandbox=`) | `reach`: `siteFor` again, then `remote.environmentOf(site)`, which fails with "this directory has no record of one" unless the checkout has a record or the server was started with `RLOCAL_RAILWAY_ENVIRONMENT`; then one Backboard listing (`liveIn`), and labels and `home` from the checkout's record and target file. | The environment comes from the signed-in caller's project or from the call. The listing is already Backboard's. |
-| `railway_status`, `railway_show` | `siteFor`; `record`; `remote.snapshot`, which computes the canvas on the user's machine from the plan (`planInSandbox`, which also reads the checkout's overrides); local job files (`readJob`) for progress; `forksInFlight` from local job files. (v24) A view's own look is given 6 s and is then answered from what this server last read (`viewLook`; 0.6). That kept answer lives in this process. | The plan, the canvas and progress from the daemon (16.2 c); forks in flight from Backboard. |
-| `railway_check` | **Since `884e9f9`, against a sandbox: one `/run` with `check: true` to that sandbox's daemon, which records what passed; this row's first clause is as v19 read it** (6.5). `channelFor` as above; `localNote`; writes the verified record into the checkout (`writeVerified`); fetches the preview pages from the user's machine (`requestPages`). The older path (`sandboxCheck`) also reads the slice from the target file and the plan from the checkout. | The verified record is the daemon's alone (16.2 d; it already records one when it runs the check through `/run` with `check`, and `/git` returns it). Pages are fetched from where the server runs. |
+| `railway_status`, `railway_show` | `siteFor`; `record`; `remote.snapshot`, which computes the canvas on the user's machine from the plan (`planInSandbox`, which also reads the checkout's overrides); local job files (`readJob`) for progress; `forksInFlight` from local job files. (v26) The agent's own status call now asks the daemon's `/state` once for the look and the git facts (0.13); the plan it draws is still computed here. (v24) A view's own look is given 6 s and is then answered from what this server last read (`viewLook`; 0.6). That kept answer lives in this process. | The plan, the canvas and progress from the daemon (16.2 c); forks in flight from Backboard. |
+| `railway_check` | **Since `884e9f9`, against a sandbox: one `/run` with `check: true` to that sandbox's daemon, which records what passed; this row's first clause is as v19 read it** (6.5). (v26) That one `/run` now also carries the look and the git facts, so a check makes no exec and no `/git` request (0.13). `channelFor` as above; `localNote`; writes the verified record into the checkout (`writeVerified`); fetches the preview pages from the user's machine (`requestPages`). The older path (`sandboxCheck`) also reads the slice from the target file and the plan from the checkout. | The verified record is the daemon's alone (16.2 d; it already records one when it runs the check through `/run` with `check`, and `/git` returns it). Pages are fetched from where the server runs. |
 | `railway_logs`, `railway_env` | `siteFor`; the plan from the checkout to name services (`sandboxPlanOf`); the slice from the target file; local job files; then one exec in the sandbox. | Service names from the daemon's plan. |
 | `railway_plan` | The user's directory, for `.railway/railway.ts` or the link; the record, to say whether a sandbox exists. | The plan computed in the sandbox from the workspace (9.3), or read from the environment. |
 | `railway_up` to a sandbox (create) | The user's repository (the seed); the user's directory (the plan, the upload of rlocal itself); starts `bin/rlocal` from the checkout as a job and reads its log. | 16.2, "Seed" and "Create". |
