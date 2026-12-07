@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { containerNetwork, isolatedDns, render } from "../src/compose.ts";
+import { containerNetwork, execForm, isolatedDns, render } from "../src/compose.ts";
 import { isolationResults } from "../src/check.ts";
 import { ensureGuard, guardRules, guardState, privateNetwork } from "../src/isolation.ts";
 import { diffApplied } from "../src/diff.ts";
@@ -133,7 +133,7 @@ test("compose: pre-deploy, cron, replicas, aliases and routes", () => {
   assert.deepEqual(oneShot, ["api-predeploy"]);
   assert.deepEqual(cron, ["heartbeat"]);
   assert.ok(!longRunning.includes("heartbeat"));
-  assert.deepEqual(compose.services["api-predeploy"]!.entrypoint, ["/bin/sh", "-c", "bun run src/migrate.ts"]);
+  assert.deepEqual(compose.services["api-predeploy"]!.entrypoint, ["/bin/sh", "-c", "exec bun run src/migrate.ts"]);
   assert.equal(compose.services.api!.depends_on!["api-predeploy"]!.condition, "service_completed_successfully");
   assert.equal(compose.services.api!.depends_on!.db!.condition, "service_healthy");
   assert.equal(compose.services.api!.deploy!.replicas, 2);
@@ -152,7 +152,7 @@ test("compose: pre-deploy, cron, replicas, aliases and routes", () => {
   ]);
   // A function keeps Railway's shape: the function image and a base64 start command.
   assert.equal(compose.services.hello!.image, "ghcr.io/railwayapp/function-bun:1.4.0");
-  assert.match(compose.services.hello!.entrypoint![2]!, /^\.\/run\.sh [A-Za-z0-9+/=]+$/);
+  assert.match(compose.services.hello!.entrypoint![2]!, /^exec \.\/run\.sh [A-Za-z0-9+/=]+$/);
 });
 
 test("compose: dollar signs in values are not interpolated", () => {
@@ -529,4 +529,13 @@ test("compose: on a Railway private network no container resolves names through 
   for (const [name, service] of Object.entries(isolated)) assert.deepEqual(service.dns, ["8.8.8.8", "1.1.1.1"], name);
   assert.deepEqual(isolated.api!.networks!.default!.aliases, ["api.railway.internal"]);
   for (const service of Object.values(render(plan, "/state", {}).compose.services)) assert.equal(service.dns, undefined);
+});
+
+test("every command rlocal renders is exec'd when it is one simple command, so the command gets the stop signal itself; a compound command, a builtin and one already exec'd are left as they are", () => {
+  assert.equal(execForm("node server.js"), "exec node server.js");
+  assert.equal(execForm("  bun run src/index.ts "), "exec bun run src/index.ts");
+  assert.equal(execForm("NODE_ENV=production PORT=3000 node server.js"), "NODE_ENV=production PORT=3000 exec node server.js");
+  assert.equal(execForm('GREETING="hello there" ./run.sh'), 'GREETING="hello there" exec ./run.sh');
+  assert.equal(execForm("uvicorn main:app --port ${PORT:-8000}"), "exec uvicorn main:app --port ${PORT:-8000}");
+  for (const left of ["npm run migrate && node server.js", "a; b", "a | b", "node server.js > out.log", "node server.js &", "echo $(date)", "echo `date`", "(cd app; node x)", "exec node server.js", "cd app", "echo $HOME", "if true", "a\nb", ""]) assert.equal(execForm(left), left, left);
 });

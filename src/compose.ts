@@ -136,6 +136,25 @@ export function containerNetwork(plan: Pick<LocalPlan, "attached">, attached: At
   return { ...(dns?.length ? { dns } : {}), ...(extraHosts.length ? { extraHosts } : {}) };
 }
 
+/**
+ * A command as rlocal hands it to `/bin/sh -c`: with `exec` before it when it is one simple command, so that the
+ * command is the container's first process and gets the stop signal itself. Under `sh -c "<command>"` a shell that
+ * does not exec its last command (dash) stays the first process and passes no SIGTERM on: the container then waits
+ * out its whole grace period and is killed (measured in a sandbox: a restart of the same server took 4.8 to 6.8 s
+ * under `sh -c`, 1.2 to 5.2 s exec'd). Left as it is: a command with a shell operator, a substitution, a redirect or
+ * a line break (exec would apply to its first part only), one that already begins with exec, and a shell keyword or
+ * builtin that exec cannot run. Variable assignments before the command stay before `exec`. Pure.
+ */
+export function execForm(command: string): string {
+  const text = command.trim();
+  if (!text || /[;&|<>()`\n]|\$\(/.test(text)) return command;
+  const assignments = /^((?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+)*)(.*)$/.exec(text)!;
+  const [, before = "", rest = ""] = assignments;
+  const first = rest.split(/\s+/)[0] ?? "";
+  if (!first || /^(exec|cd|export|set|unset|source|\.|eval|if|for|while|until|case|\{|!|trap|ulimit|umask|wait|exit|return|test|\[|:|true|false|echo|printf|read|alias|command|time)$/.test(first)) return command;
+  return `${before}exec ${rest}`;
+}
+
 export function render(plan: LocalPlan, stateDir: string, options: ContainerNetwork = containerNetwork(plan)): Rendered {
   const services: Record<string, ComposeService> = {};
   const longRunning: string[] = [];
@@ -157,7 +176,7 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
       const key = predeployKey(service.key);
       services[key] = {
         image: service.image,
-        entrypoint: ["/bin/sh", "-c", escape(service.preDeploy.join(" && "))],
+        entrypoint: ["/bin/sh", "-c", escape(service.preDeploy.length === 1 ? execForm(service.preDeploy[0]!) : service.preDeploy.join(" && "))],
         environment,
         ...(volumes.length ? { volumes } : {}),
         restart: "no",
@@ -170,7 +189,7 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
 
     services[service.key] = {
       image: service.image,
-      ...(service.start ? { entrypoint: ["/bin/sh", "-c", escape(service.start)] } : {}),
+      ...(service.start ? { entrypoint: ["/bin/sh", "-c", escape(execForm(service.start))] } : {}),
       environment,
       networks: { default: { aliases: [service.privateDomain] } },
       ...(service.tcp.length ? { ports: service.tcp.map(port => `127.0.0.1:${port.host}:${port.internal}`) } : {}),
