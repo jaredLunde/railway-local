@@ -1147,6 +1147,109 @@
      "report": "test/reports/bench-threads-S5-t2612070942.json",
      "boardReport": "test/reports/loop-debug.json put back as it was (this run was not green)",
      "log": "./test/.tmp/bench/threads-t2612070942-S5/harness.log"
+    },
+    "S7": {
+     "board": "S7",
+     "story": "two threads: save the state; another day, pick it up",
+     "harness": "test/loops/template.ts --model2 claude-sonnet-5-5",
+     "startedAt": "2026-12-07T10:22:11.402Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "4390deda6d",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "19/20",
+     "green": false,
+     "model": {
+      "thread1": "claude-sonnet-5-5",
+      "thread2": "claude-sonnet-5-5"
+     },
+     "threads": 1,
+     "harnessWallSeconds": 1200,
+     "counts": {
+      "threads": 1,
+      "turns": 1,
+      "edits": 0,
+      "toolCalls": 25
+     },
+     "threadSeconds": {
+      "thread1Seconds": 153
+     },
+     "threadWallSeconds": 153,
+     "toolSeconds": 112,
+     "modelAndOtherSeconds": 41,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 25,
+      "railwayStatus": 14,
+      "workspace": 3,
+      "workspaceEdits": 0,
+      "shell": 1,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_status": {
+       "calls": 14,
+       "seconds": 47.6
+      },
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 9.8
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_search": {
+       "calls": 1,
+       "seconds": 0.5
+      },
+      "railway_list": {
+       "calls": 1,
+       "seconds": 0.3
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_run": {
+       "calls": 4,
+       "seconds": 6.2
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 20.5
+      },
+      "railway_save": {
+       "calls": 1,
+       "seconds": 26.6
+      }
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 1,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 1,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [
+      "platform: one new template saved by name is listed in the environment, holding the db volume"
+     ],
+     "report": "test/reports/bench-threads-S7-t2612070942.json",
+     "boardReport": "test/reports/loop-template.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612070942-S7/harness.log"
     }
    }
   }
