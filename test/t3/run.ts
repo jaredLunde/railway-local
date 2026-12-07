@@ -30,7 +30,7 @@ const option = (name: string, fallback: string): string => {
   return index === -1 ? fallback : (args[index + 1] ?? fallback);
 };
 const provider = option("--provider", "claudeAgent");
-const model = option("--model", "claude-haiku-4-5");
+const model = option("--model", "claude-sonnet-5-5");
 const keep = args.includes("--keep");
 
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];

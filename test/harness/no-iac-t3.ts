@@ -42,7 +42,7 @@ const FIXTURE = JSON.parse(readFileSync(join(REPO, "test", "fixtures", "raildev-
 const INSTANCE = `noiac-t3-${Date.now().toString(36).slice(-4)}`;
 
 const args = process.argv.slice(2);
-const model = args.includes("--model") ? (args[args.indexOf("--model") + 1] ?? "claude-haiku-4-5") : "claude-haiku-4-5";
+const model = args.includes("--model") ? (args[args.indexOf("--model") + 1] ?? "claude-sonnet-5-5") : "claude-sonnet-5-5";
 const keep = args.includes("--keep");
 const startedAt = new Date();
 

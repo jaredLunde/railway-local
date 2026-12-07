@@ -73,7 +73,7 @@ const option = (name: string, fallback: string): string => {
   const index = args.indexOf(name);
   return index === -1 ? fallback : (args[index + 1] ?? fallback);
 };
-const model = option("--model", "claude-haiku-4-5");
+const model = option("--model", "claude-sonnet-5-5");
 const withData = !args.includes("--no-data");
 const withEdit = !args.includes("--no-edit");
 const withFork = !args.includes("--no-fork");

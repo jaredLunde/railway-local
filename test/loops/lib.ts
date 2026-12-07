@@ -74,7 +74,7 @@ export function option(name: string, fallback: string): string {
 export function newRun(suite: string): Run {
   const run: Run = {
     suite,
-    model: option("--model", "claude-haiku-4-5"),
+    model: option("--model", "claude-sonnet-5-5"),
     keep: process.argv.includes("--keep"),
     startedAt: new Date(),
     checks: [],

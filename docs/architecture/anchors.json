@@ -242,12 +242,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1879
+  1884
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1687
+  1692
  ],
  [
   "src/cli.ts",
@@ -267,12 +267,12 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1749
+  1754
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1665
+  1670
  ],
  [
   "src/cli.ts",
@@ -307,7 +307,7 @@
  [
   "src/dev-mode.ts",
   "export function classifyEdit",
-  249
+  259
  ],
  [
   "src/environment.ts",
@@ -737,7 +737,7 @@
  [
   "test/loops/lib.ts",
   "cpSync(source, project",
-  234
+  233
  ],
  [
   "test/parallel/mcp.ts",

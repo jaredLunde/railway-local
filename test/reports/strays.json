@@ -1,37 +1,49 @@
 {
  "suite": "strays",
- "startedAt": "2026-12-05T22:03:38.045Z",
- "finishedAt": "2026-12-05T22:03:56.467Z",
+ "startedAt": "2026-12-06T13:28:41.327Z",
+ "finishedAt": "2026-12-06T13:29:01.234Z",
  "result": "FAIL",
  "passed": 1,
- "failed": 3,
- "total": 4,
- "target": "raildev (http://localhost:8082/graphql/internal), read with src/raildev.ts's GraphQL helper; nothing is created by this report",
- "rule": "Strict: a check passes only when nothing is there, whoever owns it. A sandbox or template that belongs to a run in progress is listed with its owner and still fails the check, so that this report cannot stay green after that run ends without cleaning up.",
+ "failed": 5,
+ "total": 6,
+ "target": "raildev, read with src/raildev.ts's GraphQL helper; nothing is created or destroyed by this report",
+ "rule": "A live sandbox is a stray whoever owns it. A project's single automatic template (auto-<project>-<hash>) is rlocal's by design and is not; a second automatic template in the same project, or any other template, is.",
  "checks": [
   {
    "suite": "strays",
    "name": "sandbox: no live sandbox is left in any fixture environment",
    "ok": false,
-   "detail": "1 live: 4aa004c5-b4df-44a2-8b7a-9afeac89ec7d (launchpad-app-prod-e5f075c1)"
+   "detail": "2 live: 88fac559-91bf-4507-b478-1286f8956d1f (launchpad-app-prod-e5f075c1), c1d35258-8a16-4a9c-9875-644b72a0ea53 (launchpad-app-prod-e5f075c1)"
   },
   {
    "suite": "strays",
-   "name": "template: no saved template is left in any fixture environment",
+   "name": "template: no saved template is left in any fixture environment, beyond the one automatic template rlocal keeps per project",
    "ok": false,
-   "detail": "1: auto-launchpad-c3aa12a3e89338f7 (launchpad-app-prod-e5f075c1)"
+   "detail": "50 stray: auto-launchpad-279b653c-173cc421 (launchpad-app-prod-e5f075c1), teardown.bc0b5bf3-f8a7-4164-9072-5895bb2bc437 (launchpad-app-prod-e5f075c1), auto-launchpad-1268b2c0-173cc421 (launchpad-app-prod-e5f075c1), teardown.4d57bea6-4570-4e73-b666-13b018068736 (launchpad-app-prod-e5f075c1), teardown.98f5447c-923c-4fe2-938e-7b20b4ccb7f4 (launchpad-app-prod-e5f075c1), teardown.d52c9287-bf82-4dae-a3db-5ca5a1ea5165 (launchpad-app-prod-e5f075c1), auto-launchpad-0bc31f11-173cc421 (launchpad-app-prod-e5f075c1), teardown.24b0fd63-175a-4df2-9ea7-4e1cf8b1a633 (launchpad-app-prod-e5f075c1), teardown.4de78e28-012a-45b0-bda3-e39818fc2682 (launchpad-app-prod-e5f075c1), teardown.69d3c61e-3807-4c37-bd4d-a57b5134d32c (launchpad-app-prod-e5f075c1), teardown.1d190e51-cea0-4ab1-befa-ecbc9f708af4 (launchpad-app-prod-e5f075c1), teardown.7e2c23c0-f157-4d04-b2bf-ea16d530f51f (launchpad-app-prod-e5f075c1), teardown.863968c0-6cf9-41ae-9d73-061a7a40db0a (launchpad-app-prod-e5f075c1), teardown.c7fc8ffe-cd1b-4231-87f7-2fc0aa331ac1 (launchpad-app-prod-e5f075c1), teardown.3b7cc168-fa27-4205-b65e-226995a89f5d (launchpad-app-prod-e5f075c1), teardown.b86cd564-a003-4357-96ef-6f41a787ed3f (launchpad-app-prod-e5f075c1), teardown.3a072ca8-4041-49ce-b6ee-541c6466ca0c (launchpad-app-prod-e5f075c1), teardown.1e796bec-cfe8-466a-afad-60ff71cb6440 (launchpad-app-prod-e5f075c1), teardown.c091173d-21e7-4ee7-a9ea-a600f94b180a (launchpad-app-prod-e5f075c1), teardown.fb77eba6-67fd-4dda-b6d6-032d20b9d7f8 (launchpad-app-prod-e5f075c1), teardown.a573ff25-38c2-4ff5-ba11-592d4f9ecaf2 (launchpad-app-prod-e5f075c1), teardown.638d25ce-e269-469a-b9eb-5db5eb289484 (launchpad-app-prod-e5f075c1), teardown.525bae8f-173e-48c3-8dbc-c349a397a649 (launchpad-app-prod-e5f075c1), teardown.76186b58-77cc-4cc8-b9f8-effc75b4df62 (launchpad-app-prod-e5f075c1), teardown.db374178-b1ef-4786-b138-44b764a8eb4b (launchpad-app-prod-e5f075c1), teardown.15e90002-09f9-4ae3-85df-9ad5464ee382 (launchpad-app-prod-e5f075c1), teardown.7ad12d9d-6371-4517-8edb-dad77b779ecf (launchpad-app-prod-e5f075c1), teardown.3d299405-f29b-43ce-91c2-bdec167c75ee (launchpad-app-prod-e5f075c1), teardown.cc450afb-8d40-42b3-b113-e414c986bdaf (launchpad-app-prod-e5f075c1), teardown.7bcddfc1-fa37-40b2-9ef6-533f1e8e794b (launchpad-app-prod-e5f075c1), teardown.79b2b7e9-9ea7-4723-958e-8ffe5dc6cb78 (launchpad-app-prod-e5f075c1), teardown.c128db4a-c172-4858-93ed-1ca481db6b93 (launchpad-app-prod-e5f075c1), teardown.12ed95b8-a804-49f7-badb-d7307ea7b2d7 (launchpad-app-prod-e5f075c1), teardown.9cb7ffe6-e51d-49f3-a647-3cfaf0973eb2 (launchpad-app-prod-e5f075c1), teardown.afb0ad48-9021-4b94-a7b4-73508e3018d9 (launchpad-app-prod-e5f075c1), teardown.189ef1b7-9c6e-4d13-9659-4f597418be64 (launchpad-app-prod-e5f075c1), teardown.01b374c8-c223-403d-9bbe-3cf41e222210 (launchpad-app-prod-e5f075c1), teardown.05134f79-1895-4899-b8d2-2655137a26ea (launchpad-app-prod-e5f075c1), teardown.ca7bbe0d-c983-40d8-8203-3bf45ddfbbe1 (launchpad-app-prod-e5f075c1), teardown.52810f17-4d67-48c4-87c9-300eddd0a596 (launchpad-app-prod-e5f075c1), teardown.052f4c33-255f-4150-818a-13ade27709bd (launchpad-app-prod-e5f075c1), teardown.a673e898-fc98-4954-bb73-fbb26c0082ea (launchpad-app-prod-e5f075c1), teardown.1d7791a9-c291-4b41-b011-86f53e9b6df4 (launchpad-app-prod-e5f075c1), teardown.2b5b9fde-e2a0-4438-8f38-2eeed8976b12 (launchpad-app-ship-330452e4), teardown.a54b3341-bceb-4725-b35c-d00b681c0316 (launchpad-app-ship-330452e4), auto-launchpad-bb68b390-5ba58053 (launchpad-app-ship-330452e4), auto-launchpad-a22f8135-5ba58053 (launchpad-app-ship-330452e4), teardown.aab87660-ee0e-44db-ab78-a567561d8265 (launchpad-app-ship-330452e4), teardown.1c66ab0f-c5fa-4658-a3a7-15c238624ac6 (launchpad-app-ship-330452e4), auto-launchpad-4e1956c4-5ba58053 (launchpad-app-ship-330452e4)"
   },
   {
    "suite": "strays",
-   "name": "lock: /tmp/t3-harness.lock is not held",
+   "name": "local: the harness lock is not held",
    "ok": false,
-   "detail": "held when this report was written"
+   "detail": "`test ! -e /tmp/t3-harness.lock` exited 1, expected 0"
   },
   {
    "suite": "strays",
-   "name": "process: no harness process is running",
+   "name": "local: slot 1 is free",
    "ok": true,
-   "detail": "none"
+   "detail": "`test ! -e /tmp/raildev-slot-1` exited 0"
+  },
+  {
+   "suite": "strays",
+   "name": "local: slot 2 is free",
+   "ok": false,
+   "detail": "`test ! -e /tmp/raildev-slot-2` exited 1, expected 0"
+  },
+  {
+   "suite": "strays",
+   "name": "local: no harness, probe or scratchpad driver process is running",
+   "ok": false,
+   "detail": "`pgrep -fl '[t]est/(bench|loops|story|parallel|harness|t3|probe)/|[t]est/ladder\\.ts|^([^ ]*/)?node .*-Users-jaredlunde-Code/[^ ]*[s]cratchpad/'` exited 0, expected 1: 22185 /Users/jaredlunde/.local/share/mise/installs/node/22.22.1/bin/node --experimental-stri…"
   }
  ],
  "environments": [
@@ -43,33 +55,515 @@
    "environmentName": "production",
    "sandboxes": [
     {
-     "id": "4aa004c5-b4df-44a2-8b7a-9afeac89ec7d",
+     "id": "88fac559-91bf-4507-b478-1286f8956d1f",
      "status": "RUNNING",
-     "createdAt": "2026-12-05T20:30:09.210Z",
+     "createdAt": "2026-12-06T13:24:54.077Z",
      "size": {
-      "cpu": 4,
-      "memoryGB": 8
+      "cpu": 1,
+      "memoryGB": 2
+     },
+     "region": "us-west1",
+     "sourceSandboxId": "c1d35258-8a16-4a9c-9875-644b72a0ea53",
+     "startedFromCheckpoint": "5474c447-7fe5-4fc5-88bb-a29202541b32/ckpt-2a782572-797f-4f0e-a14a-9e45dd8e4859",
+     "idleTimeoutMinutes": 90,
+     "volumeMounts": [
+      "/data/db"
+     ],
+     "createdBy": "not determined",
+     "owner": "not determined"
+    },
+    {
+     "id": "c1d35258-8a16-4a9c-9875-644b72a0ea53",
+     "status": "RUNNING",
+     "createdAt": "2026-12-06T13:18:26.276Z",
+     "size": {
+      "cpu": 1,
+      "memoryGB": 2
      },
      "region": "us-west1",
      "sourceSandboxId": null,
      "startedFromCheckpoint": null,
-     "idleTimeoutMinutes": 120,
+     "idleTimeoutMinutes": 90,
      "volumeMounts": [
       "/data/db"
      ],
-     "createdBy": "an MCP speed driver in the session scratchpad (scratchpad/mcp/drv.ts; its drv-state.json lists this id under `created`), from the temp checkout spd-vidFwk/launchpad, at 2026-12-05T20:30Z. Not in any ledger under ~/.raildev/validation (it was created in the fixture environment, not in a project rlocal made).",
-     "owner": "IN USE, left alone: a process `drv.ts script ./scen2.ts` (cwd scratchpad/mcp; pid 96238 at 22:03Z, an earlier one of the same command had ended) was running when this report was written; its script begins with `up (existing sandbox)` on this sandbox and it was waiting for the harness lock."
+     "createdBy": "not determined",
+     "owner": "not determined"
     }
    ],
    "templates": [
     {
-     "name": "auto-launchpad-c3aa12a3e89338f7",
-     "id": "auto-launchpad-c3aa12a3e89338f7",
-     "createdAt": "2026-12-05T21:32:21.844Z",
+     "name": "auto-launchpad-279b653c-173cc421",
+     "id": "auto-launchpad-279b653c-173cc421",
+     "createdAt": "2026-12-06T13:24:08.395Z",
      "volumeMountPaths": [],
      "built": false,
-     "createdBy": "rlocal automatic template for the launchpad slug (the name has the form rlocal autoTemplateName gives), saved 2026-12-05T21:32Z during the loop driver run `new1` (the name appears in scratchpad/loop/marks-new1.jsonl). No volumes saved with it.",
-     "owner": "IN USE, left alone: scratchpad/loop/raildev-loop.ts and scratchpad/sbx/sdrv.ts (step `awaitauto`) were running when this report was written and start sandboxes from the automatic template. rlocal keeps one automatic template per project by design; whether that counts as a stray is a coordinator decision."
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.bc0b5bf3-f8a7-4164-9072-5895bb2bc437",
+     "id": "teardown.bc0b5bf3-f8a7-4164-9072-5895bb2bc437",
+     "createdAt": "2026-12-06T13:16:58.570Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "auto-launchpad-1268b2c0-173cc421",
+     "id": "auto-launchpad-1268b2c0-173cc421",
+     "createdAt": "2026-12-06T13:03:57.815Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.4d57bea6-4570-4e73-b666-13b018068736",
+     "id": "teardown.4d57bea6-4570-4e73-b666-13b018068736",
+     "createdAt": "2026-12-06T12:58:38.042Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.98f5447c-923c-4fe2-938e-7b20b4ccb7f4",
+     "id": "teardown.98f5447c-923c-4fe2-938e-7b20b4ccb7f4",
+     "createdAt": "2026-12-06T12:58:37.359Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.d52c9287-bf82-4dae-a3db-5ca5a1ea5165",
+     "id": "teardown.d52c9287-bf82-4dae-a3db-5ca5a1ea5165",
+     "createdAt": "2026-12-06T12:41:51.266Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "auto-launchpad-0bc31f11-173cc421",
+     "id": "auto-launchpad-0bc31f11-173cc421",
+     "createdAt": "2026-12-06T12:32:22.926Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.24b0fd63-175a-4df2-9ea7-4e1cf8b1a633",
+     "id": "teardown.24b0fd63-175a-4df2-9ea7-4e1cf8b1a633",
+     "createdAt": "2026-12-06T12:19:09.613Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.4de78e28-012a-45b0-bda3-e39818fc2682",
+     "id": "teardown.4de78e28-012a-45b0-bda3-e39818fc2682",
+     "createdAt": "2026-12-06T12:19:05.733Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.69d3c61e-3807-4c37-bd4d-a57b5134d32c",
+     "id": "teardown.69d3c61e-3807-4c37-bd4d-a57b5134d32c",
+     "createdAt": "2026-12-06T11:52:37.362Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.1d190e51-cea0-4ab1-befa-ecbc9f708af4",
+     "id": "teardown.1d190e51-cea0-4ab1-befa-ecbc9f708af4",
+     "createdAt": "2026-12-06T11:15:49.375Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.7e2c23c0-f157-4d04-b2bf-ea16d530f51f",
+     "id": "teardown.7e2c23c0-f157-4d04-b2bf-ea16d530f51f",
+     "createdAt": "2026-12-06T11:15:47.475Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.863968c0-6cf9-41ae-9d73-061a7a40db0a",
+     "id": "teardown.863968c0-6cf9-41ae-9d73-061a7a40db0a",
+     "createdAt": "2026-12-06T11:02:54.217Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.c7fc8ffe-cd1b-4231-87f7-2fc0aa331ac1",
+     "id": "teardown.c7fc8ffe-cd1b-4231-87f7-2fc0aa331ac1",
+     "createdAt": "2026-12-06T11:02:06.608Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.3b7cc168-fa27-4205-b65e-226995a89f5d",
+     "id": "teardown.3b7cc168-fa27-4205-b65e-226995a89f5d",
+     "createdAt": "2026-12-06T10:55:36.556Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.b86cd564-a003-4357-96ef-6f41a787ed3f",
+     "id": "teardown.b86cd564-a003-4357-96ef-6f41a787ed3f",
+     "createdAt": "2026-12-06T10:36:44.125Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.3a072ca8-4041-49ce-b6ee-541c6466ca0c",
+     "id": "teardown.3a072ca8-4041-49ce-b6ee-541c6466ca0c",
+     "createdAt": "2026-12-06T10:23:16.768Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.1e796bec-cfe8-466a-afad-60ff71cb6440",
+     "id": "teardown.1e796bec-cfe8-466a-afad-60ff71cb6440",
+     "createdAt": "2026-12-06T10:17:19.960Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.c091173d-21e7-4ee7-a9ea-a600f94b180a",
+     "id": "teardown.c091173d-21e7-4ee7-a9ea-a600f94b180a",
+     "createdAt": "2026-12-06T09:30:55.742Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.fb77eba6-67fd-4dda-b6d6-032d20b9d7f8",
+     "id": "teardown.fb77eba6-67fd-4dda-b6d6-032d20b9d7f8",
+     "createdAt": "2026-12-06T09:23:41.753Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.a573ff25-38c2-4ff5-ba11-592d4f9ecaf2",
+     "id": "teardown.a573ff25-38c2-4ff5-ba11-592d4f9ecaf2",
+     "createdAt": "2026-12-06T09:23:40.474Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.638d25ce-e269-469a-b9eb-5db5eb289484",
+     "id": "teardown.638d25ce-e269-469a-b9eb-5db5eb289484",
+     "createdAt": "2026-12-06T09:01:21.938Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.525bae8f-173e-48c3-8dbc-c349a397a649",
+     "id": "teardown.525bae8f-173e-48c3-8dbc-c349a397a649",
+     "createdAt": "2026-12-06T09:00:17.746Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.76186b58-77cc-4cc8-b9f8-effc75b4df62",
+     "id": "teardown.76186b58-77cc-4cc8-b9f8-effc75b4df62",
+     "createdAt": "2026-12-06T08:58:28.039Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.db374178-b1ef-4786-b138-44b764a8eb4b",
+     "id": "teardown.db374178-b1ef-4786-b138-44b764a8eb4b",
+     "createdAt": "2026-12-06T08:43:43.082Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.15e90002-09f9-4ae3-85df-9ad5464ee382",
+     "id": "teardown.15e90002-09f9-4ae3-85df-9ad5464ee382",
+     "createdAt": "2026-12-06T08:17:02.639Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.7ad12d9d-6371-4517-8edb-dad77b779ecf",
+     "id": "teardown.7ad12d9d-6371-4517-8edb-dad77b779ecf",
+     "createdAt": "2026-12-06T07:43:04.992Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.3d299405-f29b-43ce-91c2-bdec167c75ee",
+     "id": "teardown.3d299405-f29b-43ce-91c2-bdec167c75ee",
+     "createdAt": "2026-12-06T07:00:46.541Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.cc450afb-8d40-42b3-b113-e414c986bdaf",
+     "id": "teardown.cc450afb-8d40-42b3-b113-e414c986bdaf",
+     "createdAt": "2026-12-06T06:48:40.294Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.7bcddfc1-fa37-40b2-9ef6-533f1e8e794b",
+     "id": "teardown.7bcddfc1-fa37-40b2-9ef6-533f1e8e794b",
+     "createdAt": "2026-12-06T06:27:09.027Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.79b2b7e9-9ea7-4723-958e-8ffe5dc6cb78",
+     "id": "teardown.79b2b7e9-9ea7-4723-958e-8ffe5dc6cb78",
+     "createdAt": "2026-12-06T05:54:10.100Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.c128db4a-c172-4858-93ed-1ca481db6b93",
+     "id": "teardown.c128db4a-c172-4858-93ed-1ca481db6b93",
+     "createdAt": "2026-12-06T05:42:08.697Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.12ed95b8-a804-49f7-badb-d7307ea7b2d7",
+     "id": "teardown.12ed95b8-a804-49f7-badb-d7307ea7b2d7",
+     "createdAt": "2026-12-06T05:29:30.719Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.9cb7ffe6-e51d-49f3-a647-3cfaf0973eb2",
+     "id": "teardown.9cb7ffe6-e51d-49f3-a647-3cfaf0973eb2",
+     "createdAt": "2026-12-06T05:16:58.306Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.afb0ad48-9021-4b94-a7b4-73508e3018d9",
+     "id": "teardown.afb0ad48-9021-4b94-a7b4-73508e3018d9",
+     "createdAt": "2026-12-06T04:28:48.309Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.189ef1b7-9c6e-4d13-9659-4f597418be64",
+     "id": "teardown.189ef1b7-9c6e-4d13-9659-4f597418be64",
+     "createdAt": "2026-12-06T04:08:45.060Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.01b374c8-c223-403d-9bbe-3cf41e222210",
+     "id": "teardown.01b374c8-c223-403d-9bbe-3cf41e222210",
+     "createdAt": "2026-12-06T03:46:50.328Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.05134f79-1895-4899-b8d2-2655137a26ea",
+     "id": "teardown.05134f79-1895-4899-b8d2-2655137a26ea",
+     "createdAt": "2026-12-06T03:11:16.310Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.ca7bbe0d-c983-40d8-8203-3bf45ddfbbe1",
+     "id": "teardown.ca7bbe0d-c983-40d8-8203-3bf45ddfbbe1",
+     "createdAt": "2026-12-06T02:14:51.507Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.52810f17-4d67-48c4-87c9-300eddd0a596",
+     "id": "teardown.52810f17-4d67-48c4-87c9-300eddd0a596",
+     "createdAt": "2026-12-06T02:14:47.520Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.052f4c33-255f-4150-818a-13ade27709bd",
+     "id": "teardown.052f4c33-255f-4150-818a-13ade27709bd",
+     "createdAt": "2026-12-06T01:48:38.272Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.a673e898-fc98-4954-bb73-fbb26c0082ea",
+     "id": "teardown.a673e898-fc98-4954-bb73-fbb26c0082ea",
+     "createdAt": "2026-12-06T01:26:21.964Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.1d7791a9-c291-4b41-b011-86f53e9b6df4",
+     "id": "teardown.1d7791a9-c291-4b41-b011-86f53e9b6df4",
+     "createdAt": "2026-12-06T01:26:19.694Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
     }
    ]
   },
@@ -89,7 +583,85 @@
    "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
    "environmentName": "production",
    "sandboxes": [],
-   "templates": []
+   "templates": [
+    {
+     "name": "teardown.2b5b9fde-e2a0-4438-8f38-2eeed8976b12",
+     "id": "teardown.2b5b9fde-e2a0-4438-8f38-2eeed8976b12",
+     "createdAt": "2026-12-06T12:06:14.617Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.a54b3341-bceb-4725-b35c-d00b681c0316",
+     "id": "teardown.a54b3341-bceb-4725-b35c-d00b681c0316",
+     "createdAt": "2026-12-06T09:53:20.048Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "auto-launchpad-bb68b390-5ba58053",
+     "id": "auto-launchpad-bb68b390-5ba58053",
+     "createdAt": "2026-12-06T09:43:27.462Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "auto-launchpad-a22f8135-5ba58053",
+     "id": "auto-launchpad-a22f8135-5ba58053",
+     "createdAt": "2026-12-06T09:35:26.447Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.aab87660-ee0e-44db-ab78-a567561d8265",
+     "id": "teardown.aab87660-ee0e-44db-ab78-a567561d8265",
+     "createdAt": "2026-12-06T08:14:19.660Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "teardown.1c66ab0f-c5fa-4658-a3a7-15c238624ac6",
+     "id": "teardown.1c66ab0f-c5fa-4658-a3a7-15c238624ac6",
+     "createdAt": "2026-12-06T07:30:07.318Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    },
+    {
+     "name": "auto-launchpad-4e1956c4-5ba58053",
+     "id": "auto-launchpad-4e1956c4-5ba58053",
+     "createdAt": "2026-12-06T07:20:18.562Z",
+     "volumeMountPaths": [],
+     "built": false,
+     "automatic": false,
+     "createdBy": "not determined",
+     "owner": "not determined",
+     "stray": true
+    }
+   ]
   },
   {
    "fixture": "sandbox-rbs-fixture",
@@ -101,29 +673,6 @@
    "templates": []
   }
  ],
- "destroyed": [
-  {
-   "kind": "sandbox",
-   "id": "63dd6dc2-39bb-488c-839d-bf83fdce583a",
-   "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
-   "createdAt": "2026-12-05T20:20:36.782Z",
-   "size": {
-    "cpu": 4,
-    "memoryGB": 8
-   },
-   "sourceSandboxId": null,
-   "startedFromCheckpoint": null,
-   "volumeMounts": 1,
-   "createdBy": "subagent af39d29122306a724 (speed exploration) with scratchpad/x.sh: `rlocal sandbox up --target raildev --railway-project ...` at 20:20:17Z, from the temp checkout speed-explore-QO6WYo/launchpad, whose .railway/local/sandbox.raildev.json records this id (upArgs --mount db=/data/db --only web,api --no-watch). That agent was interrupted at 20:21:44Z and never destroyed it.",
-   "whyLeftover": "its run ended (the transcript ends with the interruption); the pid in the checkout sandbox-apply.lock (41436) is dead; no process referenced the checkout; no other state file or driver names it as its own (two other agents listed it as not theirs).",
-   "destroyedAt": "between 2026-12-05T22:02:15Z and 22:02:36Z",
-   "how": "src/raildev.ts destroySandbox while holding /tmp/t3-harness.lock; confirmed no longer listed by liveSandboxes before the lock was released"
-  }
- ],
- "notes": [
-  "Sandbox ids were attributed by reading state files in temp checkouts and the session scratchpad, agent transcripts, ~/.raildev/validation ledgers and the process table; nothing here is taken from another agent report unchecked.",
-  "The toy, ship and rbs fixture environments had no live sandbox and no template at either listing (21:42Z and this one).",
-  "Not covered: sandboxes in projects that rlocal or the monorepo benches created for themselves (ledgers under ~/.raildev/validation). The newest ledger, sandbox-bench-17df1abd, was in state deleting_project with 18 VM ids at 21:43Z.",
-  "The process check uses the ledger row D4 pattern; drivers run from the session scratchpad (raildev-loop.ts, sdrv.ts, drv.ts) and test/probe/ do not match it and were running."
- ]
+ "destroyed": [],
+ "notes": []
 }

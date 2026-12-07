@@ -1,7 +1,7 @@
 // Massively parallel verification, asked for in plain words in a real T3 Code thread.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/parallel/t3.ts
-//        [--n 12] [--model claude-haiku-4-5] [--size auto|default] [--max-threads 2] [--keep]
+//        [--n 12] [--model claude-sonnet-5-5] [--size auto|default] [--max-threads 2] [--keep]
 //
 // --n is 12 unless said: the ledger takes this report only with twelve forks (row B7). --size auto (the default)
 // leaves the sizes to the tools: the base at the tools' default, forks small (2 vCPU / 2 GB) when there are more than
@@ -62,7 +62,7 @@ const option = (name: string, fallback: string): string => {
   const index = args.indexOf(name);
   return index === -1 ? fallback : (args[index + 1] ?? fallback);
 };
-const model = option("--model", "claude-haiku-4-5");
+const model = option("--model", "claude-sonnet-5-5");
 const N = Number(option("--n", "12"));
 const size = option("--size", "auto");
 const keep = args.includes("--keep");
