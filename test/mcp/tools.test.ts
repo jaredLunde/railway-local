@@ -2959,7 +2959,23 @@ test("an edit answers for its own generation: live per service from the daemon's
   assert.equal(unsure.how, "Made live with no build: api: NOT CONFIRMED live in 5003 ms (the file may not be one the server loads).");
   assert.match(unsure.last, /^Not everything is confirmed live: request what you changed and read the answer/);
   assert.doesNotMatch(unsure.last, /no railway_status call is needed/);
-  // The daemon's lastLive is of ANOTHER generation: it is not this edit's, and nothing is claimed live.
+  // A LATER generation's record is this edit's too (another edit arrived and one sync took both): live, and the last line names that generation.
+  const later = editOutcome({ ...live, lastLive: { generation: 8, kind: "sync", ms: 500, synced: { api: synced.api } } });
+  assert.equal(later.state, "live");
+  assert.match(later.last, /^Generation 8 is live in every service this edit touches: no railway_status call is needed\./);
+  // Stage 3's two ways: an install, and a pre-deploy run to its end (a migration answers in its own time, no reload waited for).
+  const installed = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 9000, synced: { api: { how: "installed", confirmed: true, said: "dependencies installed in the dev container; the production image is rebuilt before a check", ms: 8800 } } } });
+  assert.equal(installed.how, "Made live with no build: api: live, dependencies installed in its dev container and restarted in 8800 ms (the production image is rebuilt before a check).");
+  const migrated = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 700, synced: { api: { how: "pre-deploy run", confirmed: true, said: "pre-deploy run: migrations/0007_pins.sql", ms: 640 } } } });
+  assert.deepEqual([migrated.state, migrated.how], ["live", "Made live with no build: api: pre-deploy run: migrations/0007_pins.sql, to its end in 640 ms (no reload to wait for)."]);
+  // Still being made live at the reply's bound: said, and what waits for it.
+  const slow = editOutcome({ where, ok: true, generation: 7, modes: { api: "dev server" }, timedOut: true });
+  assert.equal(slow.state, "syncing");
+  assert.match(slow.how, /It was STILL BEING MADE LIVE when this call's wait ran out\.$/);
+  assert.equal(slow.last, "Not live yet when this call returned: railway_run and railway_check wait for it; one railway_status call waits for it too.");
+  // `building: true` with nothing else: a build is in hand, and the call did not wait.
+  assert.deepEqual([editOutcome({ where, ok: true, generation: 7, building: true }).state, editOutcome({ where, ok: true, generation: 7, building: true }).how], ["building", "A build is in hand for it: railway_run and railway_check wait for that build, so verify next."]);
+  // The daemon's lastLive is of an OLDER generation: it is not this edit's, and nothing is claimed live.
   const other = editOutcome({ ...live, lastLive: { generation: 6, kind: "sync", ms: 1, synced } });
   assert.equal(other.state, "none");
   assert.equal(other.last, "");
@@ -3009,7 +3025,8 @@ test("an edit answers for its own generation: live per service from the daemon's
     answerWith = reply => ({ ...reply, modes: { api: "dev server" }, lastLive: { generation: reply.generation, kind: "sync", ms: 402, synced: { api: synced.api } } });
     const done = await edit("two", "TWO");
     assert.deepEqual(asked.map(each => each.route), ["/edit"], "one request: no /state, no /wait, no second exec");
-    assert.equal(asked[0]!.body.confirm, true);
+    assert.equal(asked[0]!.body.wait, true, "the daemon's name for it: /edit waits for its own generation only when asked");
+    assert.equal("confirm" in asked[0]!.body, false);
     const text = done.content[0]!.text;
     assert.match(text, /Made live with no build: api: live, reload seen in 380 ms\./);
     assert.match(text, /On this machine svc\/a\.ts is now OLD/, "the note about the local copy is still said");
@@ -3047,4 +3064,56 @@ test("an edit answers for its own generation: live per service from the daemon's
     server.setWorkspaceChannels(undefined);
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("status shows what detection found per service (launch's answer, the declared start, each candidate with why a rejected one was given up), and a status that waited carries the last-live record read AFTER the wait", async () => {
+  const { describeDev, describeFound, devOf, lastLiveLine } = await import("../../mcp/workspace.ts");
+  const found = {
+    launch: { name: "api", dir: "apps/api", framework: "hono", language: "typescript", packageManager: "bun", install: "bun install", start: "bun src/index.ts", dev: "bun --hot src/index.ts", detectedBy: ["package.json", "bun.lock"], env: ["DATABASE_URL"] },
+    start: "bun src/index.ts",
+    candidates: [
+      { command: "bun --hot src/index.ts", rule: "launch's dev command", by: "launch", reload: "watches", chosen: true },
+      { command: "bun --watch src/index.ts", rule: "the start command, watched", by: "ours", reload: "watches" },
+      { command: "bun run dev", rule: "tried before", by: "request", reload: "none", rejected: { why: "not healthy in 30 s", at: "2026-12-06T23:41:07.000Z", exitCode: 1, lines: ["error: script not found \"dev\"", "exit 1"] } },
+    ],
+  };
+  assert.deepEqual(describeFound(found), [
+    "    launch found in apps/api: framework hono; language typescript; packageManager bun; install bun install; start bun src/index.ts; dev bun --hot src/index.ts (detected by package.json, bun.lock).",
+    "    declared start command: bun src/index.ts",
+    "    candidate 1 (CHOSEN): bun --hot src/index.ts (launch's dev command; by launch; reload: watches).",
+    "    candidate 2: bun --watch src/index.ts (the start command, watched; by ours; reload: watches).",
+    "    candidate 3: bun run dev (tried before; by request; reload: none). REJECTED: not healthy in 30 s (exit 1)",
+    '      error: script not found "dev"',
+    "      exit 1",
+  ]);
+  // launch gave nothing: its sentence, as given. No `found` at all (a daemon before it): no lines.
+  assert.deepEqual(describeFound({ launchSaid: "launch is not installed in this sandbox.", candidates: [] }), ["    launch: launch is not installed in this sandbox."]);
+  assert.deepEqual(describeFound(undefined), []);
+  // In the status block, under the service it is about; env names are not shown here (they are in the service's variables).
+  const said = describeDev(devOf({ modes: { api: { mode: "dev server", command: "bun --hot src/index.ts", chosen: "launch's dev command (launch).", found } } }));
+  assert.match(said, /  api: dev server \(bun --hot src\/index\.ts\)\. launch's dev command \(launch\)\.\n    launch found in apps\/api: /);
+  assert.doesNotMatch(said, /DATABASE_URL/);
+  // The /dev reply's own top-level row (no `modes`): the same words, and what was found with why the command asked for was given up.
+  const { describeDevSet, devRequest } = await import("../../mcp/workspace.ts");
+  assert.equal(describeDevSet("api", devRequest("api", "bun run dev"), { ok: true, service: "api", fellBack: "bun run dev did not come up healthy in 30 s, so api restarts on edit.", mode: "restarts on edit", command: "bun src/index.ts", chosen: "The start command, restarted (rlocal's rule).", found: { start: "bun src/index.ts", candidates: [found.candidates[2]] } }), [
+    "THE COMMAND DID NOT COME UP HEALTHY. bun run dev did not come up healthy in 30 s, so api restarts on edit.",
+    "api is now: restarts on edit (bun src/index.ts). The start command, restarted (rlocal's rule).",
+    "    declared start command: bun src/index.ts",
+    "    candidate 1: bun run dev (tried before; by request; reload: none). REJECTED: not healthy in 30 s (exit 1)",
+    '      error: script not found "dev"',
+    "      exit 1",
+  ].join("\n"));
+  // A status that waited: what it said of the last edit made live is replaced by the record read after the wait.
+  const { withFreshLastLive } = await import("../../mcp/server.ts");
+  const old = { generation: 6, kind: "sync", ms: 300, synced: { api: { said: "the dev server's own reload was seen in its output after the write, and it is healthy" } } };
+  const fresh = { generation: 7, kind: "sync", ms: 410, synced: { api: { said: "restarted" } } };
+  const result = { content: [{ type: "text" as const, text: `READY\n${lastLiveLine(old)}\nmore` }], structuredContent: { lastLive: old } };
+  const after = withFreshLastLive(result as never, fresh);
+  assert.equal(after.content[0]!.text, `READY\nThe last edit (generation 7) was made live with no build in 410 ms: api: restarted.\nmore`);
+  assert.deepEqual((after.structuredContent as { lastLive?: unknown }).lastLive, fresh);
+  // None before (the first edit): the fresh one is added. Not newer, or none: unchanged.
+  const first = withFreshLastLive({ content: [{ type: "text" as const, text: "READY" }], structuredContent: {} } as never, fresh);
+  assert.equal(first.content[0]!.text, "READY\nThe last edit (generation 7) was made live with no build in 410 ms: api: restarted.");
+  assert.equal(withFreshLastLive(result as never, old), result);
+  assert.equal(withFreshLastLive(result as never, undefined), result);
 });

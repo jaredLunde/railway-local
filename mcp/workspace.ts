@@ -69,6 +69,10 @@ export interface EditReply {
   lastLive?: LastLive;
   /** A dev server that broke on this edit: its first line is the daemon's sentence. */
   buildFailed?: { generation: number; service?: string; lines?: string[] };
+  /** The edit starts a build, or one is already in hand: the reply did not wait (/wait does). */
+  building?: boolean;
+  /** Still being made live when the reply's own bound ran out. */
+  timedOut?: boolean;
   /** What each write and replace made, in the order asked: the region as the file now stands, with context (1-based, inclusive). */
   after?: After[];
   /** Why nothing was changed: the operation (0-based) and what the daemon found. */
@@ -679,6 +683,48 @@ export interface DevMode {
   command?: string;
   reloadSeenAt?: string;
   failed?: { at?: string; lines?: string[] };
+  /** What detection found for the service: the public program `launch`'s whole answer, and the candidates tried. */
+  found?: Found;
+}
+/** A service's `found` (decision detection-is-launch): the names are the daemon's. */
+export interface Found {
+  launch?: Record<string, unknown>;
+  /** One sentence when launch gave no answer. */
+  launchSaid?: string;
+  /** The declared start command rlocal's own watch form is made from. */
+  start?: string;
+  candidates?: Array<{ command?: string; rule?: string; by?: string; reload?: string; chosen?: boolean; rejected?: { why?: string; at?: string; port?: number; exitCode?: number; lines?: string[] } }>;
+}
+
+/**
+ * What detection found for one service, for a status: what launch said of its root (or the sentence that it said
+ * nothing), the declared start command, and each candidate in order with who proposed it, how it reloads, which was
+ * chosen, and why a rejected one was given up, with its last lines. This is what an agent reads before it sets a dev
+ * command. [] when the daemon sent none. Pure.
+ */
+export function describeFound(found: Found | undefined): string[] {
+  if (!found) return [];
+  const lines: string[] = [];
+  const launch = found.launch;
+  if (launch) {
+    const said = (["framework", "language", "packageManager", "install", "build", "start", "dev", "dockerfile", "image", "healthcheck"] as const).flatMap(key => (typeof launch[key] === "string" && launch[key] ? [`${key} ${launch[key]}`] : []));
+    const by = Array.isArray(launch.detectedBy) && launch.detectedBy.length ? ` (detected by ${launch.detectedBy.slice(0, 4).join(", ")})` : "";
+    lines.push(`    launch found${typeof launch.dir === "string" && launch.dir ? ` in ${launch.dir}` : ""}: ${said.length ? said.join("; ") : "a service, with no command"}${by}.`);
+  } else if (found.launchSaid?.trim()) lines.push(`    launch: ${found.launchSaid.trim()}`);
+  if (found.start) lines.push(`    declared start command: ${found.start}`);
+  (found.candidates ?? []).slice(0, 6).forEach((each, at) => {
+    const about = [each.rule, each.by ? `by ${each.by}` : "", each.reload ? `reload: ${each.reload}` : ""].filter(Boolean).join("; ");
+    const rejected = each.rejected ? ` REJECTED: ${each.rejected.why ?? "no reason given"}${each.rejected.exitCode === undefined ? "" : ` (exit ${each.rejected.exitCode})`}` : "";
+    lines.push(`    candidate ${at + 1}${each.chosen ? " (CHOSEN)" : ""}: ${each.command ?? "(no command)"}${about ? ` (${about})` : ""}.${rejected}`);
+    for (const line of (each.rejected?.lines ?? []).slice(-3)) lines.push(`      ${line}`);
+  });
+  return lines;
+}
+
+/** The sentence a status says of the last edit made live with no build; "" for a build, or none. Pure. */
+export function lastLiveLine(lastLive: LastLive | undefined): string {
+  const synced = lastLive?.kind === "sync" ? Object.entries(lastLive.synced ?? {}).filter(([, row]) => row.said) : [];
+  return synced.length ? `The last edit${lastLive!.generation === undefined ? "" : ` (generation ${lastLive!.generation})`} was made live with no build${typeof lastLive!.ms === "number" ? ` in ${lastLive!.ms} ms` : ""}: ${synced.map(([name, row]) => `${name}: ${row.said}`).join("; ")}.` : "";
 }
 /** The last edit made live, as /state gives it under `lastLive`. */
 export interface LastLive {
@@ -708,10 +754,11 @@ export function describeDev(dev: { modes?: Record<string, DevMode>; lastLive?: L
   const lines = ["How each service takes an edit (this is not a check: only railway_check verifies):"];
   for (const [name, row] of rows) {
     lines.push(`  ${name}: ${row.mode}${row.command ? ` (${row.command})` : ""}.${row.chosen ? ` ${row.chosen.trim()}` : ""}`);
+    lines.push(...describeFound(row.found));
     if (row.failed) lines.push(`  ${name}'s DEV SERVER FAILED${row.failed.at ? ` at ${row.failed.at.slice(11, 19)} UTC` : ""}:`, ...(row.failed.lines ?? []).slice(0, 12).map(line => `    ${line}`));
   }
-  const synced = dev.lastLive?.kind === "sync" ? Object.entries(dev.lastLive.synced ?? {}).filter(([, row]) => row.said) : [];
-  if (synced.length) lines.push(`The last edit${dev.lastLive!.generation === undefined ? "" : ` (generation ${dev.lastLive!.generation})`} was made live with no build${typeof dev.lastLive!.ms === "number" ? ` in ${dev.lastLive!.ms} ms` : ""}: ${synced.map(([name, row]) => `${name}: ${row.said}`).join("; ")}.`);
+  const last = lastLiveLine(dev.lastLive);
+  if (last) lines.push(last);
   return lines.join("\n");
 }
 
@@ -807,16 +854,19 @@ export function devRequest(service: string, dev: string): { service: string; com
 
 /** What setting a dev command came to: the mode the service is in now, and the fall-back said whole when the command did not come up. Pure. */
 export function describeDevSet(service: string, asked: ReturnType<typeof devRequest>, reply: { ok?: boolean; fellBack?: string; lines?: string[]; error?: string } & Record<string, unknown>): string {
-  const now = devOf(reply).modes?.[service];
+  // The /dev reply says the service's row at its top level too (mode, chosen, command, found): read that when `modes` has no row for it.
+  const top = typeof reply.mode === "string" ? ({ mode: reply.mode, ...(typeof reply.command === "string" ? { command: reply.command } : {}), ...(typeof reply.chosen === "string" ? { chosen: reply.chosen } : {}), ...(reply.found && typeof reply.found === "object" ? { found: reply.found as Found } : {}) } as DevMode) : undefined;
+  const row = devOf(reply).modes?.[service];
+  const now = row ? { ...row, ...(row.found ? {} : top?.found ? { found: top.found } : {}) } : top;
   const what = asked.forbid ? `${service} runs its image as built: no dev command.` : asked.clear ? `${service}'s dev command is what rlocal finds again.` : `${service}'s dev command is set: ${asked.command}`;
   const head = reply.ok === false ? `NOT SET: ${reply.error ?? "the daemon refused it"}` : reply.fellBack ? `THE COMMAND DID NOT COME UP HEALTHY. ${reply.fellBack.trim()}` : what;
-  return [head, ...(reply.fellBack || reply.ok === false ? (reply.lines ?? []).slice(0, 12).map(line => `  ${line}`) : []), now ? `${service} is now: ${now.mode}${now.command ? ` (${now.command})` : ""}.${now.chosen ? ` ${now.chosen.trim()}` : ""}` : ""].filter(Boolean).join("\n");
+  return [head, ...(reply.fellBack || reply.ok === false ? (reply.lines ?? []).slice(0, 12).map(line => `  ${line}`) : []), now ? `${service} is now: ${now.mode}${now.command ? ` (${now.command})` : ""}.${now.chosen ? ` ${now.chosen.trim()}` : ""}` : "", ...describeFound(now?.found)].filter(Boolean).join("\n");
 }
 
 /** What an edit's result says of its own generation, and what it hands back as structured content. */
 export interface EditOutcome {
-  /** "live": every service it touches is confirmed live. "unconfirmed": made live, not all confirmed. "failed": a dev server broke on it. "building": a build was started. "none": nothing is said (no service, or a daemon that does not confirm). */
-  state: "live" | "unconfirmed" | "failed" | "building" | "none";
+  /** "live": every service it touches is confirmed live. "unconfirmed": made live, not all confirmed. "failed": a dev server broke on it. "building": a build was started. "syncing": still being made live when the wait ran out. "none": nothing is said (no service, or a daemon that does not confirm). */
+  state: "live" | "unconfirmed" | "failed" | "building" | "syncing" | "none";
   /** The sentence after "That is generation N." */
   how: string;
   /** The result's last line: whether a status call is needed. "" when nothing is known. */
@@ -835,24 +885,36 @@ export interface EditOutcome {
 export function editOutcome(reply: EditReply): EditOutcome {
   const broke = devFailure(reply.buildFailed);
   if (broke) return { state: "failed", how: [`THE EDIT IS SAVED BUT NOT LIVE: ${broke}`, ...(reply.buildFailed!.lines ?? []).slice(1).slice(-14).map(line => `  ${line}`)].join("\n"), last: "Fix the code with another edit: the next edit clears it, and its result says whether it is live. No railway_status call is needed for this." };
-  const synced = reply.lastLive?.kind === "sync" && reply.lastLive.generation === reply.generation ? Object.entries(reply.lastLive.synced ?? {}) : [];
+  // The record is this edit's when it is of its generation or a LATER one (another edit arrived and one sync took both); an older one is not.
+  const synced = reply.lastLive?.kind === "sync" && reply.generation !== undefined && (reply.lastLive.generation ?? -1) >= reply.generation ? Object.entries(reply.lastLive.synced ?? {}) : [];
   if (synced.length) {
     const said = synced.map(([name, row]) => {
       const took = typeof row.ms === "number" ? ` in ${row.ms} ms` : "";
       if (row.confirmed === false || row.how === "not confirmed") return `${name}: NOT CONFIRMED live${took} (the file may not be one the server loads)`;
-      return row.how === "reload seen" ? `${name}: live, reload seen${took}` : row.how === "restarted" ? `${name}: live, restarted${took}` : row.how === "served on request" ? `${name}: live, served on the next request (nothing to reload)` : `${name}: ${row.said ?? row.how ?? "live"}`;
+      return row.how === "reload seen"
+        ? `${name}: live, reload seen${took}`
+        : row.how === "restarted"
+          ? `${name}: live, restarted${took}`
+          : row.how === "served on request"
+            ? `${name}: live, served on the next request (nothing to reload)`
+            : row.how === "installed"
+              ? `${name}: live, dependencies installed in its dev container and restarted${took} (the production image is rebuilt before a check)`
+              : row.how === "pre-deploy run"
+                ? `${name}: ${row.said ?? "pre-deploy run"}, to its end${took} (no reload to wait for)`
+                : `${name}: ${row.said ?? row.how ?? "live"}`;
     });
     const live = Object.fromEntries(synced.map(([name, row]) => [name, { how: row.how ?? "", confirmed: row.confirmed !== false && row.how !== "not confirmed", ...(typeof row.ms === "number" ? { ms: row.ms } : {}), ...(row.said ? { said: row.said } : {}) }]));
     const all = Object.values(live).every(row => row.confirmed);
     return {
       state: all ? "live" : "unconfirmed",
       how: `Made live with no build: ${said.join("; ")}.`,
-      last: all ? `Generation ${reply.generation} is live in every service this edit touches: no railway_status call is needed. Request what you changed now; live is not verified, only railway_check verifies.` : "Not everything is confirmed live: request what you changed and read the answer (railway_logs shows the dev server's own output). A railway_status call would not tell you more.",
+      last: all ? `Generation ${reply.lastLive!.generation ?? reply.generation} is live in every service this edit touches: no railway_status call is needed. Request what you changed now; live is not verified, only railway_check verifies.` : "Not everything is confirmed live: request what you changed and read the answer (railway_logs shows the dev server's own output). A railway_status call would not tell you more.",
       live,
     };
   }
+  if (reply.timedOut) return { state: "syncing", how: `${describeModes(reply.modes)} It was STILL BEING MADE LIVE when this call's wait ran out.`.trim(), last: "Not live yet when this call returned: railway_run and railway_check wait for it; one railway_status call waits for it too." };
   const builds = Object.entries(reply.modes ?? {}).filter(([, mode]) => mode === "production image").map(([name]) => name);
-  if (builds.length || (!reply.modes && reply.rebuilds?.length)) return { state: "building", how: describeModes(reply.modes) || `Rebuilding ${reply.rebuilds!.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.`, last: "" };
+  if (reply.building || builds.length || (!reply.modes && reply.rebuilds?.length)) return { state: "building", how: describeModes(reply.modes) || (reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "A build is in hand for it: railway_run and railway_check wait for that build, so verify next."), last: "" };
   return { state: "none", how: describeModes(reply.modes) || "No service is built from these files, so nothing is rebuilt.", last: "" };
 }
 
@@ -1237,8 +1299,9 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
   if (name === "railway_edit" || name === "railway_write") {
     const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, hash: input.hash, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, hash: input.hash, edits: input.edits });
     const settled = await settleEdit(operations, channel, async sent => {
-      // confirm: the daemon answers for this edit's own generation (made live and confirmed, or its dev server's failure) in the one reply.
-      const answer = (await channel.request("/edit", { operations: sent, confirm: true })) as EditReply;
+      // wait: the daemon answers for this edit's own generation (made live and confirmed, or its dev server's failure) in the one
+      // reply, within its own bound (30 s by default); an edit that starts a build is answered at once.
+      const answer = (await channel.request("/edit", { operations: sent, wait: true }, { timeoutMs: 45_000 })) as EditReply;
       return { edit: answer, whole: answer };
     });
     const reply = settled.whole;

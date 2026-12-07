@@ -60,8 +60,8 @@ import type { Address, Looked } from "./ship.ts";
 import { describePages, pagesFor, requestPages, seenSaid } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
-import type { Baseline, Channel, CheckSummary, ImageRun, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, CheckSummary, ImageRun, LastLive, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -3161,6 +3161,20 @@ const BUILD_SAID = new Set(["railway_up", "railway_status", "railway_edit", "rai
 const BUILD_WAIT_MS = 300_000;
 
 /** A result with the building line last (text and summary alike), or as it was. Pure. */
+/**
+ * A status result whose word on the last edit made live is replaced by a newer one (read after the status waited): the
+ * sentence in the text and `structuredContent.lastLive`. Unchanged when there is no newer record. Pure.
+ */
+export function withFreshLastLive(output: ToolResult, fresh: LastLive | undefined): ToolResult {
+  const had = (output.structuredContent as { lastLive?: LastLive } | undefined)?.lastLive;
+  if (!fresh || !output.content[0] || (had?.generation ?? -1) >= (fresh.generation ?? -1)) return output;
+  const before = lastLiveLine(had);
+  const now = lastLiveLine(fresh);
+  const text = output.content[0].text;
+  const body = before && text.includes(before) ? text.replace(before, now) : now ? `${text}\n${now}` : text;
+  return { ...output, content: [{ type: "text", text: body }, ...output.content.slice(1)], ...(output.structuredContent ? { structuredContent: { ...output.structuredContent, lastLive: fresh } } : {}) };
+}
+
 export function withBuildingLine(output: ToolResult, line: string): ToolResult {
   if (!line || !output.content[0] || output.content[0].text.includes(line)) return output;
   const body = `${output.content[0].text}\n${line}`;
@@ -3192,7 +3206,7 @@ export async function sayBuilding(name: string, args: Record<string, unknown>, o
   const channel = channelFor(args);
   if (!channel) return withBuildingLine(output, buildingLine(where));
   // One request: where the workspace is, and which generation each routed service's replicas run now (`services`, when the daemon says).
-  type Said = { where?: Where; services?: Record<string, number> };
+  type Said = { where?: Where; services?: Record<string, number>; lastLive?: unknown };
   // Bounded here too, whatever the channel does with its own bound: the answer is already written, and this only adds a line to it.
   const ask = async (): Promise<Said> => ((await within(channel.request("/state", {}, { timeoutMs: BUILD_ASK_MS }).catch(() => undefined), BUILD_ASK_MS + 500, undefined)) as Said | undefined) ?? {};
   let state = await ask();
@@ -3205,7 +3219,10 @@ export async function sayBuilding(name: string, args: Record<string, unknown>, o
     await channel.request("/wait", {}, { timeoutMs: bound }).catch(() => undefined);
     state = await ask();
     where = state.where ?? where;
-    if (!buildingLine(where) && (where?.applied ?? 0) >= building) return withBuildingLine(output, `Generation ${building} is live now (this call waited for its build): the addresses answer it.`);
+    // What the result says of the last edit made live was read BEFORE this wait: during a sync the daemon still gives the
+    // one before (or none), and all of it moves together when the sync ends. The answer read after the wait replaces it.
+    output = withFreshLastLive(output, devOf(state).lastLive);
+    if (!buildingLine(where) && (where?.applied ?? 0) >= building) return withBuildingLine(output, `Generation ${building} is live now (this call waited for it): the addresses answer it.`);
   }
   return withBuildingLine(output, buildingLine(where, state.services));
 }
