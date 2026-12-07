@@ -71,6 +71,11 @@
  ],
  [
   "mcp/pages.ts",
+  "const answer = await fetcher(page.url, { redirect: \"manual\", signal: A",
+  45
+ ],
+ [
+  "mcp/pages.ts",
   "export async function requestSettled(pages: Page[], options: { timeout",
   72
  ],
@@ -78,6 +83,11 @@
   "mcp/remote.ts",
   "// ---- jobs: `rlocal sandbox up`, one per sandbox",
   184
+ ],
+ [
+  "mcp/remote.ts",
+  "const answer = await fetch(`https://${domain}${FEED_PATH}`, { signal: ",
+  683
  ],
  [
   "mcp/remote.ts",
@@ -191,6 +201,11 @@
  ],
  [
   "mcp/server.ts",
+  "const answer = await fetcher(url, { redirect: \"manual\", signal: AbortS",
+  2425
+ ],
+ [
+  "mcp/server.ts",
   "const cwdProperty",
   85
  ],
@@ -253,6 +268,11 @@
   "mcp/server.ts",
   "to try several changes to the CODE in one call",
   224
+ ],
+ [
+  "mcp/ship.ts",
+  "const answer = await (options.fetch ?? fetch)(url, { method: \"GET\", re",
+  83
  ],
  [
   "mcp/skill/railway/SKILL.md",
@@ -991,6 +1011,11 @@
  ],
  [
   "src/workspace-server.ts",
+  "private onProduction(generation: number): boolean {",
+  830
+ ],
+ [
+  "src/workspace-server.ts",
   "private supersedeProduction(): void",
   879
  ],
@@ -998,6 +1023,11 @@
   "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
   1798
+ ],
+ [
+  "src/workspace-server.ts",
+  "this.besideOf = { generation, at };",
+  941
  ],
  [
   "test/bench/boards.ts",

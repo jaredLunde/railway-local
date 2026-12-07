@@ -334,13 +334,81 @@ test("production is never written, target `railway` included: there rlocal runs 
   for (const line of result.said) assert.match(line, /^https:\/\/backboard\.railway\.com\/graphql\/v2 is not a raildev backboard\./);
 });
 
-test("the MCP server holds no API client of its own: the only URL it fetches is a sandbox's state feed, and it holds no GraphQL document", () => {
+/**
+ * Every place in `text` (comments already stripped) where an HTTP request is made with `fetch`, as the name of the
+ * top-level function (or top-level constant) it is made in. Three forms are found: the global called by name (`fetch(url, …)`); a fetch that came in
+ * as a parameter or was bound to another name (`fetcher?: typeof fetch`, `const fetcher = options.fetcher ?? fetch`),
+ * called by that name, bare or as a member (`fetcher(url)`, `options.fetch(url)`); and a call of an expression that
+ * falls back to the global (`(options.fetch ?? fetch)(url)`). A call with no argument is not a request: a local
+ * function may be named `fetch` (mcp/remote.ts has one, which reads containers), and `fetch()` asks for nothing.
+ */
+export function requestSites(text: string): string[] {
+  const names = new Set<string>(["fetch"]);
+  for (const found of text.matchAll(/\b(\w+)\??\s*:\s*typeof\s+fetch\b/g)) names.add(found[1]!);
+  for (const found of text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=[^;\n]*\bfetch\b/g)) names.add(found[1]!);
+  const called = new RegExp(`(?<![\\w$])(?:${[...names].join("|")})!?(?:\\?\\.)?\\(\\s*[^)\\s]`);
+  const fallback = /\?\?\s*fetch\s*\)\s*\(/;
+  const sites: string[] = [];
+  let within = "(top level)";
+  for (const line of text.split("\n")) {
+    const declared = /^(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)/.exec(line) ?? /^(?:export\s+)?const\s+(\w+)\s*=/.exec(line);
+    // The declaration's own line is looked at without its parameter list's types: `fetcher: typeof fetch = fetch` is not a call.
+    if (declared) within = declared[1]!;
+    const body = declared ? line.slice(line.indexOf(declared[0]) + declared[0].length) : line;
+    if (called.test(body) || fallback.test(body)) sites.push(within);
+  }
+  return sites;
+}
+
+/** The requests the MCP server makes itself, by file and function. A fifth is a decision: it is added here and to section 8, I11. */
+const MCP_REQUESTS: Record<string, string[]> = {
+  "mcp/pages.ts": ["requestPages"],
+  "mcp/remote.ts": ["feedOf"],
+  "mcp/server.ts": ["answers"],
+  "mcp/ship.ts": ["lookAt"],
+};
+
+test("the finder of the MCP server's requests sees a direct fetch, a fetch passed as a parameter, a fetch bound to a name, and a default-fetch call, and not a local function named fetch", () => {
+  const sample = [
+    "async function direct(url: string) {",
+    "  return fetch(url);",
+    "}",
+    "export async function passed(url: string, fetcher: typeof fetch = fetch) {",
+    "  return fetcher(url, { redirect: 'manual' });",
+    "}",
+    "async function bound(options: { fetcher?: typeof fetch }) {",
+    "  const ask = options.fetcher ?? fetch;",
+    "  return ask('https://example.test/');",
+    "}",
+    "export async function member(options: { fetch?: typeof fetch }) {",
+    "  return options.fetch!(`https://${host}/`);",
+    "}",
+    "async function fallback(options: { fetch?: typeof fetch } = {}) {",
+    "  return (options.fetch ?? fetch)(url, { method: 'GET' });",
+    "}",
+    "function local() {",
+    "  const fetch = () => rows();",
+    "  return fetch();",
+    "}",
+    "const handsOn = (ask: { fetcher?: typeof fetch }) => other(url, ask.fetcher);",
+  ].join("\n");
+  assert.deepEqual(requestSites(sample), ["direct", "passed", "bound", "member", "fallback"]);
+});
+
+test("the MCP server holds no API client of its own: it makes HTTP requests in exactly four functions (the feed, a check's pages, a silent sandbox's addresses, ship's look), imports no other HTTP or socket client, and holds no GraphQL document", () => {
+  const found: Record<string, string[]> = {};
   for (const file of MCP.filter(file => file.endsWith(".ts"))) {
     const text = code(file);
-    const fetches = text.split("\n").filter(line => /\bfetch\(\s*["'`]|\bfetch\(\s*\w*(endpoint|url)/i.test(line));
-    assert.deepEqual(fetches.filter(line => !/\$\{FEED_PATH\}/.test(line)), [], `${rel(file)} fetches a URL other than the feed`);
+    const sites = requestSites(text);
+    if (sites.length) found[rel(file)] = sites;
+    assert.ok(!/from\s+["'](?:node:)?(?:http|https|http2|net|tls|dgram)["']|["']undici["']|\bnew\s+WebSocket\b|\bXMLHttpRequest\b|\bEventSource\b/.test(text), `${rel(file)} holds an HTTP or socket client other than fetch`);
     assert.ok(!/[`"']\s*(query|mutation)\s*(\([^)]*\))?\s*\{/.test(text), `${rel(file)} holds a GraphQL document`);
   }
+  assert.deepEqual(found, MCP_REQUESTS, "the MCP server makes a request that is not one of the four pinned (or one of them is gone)");
+  // The one in mcp/remote.ts is the state feed and nothing else.
+  const feed = code(join(ROOT, "mcp", "remote.ts")).split("\n").filter(line => /(?<![\w$.])fetch\(\s*[^)\s]/.test(line));
+  assert.equal(feed.length, 1);
+  assert.match(feed[0]!, /\$\{FEED_PATH\}/, "mcp/remote.ts fetches a URL other than the feed");
 });
 
 test("the isolation guard is installed by one module, and `up` installs it before it starts or builds anything", () => {
