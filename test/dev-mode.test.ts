@@ -7,9 +7,10 @@ import { test } from "node:test";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
 import type { LaunchSaid } from "../src/dev-command.ts";
-import { classifyEdit, devTrialVerdict, modeRows, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { annotateDev, classifyEdit, devTrialVerdict, modeRows, modesApplied, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
+import { diffApplied } from "../src/diff.ts";
 import { evaluate } from "../src/evaluate.ts";
 import { dependencyManifest, forcesBuild, keptDirectories, planDev, planLocal, preDeployDue } from "../src/plan.ts";
 import type { DevInputs, DevState, LocalPlan, LocalService } from "../src/plan.ts";
@@ -976,4 +977,31 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   const broken = fakeDocker({ broken: { api: "what it printed since the edit reads as an error" } });
   const down = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...broken.deps, install: async () => ({ ok: true, lines: [] }) }, { since: () => 1100 });
   assert.deepEqual([down.ok, down.service, down.lines![0]], [false, "api", "api failed after its dependencies were installed: what it printed since the edit reads as an error"]);
+
+test("dev mode: the file rendered in the modes it was applied in differs in nothing from what was applied (rlocal plan after an up says no changes)", () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rlocal-plan-modes-"));
+  try {
+    const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+    const fresh = () => planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 80, hostPort: (_key, internal) => internal, secret: key => `secret-for-${key}`, overrides: {}, resolveRepo: repo => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+    const image = () => ({ dir: "/app", entries: ["node_modules/", "package.json"] });
+    // What `rlocal up` applies: the plan with each service's mode decided, rendered.
+    const applied = render(annotateDev(fresh(), stateDir, "dev", image), "/state").compose.services;
+    const mounted = Object.entries(appliedModes(applied)).filter(([, mode]) => mode === "dev").map(([key]) => key);
+    assert.ok(mounted.length >= 2, "the demo has services that run under a dev command");
+    // The fault: the file rendered with no mode decided reads as a change to every mounted service.
+    const bare = diffApplied(applied, render(fresh(), "/state").compose.services).filter(change => change.kind !== "same");
+    for (const key of mounted) assert.ok(bare.some(change => change.service === key), `${key} reads as changed`);
+    // Rendered in the applied modes, nothing differs.
+    const next = fresh();
+    modesApplied(next, stateDir, appliedModes(applied), image);
+    assert.deepEqual(diffApplied(applied, render(next, "/state").compose.services).filter(change => change.kind !== "same"), []);
+    // And a change to the file still shows: one replica fewer on a mounted service.
+    const scaled = fresh();
+    const target = scaled.services.find(service => service.replicas > 1)!;
+    target.replicas = 1;
+    modesApplied(scaled, stateDir, appliedModes(applied), image);
+    assert.deepEqual(diffApplied(applied, render(scaled, "/state").compose.services).filter(change => change.kind !== "same").map(change => change.service), [target.key]);
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });

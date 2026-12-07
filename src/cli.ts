@@ -2488,7 +2488,12 @@ async function plan(flags: Flags): Promise<void> {
   heading("Plan");
   out(resourceTable(local));
 
-  const changes = diffApplied(state.state.applied, rendered.compose.services);
+  // What was applied is compared with the file rendered in the modes it was applied in: a service whose source is
+  // mounted under a dev command differs from its production rendering in its command and its volumes, and neither
+  // is a change to configuration.
+  const modes = appliedModes(state.state.applied);
+  if (Object.values(modes).includes("dev")) modesApplied(local, state.dir, modes, service => imageFacts(service, state));
+  const changes = diffApplied(state.state.applied, Object.values(modes).includes("dev") ? render(local, state.dir).compose.services : rendered.compose.services);
   heading(state.state.applied ? "Changes since the last up" : "Changes");
   const touched = foldPredeploy(changes.filter(change => change.kind !== "same"));
   if (touched.length === 0) {
