@@ -1,2 +1,2 @@
-__host {"pid":24646,"providers":["claude"]}
-__alive {"work":[],"idleMs":2865,"lingerMs":600000}
+__host {"pid":3687,"providers":["claude"]}
+__alive {"work":[],"idleMs":4223,"lingerMs":600000}

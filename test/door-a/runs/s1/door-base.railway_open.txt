@@ -1,19 +1,21 @@
-Sandbox launchpad-88b3 (2c19784f) is prepared to be opened as a remote environment (8.3 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.
+Sandbox launchpad-add9 (92703d2d) is prepared to be opened as a remote environment (32.0 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.
 Prepared in the sandbox:
-  done  login shell: the lines the host's launcher needs (IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex
-  done  the railway tools for the agent inside: this server starts there (its dependency was already installed)
+  done  login shell: the lines the host's launcher needs (the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex
+  done  the railway tools for the agent inside: this server starts there and answered initialize and tools/list (19 tools, 2.9 s for the asking) (its dependency was already installed)
   done  registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home
   done  the hand-over note is at /work/.rlocal/handover.md; the agent inside is shown it by its first railway_status
+  note  This sandbox was started from a template: its disk is a copy of the saved sandbox's, a host's own state included (its threads, the saved sandbox's identity, and any turn that was in flight when it was saved). This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried, before a host starts there (at its own start and when the copy is made ready), so that the host takes this sandbox for a NEW environment of its own, and a carried turn is cancelled and not carried on by itself. That is NOT proven yet, for any host: for T3 0.1.x it has been seen once, from outside, with a stand-in doing the settle (the carried turn showed as cancelled, with a 'Server restarted' notice). Do not rely on it. If a host's server was already running on the copy before the settle, nothing was settled. The daemon has an entry for t3, whose state is on this disk; a host it has no entry for is not settled at all.
+  note  The host application will list this as a NEW environment; the entry of the sandbox it continues stays dead: remove it there (More actions, Remove from this device…).
   done  counted session: running. It is what keeps the platform from reaping this sandbox while there is work in hand inside (a turn in flight, a held door); it ends by itself when there has been none for a while.
   NOT DONE  the host's server is not running in the sandbox yet, so there was nothing to register with the sandbox's daemon: until it is, an agent working inside does not count as work in hand and the sandbox can idle out under it. Call railway_open again once the environment has been added in the host (it registers the server then); it changes nothing else.
-The host's server is not on this sandbox's disk yet: the first open downloads and starts it (43 s measured, 185 MB). It is started by the host's own launcher when the environment is added; this tool does not start it.
+The host's server is already on this sandbox's disk: the open is a warm one (9 to 14 s measured). It is started by the host's own launcher when the environment is added; this tool does not start it.
 What is left is in the host, by hand (T3 Code has no command to add an environment):
   1. Once per Railway account: a public SSH key registered with it (the sandbox accepts only those).
-  2. In T3 Code, add an SSH environment with exactly: host ssh.railway-develop.com, port 2222, user sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:2c19784f-43c7-45b2-82e1-8248f8d05408. If the dialog will not take a user name with colons, put this in ~/.ssh/config and add the alias "sandbox-launchpad-88b3" instead:
-       Host sandbox-launchpad-88b3
+  2. In T3 Code, add an SSH environment with exactly: host ssh.railway-develop.com, port 2222, user sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:92703d2d-adac-4daa-9b4d-7b0a4a54294f. If the dialog will not take a user name with colons, put this in ~/.ssh/config and add the alias "sandbox-launchpad-add9" instead:
+       Host sandbox-launchpad-add9
          HostName ssh.railway-develop.com
          Port 2222
-         User sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:2c19784f-43c7-45b2-82e1-8248f8d05408
+         User sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:92703d2d-adac-4daa-9b4d-7b0a4a54294f
   3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.
 While this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.
 Not built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list.
