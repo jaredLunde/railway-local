@@ -1381,8 +1381,8 @@
  ],
  [
   "src/sandbox.ts",
-  "const templateDisk = began.path === \"automatic-template\" ? { templateD",
-  2860
+  "const templateDisk = began.path === \"automatic-template\" || (began.pat",
+  2877
  ],
  [
   "src/sandbox.ts",
@@ -1846,8 +1846,8 @@
  ],
  [
   "src/workspace-server.ts",
-  "const hold = this.held && this.held.until > Date.now() ? { hold: { by:",
-  3206
+  "const hold = held ? { hold: { by: held.by, until: new Date(held.until)",
+  3285
  ],
  [
   "src/workspace-server.ts",

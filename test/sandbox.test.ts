@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, templateStartRequest } from "../src/sandbox.ts";
+import { askedSizeWords, autoTemplateName, buildInputs, chooseStart, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, automaticNamed, templateRecordsUnread, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2463,9 +2463,39 @@ test("a template's records are settled after its disk is checked and before the 
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.match(source, /const stage: string\[\] = \[\.\.\.\(options\.before\?\.first \? \[options\.before\.first\] : \[\]\), \.\.\.records, /);
   assert.ok(source.indexOf("...records, ...(early ?") < source.indexOf('if (early) stage.push(signal("session")'), "the session line comes after");
-  assert.match(source, /began\.path === "automatic-template" \? \{ templateDisk: "automatic" as const \} : began\.path === "template" \|\| began\.path === "capture" \? \{ templateDisk: "named" as const \}/);
+  assert.match(source, /began\.path === "automatic-template" \|\| \(began\.path === "template" && automaticNamed\(named\)\) \? \{ templateDisk: "automatic" as const \} : began\.path === "template" \|\| began\.path === "capture" \? \{ templateDisk: "named" as const \}/);
   // A shell that cannot run its script never fails the start.
   assert.match(templateRecordsShell("launchpad", "automatic", bound), /\|\| true$/);
+});
+
+test("an automatic template named by hand (--from-template auto-...) is an automatic template's disk: its records are dropped like any other's", () => {
+  // The name rlocal gives: auto-<project>-<slice, 8 hex>-<inputs, 8 hex>, of any project.
+  assert.equal(automaticNamed("auto-launchpad-97c34046-bde80b3e"), true);
+  assert.equal(automaticNamed("auto-my-app.v2-00000000-ffffffff"), true);
+  // A person's own save, whatever it begins with, keeps its records.
+  for (const name of ["before-migration", "auto-thing", "auto-launchpad-97c34046", "auto-launchpad-97c34046-bde80b3e-mine", "launchpad-97c34046-bde80b3e", undefined]) assert.equal(automaticNamed(name), false, String(name));
+});
+
+test("a record on a template's disk that cannot be read is said, never left without a word; one that is not there is not", () => {
+  const dir = templateDisk();
+  writeFileSync(join(dir, "state.json"), "{ this is not json");
+  const said = runShell(templateRecordsShell("launchpad", "automatic", bound, dir));
+  assert.match(said, /template-records dropped=7 state=none unread=state\.json/);
+  assert.equal(readFileSync(join(dir, "state.json"), "utf8"), "{ this is not json", "left as it was");
+  // A named save: both records are settled, and both are named when neither can be read.
+  const both = templateDisk();
+  writeFileSync(join(both, "state.json"), "");
+  writeFileSync(join(both, "applied-up.json"), "[");
+  assert.match(runShell(templateRecordsShell("launchpad", "named", bound, both)), /template-records dropped=0 state=none unread=state\.json,applied-up\.json/);
+  // Not there at all: nothing to follow, nothing to say.
+  const none = templateDisk();
+  rmSync(join(none, "applied-up.json"));
+  assert.match(runShell(templateRecordsShell("launchpad", "named", bound, none)), /template-records dropped=0 state=none\n?$/);
+  // The words, and that the bring-up prints them from the line.
+  assert.match(templateRecordsUnread("state.json"), /^state\.json on the template's disk could not be read or written back, so it was left as the bring-up it was saved from wrote it: /);
+  assert.match(templateRecordsUnread("state.json,applied-up.json"), /^state\.json, applied-up\.json on the template's disk could not be read or written back, so they were left /);
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /if \(records\[3\]\) say\(`\$\{sym\.warn\} \$\{c\.dim\(templateRecordsUnread\(records\[3\]\)\)\}`\)/);
 });
 
 test("no automatic template is saved from a sandbox where a code service's image is not built from its workspace, or where that cannot be told", () => {

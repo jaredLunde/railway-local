@@ -5985,6 +5985,89 @@ test("a service whose source is mounted over its image is of the tree while noth
   } finally {
     daemon.close();
   }
+  // ---- under a hold, a service whose dev server takes the edit by itself is passed once its reload is seen ----
+  {
+    const { root: root3, state: state3 } = scratch();
+    let reload: ((seen: boolean) => void) | undefined;
+    const asked: string[] = [];
+    let built = 0;
+    let synced = 0;
+    const core = new WorkspaceCore({
+      root: root3,
+      stateDir: state3,
+      build: async () => ((built += 1), { ok: true }),
+      syncEdit: paths => (paths.some(path => path.endsWith("package.json")) ? undefined : ((synced += 1), Promise.resolve({ ok: true }))),
+      rebuilds: paths => [...new Set(paths.map(path => path.split("/")[0]!))].filter(name => name === "api" || name === "web"),
+      modes: () => ({ api: { mode: "dev server", chosen: "found" }, web: { mode: "dev server", chosen: "found" } }),
+      // api's dev server takes a source file by itself; a manifest anywhere is an install or a build for every service.
+      reloadOnly: paths => (paths.some(path => path.endsWith("package.json")) ? [] : [...new Set(paths.map(path => path.split("/")[0]!))]),
+      reloaded: (service, paths) => (asked.push(`${service}: ${paths.join(",")}`), new Promise<boolean>(resolve => (reload = resolve))),
+    }).start();
+    try {
+      for (let tries = 0; core.state().lock !== "open" && tries < 100; tries += 1) await sleep(20);
+      assert.equal(((await core.handle("/hold", { waitSec: 5, forSec: 60, by: "automatic save" })).reply as { held?: boolean }).held, true);
+      const live = core.liveOf("api");
+      const before = [synced, built];
+      const operations = [{ op: "write" as const, path: "api/src/index.ts", content: "export const answer = 2;\n" }];
+      const edit = (await core.handle("/edit", { operations }, "req-reload")).reply as { ok: boolean; generation: number; hold?: { by: string; until: string; passes?: string[]; waits?: string[] } };
+      assert.deepEqual([edit.hold?.passes, edit.hold?.waits], [["api"], []]);
+      // The reply is true of it: no wait for the save is promised for api, and nothing reads as a build in hand.
+      const said = describeEdit(edit as never, operations as never);
+      assert.match(said, /generation \d+ is live; \d+ is written and waits for a hold\)/);
+      assert.match(said, /Written, not building: the automatic save holds every build, install and restart until it ends \(its hold runs \d+ s more unless it is renewed\)\. api takes it in its dev server, which reloads by itself from the file: the public address answers clients that are not browsers with it once that reload is seen \(a second or so\), without waiting for the automatic save\. railway_run and railway_check wait for the automatic save to end\./);
+      assert.doesNotMatch(said, /Rebuilding|is building|holds clients that are not browsers/);
+      // The watch began with the edit and is asked once; a request is held until the reload is seen, then passed
+      // with the pending generation as its label. A service the edit does not touch is never held.
+      const waiting = core.hold("api", { public: true, boundMs: 5000 });
+      await sleep(80);
+      assert.deepEqual(asked, ["api: api/src/index.ts"]);
+      assert.equal((await core.hold("web")).status, 200);
+      let answered = false;
+      void waiting.then(() => (answered = true));
+      await sleep(60);
+      assert.equal(answered, false, "held until the reload is seen");
+      reload!(true);
+      const passed = await waiting;
+      assert.deepEqual([passed.status, passed.headers["X-Rlocal-Generation"], passed.headers["X-Rlocal-Reload"]], [200, String(edit.generation), "seen"]);
+      assert.equal((await core.hold("api", { wait: false })).status, 200, "and at once from then on");
+      // Nothing was applied or recorded: the generation is still pending, nothing was synced or built, the hold stands.
+      const now = core.state() as { hold?: { queued: boolean }; holds: { reloaded: number; stale: number } };
+      assert.deepEqual([core.liveOf("api"), synced, built, now.hold?.queued, now.holds.reloaded], [live, ...before, true, 2]);
+      // A request the router logs as answered under the old label after that reload is not a stale read.
+      core.observe({ service: "api", local: false, held: true, arrived: Date.now(), answered: Date.now(), method: "GET", path: "/", status: 200, generation: live });
+      assert.equal((core.state() as { router?: { stale: number } }).router?.stale ?? 0, 0);
+      // An edit that needs an install, a restart or a build still waits for the hold's end, and the reply says so.
+      const manifest = [{ op: "write" as const, path: "api/package.json", content: "{}\n" }];
+      const heavy = (await core.handle("/edit", { operations: manifest }, "req-heavy")).reply as { generation: number; hold?: { passes?: string[]; waits?: string[] } };
+      assert.deepEqual([heavy.hold?.passes, heavy.hold?.waits], [[], ["api"]]);
+      const heavySaid = describeEdit(heavy as never, manifest as never);
+      assert.match(heavySaid, /api needs an install, a restart or a build for it, which starts when the automatic save ends: until then the public address holds clients that are not browsers for it\. railway_run and railway_check wait for the automatic save to end\./);
+      assert.doesNotMatch(heavySaid, /without waiting|Rebuilding/);
+      const refused = await core.hold("api", { boundMs: 150 });
+      assert.equal(refused.status, 503, "the reload seen was of the generation before: this one waits");
+      assert.deepEqual(asked, ["api: api/src/index.ts"], "no watch is started for it");
+      // The release: the pump makes it live formally (here a build, for the manifest), and requests pass as ever.
+      await core.handle("/release", { by: "automatic save" });
+      for (let tries = 0; core.liveOf("api") < heavy.generation && tries < 100; tries += 1) await sleep(20);
+      assert.deepEqual([core.liveOf("api"), built], [heavy.generation, before[1]! + 1]);
+      const after = await core.hold("api");
+      assert.deepEqual([after.status, after.headers["X-Rlocal-Generation"], after.headers["X-Rlocal-Reload"]], [200, String(heavy.generation), undefined]);
+    } finally {
+      core.close();
+    }
+  }
+  // One truth under a hold from a daemon that does not say which services wait: never "Rebuilding <service> for it"
+  // before "Written, not building" (no `modes`, a service in `rebuilds`).
+  {
+    const where = { root: "/work/launchpad", generation: 2, applied: 1, building: true, sandbox: { id: "e1c8dd8f", name: "launchpad-0d30" }, branch: "launchpad-0d30" };
+    const reply = { ok: true, where, generation: 2, rebuilds: ["api"], hold: { by: "automatic save", until: new Date(Date.now() + 30_000).toISOString() }, hashes: { "api/src/index.ts": "abc" } };
+    const operations = [{ op: "write" as const, path: "api/src/index.ts", content: "x\n" }];
+    const said = describeEdit(reply as never, operations as never);
+    assert.doesNotMatch(said, /Rebuilding|A build is in hand|is building/);
+    assert.match(said, /That is generation 2\. api is made from what changed\.\nWritten, not building: a dev server reloads by itself from the file, and the public address holds clients that are not browsers until the automatic save ends/);
+    // Outside a hold the same reply is a build in hand, as before.
+    assert.match(describeEdit({ ...reply, hold: undefined } as never, operations as never), /Rebuilding api for it/);
+  }
   // A daemon that has no word on its images says so, and the save reads that as "cannot be told".
   const { root: root2, state: state2 } = scratch();
   const bare = new WorkspaceCore({ root: root2, stateDir: state2, autoBuild: false, build: async () => ({ ok: true }) }).start();

@@ -9,7 +9,7 @@ import type { Options } from "../src/load.ts";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
 import type { LaunchSaid } from "../src/dev-command.ts";
-import { annotateDev, cannotImport, classifyEdit, devTrialVerdict, lockfileNamed, otherManagersLockfile, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { annotateDev, cannotImport, classifyEdit, devTrialVerdict, lockfileNamed, otherManagersLockfile, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, reloadWatched, syncEdit, takenByItself, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { diffApplied } from "../src/diff.ts";
@@ -254,6 +254,51 @@ test("dev mode: an edit is live when the dev server's own reload is seen in its 
   const overlapped = fakeDocker({ reloadsAt: { api: 1400 } });
   await syncEdit([target("api")], overlapped.deps, { since: () => 1100, overlap: true });
   assert.deepEqual(overlapped.did, ["wait p-api-1 since 1100 settle 300"]);
+});
+
+test("under a hold: whether a dev server took an edit by itself is read, never made (no restart, no install, no pre-deploy); what the sync would act on is left to it", async () => {
+  const acts = (did: string[]) => did.filter(line => !line.startsWith("wait "));
+  // The reload is seen and the service is healthy: yes, and nothing was done to it.
+  const docker = fakeDocker({ reloadsAt: { api: 1400 }, healthyAfter: { api: 1450 } });
+  assert.equal(await reloadWatched(target("api"), docker.deps, { since: 1100 }), true);
+  assert.deepEqual(docker.did, ["wait p-api-1 since 1100 settle 0"]);
+  assert.ok(docker.now() >= 1450, "not before it is healthy");
+  // Seen, and what it printed reads as an error: not passed (the sync at the hold's end says it broke).
+  const broke = fakeDocker({ reloadsAt: { api: 1400 }, broken: { api: "what it printed since the edit reads as an error" } });
+  assert.equal(await reloadWatched(target("api"), broke.deps, { since: 1100 }), false);
+  assert.deepEqual(acts(broke.did), []);
+  // Nothing printed, healthy, a file the server does not load: as the sync leaves it ("not confirmed"), passed.
+  const silent = fakeDocker({ reloadsAt: {} });
+  assert.equal(await reloadWatched(target("api", { paths: ["README.md"] }), silent.deps, { since: 1100 }), true);
+  // Nothing printed by a runtime's own watch form for a file it may load: the sync restarts it, so not passed, and not restarted here.
+  const unfollowed = fakeDocker({ reloadsAt: {} });
+  assert.equal(await reloadWatched(target("api", { own: true, paths: ["data/prices.json"] }), unfollowed.deps, { since: 1100 }), false);
+  assert.deepEqual(acts(unfollowed.did), []);
+  // Nothing printed and not healthy: not passed, not restarted.
+  const down = fakeDocker({ reloadsAt: {}, broken: { api: "its container is not running" } });
+  assert.equal(await reloadWatched(target("api"), down.deps, { since: 1100 }), false);
+  assert.deepEqual(acts(down.did), []);
+  // A command that serves each request from the files: healthy is all there is to see.
+  const php = fakeDocker();
+  assert.equal(await reloadWatched(target("api", { reload: "on-request" }), php.deps, { since: 1100 }), true);
+  assert.deepEqual(php.did, []);
+  // Prose no source file names: no service loads it, so there is nothing to wait for.
+  const prose = fakeDocker({ reloadsAt: {} });
+  assert.equal(await reloadWatched(target("api", { paths: ["NOTES.md"] }), { ...prose.deps, named: async () => false }, { since: 1100 }), true);
+  assert.deepEqual(prose.did, []);
+  // What the sync acts on is never judged here: an install, a pre-deploy command, a command that does not reload.
+  for (const more of [{ install: "npm install" }, { preDeploy: true }, { reload: "none" as const }]) {
+    const acting = fakeDocker({ reloadsAt: { api: 1400 } });
+    assert.equal(await reloadWatched(target("api", more), acting.deps, { since: 1100 }), false);
+    assert.deepEqual(acting.did, []);
+  }
+  // `takenByItself`: of a sync, the targets with none of those; of a build, none.
+  assert.deepEqual(takenByItself({ kind: "sync", targets: [target("api"), target("web", { install: "npm install" }), target("jobs", { reload: "none" }), target("php", { reload: "on-request" }), target("db", { preDeploy: true })] }).map(each => each.key), ["api", "php"]);
+  assert.deepEqual(takenByItself({ kind: "build", why: "a manifest changed", targets: [] }), []);
+  // An aborted watch (a newer edit) says no.
+  const aborted = new AbortController();
+  aborted.abort();
+  assert.equal(await reloadWatched(target("api"), fakeDocker({ reloadsAt: { api: 1400 } }).deps, { since: 1100, signal: aborted.signal }), false);
 });
 
 test("dev mode: no reload seen and the service healthy: nothing is restarted, and it is said as synced, not confirmed; restarted only when it is not healthy; a command that does not reload is restarted at once", async () => {
