@@ -2822,6 +2822,9 @@ test("the dev loop in words: status says each service's mode and how it was chos
   assert.deepEqual(devRequest("api", "image"), { service: "api", forbid: true });
   assert.deepEqual(devRequest("api", "auto"), { service: "api", clear: true });
   assert.match(RUN_PROPERTIES.dev.description, /No file is written/);
+  // The tool's description, the status words and the skill say the same three things in the same words.
+  assert.match(RUN_PROPERTIES.dev.description, /runs it as a dev server that reloads on an edit; "image" makes it run its image as built; "auto" returns to what was found/);
+  assert.match(said, /api: dev server \(/);
   const fell = describeDevSet("api", devRequest("api", "bun dev"), { ok: true, service: "api", fellBack: "bun dev did not come up healthy in 30 s, so api restarts on edit.", lines: ["error: script not found"], modes: { api: { mode: "restarts on edit", chosen: "The command given did not come up. A dev command can be given." } } });
   assert.equal(fell, "THE COMMAND DID NOT COME UP HEALTHY. bun dev did not come up healthy in 30 s, so api restarts on edit.\n  error: script not found\napi is now: restarts on edit. The command given did not come up. A dev command can be given.");
   assert.match(describeDevSet("api", devRequest("api", "image"), { ok: true, service: "api", modes: { api: { mode: "production image" } } }), /^api runs its image as built: no dev command\.\napi is now: production image\.$/);
