@@ -918,12 +918,26 @@ function modesIn(result: Result | undefined): Record<string, string> | undefined
   return Object.keys(found).length ? found : undefined;
 }
 /** The modes of the edits of this board, in order: facts.editModes, beside facts.turns. */
-const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string>; confirmed?: unknown; confirmedNote?: string; saidAtVerify?: string; detection?: unknown }> = [];
+const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string>; confirmed?: unknown; confirmedNote?: string; saidAtVerify?: string; detection?: unknown; editSaid?: string; statusCalls?: number }> = [];
 /**
  * railway_check as the agent calls it. Before a check the daemon puts every service on the production image of the
  * current generation; when the check's result says what that took (PROVISIONAL field: structuredContent.promotion.ms),
  * the promotion is its own step and the check's step is the rest.
  */
+/**
+ * How many workspace daemons the sandbox runs (one per workspace is the rule, held by daemon.lock): `pgrep -af` for
+ * rlocal-daemon in the sandbox, the pattern bracketed so the asking shell is not counted. More or fewer than one line is a finding.
+ */
+async function noteDaemons(when: string): Promise<void> {
+  const base = recordOf(projectDir);
+  if (!base?.id) return;
+  const ran = await execIn(projectDir, boxOf(base.id), `pgrep -af '[r]local-daemon' | cut -c1-160; true`, { timeoutMs: 30_000 }).catch(error => ({ output: `not read: ${String(error).slice(0, 120)}` }));
+  const lines = ran.output.split("\n").map(line => line.trim()).filter(line => /^\d+ /.test(line));
+  const seen = ((facts.daemons ??= []) as Array<{ when: string; n: number; lines: string[] }>);
+  seen.push({ when, n: lines.length, lines: lines.length ? lines : [ran.output.trim().slice(0, 160) || "no line"] });
+  if (lines.length !== 1) note(`FINDING: ${lines.length} rlocal-daemon process line(s) in the sandbox ${when} (exactly one expected)`);
+}
+
 async function check(as?: string): Promise<void> {
   const ran = await tool("railway_check", {}, "verification", as);
   const promotion = Number(ran.result.structuredContent?.promotion?.ms);
@@ -977,12 +991,19 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   let generation: number | undefined;
   let ended = t0;
   const modes: (typeof editModes)[number] = { edit: edit.name };
+  const editStates: string[] = [];
   editModes.push(modes);
   facts.editModes = editModes;
   try {
     for (const change of edit.changes) {
       const did = await changeInSandbox(change, edit.name, edit.fork);
       modes.atEdit = modesIn(did.result) ?? modes.atEdit;
+      // What the edit's own result says of its generation (structuredContent.edit: "live" when every service it
+      // touches is confirmed live; "building", "syncing", "unconfirmed" or "failed" otherwise; absent from an older
+      // server), with the daemon's record for it. The agent reads this, and asks for a status only when it is not "live".
+      const said = did.result.structuredContent ?? {};
+      editStates.push(typeof said.edit === "string" ? said.edit : "none");
+      if (said.edit === "live" && said.lastLive) modes.confirmed = said.lastLive;
       sent &&= did.ok;
       generation = did.generation ?? generation;
       ended = did.ended;
@@ -995,8 +1016,13 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   const deadline = Date.now() + 12 * 60_000;
   let statusAt: number | undefined;
   let statusCalls = 0;
-  if (sent && edit.agentStatus !== false) {
-    // The agent's wait: railway_status until it says READY and names no generation still building.
+  // A confirmed save needs no status call: the edit's result said its generation is live in every service it touches.
+  const confirmedByEdit = sent && editStates.length > 0 && editStates.every(state => state === "live");
+  modes.editSaid = editStates.join(", ");
+  if (confirmedByEdit) statusAt = ended;
+  if (sent && edit.agentStatus !== false && !confirmedByEdit) {
+    // The agent's wait when the edit did not confirm itself (a build was started, or it is still being made live):
+    // railway_status until it says READY and names no generation still building.
     for (;;) {
       const result = await call("railway_status", { ...(edit.statusInput ?? {}), ...(edit.fork ? { fork: edit.fork } : {}), wait_seconds: 15 }).catch(() => ({ content: [{ text: "" }], isError: true }) as Result);
       statusCalls += 1;
@@ -1010,7 +1036,7 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
         // The status reads the daemon's last live record, which may still be the generation before this edit's (seen
         // on a new migration file: READY, nothing building, and the record one edit old): then it is not this edit's.
         const last = said.lastLive as { generation?: number } | undefined;
-        if (last && (generation === undefined || last.generation === generation)) modes.confirmed = last;
+        if (last && (generation === undefined || (last.generation ?? -1) >= generation)) modes.confirmed = last;
         else if (last) modes.confirmedNote = `the status that ended the wait still carried generation ${last.generation}'s record, not generation ${generation}'s; what the verification's answer said of it is under saidAtVerify`;
         if (said.modes && typeof said.modes === "object") modes.detection = Object.fromEntries(Object.entries(said.modes as Record<string, any>).map(([service, mode]) => [service, { mode: mode?.mode, chosen: mode?.chosen, key: mode?.key, found: mode?.found, command: mode?.command }]));
         break;
@@ -1019,6 +1045,7 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
       await sleep(400);
     }
   }
+  modes.statusCalls = statusCalls;
   const liveDeadline = Date.now() + (sent ? 90_000 : 0);
   while (edit.live && liveAt === undefined && Date.now() < liveDeadline) await sleep(100);
   polling = false;
@@ -1028,9 +1055,9 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
   let floored: Step;
   if (edit.live) {
     floored = record(`${edit.name}: edit made → live on the public address (150 ms poll)`, "edit→live", Math.max(0, (seenAt ?? Date.now()) - ended), { window: [ended, seenAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, fromFirstCallMs: (seenAt ?? Date.now()) - t0, modes } });
-    if (statusAt !== undefined && seenAt !== undefined && statusAt > seenAt) record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building`, "waiting for ready", statusAt - seenAt, { tool: "railway_status", window: [seenAt, statusAt] });
+    if (statusCalls > 0 && statusAt !== undefined && seenAt !== undefined && statusAt > seenAt) record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building`, "waiting for ready", statusAt - seenAt, { tool: "railway_status", window: [seenAt, statusAt] });
   } else {
-    floored = record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the query after it is what shows the generation applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { tool: "railway_status", window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, modes } });
+    floored = record(confirmedByEdit ? `${edit.name}: the edit's own result says it is live (no railway_status call)` : `${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the query after it is what shows the generation applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { ...(confirmedByEdit ? {} : { tool: "railway_status" }), window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, modes } });
   }
   if (edit.verify) {
     const began = Date.now();
@@ -1183,6 +1210,7 @@ async function S1(): Promise<void> {
   if (size) facts.size = `${size} (BENCH_SIZE: not the board's size)`;
   const up = await bringUp({ ...SANDBOX, ...slice, ...(size ? { size } : {}) });
   await mustBeReady(up, "S1's sandbox");
+  await noteDaemons("after the bring-up");
   await check();
   await curl("curl the web's /health and home page", webUrl("/"), got => got.status === 200);
   end("s1.ready");
@@ -1262,6 +1290,7 @@ async function S1(): Promise<void> {
   await curl("curl the api: the profile carries it (turn 2)", apiUrl("/api/status"), got => got.status === 200);
   await check("railway_check (turn 3)");
   end("s1.story");
+  await noteDaemons("before the teardown");
   await tearDown();
 }
 
