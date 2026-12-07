@@ -1047,7 +1047,7 @@ export function stageSync(loaded: Pick<Loaded, "state">, boxId: string, name: st
 }
 
 const TOOL_EXCLUDES = ["./node_modules", "./.git", "./demo", "./test", "./docs", ".railway/local"];
-/** Exported for the follower (src/watch.ts), which sends later changes with the same exclusions. */
+/** What the follower left out when it sent a tree's later changes. The follower is deleted (the sandbox holds the workspace) and nothing reads this now. */
 export const PROJECT_EXCLUDES = ["node_modules", "./.git", ".railway/local", "__pycache__", ".venv", "./.mcp.json", "./.claude"];
 
 /** Files that differ between what two sandboxes were last sent (the project tree only). */

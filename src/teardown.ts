@@ -7,7 +7,7 @@ import { snapshot } from "./workspace.ts";
 
 // The teardown prepare (docs/design/workspace.md, section 4.4): what a sandbox does for itself when the platform is
 // about to delete it. Backboard runs `/etc/sandbox/pre-teardown`, if the file exists, for at most 30 s before it
-// captures the disk; how it ends decides nothing there. So nothing here may refuse or hang: three steps, each with
+// captures the disk; how it ends decides nothing there. So nothing here may refuse or hang: four steps, each with
 // its own limit, each tried whatever became of the one before, and what was done is written down beside the workspace:
 //
 //   1. the work in progress is committed to refs/rlocal/wip/<branch> (10 s), so the capture holds it as a commit;

@@ -232,9 +232,8 @@ function parse(argv: string[]): { command: string; flags: Flags } {
   return { command: command || "help", flags };
 }
 
-// `rlocal sandbox <up|exec|status|destroy> [...]`. Arguments after the
-// subcommand go to the rlocal that runs inside the sandbox, apart from the
-// four that address the sandbox itself.
+// `rlocal sandbox <up|fork|save|templates|exec|sh|run|status|destroy> [...]`. For up and exec, arguments after
+// the subcommand go to the rlocal that runs inside the sandbox, apart from those that address the sandbox itself.
 async function sandbox(argv: string[]): Promise<void> {
   const [sub = "status", ...rest] = argv;
   // performance.now() counts from this process's start: what Node and the imports took.
@@ -306,7 +305,7 @@ async function sandbox(argv: string[]): Promise<void> {
       await feed.shipChanges(loaded, own);
       mark("changes:shipped-before");
       {
-        // One sync-and-apply into the sandbox at a time: the follower (src/watch.ts) waits its turn too.
+        // One apply into the sandbox at a time (the lock is src/watch.ts `applyLock`; nothing follows a tree any more).
         const release = await watching.applyLock(loaded.evaluated.root, undefined, "sandbox-apply");
         mark("apply-lock:held");
         try {
@@ -526,7 +525,7 @@ async function up(flags: Flags): Promise<void> {
   if (flags.serve) return serve(flags);
   // In a sandbox, on the workspace path: a disk that is a copy is made ready before anything is applied to it.
   if (process.env.RLOCAL_DAEMON === "external" && !flags.reapply) await readyBeforeUp(flags);
-  // One apply of a project at a time: this one and the follower's (src/watch.ts) take turns.
+  // One apply of a project at a time: this one and any other `rlocal up` of it take turns (src/watch.ts `applyLock`).
   const release = await watching.applyLock(flags.cwd, flags.file);
   let loaded: Loaded | undefined;
   try {
@@ -607,7 +606,7 @@ function sourceStamp(): string {
   }
 }
 
-/** The arguments an `up --reapply` for these flags carries after those two words (src/watch.ts builds the same list). */
+/** The arguments an `up --reapply` for these flags carries after those two words: what the daemon is started with, and what says whether a running one was started the same way. */
 function reapplyArgs(flags: Flags): string[] {
   return [...(flags.file ? ["--file", flags.file] : []), ...(flags.environment !== "local" ? ["--environment", flags.environment] : []), ...(flags.maxReplicas !== 2 ? ["--max-replicas", String(flags.maxReplicas)] : [])];
 }
