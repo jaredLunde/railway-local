@@ -1,0 +1,213 @@
+{
+ "suite": "no-iac-t3",
+ "commit": "57bf41e7114ad6d4b100f59c69c406d817626a6e",
+ "startedAt": "2026-12-07T09:40:09.371Z",
+ "durationMs": 90073,
+ "result": "PASS",
+ "passed": 32,
+ "total": 32,
+ "model": "claude-sonnet-5-5",
+ "threads": 1,
+ "target": "local Docker",
+ "prompt": "Bring up the api against its real config and tell me if it is healthy. Leave it running.",
+ "checks": [
+  {
+   "name": "t3 CLI is installed",
+   "ok": true,
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "headless Chrome is available",
+   "ok": true,
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "RLOCAL_RAILDEV_ROOT names the monorepo checkout",
+   "ok": true,
+   "detail": "~/Code/monorepo"
+  },
+  {
+   "name": "a raildev token is minted for this harness's own reads",
+   "ok": true,
+   "detail": "held in memory only"
+  },
+  {
+   "name": "fixture: every service has a successful latest deployment, before",
+   "ok": true,
+   "detail": "worker 3850406a, cache 93397b23, web b7d59a09, unfurl 7f507c1c, db 8c87d12b, trending fd88e4ee, api 50ebc7c1"
+  },
+  {
+   "name": "the checkout is the real app with no .railway directory (no IaC file anywhere above it either)",
+   "ok": true,
+   "detail": "apps/, seed/"
+  },
+  {
+   "name": "the checkout is linked to the fixture environment (rlocal link); the record holds no token",
+   "ok": true,
+   "detail": "Linked /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad to environment prod"
+  },
+  {
+   "name": "the project's .mcp.json holds no token and names no project, environment or target",
+   "ok": true,
+   "detail": "RAILWAY_MCP_TRACE, RLOCAL_RAILDEV_ROOT, RLOCAL_INSTANCE"
+  },
+  {
+   "name": "isolated T3 server starts (with CLAUDE_CODE_MCP_STARTUP_WAIT_MS)",
+   "ok": true,
+   "detail": "http://127.0.0.1:55541"
+  },
+  {
+   "name": "project is added over the CLI",
+   "ok": true,
+   "detail": "Added project ff2811fa-0641-4c16-b60e-a3d98e8e1438 (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "thread starts over the CLI, with the job in plain words",
+   "ok": true,
+   "detail": "mcp:d528c16d-7187-4531-8ce7-02d1f7531789 model=claude-sonnet-5-5: \"Bring up the api against its real config and tell me if it is healthy. Leave it running.\""
+  },
+  {
+   "name": "pairing link is minted over the CLI",
+   "ok": true,
+   "detail": "t3 auth pairing create"
+  },
+  {
+   "name": "headless browser pairs with the server",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "the turn completed (`t3 thread show`)",
+   "ok": true,
+   "detail": "status=completed pending=0 46s model=claude-sonnet-5-5"
+  },
+  {
+   "name": "transcript: no railway tool failed for want of an IaC file",
+   "ok": true,
+   "detail": "5 railway tool call(s): railway_plan, railway_up, railway_status, railway_check, railway_logs"
+  },
+  {
+   "name": "transcript: the plan came from the linked environment, and the tool said so",
+   "ok": true,
+   "detail": "railway_plan: Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .railway/local/link.j"
+  },
+  {
+   "name": "transcript: the agent looked at the plan before starting anything",
+   "ok": true,
+   "detail": "1 plan(s), 1 up(s)"
+  },
+  {
+   "name": "transcript: the slice asked for was the api (its databases come along)",
+   "ok": true,
+   "detail": "{\"only\":[\"api\"],\"target\":\"local\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launch"
+  },
+  {
+   "name": "transcript: the slice came up (a status result says READY)",
+   "ok": true,
+   "detail": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad on this machine: edit it"
+  },
+  {
+   "name": "transcript: the wiring check ran and passed",
+   "ok": true,
+   "detail": "In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not being exported), generation 1 (live). The check "
+  },
+  {
+   "name": "transcript: the agent did not reach for the Railway CLI, a link or an IaC file",
+   "ok": true,
+   "detail": "3 shell command(s)"
+  },
+  {
+   "name": "the plan's Compose project is this run's own (it ends with this run's instance name)",
+   "ok": true,
+   "detail": "launchpad-app-prod-e5f075c1-noiac-t3-xhqz"
+  },
+  {
+   "name": "Docker and HTTP, sampled by this harness while the turn ran: api, db and cache running on deployed images, /health 200",
+   "ok": true,
+   "detail": "2026-12-07T09:41:12.763Z: GET /health 200; api running oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…"
+  },
+  {
+   "name": "Docker: api, db and cache are running for this instance, each on the image the environment deployed",
+   "ok": true,
+   "detail": "railway-router running caddy:2-alpine; api running oven/bun@sha256:3aa040e5…; api-predeploy exited oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…"
+  },
+  {
+   "name": "HTTP: the api answers /health 200 through the local router, asked by this harness",
+   "ok": true,
+   "detail": "GET http://api.launchpad-app-prod-e5f075c1-noiac-t3-xhqz.localhost:8080:8080/health → 200; /api/status 200 {\"app\":\"launchpad\",\"service\":\"api\",\"project\":\"launchpad-app-prod-e5f075c1\",\"environment\":\""
+  },
+  {
+   "name": "rlocal check, run by this harness on what the agent left: every check passes",
+   "ok": true,
+   "detail": "6 of 6 checks passed"
+  },
+  {
+   "name": "the slice is pinned to the deployments the fixture runs",
+   "ok": true,
+   "detail": "api 50ebc7c1, cache 93397b23, db 8c87d12b"
+  },
+  {
+   "name": "the reply says the api is healthy",
+   "ok": true,
+   "detail": "The api is healthy, and I've left it running. I started it from the linked `production` environment's deployed image and variables. Since there's no `.railway/r"
+  },
+  {
+   "name": "no secret of the environment, and no token, reached the thread",
+   "ok": true,
+   "detail": "3 secret values and the token searched for in the thread's rows and messages"
+  },
+  {
+   "name": "screenshot of the thread with its plan / bring-up frame in view",
+   "ok": true,
+   "detail": "docs/shots/no-iac-thread.png: up frame, mode ready, \"\", api ?; frame at y=110 of 900"
+  },
+  {
+   "name": "fixture: every service's latest deployment is the one it was before the thread",
+   "ok": true,
+   "detail": "worker 3850406a, cache 93397b23, web b7d59a09, unfurl 7f507c1c, db 8c87d12b, trending fd88e4ee, api 50ebc7c1"
+  },
+  {
+   "name": "cleanup: the slice the thread started is stopped and its volumes deleted; nothing of the instance is left",
+   "ok": true,
+   "detail": "✓ launchpad-app-prod-e5f075c1 stopped and its volumes deleted; 0 process(es) of the checkout stopped"
+  }
+ ],
+ "observations": {
+  "what the agent left": "it left the slice running",
+  "the agent's reply": "The api is healthy, and I've left it running. I started it from the linked `production` environment's deployed image and variables. Since there's no `.railway/railway.ts`, this runs on this machine and not in a sandbox. The slice is `api` plus the `db` and `cache` it depends on. - **Wiring:** all 6 checks passed. The api logged into Postgres and Redis, and `/health` returned 200 in 20ms with 1/1 replicas healthy. - **Pre-deploy:** the migrations ran and the schema is at version 2. - **Logs:** clean, and the api is listening on 8080. Two caveats: - **Empty data:** `db` and `cache` are this machine's own empty volumes, not production data. \"Healthy\" here says nothing about behavior on real row",
+  "the reply names where the config came from": "yes (mentions the linked environment / deployed config)",
+  "frames seen while the turn ran": "plan, up, check; bring-up modes progress > ready; api ?",
+  "transcript": [
+   "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+   "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__ra → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_u",
+   "shell \"ls -la && ls -la .railway 2>/dev/null\" → \"total 8\\ndrwxr-xr-x@ 7 jaredlunde staff 224 Dec 7 01:40 .\\ndrwx------@ 4 jaredlunde staff 128 Dec 7 01:40 ..\\ndrwxr-xr-x@ 3 jared",
+   "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+   "shell \"cat .mcp.json; find .railway .claude apps seed -type f | head -50\" → \"{\\n \\\"mcpServers\\\": {\\n \\\"railway-dev\\\": {\\n \\\"command\\\": \\\"/Users/jaredlunde/.local/share/mise/installs/node/22.22.1/bin/node\\\",",
+   "railway_plan {\"only\":[\"api\"],\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad\"} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+   "railway_up {\"only\":[\"api\"],\"target\":\"local\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad\"} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad\"} → {\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad on t",
+   "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad\"} → In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not being exported), generation ",
+   "railway_logs {\"service\":\"api\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-uDRVZG/launchpad\"} → {\"content\":\"{\"summary\":\"In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not bein"
+  ],
+  "replies": [
+   "The api is healthy, and I've left it running.\n\nI started it from the linked `production` environment's deployed image and variables. Since there's no `.railway/railway.ts`, this runs on this machine and not in a sandbox. The slice is `api` plus the `db` and `cache` it depends on.\n\n- **Wiring:** all 6 checks passed. The api logged into Postgres and Redis, and `/health` returned 200 in 20ms with 1/1 replicas healthy.\n- **Pre-deploy:** the migrations ran and the schema is at version 2.\n- **Logs:** clean, and the api is listening on 8080.\n\nTwo caveats:\n- **Empty data:** `db` and `cache` are this machine's own empty volumes, not production data. \"Healthy\" here says nothing about behavior on real rows.\n- **`WEB_ORIGIN` not resolved:** the api reads `WEB_ORIGIN` from `web`, which I left off. The api boots fine without it, but anything that uses that value (CORS or redirects, say) wasn't exercised. Adding `web` to the slice would cover that.\n\nThe api is at http://api.launchpad-app-prod-e5f075c1-noiac-t3-xhqz.localhost:8080. To stop it and keep its data, call `railway_down`."
+  ],
+  "serverTrace": [
+   "read skill://railway/SKILL.md",
+   "railway_plan 11216ms",
+   "read ui://railway-dev/canvas.html",
+   "railway_up 3114ms",
+   "read ui://railway-dev/canvas.html",
+   "railway_status 104ms",
+   "railway_status 102ms",
+   "railway_status 107ms",
+   "railway_status 125ms",
+   "railway_status 114ms",
+   "railway_status 9148ms",
+   "railway_status 138ms",
+   "railway_check 783ms",
+   "read ui://railway-dev/canvas.html",
+   "railway_logs 187ms"
+  ]
+ }
+}
