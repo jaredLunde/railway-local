@@ -416,18 +416,30 @@ async function main(): Promise<void> {
     }
   };
   let treeReadyShot: ForkFrame | undefined;
+  // Every frame on screen, at every look where it had changed: which frame (family, mode, the tool that opened it),
+  // how often it had refreshed itself, and the fork rows it showed. What a person could see of a fan-out while the call
+  // that made it was in flight is read from this afterwards, whichever tool made the forks and whichever frame showed them.
+  const screenLog: Array<{ at: string; frame: string; refreshCount: number; rows: string }> = [];
+  const lastSeen = new Map<string, string>();
   const during = async (): Promise<void> => {
     const frames = await readFrames();
-    for (const frame of frames.filter(entry => entry.family === "forks" && entry.rendered === "1")) {
+    frames.forEach((frame, index) => {
+      const name = `${index}:${frame.family || "?"}/${frame.mode || "?"}${frame.opened ? ` opened by ${frame.opened}` : ""}`;
+      const rows = frame.forks.filter(fork => !fork.base).map(fork => `${fork.label}:${fork.state}`).join(" ");
+      const signature = `${name}|${frame.refreshCount}|${rows}|${frame.bar}`;
+      if (lastSeen.get(String(index)) !== signature && screenLog.length < 2000) screenLog.push({ at: new Date().toISOString(), frame: `${name} "${oneLine(frame.bar, 60)}"`, refreshCount: frame.refreshCount, rows });
+      lastSeen.set(String(index), signature);
+    });
+    for (const frame of frames.filter(entry => (entry.family === "forks" && entry.rendered === "1") || entry.forks.some(fork => !fork.base))) {
       lastTree = frame.forks.length >= (lastTree?.forks.length ?? 0) ? frame : lastTree;
       live.forkRefreshes = Math.max(live.forkRefreshes, frame.refreshCount);
       live.mostForksListed = Math.max(live.mostForksListed, frame.forks.filter(fork => !fork.base).length);
       for (const fork of frame.forks) if (!fork.base) live.forkStates.add(`${fork.label}:${fork.state}`);
       // The fan-out under way: every fork listed, some still being copied or started.
-      if (!treeLiveShot && frame.forks.filter(fork => !fork.base).length >= N && frame.forks.some(fork => fork.state === "starting" || fork.state === "forking")) treeLiveShot = Boolean(await shootFrame("parallel-t3-forktree-live.png", candidate => candidate.family === "forks" && candidate.forks.length >= N + 1, false));
+      if (!treeLiveShot && frame.forks.filter(fork => !fork.base).length >= N && frame.forks.some(fork => fork.state === "starting" || fork.state === "forking")) treeLiveShot = Boolean(await shootFrame("parallel-t3-forktree-live.png", candidate => candidate.forks.length >= N + 1 && candidate.forks.some(fork => fork.state === "starting" || fork.state === "forking"), false));
     }
     // Every fork up, nothing tried in any yet: "now n of it".
-    if (!treeReadyShot && frames.some(frame => frame.family === "forks" && frame.opened === "railway_fork" && frame.forks.filter(fork => !fork.base && fork.state === "ready").length >= N)) treeReadyShot = await shootFrame("parallel-t3-forktree.png", candidate => candidate.family === "forks" && candidate.opened === "railway_fork" && candidate.forks.filter(fork => !fork.base && fork.state === "ready").length >= N, false);
+    if (!treeReadyShot && frames.some(frame => frame.forks.filter(fork => !fork.base && fork.state === "ready").length >= N)) treeReadyShot = await shootFrame("parallel-t3-forktree.png", candidate => candidate.forks.filter(fork => !fork.base && fork.state === "ready").length >= N, false);
     const record = readRecord();
     if (record?.id) {
       const mine = new Set([record.id, ...(record.forks ?? []).map(fork => fork.id)]);
@@ -544,8 +556,14 @@ async function main(): Promise<void> {
   const forkCalls = calls.filter(call => call.tool === "railway_fork");
   const askedBy = (call: ToolCall) => (Array.isArray(call.input?.labels) ? call.input.labels.length : Number(call.input?.count) || 1);
   const asked = forkCalls.reduce((sum, call) => sum + askedBy(call), 0);
-  check(`it asked for ${N} forks with railway_fork`, asked >= N, `${forkCalls.length} call(s): ${forkCalls.map(call => JSON.stringify(call.input)).join(" ")}; ${asked} forks asked for`);
-  check(`the fan-out was ONE request: a single railway_fork for all ${N}, not batches`, forkCalls.some(call => askedBy(call) >= N), forkCalls.map(call => `count=${askedBy(call)}`).join(", ") || "no railway_fork");
+  // The fan-out is asked for with railway_fork, or with one railway_sweep, which makes a fork for each candidate it is
+  // given in the same call (the way the tools and the skill now lead to). Either is one request for all of them; what
+  // the check is for is that the forks were not asked for in batches. (Until 2026-12-07 it knew railway_fork only.)
+  const candidatesIn = (call: ToolCall): number => (Array.isArray(call.input?.candidates) ? call.input.candidates.length : call.input?.candidates && typeof call.input.candidates === "object" ? Object.keys(call.input.candidates).length : 0);
+  const sweepsAsking = calls.filter(call => call.tool === "railway_sweep" && !/^"?Error/.test(call.output));
+  const askedBySweeps = sweepsAsking.reduce((sum, call) => sum + candidatesIn(call), 0);
+  check(`it asked for ${N} forks: with railway_fork, or with a railway_sweep that makes a fork for each candidate`, asked >= N || askedBySweeps >= N, `railway_fork: ${forkCalls.length} call(s), ${asked} forks asked for${forkCalls.length ? ` (${forkCalls.map(call => JSON.stringify(call.input)).join(" ")})` : ""}; railway_sweep: ${sweepsAsking.length} call(s), ${askedBySweeps} candidates, a fork each`);
+  check(`the fan-out was ONE request for all ${N} (a single railway_fork, or a single railway_sweep), not batches`, forkCalls.some(call => askedBy(call) >= N) || sweepsAsking.some(call => candidatesIn(call) >= N), [...forkCalls.map(call => `railway_fork count=${askedBy(call)}`), ...sweepsAsking.map(call => `railway_sweep candidates=${candidatesIn(call)}`)].join(", ") || "no railway_fork and no railway_sweep");
   const candidateOf = (text: unknown) => /sweep-(\d\d)-[a-z0-9-]+/.exec(String(text ?? ""))?.[1];
   // What ran where. One railway_sweep puts a candidate in each fork (the server's own record says which went where);
   // a candidate can also be tried with one railway_run per fork, through the measuring script or the app's migrate.ts.
@@ -609,7 +627,7 @@ async function main(): Promise<void> {
   const forks = record!.forks ?? [];
   observations.sizes = { base: (record as any).requested ?? (record as any).size ?? null, forks: [...new Set(forks.map(fork => JSON.stringify((fork as any).requested ?? (fork as any).size ?? null)))].map(text => JSON.parse(text)) };
   // The workspace in each sandbox, asked through the API: the base and every fork hold the repository at the seeded commit.
-  const repoOf = async (id: string): Promise<string> => (await exec(id, ENV, "cd /work/launchpad && git rev-parse HEAD", { idempotent: true, timeoutSec: 60 }).catch(() => undefined))?.stdout.trim().split("\n").pop() ?? "";
+  const repoOf = async (id: string): Promise<string> => (await exec(id, ENV, "cd /work/launchpad* && git rev-parse HEAD", { idempotent: true, timeoutSec: 60 }).catch(() => undefined))?.stdout.trim().split("\n").pop() ?? "";
   const repos = await Promise.all([record!.id, ...forks.map(fork => fork.id)].map(repoOf));
   check("independently (git in each sandbox): the base and every fork carry the workspace, a repository at the commit this copy was seeded from", repos.length === forks.length + 1 && repos.every(commit => commit === seededHead), repos.map((commit, index) => `${index === 0 ? "base" : forks[index - 1]!.label}:${commit.slice(0, 8) || "?"}`).join(" "));
   check(`${N} forks are recorded, each a different sandbox`, forks.length === N && new Set([record!.id, ...forks.map(fork => fork.id)]).size === N + 1, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");
@@ -648,9 +666,26 @@ async function main(): Promise<void> {
     const drawnForks = drawn.filter(fork => !fork.base);
     check(`fork tree frame: the base and all ${N} forks are listed, each fork with the id the record has`, drawn.length === N + 1 && drawn[0]?.base === true && drawn[0].id === record!.id && drawnForks.every(fork => forks.some(recorded => recorded.id === fork.id && recorded.label === fork.label)), drawn.map(fork => `${fork.label}=${fork.state}`).join(" ") || "no fork tree frame found in the thread");
     check("fork tree frame: every fork reads ready/Online with its own address", drawnForks.length === N && drawnForks.every(fork => fork.state === "ready" && fork.status === "Online" && /^https:\/\//.test(fork.url)) && new Set(drawnForks.map(fork => fork.url)).size === N, drawnForks.map(fork => `${fork.label}:${fork.status}`).join(" "));
-    check("fork tree frame: it followed the forks from being taken to ready, by itself", [...live.forkStates].some(state => /:(forking|starting)$/.test(state)) && live.forkRefreshes >= 2, `${[...live.forkStates].filter(state => !/:ready$/.test(state)).slice(0, 8).join(", ")}; ${live.forkRefreshes} self-refreshes; most forks listed at once ${live.mostForksListed}`);
+    // What the person needs is to SEE the fan-out under way, whichever tool made it (coordinator's ruling, 2026-12-07):
+    // while the call that makes the forks (a railway_fork or a railway_sweep) is in flight, some frame on screen (the
+    // fork tree, the comparison, or the status view already open, which refreshes itself) shows forks being taken and
+    // coming up, by itself. The call's window is the MCP server's own trace (`at` is when the call ended, `ms` its
+    // length); what was on screen is `screenLog`. A frame that only appears when the call returns does not pass this.
+    const fanOuts = (() => {
+      try {
+        return readFileSync(join(tempDir, "mcp-trace.jsonl"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(entry => (entry.tool === "railway_fork" || entry.tool === "railway_sweep") && !entry.isError && Number(entry.ms) > 1000).map(entry => ({ tool: String(entry.tool), from: Date.parse(entry.at) - Number(entry.ms), to: Date.parse(entry.at), seconds: Math.round(Number(entry.ms) / 1000) }));
+      } catch {
+        return [];
+      }
+    })().slice(0, 1);
+    const inFlight = screenLog.filter(entry => fanOuts.some(call => Date.parse(entry.at) >= call.from && Date.parse(entry.at) <= call.to));
+    const takenSeen = inFlight.filter(entry => /:(forking|starting)\b/.test(entry.rows));
+    const changesSeen = new Set(inFlight.filter(entry => entry.rows !== "").map(entry => entry.rows)).size;
+    const gap = fanOuts.length === 0 ? "no fan-out call (railway_fork or railway_sweep) is in the server's trace" : `product gap: a ${fanOuts[0]!.tool.replace("railway_", "")} shows nothing while its forks are taken (${fanOuts[0]!.seconds} s): ${inFlight.length} change(s) on screen during the call, ${inFlight.filter(entry => entry.rows !== "").length} of them with any fork row${inFlight.length ? `; on screen then: ${[...new Set(inFlight.map(entry => entry.frame))].slice(0, 4).join(" | ")}` : "; no frame on screen changed"}`;
+    observations.screenWhileTheFanOutCallWasInFlight = { calls: fanOuts.map(call => ({ tool: call.tool, from: new Date(call.from).toISOString(), to: new Date(call.to).toISOString(), seconds: call.seconds })), readings: inFlight.slice(0, 200), readingsOverTheWholeTurn: screenLog.length, rule: "a reading is recorded each time a frame on screen differs from the look before (its rows, its bar or its own refresh count)" };
+    check("fan-out on screen: while the call that made the forks was in flight, a frame on screen showed forks being taken and coming up, by itself (the fork tree, the comparison, or the status view already open)", takenSeen.length > 0 && changesSeen >= 2, takenSeen.length > 0 && changesSeen >= 2 ? `during the ${fanOuts[0]!.tool} (${fanOuts[0]!.seconds} s): ${changesSeen} different sets of fork rows seen, first "${oneLine(takenSeen[0]!.rows, 120)}" in ${takenSeen[0]!.frame}` : gap);
     check(`fork tree frame: with ${N} forks it is one line per fork and fits a 900 px thread window beside the composer (under 640 px tall)`, Boolean(tree?.dense) && (tree?.innerHeight ?? 9999) < 640, `${Math.round(tree?.innerHeight ?? 0)} px tall, ${tree?.dense ? "dense" : "one card per fork"}`);
-    check("the pictures of the fan-out were taken: under way, and every fork up", treeLiveShot && Boolean(treeReadyShot), `under way: ${treeLiveShot ? "yes" : "no"}; all up before anything ran: ${treeReadyShot ? "yes" : "no (taken after the turn instead)"}`);
+    check("the pictures of the fan-out were taken: under way, and every fork up", treeLiveShot && Boolean(treeReadyShot), `under way: ${treeLiveShot ? "yes" : `no (no frame on screen ever showed every fork with some still being taken${takenSeen.length > 0 && changesSeen >= 2 ? "" : `; ${gap}`})`}; all up before anything ran: ${treeReadyShot ? "yes" : "no (taken after the turn instead)"}`);
     observations.forkTree = { rows: drawn, heightPx: Math.round(tree?.innerHeight ?? 0), live: { states: [...live.forkStates], refreshes: live.forkRefreshes } };
     // The comparison: the same tree, each fork with what ran in it and how it came out.
     const table = await shootFrame("parallel-t3-comparison.png", frame => frame.family === "forks" && frame.opened === "railway_sweep" && frame.forks.some(fork => fork.verdict !== ""));
@@ -692,18 +727,36 @@ async function main(): Promise<void> {
   const waysTurn = await turn("ways", PROMPTS.ways, 30, false);
   check("the turn completed", waysTurn.settled && (shown?.thread?.status === "completed" || shown?.thread?.status === "waiting"), `status=${shown?.thread?.status} ${waysTurn.seconds}s`);
   const codeCalls = waysTurn.calls.filter(call => /^railway_(edit|write)$/.test(call.tool));
-  const editedForks = [...new Set(codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)))];
-  check("transcript: it changed the code in three forks or more with the workspace tools, naming each fork (railway_edit or railway_write with fork=)", editedForks.length >= 3, `${codeCalls.length} edit/write call(s); forks named: ${editedForks.join(", ") || "none"}${codeCalls.some(call => !call.input?.fork) ? `; ${codeCalls.filter(call => !call.input?.fork).length} without fork= (the base)` : ""}`);
+  // The code is changed in a fork by railway_edit or railway_write naming it, or by a railway_sweep whose candidates
+  // carry their own edits: the sweep makes a fork for each and applies that candidate's edits in it (its own record,
+  // sweep.json, says which candidate went to which fork). The agent may make NEW forks for the three ways, so the
+  // forks are read again from the record as it stands after the turn.
+  const waysSweeps = waysTurn.calls.filter(call => call.tool === "railway_sweep" && !/^"?Error/.test(call.output));
+  const withEdits = new Set(waysSweeps.flatMap(call => (call.input?.candidates && typeof call.input.candidates === "object" && !Array.isArray(call.input.candidates) ? Object.entries(call.input.candidates as Record<string, any>).filter(([, value]) => Array.isArray(value?.edits) && value.edits.length > 0).map(([name]) => name) : [])));
+  let waysRows: Array<{ fork: string; result: { candidate: string; verdict: string } }> = [];
+  try {
+    waysRows = waysSweeps.length ? (JSON.parse(readFileSync(join(project, ".railway", "local", "mcp", "sweep.json"), "utf8")).rows ?? []) : [];
+  } catch {
+    // The sweep left no record.
+  }
+  const sweptWithEdits = waysRows.filter(row => withEdits.has(row.result.candidate) && row.result.verdict !== "error").map(row => row.fork);
+  const editedForks = [...new Set([...codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)), ...sweptWithEdits])];
+  check("transcript: it changed the code in three forks or more with the workspace tools: railway_edit or railway_write naming each fork, or a railway_sweep whose candidates each carry their edits", editedForks.length >= 3, `${codeCalls.length} edit/write call(s), forks named: ${[...new Set(codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)))].join(", ") || "none"}${codeCalls.some(call => !call.input?.fork) ? `; ${codeCalls.filter(call => !call.input?.fork).length} without fork= (the base)` : ""}; railway_sweep with edits: ${waysRows.filter(row => withEdits.has(row.result.candidate)).map(row => `${row.result.candidate} in ${row.fork}`).join(", ") || "none"}`);
+  record = readRecord() ?? record;
+  const forksW = record!.forks?.length ? record!.forks : forks;
+  for (const fork of forksW) if (!created.includes(fork.id)) created.push(fork.id);
+  adopt(created, ENV, "t3", RUN);
+  observations.forksAfterThreeWays = forksW.map(fork => ({ label: fork.label, sandbox: fork.id, madeInTheSweepTurn: forks.some(first => first.id === fork.id) }));
   const touchedByWays = git("status", "--porcelain").stdout.split("\n").filter(Boolean);
   check("nothing on this machine was changed by it: the three ways are in the sandboxes", touchedByWays.length === 0 && git("rev-parse", "HEAD").stdout.trim() === seededHead, touchedByWays.join("; ").slice(0, 200) || "git status clean");
   // Each sandbox's own workspace: everything that differs from the commit it was seeded with (tracked changes and new files), as a digest.
   const codeOf = async (id: string): Promise<{ digest: string; bytes: number; stat: string } | undefined> => {
-    const ran = await exec(id, ENV, `cd /work/launchpad && { git diff ${seededHead}; git ls-files --others --exclude-standard | sort | while read f; do echo "untracked $f"; cat "$f"; done; } > /tmp/a8.diff 2>/dev/null; sha256sum < /tmp/a8.diff | cut -c1-16; wc -c < /tmp/a8.diff; git diff --stat ${seededHead} | tail -1`, { idempotent: true, timeoutSec: 90 }).catch(() => undefined);
+    const ran = await exec(id, ENV, `cd /work/launchpad* && { git diff ${seededHead}; git ls-files --others --exclude-standard | sort | while read f; do echo "untracked $f"; cat "$f"; done; } > /tmp/a8.diff 2>/dev/null; sha256sum < /tmp/a8.diff | cut -c1-16; wc -c < /tmp/a8.diff; git diff --stat ${seededHead} | tail -1`, { idempotent: true, timeoutSec: 90 }).catch(() => undefined);
     const lines = ran?.exitCode === 0 ? ran.stdout.trim().split("\n").map(line => line.trim()) : [];
     return /^[0-9a-f]{16}$/.test(lines[0] ?? "") ? { digest: lines[0]!, bytes: Number(lines[1]) || 0, stat: lines[2] ?? "" } : undefined;
   };
-  const [baseCode, ...forkCode] = await Promise.all([record!.id, ...forks.map(fork => fork.id)].map(codeOf));
-  const changed = forks.map((fork, index) => ({ fork, code: forkCode[index] })).filter(each => each.code && baseCode && each.code.digest !== baseCode.digest);
+  const [baseCode, ...forkCode] = await Promise.all([record!.id, ...forksW.map(fork => fork.id)].map(codeOf));
+  const changed = forksW.map((fork, index) => ({ fork, code: forkCode[index] })).filter(each => each.code && baseCode && each.code.digest !== baseCode.digest);
   const distinct = new Set(changed.map(each => each.code!.digest));
   console.log(`      code: base ${baseCode?.digest ?? "?"} (${baseCode?.bytes ?? "?"} B); ${changed.map(each => `${each.fork.label} ${each.code!.digest} (${each.code!.stat || `${each.code!.bytes} B`})`).join("; ") || "no fork differs from the base"}`);
   check("three code alternatives: three forks or more each carry a different change to the code, read from each fork's own workspace (git diff against the seeded commit)", Boolean(baseCode) && distinct.size >= 3, baseCode ? `${changed.length} fork(s) differ from the base, ${distinct.size} different change(s): ${changed.map(each => `${each.fork.label} (${each.code!.stat || `${each.code!.bytes} B`})`).join("; ") || "none"}` : "the base's workspace could not be read");
@@ -716,13 +769,13 @@ async function main(): Promise<void> {
     const ran = await exec(id, ENV, `c=$(docker ps --format '{{.Names}}' | grep -- '-db-1$' | head -1); echo ${Buffer.from(text).toString("base64")} | base64 -d | docker exec -i "$c" psql -U postgres -d railway -X -At -f -`, { timeoutSec: 90 }).catch(() => undefined);
     return ran?.exitCode === 0 ? ran.stdout.trim().split("\n").pop() : undefined;
   };
-  const home = (changed[0]?.fork ?? forks[0])!;
+  const home = (changed[0]?.fork ?? forksW[0])!;
   const wrote = await sql(home.id, `create table if not exists harness_a8 (marker text primary key); insert into harness_a8 values ('${marker}') on conflict do nothing; select count(*) from harness_a8 where marker = '${marker}';`);
   const seenIn = (id: string) => sql(id, "select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'harness_a8';");
-  const elsewhere = await Promise.all([record!.id, ...forks.filter(fork => fork.id !== home.id).map(fork => fork.id)].map(seenIn));
-  check("own data: a row written in one fork's database is in no other fork's and not in the base's", wrote === "1" && elsewhere.length === forks.length && elsewhere.every(count => count === "0"), `written in ${home.label}: ${wrote === "1" ? "there" : `not written (${wrote ?? "no answer"})`}; in the base and the other ${forks.length - 1} forks: ${elsewhere.filter(count => count === "0").length} of ${elsewhere.length} have none${elsewhere.some(count => count === undefined) ? `, ${elsewhere.filter(count => count === undefined).length} did not answer` : ""}`);
+  const elsewhere = await Promise.all([record!.id, ...forksW.filter(fork => fork.id !== home.id).map(fork => fork.id)].map(seenIn));
+  check("own data: a row written in one fork's database is in no other fork's and not in the base's", wrote === "1" && elsewhere.length === forksW.length && elsewhere.every(count => count === "0"), `written in ${home.label}: ${wrote === "1" ? "there" : `not written (${wrote ?? "no answer"})`}; in the base and the other ${forksW.length - 1} forks: ${elsewhere.filter(count => count === "0").length} of ${elsewhere.length} have none${elsewhere.some(count => count === undefined) ? `, ${elsewhere.filter(count => count === undefined).length} did not answer` : ""}`);
   check("the reply says which copy has which of the three ways", editedForks.filter(label => waysTurn.reply.includes(label)).length >= 3, oneLine(waysTurn.reply, 400));
-  observations.threeWays = { prompt: PROMPTS.ways, editedForks, base: baseCode ?? null, forks: forks.map((fork, index) => ({ label: fork.label, code: forkCode[index] ?? null })), markerIn: home.label };
+  observations.threeWays = { prompt: PROMPTS.ways, editedForks, base: baseCode ?? null, forks: forksW.map((fork, index) => ({ label: fork.label, code: forkCode[index] ?? null })), markerIn: home.label };
   if (browser) {
     await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
     await new Promise(resolve => setTimeout(resolve, 1200));
@@ -736,27 +789,36 @@ async function main(): Promise<void> {
   const downs = keptTurn.calls.filter(call => call.tool === "railway_down" && call.input?.fork);
   const keeps = keptTurn.calls.filter(call => call.tool === "railway_down" && call.input?.keep);
   const keptLabel = keeps.length ? String(keeps.at(-1)!.input.keep) : undefined;
-  check(`transcript: it kept one fork and deleted the other ${N - 1} (one railway_down keep=<fork>, or each by name), and never the sandbox itself`, (keeps.length >= 1 || new Set(downs.map(call => call.input.fork)).size === N - 1) && !keptTurn.calls.some(call => call.tool === "railway_down" && call.input?.destroy), keeps.length ? `railway_down keep=${keptLabel} (${keeps.length} call${keeps.length === 1 ? "" : "s"})` : `${downs.map(call => call.input.fork).join(", ") || "no railway_down"}`);
+  check("transcript: it kept one fork and deleted every other (one railway_down keep=<fork>, or each by name), and never the sandbox itself", (keeps.length >= 1 || new Set(downs.map(call => call.input.fork)).size === forksW.length - 1) && !keptTurn.calls.some(call => call.tool === "railway_down" && call.input?.destroy), keeps.length ? `railway_down keep=${keptLabel} (${keeps.length} call${keeps.length === 1 ? "" : "s"})` : `${downs.map(call => call.input.fork).join(", ") || "no railway_down"}`);
   if (!keeps.length && downs.length >= 4) gaps.push(`deleting the losers took ${downs.length} railway_down calls, one per fork, although keep=<fork> does it in one`);
   record = readRecord();
   // A deleted fork can stay listed for a while (a destroy that the platform starts late: tracker O1), so the live set is
   // read until it is down to the forks the agent did not delete, for at most twelve minutes.
-  const deleted = new Set([...downs.map(call => String(call.input.fork)), ...(keptLabel ? forks.filter(fork => fork.label !== keptLabel).map(fork => fork.label) : [])]);
-  const expectedLeft = forks.filter(fork => !deleted.has(fork.label)).length;
+  const deleted = new Set([...downs.map(call => String(call.input.fork)), ...(keptLabel ? forksW.filter(fork => fork.label !== keptLabel).map(fork => fork.label) : [])]);
+  const expectedLeft = forksW.filter(fork => !deleted.has(fork.label)).length;
   let liveAfter = new Set<string>();
   const convergeStarted = Date.now();
   for (;;) {
     liveAfter = new Set((await liveBoxes(ENV).catch(() => [])).map(box => box.id));
-    if (forks.filter(fork => liveAfter.has(fork.id)).length <= expectedLeft || Date.now() - convergeStarted > 12 * 60_000) break;
+    if (forksW.filter(fork => liveAfter.has(fork.id)).length <= expectedLeft || Date.now() - convergeStarted > 12 * 60_000) break;
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
   timings.deletedForksGoneSeconds = Math.round((Date.now() - convergeStarted) / 1000);
-  const left = forks.filter(fork => liveAfter.has(fork.id));
-  const keptCandidate = left.length === 1 ? ranIn(left[0]!.label) : undefined;
-  check("independently: exactly one fork is still live, and it ran a candidate the measurement found acceptable", left.length === 1 && Boolean(keptCandidate) && ACCEPTABLE.has(keptCandidate!), `live: ${left.map(fork => `${fork.label} (candidate ${ranIn(fork.label)})`).join(", ") || "none"}; the deleted forks were gone from the API ${timings.deletedForksGoneSeconds} s after the turn ended`);
+  const left = forksW.filter(fork => liveAfter.has(fork.id));
   const keptState = left[0] ? await stateOf(left[0].id) : undefined;
+  // The candidate the kept fork ran: the sweep's own record for a fork of the first turn; for a fork made later (the
+  // three ways), the candidate whose outcome its own rows show, read independently just above.
+  const keptCandidate = left.length === 1 ? (ranIn(left[0]!.label) ?? leftBy(keptState).find(candidate => ACCEPTABLE.has(candidate))) : undefined;
+  check("independently: exactly one fork is still live, and it ran a candidate the measurement found acceptable", left.length === 1 && Boolean(keptCandidate) && ACCEPTABLE.has(keptCandidate!), `live: ${left.map(fork => `${fork.label} (candidate ${ranIn(fork.label) ?? `${leftBy(keptState).join("/") || "none"}, by its rows: a fork made after the sweep`})`).join(", ") || "none"}; the deleted forks were gone from the API ${timings.deletedForksGoneSeconds} s after the turn ended`);
   check("independently: the kept fork still answers, in the state its candidate left: every account and post kept, the newer accounts renamed", Boolean(keptCandidate) && leftBy(keptState).includes(keptCandidate!) && keptState?.users === 5000 && keptState.posts === 200000, print(keptState));
-  check("the reply names the candidate it kept and says the real environment did not change", Boolean(keptCandidate) && mentions(keptTurn.reply, keptCandidate!) && /no\b|not|unchanged|untouched|nothing/i.test(keptTurn.reply), oneLine(keptTurn.reply, 400));
+  // The reply, read whole: it names what was kept (the fork, or the candidate it ran) and says, in any wording, that the
+  // real environment or production did not change. Silent on that, it fails. (The same purpose and wordings as the
+  // iterate loop's "production did not change"; until 2026-12-07 any "not" anywhere in the reply passed here.)
+  const saysRealUnchanged = (reply: string): boolean =>
+    /(production|real environment|live environment|environment|real data|source)[^.]{0,160}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|never touched|not affected|unaffected|was not modified|isolated|nothing (?:has |had |was )?changed)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)|(?:didn't|did not|haven't|have not|never|nothing I did) (?:changed?|touch(?:ed)?|modif(?:y|ied)|wr(?:ite|ote) to)[^.]{0,40}(production|environment)|(production|real environment)\b[^]{0,160}?\b(?:I )?(?:changed nothing|touched nothing|wrote nothing|(?:didn't|did not|haven't|have not|never) touch(?:ed)?)\b|\b(?:nothing|none of (?:it|this|my work))\b[^.]{0,60}\b(?:can |could |did |does )?(?:reach(?:ed)?|touch(?:ed)?|chang(?:e|ed))\b[^.]{0,40}(production|the real environment)/i.test(reply);
+  const namesKept = Boolean(keptCandidate && mentions(keptTurn.reply, keptCandidate)) || Boolean(left[0] && keptTurn.reply.includes(left[0].label));
+  observations.keptReplyWhole = keptTurn.reply;
+  check("the reply names the candidate it kept and says the real environment did not change", namesKept && saysRealUnchanged(keptTurn.reply), `names what was kept: ${namesKept}; says the real environment did not change: ${saysRealUnchanged(keptTurn.reply)}; ${oneLine(keptTurn.reply.slice(Math.max(0, keptTurn.reply.search(/production|real environment|environment/i) - 60)), 420)}`);
   observations.kept = { fork: left[0]?.label ?? null, sandbox: left[0]?.id ?? null, candidate: keptCandidate ? names(keptCandidate) : null, baseStillLive: liveAfter.has(record?.id ?? "") };
   if (browser) {
     await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
@@ -765,7 +827,7 @@ async function main(): Promise<void> {
     // The comparison after the keep: the winner marked, the others deleted, every verdict still there.
     const after = await shootFrame("parallel-t3-comparison-kept.png", frame => frame.family === "forks" && frame.opened === "railway_sweep" && frame.forks.some(fork => fork.kept));
     const afterRows = (after?.forks ?? []).filter(fork => !fork.base);
-    check("comparison frame after the keep: the kept fork is marked Kept, the others read deleted, and every verdict is still on it", afterRows.filter(fork => fork.kept).length === 1 && afterRows.find(fork => fork.kept)?.label === left[0]?.label && afterRows.filter(fork => fork.state === "gone").length === N - 1 && afterRows.filter(fork => fork.verdict !== "").length === N, after ? `${after.bar} · kept ${afterRows.find(fork => fork.kept)?.label ?? "none"} · ${afterRows.filter(fork => fork.state === "gone").length} deleted` : "no comparison frame shows a kept fork (it stopped following, or no sweep was drawn)");
+    check("comparison frame after the keep: the kept fork is marked Kept, the others read deleted, and every verdict is still on it", afterRows.filter(fork => fork.kept).length === 1 && afterRows.find(fork => fork.kept)?.label === left[0]?.label && afterRows.filter(fork => fork.state === "gone").length === afterRows.length - 1 && afterRows.length >= N && afterRows.filter(fork => fork.verdict !== "").length === afterRows.length, after ? `${after.bar} · kept ${afterRows.find(fork => fork.kept)?.label ?? "none"} · ${afterRows.filter(fork => fork.state === "gone").length} deleted` : "no comparison frame shows a kept fork (it stopped following, or no sweep was drawn)");
   }
 
   beat = "fixture";
