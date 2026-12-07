@@ -231,7 +231,7 @@ test("W17 (h): a call that finds the counted session ended starts it again, on t
   // Outside a sandbox the daemon has no session to speak of (`alive` is absent): nothing is started.
   assert.equal(sessionEnded({ reply: { lock: "open" } }), false);
   // The command it runs is the one create runs.
-  assert.match(sessionCommand("/work/app"), /^cd \/work\/app && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec \/opt\/rlocal\/bin\/rlocal up --serve --durable$/);
+  assert.match(sessionCommand("/work/app"), /^cd \/work\/app && NO_COLOR=1 exec \/opt\/rlocal\/bin\/rlocal up --serve --durable$/);
 });
 
 test("a session start that fails is tried again by a later reply, and never fails the user's request", async () => {

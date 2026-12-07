@@ -1016,6 +1016,13 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   const fake = fakeDocker({ healthyAfter: { api: 400 } });
   const ran: string[] = [];
   const live = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...fake.deps, install: async (key, names, command) => (ran.push(`${key} ${names.join(",")} ${command}`), { ok: true, lines: [] }) }, { since: () => 1100 });
+  // What is being done is said as it begins, for /state while it runs, and cleared when the service is done.
+  const steps: string[] = [];
+  await syncEdit([target("api", { paths: ["package.json", "migrations/3.sql"], preDeploy: true, install: "bun install --no-save" })], { ...fakeDocker().deps, install: async () => ({ ok: true, lines: [] }) }, { since: () => 1100, onStep: (key, what) => void steps.push(`${key}: ${what}`) });
+  assert.deepEqual(steps, ["api: running the pre-deploy command", "api: installing dependencies in the dev container", "api: undefined"]);
+  steps.length = 0;
+  await syncEdit([target("api")], fakeDocker({ reloadsAt: { api: 1300 } }).deps, { since: () => 1100, onStep: (key, what) => void steps.push(`${key}: ${what}`) });
+  assert.deepEqual(steps, ["api: waiting for the dev server to reload", "api: undefined"]);
   assert.deepEqual([live.ok, live.synced.api!.how, live.synced.api!.confirmed, live.synced.api!.said, ran, fake.did], [true, "installed", true, "dependencies installed in the dev container; the production image is rebuilt before a check", ["api p-api-1 bun install --no-save"], ["restart p-api-1"]]);
   // The install fails: nothing is restarted, and the edit is a build after all, with the reason.
   const failing = fakeDocker();

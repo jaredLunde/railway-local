@@ -2690,15 +2690,13 @@ test("this server never reaches the production platform: a start there is refuse
   try {
     assert.equal(remote.sandboxBackend(), "railway", "unset, this server's sandboxes are on production");
     assert.equal(remote.backendRefusal(), said);
-    // The refusal does not depend on any mode: whatever the old switch says, production is refused. `0` has its own words, and only `0`.
+    // The refusal does not depend on any mode: the old switch is read nowhere, and whatever it says production is refused.
     for (const value of ["0", "1", ""]) {
       process.env.RAILWAY_MCP_WORKSPACE = value;
       assert.equal(remote.backendRefusal(), said, JSON.stringify(value));
       await assert.rejects(remote.connect(), error => (error as Error).message === said);
-      assert.equal(Boolean(remote.escapeRefusal()), value === "0", JSON.stringify(value));
     }
-    assert.match(remote.escapeRefusal({ RAILWAY_MCP_WORKSPACE: "0" })!, /^Nothing was done: RAILWAY_MCP_WORKSPACE=0 asks for the old way of working .*, which the server no longer has\. .* Unset RAILWAY_MCP_WORKSPACE and start the server again\.$/);
-    assert.equal(remote.escapeRefusal({}), undefined);
+    assert.equal((remote as Record<string, unknown>).escapeRefusal, undefined, "the escape's refusal is deleted with the escape");
     delete process.env.RAILWAY_MCP_WORKSPACE;
     const up = (await server.callTool("railway_up", { cwd: root, target: "sandbox" })) as { content: Array<{ text: string }>; isError?: boolean };
     assert.equal(up.isError, true);
@@ -2732,7 +2730,7 @@ test("this server never reaches the production platform: a start there is refuse
     assert.deepEqual(calls(/spawn(?:Sync)?\(\s*["'`]railway["'`]/g), [], "no file of mcp/ spawns the railway CLI");
     assert.deepEqual(calls(/["'`]--target["'`], ["'`]railway["'`]|target: "railway"|"sandbox", "exec"/g), [], "no command of rlocal's is built for production, and no sandbox exec is built here");
     assert.deepEqual(calls(/workspaceMode|checkStands/g), [], "no mode switch, and nothing of the old path's check");
-    assert.deepEqual(Object.keys(sources).filter(name => sources[name]!.includes("RAILWAY_MCP_WORKSPACE")), ["remote.ts"], "the variable is named only where it is refused");
+    assert.deepEqual(Object.keys(sources).filter(name => /RAILWAY_MCP_WORKSPACE|RLOCAL_WORKSPACE/.test(sources[name]!)), [], "neither switch is named in mcp/: there is one path");
     assert.equal(existsSync(join(root, ".railway", "local", "mcp")), false);
   } finally {
     for (const [key, name] of [["backend", "RLOCAL_SANDBOX_TARGET"], ["workspace", "RAILWAY_MCP_WORKSPACE"], ["target", "RAILWAY_MCP_TARGET"]] as const) {

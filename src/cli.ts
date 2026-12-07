@@ -8,7 +8,7 @@ import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
-import { DAEMON_LOCK_FILE, EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, dropDaemonLock, readDaemonLock, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, takeDaemonLock, upOnLock, lockLine, waitForServer, workspaceSwitch } from "./apply-client.ts";
+import { DAEMON_LOCK_FILE, EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, dropDaemonLock, readDaemonLock, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, takeDaemonLock, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
@@ -322,9 +322,8 @@ async function sandbox(argv: string[]): Promise<void> {
       mark("changes:shipped-after");
       return;
     case "fork":
-      // Forks diverge on purpose: stop sending every edit to the sandbox they are made from.
-      watching.stopFollowing(loaded.state.dir, { target: target as Target }, "the sandbox was forked: rlocal sandbox up [--box <fork>] sends the working tree where you want it");
-      mark("follower:stopped");
+      // A follower left by an earlier version is stopped: a fork's code is its own workspace, and nothing follows a tree into it.
+      if (watching.stopFollowing(loaded.state.dir, { target: target as Target }, "the sandbox was forked: a fork holds its own workspace")) mark("follower:stopped");
       process.exitCode = await sandboxFork(loaded, own);
       return;
     case "save":
@@ -522,7 +521,7 @@ async function up(flags: Flags): Promise<void> {
   requireDocker();
   if (flags.serve) return serve(flags);
   // In a sandbox, on the workspace path: a disk that is a copy is made ready before anything is applied to it.
-  if (serverMode() && process.env.RLOCAL_DAEMON === "external" && !flags.reapply) await readyBeforeUp(flags);
+  if (process.env.RLOCAL_DAEMON === "external" && !flags.reapply) await readyBeforeUp(flags);
   // One apply of a project at a time: this one and the follower's (src/watch.ts) take turns.
   const release = await watching.applyLock(flags.cwd, flags.file);
   let loaded: Loaded | undefined;
@@ -535,19 +534,13 @@ async function up(flags: Flags): Promise<void> {
   // The next edit is applied by a process that is already running.
   ensureServer(flags, loaded);
   if (flags.reapply) return;
-  if (workspaceSwitch()) {
-    // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
-    watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace");
-    // `--no-watch` / RLOCAL_NO_WATCH ruled (decision dev-command-is-found-not-asked): on the workspace path the
-    // daemon is what serves the workspace, and it always makes an edit live; there is no "none" to ask for. The flag
-    // still means what it meant off this path (no follower of this machine's tree is left behind), and is said so.
-    out(c.dim(`  The daemon is watching the workspace: an edit reaches each service as it is saved (a dev server reloads, or the service is restarted, or its image is rebuilt; rlocal status says which).${flags.noWatch ? " --no-watch does not change that: it only leaves no follower of this machine's tree behind." : ""}`));
-  } else {
-    // RLOCAL_WORKSPACE=0: the daemon builds nothing by itself, and the follower that used to apply each save is
-    // deleted (decision workspace-is-the-only-path). One left by older code is stopped; nothing follows this tree.
-    watching.stopFollowing(loaded.state.dir, undefined, "the follower is deleted: nothing follows this tree under RLOCAL_WORKSPACE=0");
-    out(c.dim("  Nothing follows this tree (RLOCAL_WORKSPACE=0): run rlocal up again to apply an edit, or leave the variable out and the daemon applies each save."));
-  }
+  // The daemon itself watches the tree and builds each generation (docs/design/workspace.md). A follower left by
+  // older code is stopped.
+  watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace");
+  // `--no-watch` / RLOCAL_NO_WATCH ruled (decision dev-command-is-found-not-asked): the
+  // daemon is what serves the workspace, and it always makes an edit live; there is no "none" to ask for. The flag
+  // is accepted and said to change nothing.
+  out(c.dim(`  The daemon is watching the workspace: an edit reaches each service as it is saved (a dev server reloads, or the service is restarted, or its image is rebuilt; rlocal status says which).${flags.noWatch ? " --no-watch does not change that." : ""}`));
 }
 
 /**
@@ -634,7 +627,8 @@ async function ensureHoldPort(stateDir: string): Promise<number> {
   return port;
 }
 
-const serverMode = (): string => (workspaceSwitch() ? "workspace" : "");
+/** What a daemon's record says it is: one that builds each generation itself. A record without it is older code's, and is replaced. */
+const SERVER_MODE = "workspace";
 
 const pidAlive = (pid: number): boolean => {
   try {
@@ -660,7 +654,7 @@ const isDaemon = (pid: number): boolean => {
   if (!/--durable\b/.test(listed.stdout ?? "")) return true;
   try {
     const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
-    return !(env.some(line => line.startsWith("RAILWAY_SANDBOX_ID=")) && env.includes("RLOCAL_WORKSPACE=1")) || env.includes("RLOCAL_DAEMON_DETACHED=1");
+    return !(env.some(line => line.startsWith("RAILWAY_SANDBOX_ID="))) || env.includes("RLOCAL_DAEMON_DETACHED=1");
   } catch {
     return true;
   }
@@ -680,9 +674,9 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
     const found = readServer(loaded.state.dir);
     // A record of another boot or another machine (a copied disk) names nobody here: not believed, and its pid is not signalled.
     const record = found && !recordStale(found) ? found : undefined;
-    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && (record.mode ?? "") === serverMode() && existsSync(record.socket)) return;
+    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && record.mode === SERVER_MODE && existsSync(record.socket)) return;
     // One starting already (an `up` and the follower's first apply can both get here): it has not opened its socket yet.
-    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && (record.mode ?? "") === serverMode()) return;
+    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && record.mode === SERVER_MODE) return;
     if (record && pidAlive(record.pid) && record.pid !== process.pid && isDaemon(record.pid)) {
       try {
         process.kill(record.pid, "SIGTERM");
@@ -693,7 +687,7 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
     child.unref();
     // Recorded at once, so `down` can stop it even before it has started listening; it rewrites this when it does.
     if (child.pid) {
-      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}), sandbox: process.env.RAILWAY_SANDBOX_ID ?? "" };
+      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "", mode: SERVER_MODE, sandbox: process.env.RAILWAY_SANDBOX_ID ?? "" };
       writeFileSync(join(loaded.state.dir, SERVER_FILE), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
     }
   } catch {
@@ -782,7 +776,7 @@ const DAEMON_LISTEN_MS = 60_000;
 let daemonGuard: ReturnType<typeof guardAtStart> | undefined;
 
 async function serve(flags: Flags): Promise<void> {
-  if (flags.durable && process.env.RAILWAY_SANDBOX_ID && serverMode() && !process.env.RLOCAL_DAEMON_DETACHED) return alive(flags);
+  if (flags.durable && process.env.RAILWAY_SANDBOX_ID && !process.env.RLOCAL_DAEMON_DETACHED) return alive(flags);
   process.title = serveTitle("daemon", process.argv.slice(2));
   // Every synchronous child process that holds this process for 100 ms or more is kept for /state (`loop.blocks`).
   watchSyncCalls();
@@ -978,8 +972,9 @@ async function serve(flags: Flags): Promise<void> {
   };
   void armDev();
   /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
+  /** Per service key: what the sync in flight is doing there now (src/dev-mode.ts `SYNC_STEP`). */
+  const syncDoing = new Map<string, { what: string; since: string }>();
   const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }> }> | undefined => {
-    if (!serverMode()) return undefined;
     const plan = devPlan();
     const edit = classifyEdit(paths, plan, definitionDir());
     if (edit.kind !== "sync") return undefined;
@@ -1004,6 +999,7 @@ async function serve(flags: Flags): Promise<void> {
           overlap: context.generations > 1 || Date.now() - lastSyncEnd < 1000,
           startMs: key => stages.startBudget(plan.services.find(service => service.key === key), { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000,
           onReady: key => core.serviceReady(key),
+          onStep: (key, what) => void (what ? syncDoing.set(key, { what, since: new Date().toISOString() }) : syncDoing.delete(key)),
         });
         lastSyncEnd = Date.now();
         const commandOf = (name: string) => plan.services.find(service => service.name === name)?.dev?.command ?? "";
@@ -1074,8 +1070,8 @@ async function serve(flags: Flags): Promise<void> {
   };
 
   // The workspace core (src/workspace-server.ts): the watcher and generation, edit, read, run, and the barrier, on this
-  // same socket. A new generation is built by this process itself; with RLOCAL_WORKSPACE=0 the old path's
-  // follower asks for applies as before and this only keeps count.
+  // same socket. A new generation is built by this process itself; nothing else asks
+  // for an apply of an edit.
   const building = ({ signal }: { signal: AbortSignal }, env: Record<string, string> = {}): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; printed?: string[] }> => {
       busy += 1;
       let said = "";
@@ -1102,13 +1098,12 @@ async function serve(flags: Flags): Promise<void> {
   // that could not be installed is asked again by the record itself, and the first that holds releases what was held.
   // For the plan LAST APPLIED, not the one this daemon started with: an attached host added since is let through by an
   // asking made now (the retry, ready's step 2), as it is by the apply that added it, which installs the guard itself.
-  const guardNow = serverMode() ? guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(current.plan.attached.map(entry => [entry.name, entry.host])))), { onVerified: () => void restarts?.retry() }) : undefined;
+  const guardNow = guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(current.plan.attached.map(entry => [entry.name, entry.host])))), { onVerified: () => void restarts?.retry() });
   daemonGuard = guardNow;
   if (guardNow) process.once("exit", () => guardNow.close());
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
-    autoBuild: workspaceSwitch(),
     ...(process.env.RAILWAY_SANDBOX_ID ? { sandbox: { id: process.env.RAILWAY_SANDBOX_ID } } : {}),
     publish: (applied, pending, services) => {
       // For the router's public sites: small files beside its own, read on every response. What is applied, what is
@@ -1144,6 +1139,8 @@ async function serve(flags: Flags): Promise<void> {
         else if (service.build) each.image = recordedImage(service, current.state) ?? each.image;
       }
       for (const [name, failed] of devFailed) if (said[name]) said[name] = { ...said[name]!, failed };
+      // What a sync in flight is doing in each service (an install can take seconds: said while it runs).
+      for (const each of Object.values(said)) if (syncDoing.has(each.key)) each.doing = syncDoing.get(each.key)!;
       return said;
     },
     // The production gate. A promotion is the daemon's own apply with every service on its image as built: the
@@ -1209,16 +1206,12 @@ async function serve(flags: Flags): Promise<void> {
       }
     },
     // A point in the router's access log: a request to its last site (no route for this host), which logs it.
-    ...(serverMode()
-      ? {
-          mark: (token: string) => {
-            const asked = httpRequest({ host: "127.0.0.1", port: first.plan.router.port, path: `${ROUTER_MARK.path}${token}`, headers: { host: "rlocal-mark.invalid" }, timeout: 1000 }, response => void response.resume());
-            asked.on("error", () => {});
-            asked.on("timeout", () => asked.destroy());
-            asked.end();
-          },
-        }
-      : {}),
+    mark: (token: string) => {
+      const asked = httpRequest({ host: "127.0.0.1", port: first.plan.router.port, path: `${ROUTER_MARK.path}${token}`, headers: { host: "rlocal-mark.invalid" }, timeout: 1000 }, response => void response.resume());
+      asked.on("error", () => {});
+      asked.on("timeout", () => asked.destroy());
+      asked.end();
+    },
     // What the last teardown prepare on this disk did (a disk booted from a capture says how its capture was made).
     teardown: () => readTeardown(first.evaluated.root),
     // The seal freezes the workload in place of stopping it (decision seal-freeze-3); RLOCAL_SEAL=stop is the
@@ -1415,7 +1408,7 @@ async function serve(flags: Flags): Promise<void> {
       writeFileSync(startingFile, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), waits })}\n`);
     } catch {}
   };
-  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: serverMode(), args: reapplyArgs(flags), instance: flags.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
+  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: SERVER_MODE, args: reapplyArgs(flags), instance: flags.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
   if (decided.action === "leave") {
     rmSync(startingFile, { force: true });
     leave();
@@ -1452,7 +1445,7 @@ async function serve(flags: Flags): Promise<void> {
   // daemon is what has work to lose, so the daemon puts the file there (src/teardown.ts). A copy of the disk carries it.
   // Its last step writes the manifest a save writes (the client's shell, src/sandbox.ts), of this sandbox, its workspace
   // and its stores (the mounted volumes and Docker's own): by then the prepare has removed every workload container.
-  if (serverMode() && process.env.RAILWAY_SANDBOX_ID) {
+  if (process.env.RAILWAY_SANDBOX_ID) {
     const mounts = [...new Set(first.plan.services.flatMap(service => service.volumes.flatMap(volume => (volume.hostPath ? [volume.hostPath] : []))))];
     // The capture's manifest is this take's own file (decision one-manifest-per-take), written by the client's own
     // shell for a manifest. A resume reads it by that name (src/sandbox.ts `captureCheckShell`); nothing is left at
@@ -1462,7 +1455,7 @@ async function serve(flags: Flags): Promise<void> {
   }
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
-  if (serverMode()) {
+  {
     // Nor in a boot whose guard this daemon has not itself installed and read back (at its start, above; the gate
     // only reads that answer): a disk that came from elsewhere
     // can come up open (a save that wrote no manifest), and what it carries must not run on the environment's
@@ -1478,7 +1471,7 @@ async function serve(flags: Flags): Promise<void> {
   }
   onServiceReady = key => core.serviceReady(key);
   // The router's access log, read as it is written: which service answered what (src/compose.ts `parseRouterLog`).
-  if (serverMode()) {
+  {
     const routes = new Map<string, { service: string; local: boolean }>();
     for (const route of first.plan.router.routes) for (const scope of ["local", "public"] as const) routes.set(routerLogName(scope, route.upstream), { service: route.upstream, local: scope === "local" });
     const stop = followLogs(containerName(first.plan, ROUTER_KEY), line => {
@@ -1493,7 +1486,7 @@ async function serve(flags: Flags): Promise<void> {
   // The router's question, and nothing else, on a port the router's container can reach: "may a request to this
   // service pass now". It answers with the generation that is live, after holding while one is pending. No route that
   // reads or changes anything is served here.
-  if (serverMode()) {
+  {
     const port = await ensureHoldPort(stateDir);
     const holder = createServer((request, response) => {
       const url = new URL(request.url ?? "/", "http://rlocal");
@@ -1521,7 +1514,7 @@ async function serve(flags: Flags): Promise<void> {
   clearTimeout(mustListen);
   chmodSync(socket, 0o600);
   if (!flags.durable && first.compose.ps().length === 0) leave();
-  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt, args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}), sandbox: here };
+  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt, args: reapplyArgs(flags), instance: flags.instance ?? "", mode: SERVER_MODE, sandbox: here };
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
 
@@ -1590,7 +1583,7 @@ async function serve(flags: Flags): Promise<void> {
  * could not tell.
  */
 async function tellStarted(root: string, ok: boolean, reason?: string): Promise<void> {
-  if (!serverMode() || !process.env.RAILWAY_SANDBOX_ID) return;
+  if (!process.env.RAILWAY_SANDBOX_ID) return;
   try {
     const stateDir = serverStateDir(root) ?? join(root, ".railway", "local");
     await Promise.race([requestServer(stateDir, "/started", { ok, ...(reason ? { reason: reason.split("\n")[0]!.slice(0, 300) } : {}) }), new Promise(resolve => setTimeout(resolve, 5000).unref())]);
@@ -1677,7 +1670,7 @@ class Superseded extends Error {}
 function applyMode(copyOf: string | undefined, applied: Record<string, unknown> | undefined): "dev" | "production" {
   const asked = process.env.RLOCAL_MODE;
   if (asked === "dev" || asked === "production") return asked;
-  if (!serverMode() || copyOf) return "production";
+  if (copyOf) return "production";
   if (process.env.RLOCAL_SAME_DATA) {
     const modes = Object.values(appliedModes(applied));
     return modes.length && !modes.includes("dev") ? "production" : "dev";
@@ -1859,7 +1852,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   mark("up:built", { services: toBuild.length });
   // Built images are known now, so this is the compose file that will run.
   // The workspace path: the port the daemon answers the router's hold on is chosen before the router's file is written.
-  if (workspaceSwitch()) await ensureHoldPort(state.dir);
+  await ensureHoldPort(state.dir);
   let rendered = (loaded.rendered = render(plan, state.dir));
   const changes = diffApplied(state.state.applied, rendered.compose.services);
 
@@ -2046,7 +2039,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
 
   // On the workspace path the daemon is part of what "ready" means: the tools' first call goes to it. It is started
   // here, and has answered a request, before anything below says the project is ready.
-  if (serverMode() && !flags.serve && !served) {
+  if (!flags.serve && !served) {
     ensureServer(flags, loaded);
     const boundMs = process.env.RLOCAL_DAEMON === "external" ? 90_000 : 20_000;
     const answers = await waitForServer(state.dir, boundMs);
@@ -2514,7 +2507,7 @@ async function status(flags: Flags): Promise<void> {
   // applied Compose file started, and said as that.
   let modes: Record<string, ModeSaid> | undefined;
   let modesFrom = "";
-  if (serverMode() && rows.length) {
+  if (rows.length) {
     const asked = await requestServer(loaded.state.dir, "/state", {}).catch(() => undefined);
     modes = asked?.status === 200 ? (asked.reply as { modes?: Record<string, ModeSaid> }).modes : undefined;
     if (!modes) {

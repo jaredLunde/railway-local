@@ -1316,7 +1316,7 @@ test("the restart code holds no synchronous Docker call (src/docker.ts): a die e
   // The guard is asked at the daemon's own start, before the core starts; the gate only reads that answer.
   const made = cli.slice(cli.indexOf("const supervisor = new RestartSupervisor("), cli.indexOf("void supervisor.reconcile()"));
   assert.ok(made.includes("new RestartSupervisor(slug, async () => {") && made.includes("await guardNow.gate()") && !made.includes("ensureGuard("));
-  const asked = cli.indexOf("const guardNow = serverMode() ? guardAtStart(");
+  const asked = cli.indexOf("const guardNow = guardAtStart(");
   assert.ok(asked > 0 && asked < cli.indexOf("  core.start();") && cli.slice(asked, asked + 300).includes("ensureGuard(resolveAttached("));
   assert.ok(cli.includes("guard: () => guardNow.said()"));
 });
@@ -1560,7 +1560,7 @@ test("the daemon's id written into its manifest at its first start: a write that
   assert.equal(cli.split("ensureGuard(resolveAttached(Object.fromEntries(current.plan.attached.map(").length - 1, 2);
   const apply = cli.slice(cli.indexOf("async function apply("));
   assert.ok(apply.includes("const guard = await ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host])))).then(daemonGuard?.took, daemonGuard?.failed);"));
-  assert.ok(cli.indexOf("let current = first;") < cli.indexOf("const guardNow = serverMode() ? guardAtStart("));
+  assert.ok(cli.indexOf("let current = first;") < cli.indexOf("const guardNow = guardAtStart("));
 });
 
 test("verified is the last check's answer (review round 19, c1): a failed check withdraws an earlier pass; the record does not answer after a command ended or a container died, started or restarted; on a copy it is the source's and neither verifies nor answers", async () => {

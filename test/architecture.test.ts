@@ -215,8 +215,8 @@ test("production is never written, target `railway` included: there rlocal runs 
   // Destroy is no longer among them: a sandbox is destroyed through raildev's API only (target `railway` is refused before any command).
   assert.deepEqual([...commands].sort(), ["sandbox create", "sandbox exec", "sandbox list"]);
   // By default that CLI is not run at all: target `railway` has no workspace path, so every sandbox command aimed there
-  // is refused before the project is read (decision no-workspace-means-refused). The four commands above are reachable
-  // only under the RLOCAL_WORKSPACE=0 escape, until the old path is deleted.
+  // is refused before the project is read (decision no-workspace-means-refused). The commands above are in
+  // src/sandbox.ts and reachable by no command.
   const cli = code(join(ROOT, "src", "cli.ts"));
   const refusedAt = cli.indexOf("const refused = noWorkspaceRefusal(target);\n  if (refused) throw new Error(refused);");
   assert.ok(refusedAt > 0 && refusedAt < cli.indexOf("loaded = loadForSandbox("), "the refusal comes before the project is loaded and before the target is used");
@@ -285,13 +285,9 @@ test("the sandbox record has one writer: only src/sandbox.ts writes sandbox.json
 
 // ---- the workspace switch -----------------------------------------------------------------
 
-test("the workspace switch is read in one place on each side: RLOCAL_WORKSPACE in src/apply-client.ts, RAILWAY_MCP_WORKSPACE in mcp/remote.ts", () => {
-  // A read is the variable taken from an environment object; a place that SETS it for another process (the daemon's
-  // session in a sandbox, the server inside one, the rlocal the server starts) or looks for it in another process's
-  // environment is not a read of this process's switch.
-  const readers = (name: string): string[] => [...SRC, ...MCP].filter(file => new RegExp(`\\benv\\.${name}\\b`).test(code(file))).map(rel);
-  assert.deepEqual(readers("RLOCAL_WORKSPACE"), ["src/apply-client.ts"]);
-  assert.deepEqual(readers("RAILWAY_MCP_WORKSPACE"), ["mcp/remote.ts"]);
+test("there is no workspace switch: neither RLOCAL_WORKSPACE nor RAILWAY_MCP_WORKSPACE is named in src/ or mcp/", () => {
+  // One path (decision workspace-is-the-only-path): the variables are neither read nor set for another process.
+  assert.deepEqual([...SRC, ...MCP].filter(file => /RLOCAL_WORKSPACE|RAILWAY_MCP_WORKSPACE|\bworkspaceSwitch\b|\bescapeRefusal\b/.test(code(file))).map(rel), []);
 });
 
 test("no follower is started anywhere: the old path's way for an edit to travel is deleted, and `rlocal up --watch` is refused always", async () => {
@@ -305,15 +301,10 @@ test("no follower is started anywhere: the old path's way for an edit to travel 
   assert.doesNotMatch(cli, /\bwatchFiles\b|\bfsWatch\(/, "the foreground watcher of `rlocal up --watch` is deleted");
   // `rlocal sandbox up`: a follower left by an earlier version is stopped.
   assert.match(cli, /if \(workspacePath\(\)\) \{\n[^\n]*stopFollowing\([^\n]*\n      \}\n/, "sandbox up: a follower left by an earlier version is stopped");
-  // `rlocal up`: refused with --watch before anything is started; both arms after an apply stop a leftover follower.
+  // `rlocal up`: refused with --watch before anything is started; after an apply a leftover follower is stopped.
   assert.match(cli, /async function up\(flags: Flags\): Promise<void> \{\n  if \(flags\.watch\) throw new Error\(WATCH_REFUSED\);/);
-  assert.match(cli, /if \(workspaceSwitch\(\)\) \{[\s\S]{0,900}?stopFollowing\([\s\S]{0,1600}?\} else \{[\s\S]{0,500}?stopFollowing\(/);
-  // A raildev sandbox is always the workspace path, whatever the switch says.
+  assert.match(cli, /if \(flags\.reapply\) return;\n[^\n]*\n[^\n]*\n  watching\.stopFollowing\(loaded\.state\.dir, undefined, "the daemon watches the workspace"\);/);
   assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => backend\.target === "raildev";/);
-  const { workspaceSwitch } = await import("../src/apply-client.ts");
-  assert.equal(workspaceSwitch({}), true);
-  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "" }), true, "only 0 is the way back");
-  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "0" }), false, "the escape remains (the daemon then builds nothing by itself) and starts no follower");
 });
 
 // ---- the document itself ------------------------------------------------------------------

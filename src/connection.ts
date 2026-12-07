@@ -389,7 +389,7 @@ export const RELAY_COMPILE_CACHE = "/tmp/rlocal-relay-compile-cache";
  * starts the daemon beside it if none of this code is there and ends one linger after the last work (src/alive.ts).
  * Safe to run at any time: the daemon stays, the session is replaced.
  */
-export const sessionCommand = (projectDir: string, toolDir = "/opt/rlocal"): string => `cd ${projectDir} && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec ${toolDir}/bin/rlocal up --serve --durable`;
+export const sessionCommand = (projectDir: string, toolDir = "/opt/rlocal"): string => `cd ${projectDir} && NO_COLOR=1 exec ${toolDir}/bin/rlocal up --serve --durable`;
 
 /** One raildev sandbox, as this file reaches it: the platform's id, its environment, and where the workspace is inside. */
 export interface SandboxTarget {
