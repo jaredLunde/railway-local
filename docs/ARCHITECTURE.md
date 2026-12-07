@@ -272,8 +272,8 @@ never do. "Runs" says where its processes execute.
     output as `{ up, route, body }` and is answered on its input as `{ up, status, reply }` (the other end is
     `Connection.serve`, `src/connection.ts`). In a sandbox the daemon installs the platform's teardown prepare
     (`/etc/sandbox/pre-teardown`, `src/teardown.ts`: snapshot, force-remove the workload containers, sync, each
-    under its own limit; then, with what is left of 26 s, the save's manifest by the client's shell, so a prepared
-    capture is not read as a crash image: an earlier save's manifest is removed first, and a prepare cut anywhere
+    under its own limit (10 s, 10 s, 5 s); then, with what is left of 26 s and 15 s at most, and not begun with under 2 s left, the manifest of this capture by the client's shell, so a prepared
+    capture is not read as a crash image: this sandbox's own capture manifest from an earlier prepare, and the one shared file older code wrote, are removed first (a save's or a fork's own manifest is another take's and is left; decision one-manifest-per-take), and a prepare cut anywhere
     leaves none, and so does one whose containers or sync step failed: nothing is vouched for, and paused containers
     are killed before removal; `c00cb7c`, `689b5fe`, unit, and once live under the freeze). The daemon starts no container it found on the disk unless the lock is
     open and this process has installed the guard and read it back (`guardGate`, `src/isolation.ts`; `/state.notStarted`
@@ -297,8 +297,8 @@ never do. "Runs" says where its processes execute.
     **The settle** (decisions copy-settle and copy-settle-2; design 5.2): one idempotent step that clears what a
     copied disk carried that can act or hold by itself (the hold, the host's registration, the pids of runs in
     flight on the source, a dead session pid) and, for each host in the host list, that host's carried identity
-    and in-flight turns, then marks the disk with this sandbox's id. The host list is `src/hosts.ts`: the one
-    place in `src/` that names a host, and the owner of a copy's carried host identity and its mark. **Every copy gets a
+    and in-flight turns, then marks the disk with this sandbox's id. The host list is `src/hosts.ts`: the owner of a copy's carried host identity and its mark, and the
+    place in `src/` that names a host, with one exception: `HOME_LIVE` (`src/sandbox.ts:1961`) names the home's live-written paths by their own names (`.t3`, `.claude`, `.claude.json`, `.cache`), for the save's manifest, which lists them as checked at start. **Every copy gets a
     new host identity, a resume included** (decision copy-identity): the step never needs to know which kind of
     copy the disk is, and `continues` in a resumed copy's record is a fact that decides nothing. **Built**
     (`a0b30df` and `dea8f64`, read in the code and unit-tested in `test/workspace.test.ts`; no live run is
@@ -350,7 +350,7 @@ never do. "Runs" says where its processes execute.
     container's own check (`ownCheckPasses`) before they believe `unhealthy`. *The health probe:* one process per
     check, its tool found once per container (`probeTest`, `src/compose.ts`: bash's `/dev/tcp`, then curl, wget,
     bun, node, python3), still an HTTP 2xx on the health path; Docker asks every 10 s once healthy and every
-    500 ms, 1 s or 2 s while starting, by the machine's CPUs (`healthStartIntervalMs`); the apply's wait paces its own
+    500 ms, 1 s or 5 s while starting, by the machine's CPUs (four or more, two or three, one) (`healthStartIntervalMs`); the apply's wait paces its own
     asking by what an asking cost (`nextProbeDelay`). *A seal survives the daemon's replacement:* the lock is on
     disk (`lock.json`), a daemon from newer code reads it before it listens, and a daemon is never replaced while it
     is `sealing`. *The freezing seal* is the default (`docs/decisions.md` "seal-freeze-3"; `RLOCAL_SEAL=stop` is the
@@ -443,10 +443,16 @@ never do. "Runs" says where its processes execute.
   - **Sizes** (decision smallest-sandbox-is-two-vcpu; `src/sandbox.ts:73`; `2bf3f13`): small is
     2 vCPU / 2 GB, medium 2 vCPU / 4 GB, large 4 vCPU / 8 GB. No size is 1 vCPU. A size is named by its
     memory (under 3 GB is a small), and a sandbox that was made at 1 vCPU is still named a small.
-    When the platform has no room for the size asked, a create asks once for the small size and
-    no further (`smallerAfterNoRoom`, `src/sandbox.ts:99`); with no room for that either it fails
-    and says what the platform said to each size. The platform's own default (1 vCPU) is never
-    the fall-back: it is made only when asked for by name (`RLOCAL_SANDBOX_SIZE=default`).
+    A start (`rlocal sandbox up`) whose create the platform refuses at a named size larger than
+    the small one asks once for the small size and no further (`smallerAfterNoRoom`,
+    `src/sandbox.ts:99`, which has that one caller). The trigger is not a detected lack of room:
+    it is any failure of the create but "please try again" or "No template named", after one
+    more try at the same size, 10 s later, when the machine failed to boot. If the small size
+    fails too, or the small size was what was asked, the start fails and says what the platform
+    said to each size. The platform's own default (1 vCPU) is never the fall-back: it is made
+    only when asked for by name (`RLOCAL_SANDBOX_SIZE=default`). A fork has no fall-back: its
+    create is sent again only while the platform says it is busy, for 8 minutes at most, and
+    otherwise fails at the size asked (`src/sandbox.ts:3000`).
   - **No follower.** `rlocal sandbox up` starts none and stops one an earlier version left for
     the sandbox (`src/cli.ts`); the sandbox's daemon watches the workspace (3.3). What of the
     old path is still in `src/cli.ts`, `src/watch.ts` and `src/state-feed.ts`, none of it
@@ -683,7 +689,7 @@ never do. "Runs" says where its processes execute.
   from a linked environment: the core's answer, never the server's own guess), `settleShellLine` (the
   login files' first line is the daemon owner's, not a copy of it).
   Three more crossed with the daemon's named look: `LOOKS`, `LOOK_MOUNTED` and `LOOK_PS`
-  (`src/docker.ts:144`, `src/docker.ts:143`). The text of a look (what runs, what is mounted, the
+  (`src/docker.ts:144`, `src/docker.ts:143`, `src/docker.ts:142`). The text of a look (what runs, what is mounted, the
   guard) is the daemon's; the server takes it from there for the exec it makes where no daemon
   answers (`LOOK_COMMAND` in `mcp/remote.ts`; `PS_COMMAND` and `MOUNTED_COMMAND` in
   `mcp/fanout.ts`), so the daemon's look and the server's exec are one text and cannot differ.
@@ -1037,7 +1043,7 @@ mechanism enforces it; "live" means the proof needs raildev and does not run und
 | I3 | **A sandbox's data is a fork, never production's volume.** | Backboard: a fork is refused under its source's name and removes use only the name the row wrote (`packages/backboard/src/controllers/sandboxes/volumes.ts`). rlocal: a fork's mounts always come from the record (`src/sandbox.ts:2872`). | `packages/backboard/tests/controllers/sandboxes/volumeHardening.test.ts`, `packages/backboard/tests/controllers/sandboxes/volumes.test.ts`; `test/mcp.test.ts` (fork start never drops its mounts; the DATA line is what is mounted). |
 | I4 | **The guard is in place before any workload container starts.** | `src/cli.ts:1860`, before the router, pulls, builds and every wave; `up` throws if the guard cannot be installed. | `test/architecture.test.ts` (order in `apply`), `test/plan.test.ts`. After a fork or template boots, the kernel holds no guard until `rlocal up` installs it there, and in that window only the resolver half holds (`src/isolation.ts:22`). Nothing of the slice is meant to run in it: a fork or a named save copies the source under the daemon's seal, under which no workload container runs, and the automatic template's save holds the source's restart policies while its disk is copied (`HOLD_SHELL`), so the copy's engine restores no container, and the copy's first exec stops any workload it finds running with no guard (`COPY_BOOT_SHELL`, `src/isolation.ts`). `test/sandbox.test.ts` proves both against a stand-in for Docker and the kernel ("the guard after a fork or a template boots"); no live run is cited here. A disk copied with no hold does run its containers until that first exec. |
 | I5 | **A fork or checkpoint record is closed only when the fork is provably gone.** | `packages/backboard/src/controllers/sandboxes/volumes.ts` (`removeFork`: anything uncertain throws and leaves the row open; the machine must be gone first). | `packages/backboard/tests/controllers/sandboxes/volumeHardening.test.ts`. rlocal's own record is under the same rule since `bb67f48`: a destroyed sandbox is moved out of the checkout's record into a destroying list, and an entry is closed only when the platform says there is no such sandbox; a question that could not be asked closes nothing (`src/sandbox.ts:4342`). Unit: `test/sandbox.test.ts` ("rlocal's record of a destroyed sandbox is closed only once the platform says it is gone"). Live, once: `test/reports/destroying-live.json` (13 of 13). One exception, said in the command's own words: the sandboxes of rlocal's own raildev project are closed when the project's deletion is acknowledged, because the listing that would show them gone went with it (`src/raildev.ts:268` waits for none to be live first). |
-| I6 | **Reported state is verified, or says when it was read.** | Feed: `updatedAt`, `checks.at`. MCP: a start that did not finish is never "ready"; the DATA and PRODUCTION lines claim only what was read in the sandbox (`mcp/fanout.ts`). Panel: stale after 20 s. | `test/mcp.test.ts`, `test/state-feed.test.ts`. Beyond those cases: convention. The MCP server's container cache (`mcp/remote.ts:499`) serves kept rows without saying so, and 3 s is not a bound on their age: a caller that asks for neither fresh nor decided rows (a view refreshing itself) is given the kept rows whatever their age, and once they are 3 s old a new look is only started in the background. A caller that asks for fresh rows gets rows at most 1.5 s old; one whose answer decides something asks the sandbox then. The view's canvas says "Snapshot, as of" a time; the text replies do not. |
+| I6 | **Reported state is verified, or says when it was read.** | Feed: `updatedAt`, `checks.at`. MCP: a start that did not finish is never "ready"; the DATA and PRODUCTION lines claim only what was read in the sandbox (`mcp/fanout.ts`). Panel: stale after 20 s. | `test/mcp.test.ts`, `test/state-feed.test.ts`. Beyond those cases: convention. The MCP server's container cache (`mcp/remote.ts:499`) serves kept rows without saying so, and 3 s is not a bound on their age: a caller that asks for neither fresh nor decided rows (a view refreshing itself) is given the kept rows whatever their age, and once they are 3 s old a new look is only started in the background. A caller that asks for fresh rows has the sandbox asked when its rows are over 1.5 s old; if that look does not run to its end, or the server is not connected, it is given the kept rows whatever their age and is not told. Only a caller whose answer decides something (strict) has the sandbox asked every time and is told when it did not answer; while the server is not connected every caller, that one included, is given the kept rows. The view's canvas says "Snapshot, as of" a time; the text replies do not. |
 | I7 | **One owner per fact.** | Section 4. Feed and sandbox record each have one writing module; `SandboxVolume` has a one-owner CHECK constraint. | `test/architecture.test.ts` (single writer of the feed, single writer of the sandbox record). Known duplicates: section 4. |
 | I8 | **Through door B the agent's loop stays on the person's machine,** and what is sent into a sandbox leaves out untracked files that by their name hold secrets and the agent's untracked configuration. Through door A the host's agent runs in the sandbox by design (decision agent-outside-is-door-b-only; `docs/DIRECTIVES.md`, 7c). | The seed's rules: `src/seed.ts` (`secretUntracked`; `neverPart` of `src/sync.ts`). Through door B the MCP server runs on the user's machine by construction; `railway_open` is what puts a host's agent inside. | `test/seed.test.ts` ("W5: an untracked secret-named file is in no seed commit and is named"), `test/sync.test.ts` (the rules). **Not enforced:** a secret, or an agent's configuration, that the person committed travels in the seed as a commit like any other. |
 | I9 | **Secrets are never in the feed or a tool result.** | `src/state-feed.ts:671` (`serialize` blanks every known secret in free text; it leaves identifier fields, the names and ids listed in `IDENTIFIER_FIELDS`, and everything under `refs` as they are, so a secret that sat in one of those would pass), `mcp/model.ts:1165` (`scrub`), `mcp/model.ts:1143`. | `test/state-feed.test.ts` ("the document carries no secret value"), `test/mcp.test.ts` ("no canvas carries a secret"), `test/environment.test.ts`. |

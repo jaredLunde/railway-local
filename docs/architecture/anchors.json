@@ -405,6 +405,11 @@
   143
  ],
  [
+  "src/docker.ts",
+  "export const LOOK_PS",
+  142
+ ],
+ [
   "src/environment.ts",
   "export async function clientFor",
   163
@@ -591,6 +596,11 @@
  ],
  [
   "src/sandbox.ts",
+  "const FORK_WAIT_MS",
+  3000
+ ],
+ [
+  "src/sandbox.ts",
   "const TOOL_DIR =",
   59
  ],
@@ -638,6 +648,11 @@
   "src/sandbox.ts",
   "export async function sandboxUp",
   2449
+ ],
+ [
+  "src/sandbox.ts",
+  "export const HOME_LIVE",
+  1961
  ],
  [
   "src/sandbox.ts",
