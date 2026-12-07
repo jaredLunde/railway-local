@@ -29,6 +29,7 @@
 // A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
@@ -142,6 +143,8 @@ async function main(): Promise<void> {
   const frameKeys = new Map<string, string>();
   let readyAtSeconds = 0;
   let readyFrame: FrameState | undefined;
+  // The verification view as it was last seen mounted while a turn ran: the fallback when it cannot be brought back into view afterwards.
+  let checkFrame: FrameState | undefined;
   // Each change the agent made in the sandbox with a workspace tool, as the transcript shows it (seen by the side loop, every 2.5 s).
   const edits: Array<{ atSeconds: number; files: string[]; generation: number; said: string }> = [];
   const stepSeenAt: number[] = [];
@@ -149,6 +152,7 @@ async function main(): Promise<void> {
   let editShotAt = 0;
   let editShots = 0;
   const during = async (frames: FrameState[]) => {
+    checkFrame = frames.findLast(candidate => candidate.family === "check" && candidate.verdict !== "") ?? checkFrame;
     for (const frame of frames.filter(candidate => candidate.family === "up")) {
       const key = `${frame.mode}${frame.failure ? ` ${frame.failure.service}/${frame.failure.stage}` : ""}`;
       if (frameKeys.get(frame.id) !== key) {
@@ -471,7 +475,11 @@ async function main(): Promise<void> {
   const checked = steps3.filter(step => step.tool === "railway_check");
   run.check("transcript: it ran the wiring check again, in the sandbox, and every check passed", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output) && /Every probe was RUN NOW by the sandbox's own daemon|NOT RUN AGAIN: the sandbox's daemon answered from its own record|Checked from inside the sandbox/.test(step.output)), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? checked.at(-1)?.output ?? `no railway_check; it called: ${steps3.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   run.note("turn 3: how the agent answered \"did production change\"", steps3.filter(step => step.tool !== "railway_check").map(step => `${step.tool}: ${run.oneLine(inputText(step), 140)}`).join(" || ") || "from what it already knew (no other tool call)");
-  const verify = await session.shotOf("check", "loop-iterate-thread-verify.png");
+  // T3 mounts a frame only near the viewport: the picture's own scrolling can leave the view unmounted, so it is looked for again, and failing that the view as it stood while the turn ran is what is judged.
+  const verifyShot = await session.shotOf("check", "loop-iterate-thread-verify.png");
+  const verifyAgain = verifyShot ?? (await session.bringInto("check"));
+  const verify = verifyAgain ?? checkFrame;
+  run.note("verification view read", verifyShot ? "with its picture" : verifyAgain ? "brought back into view after the picture's scroll lost it" : checkFrame ? "as last seen mounted while a turn ran (not found again afterwards)" : `none; frames mounted now: ${(await session.readFrames().catch(() => [])).map(frame => `${frame.family}/${frame.mode}`).join(", ") || "none"}`);
   run.check("frame: the verification view gives a passing verdict, checked inside the sandbox", verify?.verdict === "pass" && verify.evidence.length > 0 && verify.evidence.every(entry => entry.ok), verify ? `${verify.verdictText}; ${verify.tally}; "${run.oneLine(verify.verdictSub, 80)}"; ${verify.evidence.length} rows` : "no verification frame");
   run.check("frame: every row of the verification view is laid out as a row (none squeezed into a column of single letters)", Boolean(verify) && (verify!.tallEvidence ?? []).length === 0, verify ? ((verify.tallEvidence ?? []).join(" ‖ ") || `${verify.evidence.length} rows, none taller than 110 px`) : "no verification frame");
   await session.shot("loop-iterate-thread-end.png", "bottom");
@@ -509,6 +517,11 @@ async function main(): Promise<void> {
   const touched = [...treeDiff(treeBefore, treeOf(project)), ...(head(project) !== base ? ["a commit was made in the copy on this machine"] : [])];
   const nativeWrites = session.steps().filter(nativeWrite);
   run.check("this machine: the copy the sandbox was seeded from is unchanged (every project file identical before and after, HEAD where it was), and the transcript has no write by the host's own file tools", touched.length === 0 && nativeWrites.length === 0, touched.length || nativeWrites.length ? `${touched.join("; ") || "tree unchanged"}; ${nativeWrites.length} native write call(s): ${nativeWrites.map(step => `${step.tool} ${run.oneLine(inputText(step), 80)}`).join(" | ")}` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
+  // The other half of the same fact: the edits are in the sandbox, and nothing on this machine carried them there.
+  const followRecords = existsSync(join(project, ".railway", "local")) ? readdirSync(join(project, ".railway", "local")).filter(name => /^follow/.test(name)) : [];
+  const carriers = (spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout ?? "").split("\n").filter(line => line.includes(project) && /--follow\b|watch\.ts|\brsync\b|sandbox sync\b/.test(line));
+  const thereNow = await changedThere();
+  run.check("this machine: no sync and no follower carried the edits: the copy has no follower record, no process here follows or syncs it, and the sandbox's repository holds the changes while the copy is unchanged", followRecords.length === 0 && carriers.length === 0 && touched.length === 0 && (thereNow?.files.length ?? 0) > 0, `follower records under .railway/local: ${followRecords.join(", ") || "none"}; following or syncing processes: ${carriers.length ? carriers.map(line => run.oneLine(line, 100)).join(" | ") : "none"}; changed in the sandbox: ${thereNow?.files.length ?? "not read"} file(s); changed in the copy: ${touched.length}`);
   run.numbers = {
     askToReadySeconds: readyAtSeconds || null,
     previewBeforeTakenAtSeconds: before.takenAtSeconds || null,

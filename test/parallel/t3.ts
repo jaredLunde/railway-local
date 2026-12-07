@@ -69,7 +69,7 @@ const keep = args.includes("--keep");
 const MAX_THREADS_PER_RUN = Number(option("--max-threads", "2"));
 const startedAt = new Date();
 // The commit this run is of: the ledger takes a report only with the commit it ran on (test/ledger/lib.ts, report-green `commit`).
-const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", process.env.LOOP_COMMIT ?? "HEAD"], { encoding: "utf8" }).stdout.trim(); // LOOP_COMMIT: the commit whose src/, mcp/ and bin/ ran, when the harness's own checkout is test-only commits past it
 const RUN = `t3-${startedAt.toISOString().replace(/[-:.]/g, "").slice(0, 15)}`;
 const instance = `par${randomBytes(3).toString("hex")}`;
 // The same order sweep.ts uses when there are fewer forks than candidates.

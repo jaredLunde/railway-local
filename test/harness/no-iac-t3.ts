@@ -45,6 +45,9 @@ const args = process.argv.slice(2);
 const model = args.includes("--model") ? (args[args.indexOf("--model") + 1] ?? "claude-sonnet-5-5") : "claude-sonnet-5-5";
 const keep = args.includes("--keep");
 const startedAt = new Date();
+// The commit this run is of: the ledger takes a report only with the commit it ran on (test/ledger/lib.ts, report-green `commit`).
+// LOOP_COMMIT names it when this checkout is test-only commits past the commit whose src/, mcp/ and bin/ ran.
+const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", process.env.LOOP_COMMIT ?? "HEAD"], { encoding: "utf8" }).stdout.trim();
 
 // The job, in a person's words: no tool names, no flags, no mention of a link or a file.
 const PROMPT = "Bring up the api against its real config and tell me if it is healthy. Leave it running.";
@@ -458,6 +461,6 @@ try {
 const failed = checks.filter(entry => !entry.ok);
 const durationMs = Date.now() - startedAt.getTime();
 mkdirSync(join(REPO, "test", "reports"), { recursive: true });
-writeFileSync(REPORT, `${JSON.stringify({ suite: "no-iac-t3", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, model, threads, target: "local Docker", prompt: PROMPT, checks, observations }, null, 2)}\n`);
+writeFileSync(REPORT, `${JSON.stringify({ suite: "no-iac-t3", commit: COMMIT, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, model, threads, target: "local Docker", prompt: PROMPT, checks, observations }, null, 2)}\n`);
 console.log(`\n${failed.length === 0 && !crashed ? "PASS" : "FAIL"}  ${checks.length - failed.length}/${checks.length} checks passed in ${(durationMs / 1000).toFixed(0)}s, ${threads} thread(s)  (report: ${relative(REPO, REPORT)})`);
 process.exit(failed.length === 0 && !crashed ? 0 : 1);

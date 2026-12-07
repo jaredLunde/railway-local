@@ -69,7 +69,7 @@ const skipLocal = args.includes("--skip-local");
 const keep = args.includes("--keep");
 const startedAt = new Date();
 // The commit this run is of: the ledger takes a report only with the commit it ran on (test/ledger/lib.ts, report-green `commit`).
-const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", process.env.LOOP_COMMIT ?? "HEAD"], { encoding: "utf8" }).stdout.trim(); // LOOP_COMMIT: the commit whose src/, mcp/ and bin/ ran, when the harness's own checkout is test-only commits past it
 const instance = `story${randomBytes(3).toString("hex")}`;
 
 // The prompts of docs/story.md, word for word. No tool names.
