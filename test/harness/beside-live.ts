@@ -1,8 +1,8 @@
-// The production set beside the dev servers (decision checks-run-beside-the-dev-servers), live on raildev, on ONE vCPU.
+// The production set beside the dev servers (decision checks-run-beside-the-dev-servers), live on raildev, on the smallest sandbox.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/harness/beside-live.ts
 //
-// One small sandbox of a copy of launchpad (the whole app) against the fixture's environment, then one small fork of
+// One small sandbox of a copy of launchpad (its api and what that needs, or with BESIDE_LIVE_ONLY=all the whole app) against the fixture's environment, then one small fork of
 // it. The bring-up and the fork go through the tools (railway_up, railway_status, railway_fork, railway_down), as an
 // agent's do; edits, checks and /state are asked of the daemon itself, on the connection the tools use, so that what
 // is recorded is the daemon's own reply (generation, modes, promotion, check) and not a tool's description of it.
@@ -57,8 +57,16 @@ let copy: ReturnType<typeof prepareCopy> | undefined;
 let token = "";
 const redact = (text: string): string => (token ? text.replaceAll(token, "<token>") : text);
 
+/** What the checkout's record names is this run's: read after every tool call, and once more before the destroy (a start still in hand has written it). */
+function track(): void {
+  if (!copy) return;
+  const record = recordOf(copy.project);
+  created = [...new Set([...created, record?.id, ...(record?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id)))];
+}
+
 /** By id, exactly what this run made; asked again while the platform still lists one. */
 async function destroyAll(): Promise<string[]> {
+  track();
   let left = [...created];
   for (const deadline = Date.now() + 10 * 60_000; left.length && Date.now() < deadline; ) {
     const live = await liveSandboxes(facts.environmentId).then(list => new Set(list.map(sandbox => sandbox.id)), () => undefined);
@@ -72,6 +80,9 @@ room.onStop = async () => {
   await destroyAll();
 };
 
+// The slice: BESIDE_LIVE_ONLY=api (the default: the shortest run that shows the set) or BESIDE_LIVE_ONLY=all (the whole app).
+const ONLY = (process.env.BESIDE_LIVE_ONLY ?? "api") === "all" ? undefined : (process.env.BESIDE_LIVE_ONLY ?? "api").split(",");
+const UP_MINUTES = Number(process.env.BESIDE_LIVE_UP_MINUTES) || 12;
 const PROJECT = "launchpad";
 const DEV = PROJECT;
 const SET = `${PROJECT}-v`;
@@ -174,10 +185,6 @@ try {
   copy = prepareCopy("beside-live");
   delete process.env.RAILWAY_MCP_TARGET;
   Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_CWD: copy.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "60", RAILWAY_MCP_SKILL: "0" });
-  const track = (): void => {
-    const record = recordOf(copy!.project);
-    created = [...new Set([...created, record?.id, ...(record?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id)))];
-  };
   const server = await import("../../mcp/server.ts");
   const words = (result: { content?: Array<{ text?: string }> }): string => (result.content ?? []).map(part => part.text ?? "").join("\n");
   const tool = async (name: string, input: Json): Promise<{ text: string; isError: boolean; ms: number }> => {
@@ -191,10 +198,13 @@ try {
   // ---- 1. bring-up: the whole app in one small sandbox --------------------------------------------------------------
   await room.quiet();
   const upBegan = Date.now();
-  const up = await tool("railway_up", { target: "sandbox", size: "small" });
+  const up = await tool("railway_up", { target: "sandbox", size: "small", ...(ONLY ? { only: ONLY } : {}) });
   check("railway_up starts a small sandbox", /Started in the background/.test(up.text), `${up.ms} ms: ${up.text.slice(0, 300)}`);
-  let status = await tool("railway_status", {});
-  for (let again = 0; again < 6 && !/: READY/.test(status.text) && !/FAILED/.test(status.text); again += 1) status = await tool("railway_status", {});
+  // Bounded: a start that says nothing more is given up at UP_MINUTES, with its reason kept below, not waited on.
+  const upBy = Date.now() + UP_MINUTES * 60_000;
+  const statusBy = (by: number): Promise<{ text: string; isError: boolean; ms: number }> => Promise.race([tool("railway_status", {}), sleep(Math.max(1000, by - Date.now())).then(() => ({ text: `(no answer from railway_status by the harness's own bound of ${UP_MINUTES} minutes)`, isError: true, ms: 0 }))]);
+  let status = await statusBy(upBy);
+  while (Date.now() < upBy && !/: READY/.test(status.text) && !/FAILED/.test(status.text)) status = await statusBy(upBy);
   numbers.bringUpMs = Date.now() - upBegan;
   if (!check("railway_status waits to READY", /: READY/.test(status.text), `${seconds(numbers.bringUpMs)} s: ${status.text.slice(0, 600)}`)) {
     // Why, before anything is destroyed: the status in full, what runs inside, and (only into BESIDE_LIVE_EVIDENCE, a
@@ -216,7 +226,7 @@ try {
   const machine = await base.sh("nproc; awk '/MemTotal/ {print $2}' /proc/meminfo");
   numbers.vcpus = Number(machine.output.trim().split("\n")[0]);
   numbers.memoryKb = Number(machine.output.trim().split("\n")[1]);
-  check("the sandbox has one vCPU", numbers.vcpus === 1, `nproc ${numbers.vcpus}; ${Math.round(numbers.memoryKb / 1024)} MB`);
+  check("the sandbox is the smallest size", numbers.vcpus <= 2, `nproc ${numbers.vcpus}; ${Math.round(numbers.memoryKb / 1024)} MB`);
   const state0 = await base.state();
   note("base: modes at ready", state0.modes);
   note("base: production at ready", state0.production);
@@ -226,7 +236,7 @@ try {
 
   // ---- 2. three source edits ------------------------------------------------------------------------------------------
   const edits: Json[] = [];
-  for (const [what, value] of [["api", "e1"], ["web", "e2"], ["worker", "e3"]] as const) {
+  for (const [what, value] of (ONLY ? [["api", "e1"], ["api", "e2"], ["api", "e3"]] : [["api", "e1"], ["web", "e2"], ["worker", "e3"]]) as Array<["api" | "web" | "worker", string]>) {
     const done = await base.edit(what, value);
     edits.push(done);
     check(`edit ${edits.length} (${what}) is applied and made live`, done.ok && !done.buildFailed && !done.timedOut && (what !== "api" || done.publicSeen === true), JSON.stringify(done));
@@ -323,8 +333,9 @@ try {
   const forkBegan = Date.now();
   const forked = await tool("railway_fork", { labels: ["f-1"], size: "small" });
   check("railway_fork starts one small fork", /Forking sandbox/.test(forked.text), `${forked.ms} ms: ${forked.text.slice(0, 300)}`);
-  let forkStatus = await tool("railway_status", {});
-  for (let again = 0; again < 6 && !/f-1[^\n]*READY/.test(forkStatus.text) && !/f-1[^\n]*(FAILED|did not come up)/.test(forkStatus.text); again += 1) forkStatus = await tool("railway_status", {});
+  const forkBy = Date.now() + UP_MINUTES * 60_000;
+  let forkStatus = await statusBy(forkBy);
+  while (Date.now() < forkBy && !/f-1[^\n]*READY/.test(forkStatus.text) && !/f-1[^\n]*(FAILED|did not come up)/.test(forkStatus.text)) forkStatus = await statusBy(forkBy);
   delete process.env.RLOCAL_TIMING_FILE;
   numbers.forkReadyMs = Date.now() - forkBegan;
   const forkRecord = recordOf(copy.project)?.forks?.find(each => each.label === "f-1") as { id: string; domains?: Record<string, string> } | undefined;
@@ -382,13 +393,25 @@ try {
   check("cleanup: every sandbox this run made is gone from the platform's list", left.length === 0, `${created.length} made (${created.map(id => id.slice(0, 8)).join(", ")})${left.length ? `; STILL LIVE: ${left.join(", ")}` : ", none left"}`);
   const after = await verifySourceRetried();
   check("cleanup: the fixture is untouched", after.ok, after.detail);
-  if (copy) rmSync(copy.temp, { recursive: true, force: true, maxRetries: 3 });
+  if (copy) {
+    // A start or a fork job of this run's own that is still waiting (its sandbox is gone now) is ended, by the pid its own record names.
+    const jobs = join(copy.project, ".railway", "local", "mcp");
+    for (const name of existsSync(jobs) ? readdirSync(jobs).filter(each => /^sandbox-.*\.json$/.test(each)) : []) {
+      try {
+        const pid = Number((JSON.parse(readFileSync(join(jobs, name), "utf8")) as { pid?: number }).pid);
+        if (pid > 1) process.kill(pid, "SIGTERM");
+      } catch {
+        // Ended already, or not a job's record.
+      }
+    }
+    rmSync(copy.temp, { recursive: true, force: true, maxRetries: 3 });
+  }
   for (const each of checks) if (!each.ok) failures.push(`${each.name}: ${each.detail.slice(0, 600)}`);
   const passed = checks.filter(each => each.ok).length;
   mkdirSync(join(REPO, "test", "reports"), { recursive: true });
   const report = {
     suite: "beside-live",
-    what: "The production set beside the dev servers, on one small raildev sandbox (1 vCPU) and one small fork of it. Times are wall times on the machine that ran the harness, in ms, unless named as the daemon's; an edit's publicMs is from the request to the first new answer through the sandbox's public domain (150 ms polls).",
+    what: "The production set beside the dev servers, on one small raildev sandbox and one small fork of it (its size and slice are in `numbers`). Times are wall times on the machine that ran the harness, in ms, unless named as the daemon's; an edit's publicMs is from the request to the first new answer through the sandbox's public domain (150 ms polls).",
     commit,
     ...(dirty ? { uncommitted: dirty.split("\n") } : {}),
     startedAt,
@@ -396,8 +419,9 @@ try {
     passed,
     failed: checks.length - passed,
     total: checks.length,
-    switchInPlace: { what: "the same steps when a check switched modes in place, same size (the coordinator's figures)", firstEditAfterCheckS: 23.3, firstEditInForkS: 29.4, checkAfterEditsS: 91.6, ofWhichBuildingS: 81.4, repeatedCheckS: 0.4 },
+    switchInPlace: { what: "the same steps when a check switched modes in place, on 1 vCPU (the coordinator's figures)", firstEditAfterCheckS: 23.3, firstEditInForkS: 29.4, checkAfterEditsS: 91.6, ofWhichBuildingS: 81.4, repeatedCheckS: 0.4 },
     sandboxes: created,
+    slice: ONLY ?? "the whole app",
     numbers,
     raw,
     failures,

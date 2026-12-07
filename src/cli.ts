@@ -1425,7 +1425,7 @@ async function serve(flags: Flags): Promise<void> {
     },
   });
   // A production set a daemon before this one left (or one that came with a copied disk) is of nothing this daemon knows.
-  if (serverMode()) besideCleared = besideDown(slug, besideDeps(stateDir, slug)).then(() => undefined, () => undefined);
+  besideCleared = besideDown(slug, besideDeps(stateDir, slug)).then(() => undefined, () => undefined);
 
   const startedAt = new Date().toISOString();
   const server = createServer((request, response) => {
@@ -2686,7 +2686,7 @@ async function runCheck(flags: Flags): Promise<void> {
   // With a daemon (the workspace path) a whole check is the daemon's own: the production set beside the dev servers
   // is what is probed, and its answer is what is recorded. Without one, or for part of a check, what is running is
   // probed from here, and the output says so: a service in dev mode is then its dev server, and nothing is verified.
-  const asked = !flags.groups && serverMode() ? await requestServer(loaded.state.dir, "/run", { check: true }).catch(() => undefined) : undefined;
+  const asked = !flags.groups ? await requestServer(loaded.state.dir, "/run", { check: true }).catch(() => undefined) : undefined;
   const answer = (asked?.reply as { check?: { failures?: string[]; results?: CheckResult[]; fromRecord?: true; verifiedAt?: string; production?: { project: string; said: string[] } } } | undefined)?.check;
   const results: CheckResult[] = answer ? (answer.results ?? (answer.failures ?? ["the daemon's check gave no result"]).map(detail => ({ group: "Health" as const, ok: false, subject: "production", what: "start", target: "the production set", detail }))) : await check(loaded, flags.groups ? { groups: flags.groups } : {});
   const probed = answer
