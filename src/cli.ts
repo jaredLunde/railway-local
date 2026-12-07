@@ -13,6 +13,7 @@ import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, save
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage } from "./build.ts";
+import { applyMode } from "./beside.ts";
 import { annotateDev, classifyEdit, devTrialVerdict, ensureLaunchHere, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
 import type { ModeSaid, SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -1733,23 +1734,6 @@ let fitWarning: string | undefined;
 const SUPERSEDED_EXIT = 77;
 class Superseded extends Error {}
 
-/**
- * What an apply runs each service as. Said (`RLOCAL_MODE=dev|production`) it is that. A copy of another machine (a
- * fork) comes up on the images as built. The start after a seal comes back as it was last applied. Anything else on
- * the workspace path is dev mode: an edit, a first up. Off the workspace path there is no daemon to reach a dev
- * server with, and every service runs its image.
- */
-function applyMode(copyOf: string | undefined, applied: Record<string, unknown> | undefined): "dev" | "production" {
-  const asked = process.env.RLOCAL_MODE;
-  if (asked === "dev" || asked === "production") return asked;
-  if (copyOf) return "production";
-  if (process.env.RLOCAL_SAME_DATA) {
-    const modes = Object.values(appliedModes(applied));
-    return modes.length && !modes.includes("dev") ? "production" : "dev";
-  }
-  return "dev";
-}
-
 /** True when every one of these images is on this machine (one `docker image inspect`). */
 async function imagesPresent(images: string[]): Promise<boolean> {
   const wanted = [...new Set(images)];
@@ -1780,7 +1764,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // Dev mode (decisions edits-reach-a-dev-server, dev-command-is-found-not-asked): how an edit reaches each service
   // is decided here, from rlocal's own record and the source, with what the last build recorded of each image.
   // Decided again after the builds, when every image's working directory is known.
-  const devMode = applyMode(copyOf, state.state.applied);
+  const devMode = applyMode(process.env, true, state.state.applied);
   // The platform's rules are launch's (decision detection-is-launch): in a sandbox its pinned binary is fetched on
   // first use. Failing that there is no second rule set, and each service's `chosen` says why.
   if (devMode === "dev") {
