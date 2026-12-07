@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Project, REPO, docker, httpRequest, seconds, tcp, until } from "./lib.ts";
 import type { Report } from "./lib.ts";
@@ -17,6 +17,9 @@ export async function demoSuite(report: Report): Promise<void> {
   const apiCount = (rows: Record<string, string>) => Object.keys(rows).filter(name => name.startsWith(`${project.slug()}-api-`)).length;
 
   try {
+    // The file's preserve() value comes from .railway/local.env, which git ignores: a fresh checkout has none, so the
+    // copy is given its own. One that the checkout does have is kept.
+    if (!existsSync(project.path(".railway", "local.env"))) writeFileSync(project.path(".railway", "local.env"), "PAYMENTS_API_KEY=harness-payments-key\n");
     report.suite("demo: from nothing");
     project.cli("down", "--volumes");
     const slug = project.slug();
@@ -122,11 +125,15 @@ export async function demoSuite(report: Report): Promise<void> {
     // The project directory is the workspace on this machine, and the daemon `rlocal up` started watches it: a saved
     // edit reaches the service with no command (a dev server's reload, a restart on the mounted source, or a rebuilt
     // image; the daemon chooses). No `rlocal up` is run here: an explicit rebuild after an edit was the old model.
-    const source = project.path("apps", "web", "index.html");
+    // The file edited is one the service's dev server loads (its entry module). The page, index.html, is read once at
+    // start and `node --watch` does not watch it: saving it alone reloads nothing, here as on a laptop.
+    const source = project.path("apps", "web", "server.js");
     const original = readFileSync(source, "utf8");
+    const edited = original.replace('page.replace("__CONFIG__", config)', 'page.replace("__CONFIG__", config).replace("<h1>Launchpad</h1>", "<h1>Launchpad, edited</h1>")');
+    if (edited === original) throw new Error("demo: apps/web/server.js no longer has the line this edit changes");
     const idsPre = ids();
     const savedAt = performance.now();
-    writeFileSync(source, original.replace("<h1>Launchpad</h1>", "<h1>Launchpad, edited</h1>"));
+    writeFileSync(source, edited);
     const served = await until(async () => (await project.http("web", "/").catch(() => ({ text: "" }))).text, text => text.includes("Launchpad, edited"), 120_000);
     report.check("saving one service's source puts the new code live with no command", served.includes("Launchpad, edited"), served.includes("Launchpad, edited") ? `<h1>Launchpad, edited</h1> after ${seconds(performance.now() - savedAt)}` : "not served after 120 s");
     const idsPost = ids();
