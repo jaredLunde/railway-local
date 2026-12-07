@@ -27,6 +27,7 @@ import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from
 import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
 import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
+import { DaemonPlan, planOptions, readAppliedPlan, writeAppliedPlan } from "./applied-plan.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
@@ -780,8 +781,22 @@ async function serve(flags: Flags): Promise<void> {
   process.title = serveTitle("daemon", process.argv.slice(2));
   // Every synchronous child process that holds this process for 100 ms or more is kept for /state (`loop.blocks`).
   watchSyncCalls();
-  const first = await load(flags);
+  // What this daemon is (its record, its lock, whether an apply is its to run) goes by the arguments it was started
+  // with; what it plans and applies with goes by the last applied `up` (src/applied-plan.ts), read here and again
+  // each time an `up` hands its plan over (`/plan` below).
+  const started = flags;
+  let first = await load(flags);
   const stateDir = first.state.dir;
+  const appliedPlan = new DaemonPlan<Flags, Loaded>(stateDir, started, load);
+  appliedPlan.current = first;
+  if (readAppliedPlan(stateDir)) {
+    try {
+      first = await appliedPlan.start();
+      flags = appliedPlan.flags;
+    } catch {
+      // The record does not load here (say, a tree for an environment since forgotten): the daemon's own arguments stand.
+    }
+  }
   const slug = first.plan.slug;
   const socket = socketPath(stateDir);
   const stamp = sourceStamp();
@@ -1127,6 +1142,8 @@ async function serve(flags: Flags): Promise<void> {
     onLive: live => {
       if (live.kind === "sync") stages.emitEditLive(join(stateDir, feed.EVENTS_FILE), live);
     },
+    // The plan in use, when an `up` chose it: when it was applied and with what, and how this daemon came by it.
+    plan: () => appliedPlan.inUse,
     modes: () => {
       const plan = devPlan();
       const said = modesOf(plan, readDevState(stateDir));
@@ -1344,6 +1361,26 @@ async function serve(flags: Flags): Promise<void> {
       response.writeHead(200, { "content-type": "application/json" });
       return void response.end(JSON.stringify({ pid: process.pid, stamp, sandbox: process.env.RAILWAY_SANDBOX_ID ?? "", startedAt }));
     }
+    // An `up` has applied a plan: this daemon's is replaced by it (after any apply of its own that is under way), so
+    // that an edit is classified against what runs. Said in /state (`plan`).
+    if (request.method === "POST" && request.url === "/plan") {
+      request.resume();
+      queue = queue.then(async () => {
+        try {
+          const loaded = await appliedPlan.adopt();
+          flags = appliedPlan.flags;
+          if (loaded.plan.slug === slug) current = loaded;
+          devStamp = -1;
+          forgetDevContainers?.();
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ ok: true, plan: appliedPlan.inUse ?? null }));
+        } catch (error) {
+          response.writeHead(500, { "content-type": "application/json" });
+          response.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+        }
+      });
+      return;
+    }
     // A workspace route, or a relay attaching (src/workspace-server.ts).
     if (request.method === "POST" && request.url && request.url !== "/apply") return answerHttp(core, request, response);
     if (request.method !== "POST" || request.url !== "/apply") {
@@ -1367,7 +1404,7 @@ async function serve(flags: Flags): Promise<void> {
       // An apply with other arguments than this server's is not this server's to run.
       let same = false;
       try {
-        same = JSON.stringify(reapplyArgs(parse(["up", ...(asked.args ?? [])]).flags)) === JSON.stringify(reapplyArgs(flags)) && (asked.instance ?? "") === (flags.instance ?? "");
+        same = JSON.stringify(reapplyArgs(parse(["up", ...(asked.args ?? [])]).flags)) === JSON.stringify(reapplyArgs(started)) && (asked.instance ?? "") === (started.instance ?? "");
       } catch {}
       if (!same) {
         response.writeHead(412).end();
@@ -1408,7 +1445,7 @@ async function serve(flags: Flags): Promise<void> {
       writeFileSync(startingFile, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), waits })}\n`);
     } catch {}
   };
-  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: SERVER_MODE, args: reapplyArgs(flags), instance: flags.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
+  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: SERVER_MODE, args: reapplyArgs(started), instance: started.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
   if (decided.action === "leave") {
     rmSync(startingFile, { force: true });
     leave();
@@ -2040,10 +2077,17 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // On the workspace path the daemon is part of what "ready" means: the tools' first call goes to it. It is started
   // here, and has answered a request, before anything below says the project is ready.
   if (!flags.serve && !served) {
+    // What was just applied is the plan the daemon goes by from here: recorded for a daemon that starts later, and
+    // handed to the one that runs (which is not restarted for it). A follower's `up --reapply` chose nothing itself.
+    if (!flags.reapply) writeAppliedPlan(state.dir, planOptions(flags));
     ensureServer(flags, loaded);
     const boundMs = process.env.RLOCAL_DAEMON === "external" ? 90_000 : 20_000;
     const answers = await waitForServer(state.dir, boundMs);
     mark("up:daemon-answers", { ok: answers });
+    if (answers && !flags.reapply) {
+      const handed = await requestServer(state.dir, "/plan", {}).catch(() => undefined);
+      mark("up:daemon-plan", { ok: handed?.status === 200 });
+    }
     // "Did not answer" is what it is only when nothing answered: a daemon that answers and does not serve says why.
     const there = answers ? undefined : await requestServer(state.dir, "/state", {}).catch(() => undefined);
     const why = there?.status === 200 ? lockLine(there.reply as LockSeen) : undefined;

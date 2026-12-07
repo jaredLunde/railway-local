@@ -347,6 +347,8 @@ export interface CoreOptions {
   syncEdit?: (paths: string[], context: { signal: AbortSignal; at: number; generations: number }) => Promise<BuildOutcome> | undefined;
   /** Told of each generation made live, as /state's `lastLive` has it: by a build, or (`sync`) with none. */
   onLive?: (live: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"] }) => void;
+  /** The plan edits are classified against, when an `up` chose it (src/applied-plan.ts): /state's `plan`. */
+  plan?: () => object | undefined;
   /** What each service is running, by name: `dev server`, `restarts on edit` or `production image`, and how that was chosen. */
   modes?: () => Record<string, { key?: string; mode: string; chosen: string; command?: string; image?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
   /**
@@ -1495,7 +1497,8 @@ export class WorkspaceCore {
    */
   private modesState(): Record<string, unknown> {
     const modes = this.options.modes?.();
-    return { ...(modes && Object.keys(modes).length ? { modes } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...this.productionState() };
+    const plan = this.options.plan?.();
+    return { ...(plan ? { plan } : {}), ...(modes && Object.keys(modes).length ? { modes } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...this.productionState() };
   }
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */

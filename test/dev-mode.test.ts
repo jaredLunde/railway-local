@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { APPLIED_PLAN_FILE, DaemonPlan, planOptions, readAppliedPlan, withAppliedPlan, writeAppliedPlan } from "../src/applied-plan.ts";
+import type { Options } from "../src/load.ts";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
 import type { LaunchSaid } from "../src/dev-command.ts";
@@ -1094,4 +1096,94 @@ test("the events file has a line for an edit made live with no build: sync, its 
   const after = eventsProgress(`${up}\n${line({ run: "", seq: 4, ...mixed })}\n`);
   assert.deepEqual(after, before);
   assert.equal(after.services.api?.stage, "ready");
+});
+
+// The plan the daemon classifies edits against is the one last applied, whoever asked for it (src/applied-plan.ts).
+// `load` here stands for src/load.ts as far as these rules go: it plans with the flags it is given and counts its calls.
+function planLoader() {
+  const calls: Options[] = [];
+  let fail: string | undefined;
+  const load = async (flags: Options) => {
+    calls.push(flags);
+    if (fail) throw new Error(fail);
+    const all = ["api", "web", "worker"];
+    const only = flags.slice?.only;
+    return { services: only ? all.filter(name => only.includes(name)) : all, built: flags.slice?.tree ?? [], trees: flags.treeDirs ?? {} };
+  };
+  return { load, calls, failWith: (message?: string) => void (fail = message) };
+}
+
+test("the daemon's plan follows up: an up that plans differently (a slice, a tree) hands its plan to the running daemon, which replaces its own without restarting and says so; a later up that names no slice replaces that one", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rlocal-applied-"));
+  try {
+    const started: Options = { environment: "local", maxReplicas: 2, cwd: "/project", instance: "mine" };
+    const { load, calls, failWith } = planLoader();
+    // The daemon as the first `up` started it: the whole project, nothing recorded yet.
+    const daemon = new DaemonPlan(stateDir, started, load);
+    await daemon.start();
+    assert.deepEqual(daemon.current.services, ["api", "web", "worker"]);
+    assert.equal(daemon.inUse, undefined, "no up has recorded a plan: /state says nothing of one");
+
+    // `rlocal up --only api --tree api --tree-dir api=apps/api --from-environment p/e`: applied, recorded, handed over.
+    const up: Options = { ...started, slice: { only: ["api"], tree: ["api"] }, treeDirs: { api: "apps/api" }, fromEnvironment: "p/e", retryImages: true, refresh: true };
+    const record = writeAppliedPlan(stateDir, planOptions(up), "2026-12-06T05:00:00.000Z");
+    assert.deepEqual(record.options, { environment: "local", maxReplicas: 2, slice: { only: ["api"], tree: ["api"] }, treeDirs: { api: "apps/api" }, fromEnvironment: "p/e" }, "what decides the plan, and nothing of where or how the up ran");
+    await daemon.adopt();
+    assert.deepEqual(daemon.current, { services: ["api"], built: ["api"], trees: { api: "apps/api" } }, "the daemon's plan is the one that was applied");
+    assert.deepEqual(daemon.flags.slice, { only: ["api"], tree: ["api"] }, "and its own applies plan with the same slice from here");
+    assert.equal(daemon.flags.fromEnvironment, undefined, "the environment is not read anew: load remembers what the up read");
+    assert.equal(daemon.flags.retryImages, undefined);
+    assert.equal(daemon.flags.instance, "mine");
+    assert.equal(daemon.inUse?.how, "up");
+    assert.equal(daemon.inUse?.appliedAt, "2026-12-06T05:00:00.000Z");
+    assert.deepEqual(daemon.inUse?.options.slice, { only: ["api"], tree: ["api"] }, "/state names what the plan in use was applied with");
+
+    // A plan that does not load replaces nothing.
+    writeAppliedPlan(stateDir, planOptions({ ...started, slice: { only: ["web"] } }));
+    failWith("the definition does not evaluate");
+    await assert.rejects(daemon.adopt(), /does not evaluate/);
+    assert.deepEqual(daemon.current.services, ["api"]);
+    assert.deepEqual(daemon.flags.slice, { only: ["api"], tree: ["api"] });
+    failWith(undefined);
+
+    // An `up` that names no slice: the daemon names none either from here (what load remembers decides, as for that up).
+    writeAppliedPlan(stateDir, planOptions(started));
+    await daemon.adopt();
+    assert.equal(daemon.flags.slice, undefined);
+    assert.deepEqual(daemon.flags, started);
+    assert.deepEqual(daemon.current.services, ["api", "web", "worker"]);
+    assert.equal(calls.length, 4, "one load at the start and one for each plan handed over: none between");
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("the daemon's plan follows up: a daemon started after an up that planned differently starts from the plan that up applied, read from rlocal's state; an unreadable record is no record", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rlocal-applied-"));
+  try {
+    // What ensureServer starts a daemon with (reapplyArgs): the file, the environment's name, the replica bound.
+    const started: Options = { environment: "local", maxReplicas: 2, cwd: "/project" };
+    writeAppliedPlan(stateDir, planOptions({ ...started, slice: { only: ["api", "web"], tree: ["api"] }, treeDirs: { api: "apps/api" }, startTimeout: 90 }), "2026-12-06T05:10:00.000Z");
+    assert.deepEqual(readAppliedPlan(stateDir)?.options.slice, { only: ["api", "web"], tree: ["api"] });
+
+    const { load, calls } = planLoader();
+    const daemon = new DaemonPlan(stateDir, started, load);
+    await daemon.start();
+    assert.deepEqual(daemon.current, { services: ["api", "web"], built: ["api"], trees: { api: "apps/api" } });
+    assert.equal(daemon.flags.startTimeout, 90);
+    assert.equal(daemon.inUse?.how, "start");
+    assert.equal(daemon.inUse?.appliedAt, "2026-12-06T05:10:00.000Z");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0]!.slice, { only: ["api", "web"], tree: ["api"] });
+
+    writeFileSync(join(stateDir, APPLIED_PLAN_FILE), "{ not json");
+    assert.equal(readAppliedPlan(stateDir), undefined);
+    assert.deepEqual(withAppliedPlan(started, readAppliedPlan(stateDir)), started);
+    const next = new DaemonPlan(stateDir, started, load);
+    await next.start();
+    assert.deepEqual(next.current.services, ["api", "web", "worker"]);
+    assert.equal(next.inUse, undefined);
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });
