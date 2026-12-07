@@ -1041,8 +1041,18 @@
  ],
  [
   "src/sandbox.ts",
+  "if (early && !early.some(line => line.includes(PREVIEW_UNREAD))) retur",
+  2986
+ ],
+ [
+  "src/sandbox.ts",
   "parts.push({ name: \"local.env\"",
   1400
+ ],
+ [
+  "src/sandbox.ts",
+  "return line.some(text => text.includes(PREVIEW_UNREAD)) && !named.has(",
+  2989
  ],
  [
   "src/sandbox.ts",
@@ -1123,6 +1133,11 @@
   "src/sync.ts",
   "parts[0] === \".claude\"",
   39
+ ],
+ [
+  "src/teardown.ts",
+  "const limits = (process.env.RLOCAL_TEARDOWN_LIMITS_MS ?? \"\").split(\",\"",
+  364
  ],
  [
   "src/watch.ts",
@@ -1218,6 +1233,16 @@
   "src/workspace-server.ts",
   "this.besideOf = { generation, at };",
   950
+ ],
+ [
+  "test/architecture.test.ts",
+  "/(?:\\?\\?|\\|\\|)\\s*fetch\\s*\\)\\s*\\(/g,",
+  363
+ ],
+ [
+  "test/architecture.test.ts",
+  "for (const found of text.matchAll(/\\b(?:const|let|var)\\s+(\\w+)\\s*=[^;\\",
+  356
  ],
  [
   "test/bench/boards.ts",
