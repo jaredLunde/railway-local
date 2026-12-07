@@ -9,7 +9,7 @@ import type { Options } from "../src/load.ts";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
 import type { LaunchSaid } from "../src/dev-command.ts";
-import { annotateDev, cannotImport, classifyEdit, devTrialVerdict, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { annotateDev, cannotImport, classifyEdit, devTrialVerdict, lockfileNamed, otherManagersLockfile, modeRows, modesApplied, modesOf, neverLoaded, ownWatchForm, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { diffApplied } from "../src/diff.ts";
@@ -916,7 +916,8 @@ test("the production gate: a superseded build that is still ending when the quie
 
 test("the production gate: which machines build the production image by themselves", () => {
   assert.deepEqual([productionQuiet({}, 1).ms, productionQuiet({}, 2).ms, productionQuiet({}, 8).ms], [0, 10_000, 10_000]);
-  assert.match(productionQuiet({}, 1).why, /a build beside a dev server would slow its reloads, so the production image is built when a check, a fork or a save asks for it/);
+  assert.match(productionQuiet({}, 1).why, /a build beside a dev server would slow its reloads, so the production image is built when a check asks for it$/);
+  assert.doesNotMatch(productionQuiet({ RLOCAL_PRODUCTION_BUILD: "check" }, 8).why, /fork|save/);
   assert.equal(productionQuiet({ RLOCAL_PRODUCTION_BUILD: "background", RLOCAL_PRODUCTION_QUIET_MS: "2500" }, 1).ms, 2500);
   assert.equal(productionQuiet({ RLOCAL_PRODUCTION_BUILD: "check" }, 8).ms, 0);
 });
@@ -1083,10 +1084,11 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   assert.equal(installInPlace("npm install"), "npm install --no-package-lock --no-audit --no-fund");
   assert.equal(installInPlace("npm ci", "node --watch server.js"), "npm install --no-package-lock --no-audit --no-fund");
   assert.equal(installInPlace("npm install", "bun --watch run src/index.ts"), "bun install --no-save");
-  assert.equal(installInPlace("pnpm install --frozen-lockfile"), "pnpm install --no-lockfile");
+  assert.equal(installInPlace("pnpm install --frozen-lockfile"), "pnpm install --no-lockfile --store-dir node_modules/.pnpm-store --config.confirmModulesPurge=false");
   assert.equal(installInPlace("bun install"), "bun install --no-save");
-  // pnpm's and yarn's forms are the command chosen and no more: neither has been run in a dev container.
-  assert.equal(installInPlace("pnpm i"), "pnpm install --no-lockfile");
+  // yarn's form (classic) has run in a dev container. pnpm's first form did not (EROFS: it opens a temporary file in
+  // the read-only project directory when no store is named): its store is named, inside node_modules.
+  assert.equal(installInPlace("pnpm i"), "pnpm install --no-lockfile --store-dir node_modules/.pnpm-store --config.confirmModulesPurge=false");
   assert.equal(installInPlace("yarn install --frozen-lockfile"), "yarn install --no-lockfile --non-interactive");
   assert.equal(installInPlace("yarn"), "yarn install --no-lockfile --non-interactive");
   assert.equal(installInPlace("poetry install"), undefined, "a form not known to work in place is a real build");
@@ -1094,6 +1096,11 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   for (const other of [undefined, "", "bundle install", "pip install -r requirements.txt && make", "go mod download"]) assert.equal(installInPlace(other), undefined, String(other));
   for (const path of ["package.json", "bun.lock", "packages/a/package.json", "requirements-dev.txt"]) assert.equal(dependencyManifest(path), true, path);
   for (const path of ["Dockerfile", "railpack.json", ".nvmrc", "pyproject.toml", "go.mod", "src/package.json.ts"]) assert.equal(dependencyManifest(path), false, path);
+  // Another manager's lockfile is not installed with this one's form: the edit is a build (and detection is made anew by it).
+  assert.deepEqual(otherManagersLockfile("pnpm-lock.yaml", "npm install --no-package-lock --no-audit --no-fund"), { lockfile: "pnpm", installs: "npm" });
+  assert.deepEqual(otherManagersLockfile("packages/a/yarn.lock", "pnpm install --no-lockfile"), { lockfile: "yarn", installs: "pnpm" });
+  for (const [path, install] of [["package-lock.json", "npm install --no-package-lock"], ["yarn.lock", "yarn install --no-lockfile"], ["package.json", "npm install"], ["pnpm-lock.yaml", undefined], ["package-lock.json", "bun install --no-save"], ["src/index.ts", "npm install"]] as const) assert.equal(otherManagersLockfile(path, install), undefined, `${path} with ${install}`);
+  assert.deepEqual([lockfileNamed("apps/web/pnpm-lock.yaml"), lockfileNamed("package.json"), lockfileNamed("bun.lockb")], ["pnpm-lock.yaml", undefined, "bun.lockb"]);
 
   // The plan: launch's install, in that form, on the dev spec; never for a Dockerfile's service.
   const withInstall = (context: string): LaunchSaid => ({ ok: true, service: { name: "x", dir: ".", runtimes: [], install: "npm install", start: "npm run start", env: [], detectedBy: [] } });
@@ -1111,6 +1118,11 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
     assert.deepEqual([manifest.kind, manifest.targets.map(target => [target.key, target.paths, target.install])], ["sync", [["api", ["package.json", "src/index.ts"], "bun install --no-save"]]]);
     assert.equal(classifyEdit(["api/src/index.ts"], made, ".railway").targets[0]!.install, undefined);
     assert.equal(classifyEdit(["api/package.json", "api/Dockerfile"], made, ".railway").kind, "build");
+    // Another manager's lockfile, where the service installs with npm: a build, and why.
+    const npmMade = { ...made, services: made.services.map(service => (service.key === "api" && service.dev ? { ...service, dev: { ...service.dev, install: "npm install --no-package-lock --no-audit --no-fund" } } : service)) };
+    const switched = classifyEdit(["api/package.json", "api/pnpm-lock.yaml"], npmMade, ".railway");
+    assert.deepEqual([switched.kind, switched.why], ["build", "api/pnpm-lock.yaml is pnpm's lockfile and api was built with npm: its image is built with pnpm, which the dev container does not have"]);
+    assert.equal(classifyEdit(["api/package.json", "api/package-lock.json"], npmMade, ".railway").kind, "sync");
     assert.equal(classifyEdit(["api/.nvmrc"], made, ".railway").kind, "build");
     assert.equal(classifyEdit(["api/package.json"], docker, ".railway").kind, "build");
   } finally {
@@ -1153,6 +1165,16 @@ test("dev mode: a manifest or lockfile change runs the service's install in its 
   await syncEdit([target("api")], fakeDocker({ reloadsAt: { api: 1300 } }).deps, { since: () => 1100, onStep: (key, what) => void steps.push(`${key}: ${what}`) });
   assert.deepEqual(steps, ["api: waiting for the dev server to reload", "api: undefined"]);
   assert.deepEqual([live.ok, live.synced.api!.how, live.synced.api!.confirmed, live.synced.api!.said, ran, fake.did], [true, "installed", true, "dependencies installed in the dev container; the production image is rebuilt before a check", ["api p-api-1 bun install --no-save"], ["restart p-api-1"]]);
+  // The service has a lockfile and the edit did not change it: said at the edit, in one sentence, and named.
+  const behind = fakeDocker();
+  const stale = await syncEdit([target("api", { paths: ["package.json"], install: "yarn install --no-lockfile --non-interactive" })], { ...behind.deps, install: async () => ({ ok: true, lines: [] }), lockfile: async () => "yarn.lock" }, { since: () => 1100 });
+  assert.deepEqual([stale.synced.api!.how, stale.synced.api!.lockfileNotChanged], ["installed", "yarn.lock"]);
+  assert.equal(stale.synced.api!.said, "dependencies installed in the dev container; the production image is rebuilt before a check. yarn.lock was not changed by this edit: if the edit changed the dependencies, the image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update yarn.lock in the same tree");
+  // The lockfile changed with the manifest, or the service has none: nothing is added.
+  for (const [paths, lockfile] of [[["package.json", "yarn.lock"], "yarn.lock"], [["package.json"], undefined]] as const) {
+    const kept = await syncEdit([target("api", { paths: [...paths], install: "yarn install --no-lockfile --non-interactive" })], { ...fakeDocker().deps, install: async () => ({ ok: true, lines: [] }), lockfile: async () => lockfile }, { since: () => 1100 });
+    assert.deepEqual([kept.synced.api!.said, kept.synced.api!.lockfileNotChanged], ["dependencies installed in the dev container; the production image is rebuilt before a check", undefined]);
+  }
   // The install fails: nothing is restarted, and the edit is a build after all, with the reason.
   const failing = fakeDocker();
   const failed = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...failing.deps, install: async () => ({ ok: false, lines: ["it exited 1 in p-api-1"] }) }, { since: () => 1100 });
