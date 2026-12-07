@@ -6008,6 +6008,8 @@ test("a service whose source is mounted over its image is of the tree while noth
       assert.equal(((await core.handle("/hold", { waitSec: 5, forSec: 60, by: "automatic save" })).reply as { held?: boolean }).held, true);
       const live = core.liveOf("api");
       const before = [synced, built];
+      // A failure of an older generation is on record (as after every bring-up, found live): it says nothing of this edit.
+      (core as unknown as { failure: unknown }).failure = { generation: core.liveOf("api"), lines: ["launchpad is not running here any more"] };
       const operations = [{ op: "write" as const, path: "api/src/index.ts", content: "export const answer = 2;\n" }];
       const edit = (await core.handle("/edit", { operations }, "req-reload")).reply as { ok: boolean; generation: number; hold?: { by: string; until: string; passes?: string[]; waits?: string[] } };
       assert.deepEqual([edit.hold?.passes, edit.hold?.waits], [["api"], []]);

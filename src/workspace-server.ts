@@ -2199,9 +2199,18 @@ export class WorkspaceCore {
   private readonly reloadedHeld = new Map<string, { generation: number; at: number }>();
   private readonly reloadWatches = new Map<string, { generation: number; abort: AbortController }>();
 
+  /**
+   * Whether the failure on record is of the tree as it is now. One of an older generation says nothing of what is
+   * pending (found live: every bring-up's first daemon kept "launchpad is not running here any more" of generation 1
+   * with generation 1 applied, and no edit under a hold was passed on its reload).
+   */
+  private failedPending(): boolean {
+    return this.failure !== undefined && this.failure.generation >= this.workspace.generation;
+  }
+
   /** Starts, once per service and generation, the read-only watch for a dev server's own reload under a hold. Starts nothing in the workload. */
   private watchReload(service: string): void {
-    if (!this.held || this.down || this.failure || this.lock !== "open" || this.building || !this.options.reloadOnly || !this.options.reloaded) return;
+    if (!this.held || this.down || this.failedPending() || this.lock !== "open" || this.building || !this.options.reloadOnly || !this.options.reloaded) return;
     const generation = this.workspace.generation;
     const paths = [...this.pendingPaths];
     // A generation whose changes are not known is not judged.
@@ -3274,7 +3283,7 @@ export class WorkspaceCore {
     const held = this.held && this.held.until > Date.now() ? this.held : undefined;
     const reached = Object.entries(modes).filter(([, mode]) => mode !== NOT_REACHED).map(([name]) => ({ name, key: said[name]?.key ?? name }));
     let split: { passes: string[]; waits: string[] } | undefined;
-    if (held && this.options.reloadOnly && this.options.reloaded && !this.down && !this.failure && this.lock === "open") {
+    if (held && this.options.reloadOnly && this.options.reloaded && !this.down && !this.failedPending() && this.lock === "open") {
       let byItself: string[] = [];
       try {
         byItself = this.options.reloadOnly([...this.pendingPaths]);
