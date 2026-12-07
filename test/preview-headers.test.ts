@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { render } from "../src/compose.ts";
@@ -190,4 +191,11 @@ test("the bring-up's Preview line is never dropped silently: an app that did not
   const sandbox = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.match(sandbox, /"--max-time", "4", "-A", PUBLIC_UNHELD\.feed, "-H", `\$\{AS_IS_HEADER\}: \$\{AS_IS_VALUE\}`/, "asked as the feed is, which the daemon's hold never holds");
   assert.match(sandbox, /for \(const name of Object\.keys\(box\.domains\)\) ask\(name, true\);/, "an answer that was not the app's is asked for once more when the slice is ready");
+});
+
+test("the feed records the id of the render its routes belong to, not of the file on disk, which an apply writes a moment after it publishes", async () => {
+  const feed = readFileSync(new URL("../src/state-feed.ts", import.meta.url), "utf8");
+  assert.match(feed, /const routerFile = \(source\.rendered\?\.caddyfile \? routerFileId\(source\.rendered\.caddyfile\) : undefined\) \?\? routerFileOnDisk\(state\.dir\);/);
+  assert.match(feed, /\.\.\.\(routerFile \? \{ router: \{ file: routerFile, port: plan\.router\.port \} \} : \{\}\)/);
+  assert.match(feed, /if \(routerFile && previous\?\.router && previous\.router\.file !== routerFile\) \{\s*try \{\s*writeAtomic\(join\(state\.dir, PROBES_FILE\), "\{\}\\n", 0o600\);/, "answers asked under the file before are dropped when the routes move to another");
 });

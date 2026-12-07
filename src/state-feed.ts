@@ -1163,6 +1163,8 @@ export interface FeedSource {
   evaluated: { project: { resources: Resource[] } };
   state: { dir: string; state: { secrets: Record<string, string>; slice?: { only?: string[]; without?: string[] } } };
   compose: { ps(): Container[] };
+  /** The render the routes belong to, when the caller has one: its router file's id goes into the feed's record with them. */
+  rendered?: { caddyfile?: string };
 }
 
 const PRIVATE_FILE = "feed.json";
@@ -1376,8 +1378,17 @@ export function publish(source: FeedSource, options: { phase?: FeedPhase; checks
     const upPid = startingOver ? process.pid : options.phase ? undefined : sameStack ? previous?.upPid : undefined;
     const nameOfKey = new Set(plan.services.filter(service => service.publicUrl).map(service => service.key));
     const routes = plan.router.routes.filter(route => nameOfKey.has(route.upstream)).map(route => ({ key: route.upstream, host: route.host, port: route.listen, ...(route.external && plan.router.frameOrigins?.length ? { framed: plan.router.frameOrigins } : {}) }));
-    const routerFile = routerFileOnDisk(state.dir);
+    // The file these routes belong to: the caller's own render of this plan (the routes are published before an
+    // apply writes the file: seen live, about a second apart), else the file on disk.
+    const routerFile = (source.rendered?.caddyfile ? routerFileId(source.rendered.caddyfile) : undefined) ?? routerFileOnDisk(state.dir);
     const saved: Private = { doc, phase, facts: factsOf(plan), secrets: secretsOf(plan, state.state.secrets), ...(upPid ? { upPid } : {}), ...(routes.length ? { routes } : {}), ...(routerFile ? { router: { file: routerFile, port: plan.router.port } } : {}) };
+    // Another router file than the one the answers on record were asked under: they are of the routes before (their
+    // frame headers may be the other mode's), so nothing is known of a front page until it is asked under this one.
+    if (routerFile && previous?.router && previous.router.file !== routerFile) {
+      try {
+        writeAtomic(join(state.dir, PROBES_FILE), "{}\n", 0o600);
+      } catch {}
+    }
     writeAtomic(join(state.dir, PRIVATE_FILE), `${JSON.stringify(saved)}\n`, 0o600);
     render(saved, containers, phase, state.dir);
   } catch {}
