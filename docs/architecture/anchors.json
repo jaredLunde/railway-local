@@ -82,7 +82,7 @@
  [
   "mcp/remote.ts",
   "export function runCli",
-  1466
+  1495
  ],
  [
   "mcp/remote.ts",
@@ -102,7 +102,7 @@
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1332
+  1361
  ],
  [
   "mcp/remote.ts",
@@ -142,7 +142,7 @@
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2890
+  2908
  ],
  [
   "mcp/server.ts",
@@ -152,7 +152,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  2081
+  2099
  ],
  [
   "mcp/server.ts",
@@ -182,12 +182,12 @@
  [
   "mcp/server.ts",
   "export async function daemonCheck",
-  2808
+  2826
  ],
  [
   "mcp/server.ts",
   "export async function stateWithLook",
-  1476
+  1478
  ],
  [
   "mcp/server.ts",
@@ -197,12 +197,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3487
+  3505
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3505
+  3523
  ],
  [
   "mcp/server.ts",
@@ -212,12 +212,12 @@
  [
   "mcp/server.ts",
   "function localNote(",
-  2719
+  2737
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  3284
+  3302
  ],
  [
   "mcp/server.ts",
@@ -227,7 +227,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1818
+  1820
  ],
  [
   "mcp/server.ts",
@@ -247,7 +247,7 @@
  [
   "mcp/workspace.ts",
   "export async function settleEdit",
-  1417
+  1426
  ],
  [
   "mcp/workspace.ts",
@@ -302,12 +302,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1990
+  2000
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1798
+  1808
  ],
  [
   "src/cli.ts",
@@ -327,12 +327,12 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1860
+  1870
  ],
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2157
+  2187
  ],
  [
   "src/cli.ts",
@@ -342,12 +342,12 @@
  [
   "src/cli.ts",
   "part of a check: the daemon was not asked",
-  2698
+  2745
  ],
  [
   "src/cli.ts",
   "request.url === \"/plan\"",
-  1447
+  1452
  ],
  [
   "src/compose.ts",
@@ -467,12 +467,12 @@
  [
   "src/plan.ts",
   "export function planDev",
-  1079
+  1084
  ],
  [
   "src/plan.ts",
   "masked = masked.replaceAll(candidate",
-  732
+  737
  ],
  [
   "src/preview-headers.ts",
@@ -867,42 +867,42 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  2065
+  2084
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3345
+  3365
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1982
+  2001
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1982
+  2001
  ],
  [
   "src/workspace-server.ts",
   "export function lookNamed",
-  359
+  365
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3308
+  3328
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  861
+  879
  ],
  [
   "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
-  1779
+  1798
  ],
  [
   "test/bench/boards.ts",
