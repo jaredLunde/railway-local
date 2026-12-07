@@ -15,6 +15,26 @@
   436
  ],
  [
+  "mcp/app/canvas.html",
+  "if (mode === \"progress\") return S.stale ? { title: \"Snapshot\", sub: `$",
+  463
+ ],
+ [
+  "mcp/changes.ts",
+  "export async function changesOf(channel: Channel, options: { diff?: bo",
+  81
+ ],
+ [
+  "mcp/changes.ts",
+  "export function changesFrom(said: unknown): Changes & CheckStanding {",
+  90
+ ],
+ [
+  "mcp/changes.ts",
+  "if (reply.error || !reply.head) throw new NoChanges(reply.error ? `${r",
+  92
+ ],
+ [
   "mcp/fanout.ts",
   "export const MOUNTED_COMMAND",
   44
@@ -23,6 +43,21 @@
   "mcp/fanout.ts",
   "export function parseMounted",
   47
+ ],
+ [
+  "mcp/fanout.ts",
+  "export function runScript(input: RunScript): string {",
+  445
+ ],
+ [
+  "mcp/inside.ts",
+  "export function answerUp(run: (tool: string, args: Record<string, unkn",
+  139
+ ],
+ [
+  "mcp/inside.ts",
+  "export function selfOf(env: NodeJS.ProcessEnv = process.env, seedRecor",
+  46
  ],
  [
   "mcp/model.ts",
@@ -70,9 +105,54 @@
   141
  ],
  [
+  "mcp/model.ts",
+  "for (const secret of [...new Set(secrets)].filter(value => value.lengt",
+  1171
+ ],
+ [
+  "mcp/open.ts",
+  "export async function chooseDoorPort(given: { record: DoorRecord; iden",
+  393
+ ],
+ [
+  "mcp/open.ts",
+  "export async function registerHost(prepared: Prepared, ask: ((route: s",
+  486
+ ],
+ [
+  "mcp/open.ts",
+  "export const HOST_RUNTIME = \"/root/.t3/userdata/server-runtime.json\";",
+  66
+ ],
+ [
+  "mcp/open.ts",
+  "export const SETTLED_HOSTS: Array<{ name: string; state: string; claim",
+  85
+ ],
+ [
+  "mcp/open.ts",
+  "export const doorRecordPath = (): string => process.env.RLOCAL_DOORS_F",
+  356
+ ],
+ [
   "mcp/open.ts",
   "export function handoverNote(input: { sandbox: string; asked?: string;",
   528
+ ],
+ [
+  "mcp/open.ts",
+  "export function insideServerConfig(target: OpenTarget, toolDir = TOOL_",
+  88
+ ],
+ [
+  "mcp/open.ts",
+  "export function prepareScript(target: OpenTarget, note: string): strin",
+  162
+ ],
+ [
+  "mcp/open.ts",
+  "if (other) {",
+  316
  ],
  [
   "mcp/pages.ts",
@@ -83,6 +163,11 @@
   "mcp/pages.ts",
   "export async function requestSettled(pages: Page[], options: { timeout",
   72
+ ],
+ [
+  "mcp/remote.ts",
+  "...(captures.length > mine.length ? [`${captures.length - mine.length}",
+  1235
  ],
  [
   "mcp/remote.ts",
@@ -98,6 +183,26 @@
   "mcp/remote.ts",
   "const answer = await fetch(`https://${domain}${FEED_PATH}`, { signal: ",
   701
+ ],
+ [
+  "mcp/remote.ts",
+  "const checkPath = (site: Site, fork?: string): string => join(mcpDir(s",
+  659
+ ],
+ [
+  "mcp/remote.ts",
+  "const ran = await execIn(site.root, box, `if [ -n \"$(${running})\" ]; t",
+  635
+ ],
+ [
+  "mcp/remote.ts",
+  "const since = Math.max(given.heardAt, given.toldAt ?? 0);",
+  859
+ ],
+ [
+  "mcp/remote.ts",
+  "containers = box ? await containersIn(site, box, input.kept ? {} : { f",
+  1467
  ],
  [
   "mcp/remote.ts",
@@ -118,6 +223,16 @@
   "mcp/remote.ts",
   "export async function startChoice(site: Site, options: Options, volume",
   1194
+ ],
+ [
+  "mcp/remote.ts",
+  "export const LOOK_COMMAND = LOOKS.containers!;",
+  491
+ ],
+ [
+  "mcp/remote.ts",
+  "export const SAFE_TWICE = 2;",
+  619
  ],
  [
   "mcp/remote.ts",
@@ -195,6 +310,16 @@
   111
  ],
  [
+  "mcp/remote.ts",
+  "written = statSync(found.file.log).mtimeMs;",
+  893
+ ],
+ [
+  "mcp/sandboxes.ts",
+  "if (sandbox.status !== \"RUNNING\") return { ...sandbox, ...marks, doing",
+  329
+ ],
+ [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
   626
@@ -213,6 +338,11 @@
   "mcp/server.ts",
   "One checkout, one sandbox",
   1216
+ ],
+ [
+  "mcp/server.ts",
+  "async function reach(input: Record<string, unknown>): Promise<{ facts:",
+  2388
  ],
  [
   "mcp/server.ts",
@@ -236,6 +366,11 @@
  ],
  [
   "mcp/server.ts",
+  "const after = checked?.git ? changesGiven({ ...checked.git, where: che",
+  2942
+ ],
+ [
+  "mcp/server.ts",
   "const answer = await fetcher(url, { redirect: \"manual\", signal: AbortS",
   2428
  ],
@@ -256,8 +391,33 @@
  ],
  [
   "mcp/server.ts",
+  "const lookPath = (cwd: string): string => join(stateDirOf(cwd), \"mcp\",",
+  3060
+ ],
+ [
+  "mcp/server.ts",
+  "const looked = input.view ? { seen: await viewLook(look, () => remote.",
+  1363
+ ],
+ [
+  "mcp/server.ts",
+  "const site = remote.siteForChannel(options);",
+  2328
+ ],
+ [
+  "mcp/server.ts",
   "const slice = options.slice ?",
   1227
+ ],
+ [
+  "mcp/server.ts",
+  "const status = name === \"railway_status\" && args.view !== true && (awa",
+  3462
+ ],
+ [
+  "mcp/server.ts",
+  "const verifiedPath = (cwd: string, sandbox: string): string => join(st",
+  2977
  ],
  [
   "mcp/server.ts",
@@ -281,8 +441,23 @@
  ],
  [
   "mcp/server.ts",
+  "export function lateListing(live: Parameters<typeof describeRows>[0] e",
+  2501
+ ],
+ [
+  "mcp/server.ts",
+  "export function notShippable(record: VerifiedRecord | undefined, now: ",
+  3003
+ ],
+ [
+  "mcp/server.ts",
   "export function traceOf(name: string, input: unknown, ms: number, outp",
   3320
+ ],
+ [
+  "mcp/server.ts",
+  "for (const until = Date.now() + Math.min(15_000, asked?.timeoutMs ?? 1",
+  2346
  ],
  [
   "mcp/server.ts",
@@ -303,6 +478,11 @@
   "mcp/server.ts",
   "function trace(",
   3326
+ ],
+ [
+  "mcp/server.ts",
+  "if (error instanceof WhichTarget) throw error;",
+  2320
  ],
  [
   "mcp/server.ts",
@@ -330,6 +510,21 @@
   67
  ],
  [
+  "mcp/ship.ts",
+  "if (via === \"already\" || (deployments.length && !deployments.some(each",
+  503
+ ],
+ [
+  "mcp/ship.ts",
+  "said = lines(`${ran.stdout}\\n${ran.stderr}`).map(line => line.trim()).",
+  777
+ ],
+ [
+  "mcp/skill-inside.ts",
+  "export function insideSkill(text: string): string {",
+  47
+ ],
+ [
   "mcp/skill/railway/SKILL.md",
   "In a sandbox, the sandbox is the workspace",
   15
@@ -338,6 +533,11 @@
   "mcp/skill/railway/SKILL.md",
   "On this machine, this directory is the workspace",
   21
+ ],
+ [
+  "mcp/workspace.ts",
+  "const fixed = refused.reason === \"no-match\" && operation?.op === \"repl",
+  1472
  ],
  [
   "mcp/workspace.ts",
@@ -381,13 +581,43 @@
  ],
  [
   "mcp/workspace.ts",
+  "if (!isFault(error)) return message;",
+  180
+ ],
+ [
+  "mcp/workspace.ts",
+  "if (local?.plain && instead) again = (await channel.request(\"/run\", { ",
+  1527
+ ],
+ [
+  "mcp/workspace.ts",
   "if (reply.hold) {",
   1056
+ ],
+ [
+  "mcp/workspace.ts",
+  "return [whereLine(reply.where), reply.refused.message, tools].filter(B",
+  1042
+ ],
+ [
+  "src/alive.ts",
+  "if (now - state.lastAnswerAt >= fallbackLingerMs) return { exit: `the ",
+  124
+ ],
+ [
+  "src/applied-plan.ts",
+  "const KEYS = [\"file\", \"environment\", \"maxReplicas\", \"publicDomains\", \"",
+  24
  ],
  [
   "src/applied-plan.ts",
   "export class DaemonPlan",
   84
+ ],
+ [
+  "src/applied-plan.ts",
+  "export function withAppliedPlan<F extends Options>(started: F, applied",
+  58
  ],
  [
   "src/applied-plan.ts",
@@ -403,6 +633,21 @@
   "src/apply-client.ts",
   "export const SERVER_FILE",
   34
+ ],
+ [
+  "src/apply-client.ts",
+  "return { held: false, holder, why: \"the workspace's lock could not be ",
+  550
+ ],
+ [
+  "src/beside.ts",
+  "const cleared = await besideDown(plan.slug, deps);",
+  203
+ ],
+ [
+  "src/beside.ts",
+  "const well = probed ? row.health === \"healthy\" || (await deps.ownCheck",
+  280
  ],
  [
   "src/beside.ts",
@@ -451,8 +696,28 @@
  ],
  [
   "src/cli.ts",
+  "await besideDown(local.slug, besideDeps(state.dir, local.slug));",
+  2883
+ ],
+ [
+  "src/cli.ts",
+  "await besideDown(slug, besideDeps(stateDir, slug));",
+  1387
+ ],
+ [
+  "src/cli.ts",
+  "besideCleared = besideDown(slug, besideDeps(stateDir, slug)).then(() =",
+  1461
+ ],
+ [
+  "src/cli.ts",
   "const WATCH_REFUSED",
   520
+ ],
+ [
+  "src/cli.ts",
+  "const asking = async () => await ensureGuard(resolveAttached(Object.fr",
+  1406
  ],
  [
   "src/cli.ts",
@@ -461,8 +726,23 @@
  ],
  [
   "src/cli.ts",
+  "const devMode = applyMode(process.env, true, state.state.applied);",
+  1851
+ ],
+ [
+  "src/cli.ts",
   "const guard = await ensureGuard(",
   1894
+ ],
+ [
+  "src/cli.ts",
+  "const guardNow = guardAtStart(async () => await ensureGuard(resolveAtt",
+  1144
+ ],
+ [
+  "src/cli.ts",
+  "const guarded = await guardGate(async () => await ensureGuard(resolveA",
+  2862
  ],
  [
   "src/cli.ts",
@@ -471,8 +751,23 @@
  ],
  [
   "src/cli.ts",
+  "const startMs = plan.services.some(service => deadReferences(plan, ser",
+  1211
+ ],
+ [
+  "src/cli.ts",
   "const took = await feed.routerTookUp(plan.router.port, routerFile);",
   2176
+ ],
+ [
+  "src/cli.ts",
+  "for (const name of names) if (!(await ownCheckPasses(name))) return fa",
+  953
+ ],
+ [
+  "src/cli.ts",
+  "for (const row of rows.filter(each => each.state === \"running\" && each",
+  1358
  ],
  [
   "src/cli.ts",
@@ -481,13 +776,63 @@
  ],
  [
   "src/cli.ts",
+  "haveVariables: () => !first.state.state.environment || existsSync(join",
+  1402
+ ],
+ [
+  "src/cli.ts",
+  "if (Date.now() - replacedAt > 60_000) {",
+  1707
+ ],
+ [
+  "src/cli.ts",
+  "if (Date.now() >= deadline) throw new Error(`rlocal's daemon answers, ",
+  582
+ ],
+ [
+  "src/cli.ts",
+  "if (flags.watch) throw new Error(WATCH_REFUSED);",
+  523
+ ],
+ [
+  "src/cli.ts",
+  "if (loaded.plan.slug === slug) current = loaded;",
+  1481
+ ],
+ [
+  "src/cli.ts",
   "if (probe.failing !== undefined && now - probe.failing >= DEAD_REFEREN",
   2520
  ],
  [
   "src/cli.ts",
+  "if (process.env.RLOCAL_DAEMON === \"external\" && !flags.reapply) await ",
+  527
+ ],
+ [
+  "src/cli.ts",
+  "if (process.exitCode === 0 && watching.stopFollowing(loaded.state.dir,",
+  321
+ ],
+ [
+  "src/cli.ts",
+  "if (record && !recordStale(record) && pidAlive(record.pid) && isDaemon",
+  704
+ ],
+ [
+  "src/cli.ts",
+  "if (request.method === \"POST\" && request.url === \"/identity\") {",
+  1466
+ ],
+ [
+  "src/cli.ts",
   "if (row) results.push({ group: \"Health\", ok: row.ok, subject: service.",
   1448
+ ],
+ [
+  "src/cli.ts",
+  "if (sourceStamp() !== stamp || !mine()) {",
+  1511
  ],
  [
   "src/cli.ts",
@@ -501,8 +846,18 @@
  ],
  [
   "src/cli.ts",
+  "rendered.oneShot.filter(key => (changed.has(key) || changed.has(owner(",
+  2048
+ ],
+ [
+  "src/cli.ts",
   "request.url === \"/plan\"",
   1476
+ ],
+ [
+  "src/cli.ts",
+  "return undefined;",
+  2184
  ],
  [
   "src/cli.ts",
@@ -521,6 +876,16 @@
  ],
  [
   "src/compose.ts",
+  "`\\t\\tforward_auth @rlocalHeld host.docker.internal:${hold} {`,",
+  603
+ ],
+ [
+  "src/compose.ts",
+  "`none) exit 0 ;;`,",
+  372
+ ],
+ [
+  "src/compose.ts",
   "caddyfile: caddyfile(plan, feedToken(stateDir), holdPort(stateDir)),",
   329
  ],
@@ -531,8 +896,18 @@
  ],
  [
   "src/compose.ts",
+  "const framed = route.external && plan.router.frameOrigins?.length ? pl",
+  572
+ ],
+ [
+  "src/compose.ts",
   "const mounted = dev ?",
   202
+ ],
+ [
+  "src/compose.ts",
+  "export const PUBLIC_UNHELD = { browser: \"^Mozilla/\", feed: \"rlocal-fee",
+  453
  ],
  [
   "src/compose.ts",
@@ -546,8 +921,33 @@
  ],
  [
   "src/compose.ts",
+  "export function nextProbeDelay(asked: number, delay: number, tookMs: n",
+  400
+ ],
+ [
+  "src/compose.ts",
   "export function routerFileId(caddyfile: string): string | undefined {",
   557
+ ],
+ [
+  "src/compose.ts",
+  "function failOpen(proxy: string[]): string[] {",
+  519
+ ],
+ [
+  "src/compose.ts",
+  "if (!check.path) return check.test;",
+  356
+ ],
+ [
+  "src/connection.ts",
+  "export async function sessionsOf(target: Pick<SandboxTarget, \"sandboxI",
+  543
+ ],
+ [
+  "src/connection.ts",
+  "if (!start || this.closed || this.sessionStarting || performance.now()",
+  115
  ],
  [
   "src/dev-command.ts",
@@ -600,6 +1000,31 @@
   142
  ],
  [
+  "src/docker.ts",
+  "if (hasVolume(service)) notDurable.push(`${service} keeps files in a v",
+  218
+ ],
+ [
+  "src/docker.ts",
+  "if (refused !== NOT_OPEN) this.owe(labelled.name, id);",
+  843
+ ],
+ [
+  "src/docker.ts",
+  "return new Set(read.owner === this.owner && Array.isArray(read.held) ?",
+  707
+ ],
+ [
+  "src/docker.ts",
+  "this.retryMs = deps.retryMs ?? 30_000;",
+  781
+ ],
+ [
+  "src/environment.ts",
+  "const endpoint = process.env.RLOCAL_RAILWAY_GQL ?? \"https://backboard.",
+  171
+ ],
+ [
   "src/environment.ts",
   "export async function clientFor",
   163
@@ -640,6 +1065,11 @@
   186
  ],
  [
+  "src/isolation.ts",
+  "if (!network) return { state: \"none\", attached: [], detail: \"not on a ",
+  236
+ ],
+ [
   "src/link.ts",
   "export function resolveSource",
   198
@@ -675,6 +1105,16 @@
   737
  ],
  [
+  "src/plan.ts",
+  "service.mode = command && reload !== \"none\" && !unseen ? \"dev server\" ",
+  1157
+ ],
+ [
+  "src/preview-headers.ts",
+  "export function caddyFramedProxy(proxy: string[], origins: string[]): ",
+  68
+ ],
+ [
   "src/preview-headers.ts",
   "export function dashboardOrigins",
   58
@@ -706,6 +1146,16 @@
  ],
  [
   "src/raildev.ts",
+  "assertRaildev(ENDPOINT);",
+  117
+ ],
+ [
+  "src/raildev.ts",
+  "assertRaildev(ENDPOINT);",
+  136
+ ],
+ [
+  "src/raildev.ts",
   "async function gql<T>",
   135
  ],
@@ -723,6 +1173,11 @@
   "src/raildev.ts",
   "export async function saveTemplate",
   458
+ ],
+ [
+  "src/raildev.ts",
+  "export const FORK_BUSY = /Another fork or checkpoint of this sandbox i",
+  389
  ],
  [
   "src/raildev.ts",
@@ -748,6 +1203,16 @@
   "src/raildev.ts",
   "function saveLedger",
   153
+ ],
+ [
+  "src/raildev.ts",
+  "if (spawnSync(\"railway\", [\"--version\"], { stdio: \"ignore\" }).status ==",
+  128
+ ],
+ [
+  "src/raildev.ts",
+  "if (typeof getCACertificates !== \"function\" || typeof setDefaultCACert",
+  612
  ],
  [
   "src/sandbox.ts",
@@ -801,6 +1266,16 @@
  ],
  [
   "src/sandbox.ts",
+  "await destroySandbox(facts.id, environment).catch(() => {});",
+  2773
+ ],
+ [
+  "src/sandbox.ts",
+  "await destroySandbox(gone, environment, { discard: true }).catch(() =>",
+  3330
+ ],
+ [
+  "src/sandbox.ts",
   "be: a 2 GB fork costs",
   70
  ],
@@ -831,13 +1306,48 @@
  ],
  [
   "src/sandbox.ts",
+  "const destroyed = await destroySandbox(record.id, record.environment!,",
+  2908
+ ],
+ [
+  "src/sandbox.ts",
+  "const destroyingName = (target: Target = backend.target): string => sa",
+  4415
+ ],
+ [
+  "src/sandbox.ts",
+  "const environmentArgs = wantsSnapshot ? `--from-environment \"$SNAP/${S",
+  1332
+ ],
+ [
+  "src/sandbox.ts",
+  "const exported = await exportOnce(farOf({ id: box.id, environment: sav",
+  4550
+ ],
+ [
+  "src/sandbox.ts",
+  "const framing = saved?.previewHeaders === \"app\" ? [] : dashboardOrigin",
+  1312
+ ],
+ [
+  "src/sandbox.ts",
   "const images = await connectionTo(targetOf(box, loaded.plan.slug)).req",
   3781
  ],
  [
   "src/sandbox.ts",
+  "const insideCopy: TemplateInside = { ...record, ...(held ? { sync: hel",
+  3810
+ ],
+ [
+  "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
   4584
+ ],
+ [
+  "src/sandbox.ts",
+  "const origin = { kind: \"rlocal.origin\", start: began.path, ...(began.p",
+  2829
  ],
  [
   "src/sandbox.ts",
@@ -861,6 +1371,11 @@
  ],
  [
   "src/sandbox.ts",
+  "const stray = (await sandboxRoom(environment).catch(() => ({ live: [] ",
+  3240
+ ],
+ [
+  "src/sandbox.ts",
   "const syncFile =",
   952
  ],
@@ -871,8 +1386,18 @@
  ],
  [
   "src/sandbox.ts",
+  "const templateSyncKey = (name: string, savedAt: string): string => `te",
+  2481
+ ],
+ [
+  "src/sandbox.ts",
   "const templatesFile",
   3496
+ ],
+ [
+  "src/sandbox.ts",
+  "export async function execAgain(run: () => Promise<{ status: number; o",
+  538
  ],
  [
   "src/sandbox.ts",
@@ -956,6 +1481,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export function forkResources(named: SandboxSize | undefined, source: ",
+  89
+ ],
+ [
+  "src/sandbox.ts",
   "export function forkUpArgs",
   2946
  ],
@@ -988,6 +1518,11 @@
   "src/sandbox.ts",
   "export function readEnvironmentFor",
   1220
+ ],
+ [
+  "src/sandbox.ts",
+  "export function recordCredentialNames(loaded: Loaded, saved: Saved, na",
+  311
  ],
  [
   "src/sandbox.ts",
@@ -1026,6 +1561,11 @@
  ],
  [
   "src/sandbox.ts",
+  "function noteDestroying(loaded: Loaded, boxes: Array<Pick<Box, \"id\" | ",
+  4443
+ ],
+ [
+  "src/sandbox.ts",
   "function previewProbes(box: Box, saved: Pick<Saved, \"previewHeaders\">)",
   2975
  ],
@@ -1051,6 +1591,16 @@
  ],
  [
   "src/sandbox.ts",
+  "function writeSaved(loaded: Loaded, saved: Saved): void {",
+  296
+ ],
+ [
+  "src/sandbox.ts",
+  "if (/please try again|No template named/i.test(String(second))) throw ",
+  2751
+ ],
+ [
+  "src/sandbox.ts",
   "if (credentials) recordCredentialNames",
   1544
  ],
@@ -1061,8 +1611,28 @@
  ],
  [
   "src/sandbox.ts",
+  "if (held) sync[templateSyncKey(name, record.savedAt)] = held;",
+  4021
+ ],
+ [
+  "src/sandbox.ts",
   "if (sources.size > 1) return { how: \"ambiguous\", candidates: fits.map(",
   4145
+ ],
+ [
+  "src/sandbox.ts",
+  "noteDestroying(loaded, [fork], environment);",
+  4537
+ ],
+ [
+  "src/sandbox.ts",
+  "noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => b",
+  4571
+ ],
+ [
+  "src/sandbox.ts",
+  "noteDestroying(loaded, gone, environment);",
+  4523
  ],
  [
   "src/sandbox.ts",
@@ -1073,6 +1643,16 @@
   "src/sandbox.ts",
   "return line.some(text => text.includes(PREVIEW_UNREAD)) && !named.has(",
   2989
+ ],
+ [
+  "src/sandbox.ts",
+  "rmSync(savedPath(loaded), { force: true });",
+  4559
+ ],
+ [
+  "src/sandbox.ts",
+  "rmSync(savedPath(loaded), { force: true });",
+  4572
  ],
  [
   "src/sandbox.ts",
@@ -1110,6 +1690,21 @@
   119
  ],
  [
+  "src/seed.ts",
+  "if (from) return seedFromRefs(root, from, began);",
+  96
+ ],
+ [
+  "src/settle.ts",
+  "return { status: 0, line: `rlocal settle: could not settle this disk (",
+  45
+ ],
+ [
+  "src/state-feed.ts",
+  "const child = spawn(process.execPath, [\"--experimental-strip-types\", \"",
+  1793
+ ],
+ [
   "src/state-feed.ts",
   "export async function routerTookUp(port: number, file: string, timeout",
   1961
@@ -1128,6 +1723,11 @@
   "src/state-feed.ts",
   "export function publishChanges",
   1575
+ ],
+ [
+  "src/state-feed.ts",
+  "export function refreshChangesSoon(stateDir: string, delayMs = 250): v",
+  1620
  ],
  [
   "src/state-feed.ts",
@@ -1160,6 +1760,16 @@
   1662
  ],
  [
+  "src/state-feed.ts",
+  "return [...values].filter(value => value.length >= 4).sort((a, b) => b",
+  632
+ ],
+ [
+  "src/sync.ts",
+  "export function neverPart(path: string): boolean {",
+  35
+ ],
+ [
   "src/sync.ts",
   "parts[0] === \".claude\"",
   39
@@ -1168,6 +1778,21 @@
   "src/teardown.ts",
   "const limits = (process.env.RLOCAL_TEARDOWN_LIMITS_MS ?? \"\").split(\",\"",
   364
+ ],
+ [
+  "src/teardown.ts",
+  "if (!ok) for (const file of [own, `${own}.at`, savedManifestFile(root)",
+  281
+ ],
+ [
+  "src/teardown.ts",
+  "if (sealQuietAsked(root)) {",
+  235
+ ],
+ [
+  "src/teardown.ts",
+  "if (stopEngineAsked(root)) {",
+  294
  ],
  [
   "src/watch.ts",
@@ -1185,9 +1810,19 @@
   212
  ],
  [
+  "src/watch.ts",
+  "export function rebuiltBy(paths: string[], scope: { iac: string; conte",
+  349
+ ],
+ [
   "src/workspace-server.ts",
   "async barrier(",
   2093
+ ],
+ [
+  "src/workspace-server.ts",
+  "async handle(route: string, body: unknown, id?: string): Promise<{ sta",
+  2477
  ],
  [
   "src/workspace-server.ts",
@@ -1196,8 +1831,18 @@
  ],
  [
   "src/workspace-server.ts",
+  "const NOT_KEPT = new Set([404, 423, 503]);",
+  746
+ ],
+ [
+  "src/workspace-server.ts",
   "const beside = promotion.superseded ? undefined : await this.options.c",
   3397
+ ],
+ [
+  "src/workspace-server.ts",
+  "const changes = route === \"/edit\" || (route === \"/run\" && !(body as { ",
+  2495
  ],
  [
   "src/workspace-server.ts",
@@ -1211,6 +1856,21 @@
  ],
  [
   "src/workspace-server.ts",
+  "const restart = this.down && !this.failure;",
+  1317
+ ],
+ [
+  "src/workspace-server.ts",
+  "const stands = ran.failed === 0 && !at.buildFailed && !at.timedOut && ",
+  3429
+ ],
+ [
+  "src/workspace-server.ts",
+  "const syncing = !this.down && this.pendingPaths.size > 0 ? this.option",
+  1336
+ ],
+ [
+  "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
   2010
  ],
@@ -1218,6 +1878,11 @@
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
   2010
+ ],
+ [
+  "src/workspace-server.ts",
+  "export const KEPT_REPLIES = { count: 400, ms: 60 * 60_000 };",
+  743
  ],
  [
   "src/workspace-server.ts",
@@ -1236,8 +1901,53 @@
  ],
  [
   "src/workspace-server.ts",
+  "if (!this.options.promote || this.devServices().length === 0) return P",
+  931
+ ],
+ [
+  "src/workspace-server.ts",
+  "if ((kept.sandbox ?? \"\") !== (this.options.sandbox?.id ?? \"\") || this.",
+  1523
+ ],
+ [
+  "src/workspace-server.ts",
+  "if ((route === \"/wait\" || route === \"/run\") && this.awaitingUp) return",
+  2858
+ ],
+ [
+  "src/workspace-server.ts",
+  "if (Date.now() >= deadline) return { generation, applied: this.applied",
+  2106
+ ],
+ [
+  "src/workspace-server.ts",
+  "if (passed.timedOut) return { where: this.where(), ...(edit ? { edit }",
+  3368
+ ],
+ [
+  "src/workspace-server.ts",
   "if (route === \"/images\") {",
   2865
+ ],
+ [
+  "src/workspace-server.ts",
+  "if (this.besideOf && generation > this.besideOf.generation) void this.",
+  1423
+ ],
+ [
+  "src/workspace-server.ts",
+  "if (this.held) return;",
+  1312
+ ],
+ [
+  "src/workspace-server.ts",
+  "if (this.lock !== \"open\") return { status: 423, reply: { where: this.w",
+  2892
+ ],
+ [
+  "src/workspace-server.ts",
+  "if (this.options.affects && !this.down && !this.failure && this.pendin",
+  1323
  ],
  [
   "src/workspace-server.ts",
@@ -1248,6 +1958,11 @@
   "src/workspace-server.ts",
   "planChanged(): void {",
   865
+ ],
+ [
+  "src/workspace-server.ts",
+  "private async guardNow(): Promise<{ guard?: Record<string, unknown> }>",
+  2644
  ],
  [
   "src/workspace-server.ts",
@@ -1266,6 +1981,16 @@
  ],
  [
   "src/workspace-server.ts",
+  "return { generation: this.applied, errors: [...this.seenErrors.values(",
+  2302
+ ],
+ [
+  "src/workspace-server.ts",
+  "saved(): { ok: boolean; sandboxId?: string; reason?: string } {",
+  1585
+ ],
+ [
+  "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
   1807
  ],
@@ -1275,9 +2000,19 @@
   950
  ],
  [
+  "src/workspace-server.ts",
+  "} else if (!promoted.notHealthy || promoted.superseded) void this.endB",
+  951
+ ],
+ [
   "test/architecture.test.ts",
   "/(?:\\?\\?|\\|\\|)\\s*fetch\\s*\\)\\s*\\(/g,",
   364
+ ],
+ [
+  "test/architecture.test.ts",
+  "// A line that is only a comment goes; a comment after code stays, as ",
+  70
  ],
  [
   "test/architecture.test.ts",
