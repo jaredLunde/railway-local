@@ -1,6 +1,6 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v22, 2026-12-07. It describes the system as it is built on main at `52c69e1`. It answers the review of v21 as it stood after the build (`docs/design/workspace-review.md`, round 21: 2 major, 6 minor). v21 passed round 20 at `c3f5617` (0 blocker, 0 major, 4 minor); round 21 then found it stale against what was built. This version has not been reviewed.
+Status: v23, 2026-12-07 (v22 with sections 4.4, 5, 10, 14, 15 and 16 re-read and corrected in place, marked "(v23)"; 0.10 lists what v23 added). It describes the system as it is built on main at `671d37d`. It answers the review of v21 as it stood after the build (`docs/design/workspace-review.md`, round 21: 2 major, 6 minor). v21 passed round 20 at `c3f5617` (0 blocker, 0 major, 4 minor); round 21 then found it stale against what was built. Neither v22 nor v23 has been reviewed.
 
 ## 0. The model as built (v22). Read this first
 
@@ -12,7 +12,7 @@ and "Words" are the record of earlier rounds; they are history too.
 
 **The marks in this section.**
 
-- **built**: the writer read it in `src/` or `mcp/` at `52c69e1`. The file and the name to
+- **built**: the writer read it in `src/` or `mcp/` at `671d37d`. The file and the name to
   search for are given. Nothing was run for this revision.
 - **measured**: a figure from `docs/speed/loop.md`, measured on raildev by its owner. Not
   run again here.
@@ -43,7 +43,7 @@ off.
 | Git LFS files are not handled by the seed. What a project with LFS files gets is not known. | unknown | nothing in `src/seed.ts` names LFS |
 
 **What the deletion left in the tree** (round 21, g5). The decision workspace-is-the-only-path
-named more for deletion than was deleted. These are still there, read at `52c69e1`:
+named more for deletion than was deleted. These are still there, read at `671d37d`:
 
 - `shipChanges` (`src/state-feed.ts`). It is still called from `src/cli.ts`. For a sandbox it
   returns before it computes or sends anything, because `workspacePath()` is true.
@@ -177,9 +177,13 @@ the services between them.
 - **Before a seal, the same.** A fork and a named save are taken under a seal, and the seal
   first puts every service on the production image. **built**: `src/workspace-server.ts`,
   `promote("a seal")`. So a copy holds production images, not dev servers.
-- **A ship has no build of its own.** It pushes the commit the last check recorded, and
-  refuses if the last check failed or the tree moved (6.5). So what ships is what a check
-  ran on production images. **built**: `mcp/ship.ts`, `Verified`; `mcp/server.ts`.
+- **A ship builds nothing and pushes the commit the last check recorded.** **built**,
+  traced for v23 in `mcp/ship.ts`, function `ship`: it is handed `verified` (what the
+  daemon's record says, through `verifiedForShip` in `mcp/changes.ts`); it refuses unless
+  that commit is in the person's repository and its tree equals the verified tree; then
+  `push` runs `git push <remote> <commit>:refs/heads/<branch>`. The module runs `git` and
+  `gh` and nothing else: no Docker, no build. It refuses if the last check failed (6.5).
+  So what ships is what a check ran on production images.
 - **A fork comes up on the production images.** An edit in the fork then goes to a dev
   server, exactly as in the base. **built**: `src/cli.ts`, `applyMode` (a copy's first
   apply is `production`; an edit is `dev`).
@@ -190,7 +194,7 @@ the services between them.
 **Planned, not built: checks beside the dev servers.** A check would start the production
 containers as a second Compose project, next to the dev servers, and leave the dev servers
 running. That removes both the switch before a check and the slow first edit after it. It is
-on the branch `beside` and is not on main at `52c69e1`. Until it merges, the two bullets
+on the branch `beside` and is not on main at `671d37d`. Until it merges, the two bullets
 above ("puts every service on the production image", "the first edit after a check is
 slower") are how it works.
 
@@ -224,8 +228,16 @@ for the build (**measured**: 91.6 s on 1 vCPU against 18.4 s on 2).
 
 **measured**, one small sandbox: the background build fits in 2 GB beside running services.
 **unknown**: whether a host places as many 2 vCPU forks at once as it placed 1 vCPU ones;
-what it costs. Read in the decision and not traced in the code: when no host has room for
-the size asked, a start falls back to the platform's default (1 vCPU / 1 GB).
+what it costs. **The fall-back when the size asked cannot be had** (**built**, read for v23 in
+`src/sandbox.ts`, `sandboxUp`, the two nested `try` blocks around `create(true)`): if the
+sandbox fails to boot ("is FAILED", "did not reach RUNNING"), the same size is asked once
+more after 10 s. If the create still fails, and the error is not "please try again" or a
+missing template, the sandbox is created with no size named, which is the platform's
+default; the person is told "using the default size". The platform's default is 1 vCPU /
+1 GB by the decision's word, not read in the platform. So a sandbox of 1 vCPU can still
+exist by this path, and on it the production image is built only at a check (0.3).
+**planned**: to ask for small first before settling for the default. Not on main at the
+commit this was written on.
 
 ### 0.6 What a person sees in the dashboard
 
@@ -242,9 +254,12 @@ differs from its git HEAD).
   document and holds no token (read by search in the monorepo at `6f6c85bcf0`:
   `packages/frontend/src/components/sandbox-panel/useRlocalChanges.ts` names none). It
   shows the counts.
-- **Open, the owner's decision.** For the tab to list files, Backboard has to hand the
-  panel the token. That is a change in Backboard and is not decided. Section 8's S6 says
-  what a reviewer has meanwhile.
+- **Decided (the owner, 2026-12-07), being built, not shown live.** The frontend may be
+  changed. Backboard hands the panel the feed token for a member of the sandbox's
+  environment; the panel fetches the full document with it and lists the files; the
+  per-service badges come from the summary's own per-service counts. None of this was read
+  in code for this revision, and nobody has shown it live. Until it is, the tab shows
+  counts only. Section 8's S6 says what a reviewer has meanwhile.
 - The agent is not affected: the MCP server asks the daemon (`/git`; `mcp/changes.ts`).
 
 ### 0.7 What a checkout holds about a sandbox
@@ -284,7 +299,7 @@ to this.
 | S3 build | A broken save is known as fast as a good one, from the dev server's own output. Status says the dev server failed and shows its error. | **built**, **measured**: 1.3 s (0.2). |
 | S4 ship | No laptop bar is faster: a ship runs on the production image by design. | **built** (0.3; 6.5). |
 | S5 debug | A log line added is live in about a second. The service's output is readable at once. A failed edit does not stop a command. | **built** (0.2). The log line is a source edit: **measured** as S1. |
-| S6 review | Checking out a teammate's branch costs a checkout, an install and a restart. A lockfile change should not cost a whole image build. | **built**: a manifest or lockfile change is installed in the dev container. **measured**: 2.7 to 5.3 s against 53 to 71 s for the build. The panel's Changes tab cannot list files (0.6): open. |
+| S6 review | Checking out a teammate's branch costs a checkout, an install and a restart. A lockfile change should not cost a whole image build. | **built**: a manifest or lockfile change is installed in the dev container. **measured**: 2.7 to 5.3 s against 53 to 71 s for the build. The panel's Changes tab cannot list files yet (0.6): being built, not shown live. |
 | S7 resume | A laptop resumes in seconds. Ours is the platform's boot plus our start; the split is shown. | The platform's part is the platform's. **unknown**: no figure for the split was read for this revision. |
 | S8 local, no Railway file | The same loop as the sandbox. | **built**: the same daemon and the same dev mode run on local Docker. Unit tests only; not measured on local Docker (`docs/speed/loop.md`, "What local Docker gets"). |
 | S9 n ways | As S2. | As S2. **unknown**: twenty forks at 2 vCPU on one host (0.5). |
@@ -301,6 +316,25 @@ to this.
 | g6 | minor: the design's own standing is out of date; one source missing | The status line; the round 19 table's d1 row and 4.4 (six of the ten conditions shown); 6.5 carries file-copy-never-merges and record-limits-named; the "Okteto" sentence no longer claims a source. | line 3; d1; 4.4; 6.5; section 1 |
 | g7 | minor: sections 8 and 13 contradict 5.1 on the fork's order | S2, S9 and step 9 now say n copies of the one sealed base, under one seal. | section 8 S2, S9; section 13 step 9 |
 | g8 | minor: round 20's e4 (what the harness records against what it judges) | 4.4 says "records" for the redo and the marker, which the harness does not judge, and says who read them. | 4.4 |
+
+### 0.10 What v23 added to v22
+
+v22 leaned on "section 0 governs" for sections it had not re-read. v23 re-read them.
+
+| What | Where |
+|---|---|
+| Decisions 73 to 82 and 84 of `docs/decisions.md`, each laid against 4.4 and 5 | new section 5.5; notes in 5.1 step 2 and 5.3 |
+| Section 10 (failure handling): rows for the dev loop, one daemon, the refusals; stale rows corrected | section 10 |
+| Section 14: said as history, with what the architecture document still lacks | section 14 |
+| Section 15 (open items): a current list first; the freeze's and the sweep's lines corrected | section 15 |
+| Section 16 (production home): what the dev loop changes there and what it does not | section 16, the note at its head; 16.2, 16.3, 16.7 |
+| The panel's token: decided, being built, not shown live | 0.6 |
+| The size fall-back, as the code has it | 0.5 |
+| The ship path, traced | 0.3 |
+
+**Left unknown, plainly.** Whether the router holds a request the same way while a dev
+server reloads as it does during a build (W22). How a resume's time splits between the
+platform's boot and our start (S7). What a project with Git LFS files gets.
 
 ## History of earlier rounds (v21 and before)
 
@@ -2379,7 +2413,10 @@ order, in the client (`src/sandbox.ts:2761-2767`, `forkOrder`, `:2089`):
    service on the production image of the current generation (0.3), so no copy holds a dev
    server. Each fork comes up on those images; an edit in a fork then goes to a dev server as
    in the base (`applyMode`, `src/cli.ts`).
-2. Under the seal, make the base's disk still, sync it and write its manifest (5.3).
+2. Under the seal, make the base's disk still, sync it and write its manifest (5.3). **(v23)**
+   The daemon does this itself as part of `/seal`, and step 4's after-check is the daemon's
+   `/take-check` request. No `sandbox exec` process is on this path (take-steps-in-the-daemon;
+   5.5).
 3. Ask the platform for all n forks of the base at once (`sourceSandboxId: base`).
 4. When the last of the n is answered, run the after-check on the base, once. Then unseal.
 5. Each fork is handed over only on that check, and checks its own disk first. All n run
@@ -3349,7 +3386,7 @@ is answered here, and the fifth only in part.
   and stores are waited on until nothing in them is newer than the mark, by content and by
   inode, so one large file being written is seen (v18's first two shortfalls); two minutes
   at most, and then nothing is saved. `sync`; the manifest written last
-  (`/work/.rlocal/template-whole`: the sandbox and the kind, each tree with its count,
+  (`/work/.rlocal/template-whole`; **(v23)** one file per take since one-manifest-per-take, `template-whole.<save|fork|capture>.<token>`, 5.5: the sandbox and the kind, each tree with its count,
   Docker's image ids, each store, the `checked-at-start` paths, the 200 files written last
   with their hashes, a closing hash); `sync` again.
 - **After the take**: the same test against the mark on the source, and Docker's images
@@ -3551,6 +3588,30 @@ outcome recorded, never decisive), captures the disk, keeps the capture 7 days (
 has verified its export complete, with no file changed after the final snapshot, destroys with
 `discard`: no capture is taken, because none is needed. So keep-one of twelve forks takes no
 captures and evicts none.
+
+### 5.5 (v23) The decisions made after v21, against 4.4 and 5
+
+Round 21 said decisions 73 to 82 and 84 of `docs/decisions.md` were not laid against 4.4
+and 5. Here each is. "Built" means the writer found it in the code at the name given; none
+was run for this revision. Where a row says a sentence above is corrected, the sentence
+is in 4.4, 5.1, 5.2 or 5.3 as named, and this row is the later word.
+
+| Decision | What it says | What it corrects above | Built where |
+|---|---|---|---|
+| one-manifest-per-take | Each take of a disk (a save, a fork, a teardown capture) writes its own manifest file, named by kind and the asker's token. An after-check reads and removes only its own. Another take's manifest found in a copy is ignored and removed; it vouches for nothing. | 5.3 point 6 and 4.4 speak of "the manifest" as one file, `template-whole`. It is one file per take. Takes may overlap. | built: `src/sandbox.ts` (the comment "The manifest of ONE take"), `src/teardown.ts` (the capture's), `src/workspace-server.ts` (`Take`, and "who holds the seal") |
+| holds-and-seals-apart | Only seal holders are counted. The base stays sealed from the first seal taken to the last released. The automatic save's hold is not a seal: the base runs, and that save rests on its own after-check alone. A take whose seal ran out (`lapsed`) is never vouched; its copies are destroyed. | 4.3's lock and 5.3's automatic save: a hold never sealed anything. 5.1: a fork whose seal lapsed is destroyed like any unvouched copy. | built: `src/sandbox.ts`, `sealEnded` and `nameAfterSeal`; `src/workspace-server.ts`, routes `/hold`, `/release`, `/seal`, `/unseal` |
+| headline-is-ours | The headline of a fork run is our seconds on the critical path. The platform's and the workload's are shown beside it, never inside it. | Every fork time in 5.1 is a whole time. None is split. Run 30-A pass 3, by the decision: ours 31.3 s, platform 38.6 s, workload 21.2 s of 91.1 s. The old model's 69.8 s kept no marks and is no longer the bar. | a rule for reports, not code |
+| take-steps-in-the-daemon | The manifest of a sealing take is written by the daemon inside `/seal`. The source's after-check is a daemon request. No `sandbox exec` process on a fork's or a named save's critical path. | 5.1 steps 2 and 4, and 5.3's save: v21 has the client do these by exec. | built: `src/workspace-server.ts`, routes `/seal` and `/take-check`; `src/sandbox.ts`, `underSeal` |
+| ready-after-thaw-is-own-probe | After a thaw, ready means every workload container's own health command has passed once since the thaw, run by the daemon. It does not wait for Docker's health word, and `/state` says so while Docker's word is behind. | 4.4's unseal after a freeze, and 6.5's "healthy by Docker's own word": a container whose own probe passed since the thaw counts as healthy. | built: `src/workspace-server.ts` (`ownProbePassedAt`); `src/docker.ts` |
+| guard-state-reads-the-table | `/state.guard` reads the kernel's table when asked. The daemon's last own install is kept beside it as history. | 5.2's guard step and section 10's guard row: `/state.guard` is a reading now, not the daemon's memory. | built: `src/workspace-server.ts`, `guardState`; `src/isolation.ts` |
+| not-ready-until-the-callers-up-ends | When ready ends with the start left to the caller's own `up` (a fork, a start from a save), the daemon is `down` with the reason "waiting for the caller's up". That holds `/wait`, `/run` and the router. The caller's `up` clears it; if the caller died, the daemon clears it itself when every service runs and its own probe passed, and after one linger starts the services. | 5.2's last step: a copy read "open" while one container of twelve was up. Ready now means ready. | built: `src/workspace-server.ts`, `awaitingUp` and `callersUp`; `src/cli.ts` |
+| resume-record-is-of-this-sandbox | At a resume, the teardown step's record decides only when it names this sandbox. A record of another sandbox, or none, is ignored and the manifest decides. A resume with no slice named brings back what the disk says was last applied. | 5.3's resume cases and point 6: a stale record no longer refuses a resume. | built: `src/sandbox.ts` (the comment naming the decision, in the resume path). Unit only, by the decision. |
+| exec-start-is-the-platforms | The seconds between the client's stream opening and the relay's process beginning in the guest are the platform's. They get their own row and are not counted in ours. Measured: 3.4 and 3.5 s. | Any fork or save time in 5.1 and 5.3 that includes opening a stream. | a rule for reports, not code |
+| fork-job-borrows-the-servers-stream | When an MCP server already holds a connection to the base, the fork job sends its daemon requests over it, lent through a unix socket. If the socket is gone the job opens its own stream. A seal taken over a lent stream is held by the job's token. | 5.1 assumes the fork's client opens its own stream. Through the tools it borrows one. The terminal's `rlocal sandbox fork` is unchanged. | built: `src/connection.ts`, `lendConnection` and `lentPathFor`; `mcp/remote.ts` |
+| a-copy-vouches-stores-and-trees-not-docker | A fork, a save or a capture vouches for the stores and the named trees. It does not vouch for Docker's own state: containers are removed and made again in the copy. A copy whose filesystem the kernel calls damaged is refused in those words, never recovered. | Every "whole" in 5.2 and 5.3: Docker's directory is not among what is checked. And 4.4's conditions: the "fsck" there is `git fsck` of the repository; no filesystem check was ever run. A root copy is not one point in time; the fix is the platform's and is a proposal to it. | built in part: the `damaged` step, `src/sandbox.ts` and `src/workspace-server.ts`. The teardown's second listing and the engine stop behind its switch: read in the decision, not traced. |
+
+**Not checked by this table**: decisions before line 73 were laid against these sections by
+the rounds that passed them. The dev-loop decisions (lines 89 to 94) are section 0.
 
 ## 6. The doors
 
@@ -4600,7 +4661,7 @@ client attached; without it the tool says so (6.3).
 | Beat | The user sees | Through |
 |---|---|---|
 | the preview | the app, live | the sandbox's public address; identical |
-| what changed | (v22) in the dashboard panel: how many files changed and in which services, from the public summary. The file list and the diff need the stack's token, which the panel does not have: open, the owner's decision (0.6). The agent's tools read the diff from the daemon. The person's own repository has the exported branch | the dashboard panel, either door; and through A the host's own diff view reads the same repository |
+| what changed | (v22) in the dashboard panel: how many files changed and in which services, from the public summary. The file list and the diff need the stack's token, which the panel does not have yet: decided, being built, not shown live (0.6). The agent's tools read the diff from the daemon. The person's own repository has the exported branch | the dashboard panel, either door; and through A the host's own diff view reads the same repository |
 | a comment | said to the agent in whichever thread the person is in | |
 | approval | the person's own merge (S4). The panel has no approve control. | |
 | after the sandbox is gone | the panel shows it destroyed; the exported commit, and a pull request if pushed, remain. (v22) Between the platform's acknowledgement of a destroy and its teardown, which can be minutes, rlocal's own word for the sandbox is "destroying" (0.7) | |
@@ -4786,8 +4847,23 @@ The panel stays read-only.
 
 ## 10. Failure handling
 
+**(v23)** Re-read against the build. The first eleven rows are new: they are the failures
+of the dev loop and of the one path, each built where 0.1 to 0.4 say. Rows below them that
+the build changed carry a "(v23)" note.
+
 | Failure | What happens |
 |---|---|
+| (v23) A save breaks a service's dev server | Known at once: the edit's own reply is the failure, with the server's last lines. `/state` keeps it (`modes[service].failed`). The next edit clears it (0.2). |
+| (v23) A dev server watches and prints nothing after a save | "not confirmed": nothing is restarted while the service is healthy. If it is not healthy, or has exited, it is restarted. A runtime's own watch form (`node --watch` and the like) is restarted after a shorter wait, because it follows only what it imports (0.2; `syncEdit`, `src/dev-mode.ts`). |
+| (v23) A found dev command does not come up | Given up when it exits, prints an error and does not answer, or has not answered in 30 s. The service runs as "restarts on edit". The reason and the command's last lines are kept for whoever chooses another (0.2). |
+| (v23) The `launch` program is missing or fails | No second rule set. rlocal's watch form of the declared start command if there is one, else "restarts on edit". The reason is said once (0.2). |
+| (v23) An edit arrives while the production image is building in the background | The build is stopped. It is asked for again when edits go quiet (0.3). |
+| (v23) The production image cannot be built or started when a check asks for it | The check does not run. Its answer is that failure, and nothing is verified (`promote`, `src/workspace-server.ts`). |
+| (v23) A generation failed and a command is asked | The command runs against what ran before the failed edit, and says so first. Refused: a check, and a command in a service that is itself down (0.2). |
+| (v23) A second daemon starts on the same workspace | It finds the lock held by a live daemon from the same code and exits. From newer code, it tells the old one to go, waits, and takes the lock (0.4). |
+| (v23) An `up` applies a different plan while the daemon runs | The daemon loads that plan and sorts later edits against it. It is not restarted (0.4). |
+| (v23) A start from a directory a sandbox cannot be seeded from; a sandbox command aimed at the production platform; `rlocal up --watch` | Refused in words, before anything is created. Nothing falls back (0.1). |
+| (v23) The size asked for cannot be had | Asked once more after a failed boot; then the platform's default size, and said (0.5). |
 | Client crashes mid-export | The target is unchanged: the SHA-256 or the fetch rejects an incomplete bundle, and `--atomic` updates all refs or none `[ran]`. The next export starts from the target's tips. |
 | The host sits open, idle | No work in hand: `rlocal alive` exits after one linger. The sandbox idles out; Backboard prepares, captures, destroys. The next call says so and offers resume. This is the person reading the answer, too (4.6, "the person who is slow to answer"): nothing detects a person attached, and after the resume the host shows a new environment and a dead old entry (5.2). |
 | The user's laptop sleeps while a door-A agent is mid-turn | **Where an outside client started the counted session and it is still running** [v1]: the turn, the host's server and `rlocal alive` are in the VM and carry on, the turn counting as work for at most two hours from its request (4.6; two hours, built since `dea8f64`; run once with the door gone, gate 6c's rerun). The sandbox stays. Export and relayed tools wait. On waking, the door reconnects and export catches up. **Where the session had ended before the turn began, nothing holds it: the row "the door-A process on the user's machine exits", below.** |
@@ -4798,31 +4874,34 @@ The panel stays read-only.
 | The connection drops, or tcp-proxy restarts | A new connector to the same daemon; unanswered requests are resent by id; stored replies are returned. Through door A the host's own tunnel reconnects by its own means `[unverified]`; the workspace is unaffected. |
 | The door-A process on the user's machine exits | No export and no relay until it is back (6.3). The agent in the sandbox keeps its home and the sandbox lives while it has work in hand **and a counted session an outside client started is running**; with none for one linger it idles out and is captured. **Run once with a turn in flight, and it FAILED** [v1] (gate 6c; 6.7, item 11): the session had ended nine seconds before the turn began, and the sandbox was reaped mid-turn 6 min 41 s later. Failed as built until 4.6's decision is built and W17 (b) passes. |
 | Two clients on one machine attach to one sandbox | One holds the target's export lock and exports and answers the relay; the other does neither. |
-| The daemon crashes or is replaced by new code | The next caller starts it; generation, lock and claims are on disk; an interrupted build runs again; an `edit` either renamed its files or did not. |
+| The daemon crashes or is replaced by new code | The next caller starts it; generation, lock and claims are on disk; an interrupted build runs again; an `edit` either renamed its files or did not. (v23) A daemon whose own source changed starts its replacement itself (`docs/ARCHITECTURE.md` 3.3). Only one holds the workspace at a time (0.4). The dev-mode choices are on disk too (`dev.json`). |
 | Two callers edit one file; a native write races an `edit` | The later `edit` carries a stale hash and is refused, told to read the file, and given no hash: **true of an edit that carries the hash its caller read, which every edit of an existing file must (7.2)**. The rule is built in the daemon (`9950aa0`) and the stand-in (`2850922`) and not run live; the daemon's stale refusal gives no hash since `65252e5` [t3] [u1]. |
 | Two callers, one runs | The barrier waits for the generation current at its flush; the reply names it. |
 | A branch in the sandbox is named `wip`, `old`, `foo.1` or `wip/main` | Exported like any branch; snapshots and old tips are outside the branch namespace `[ran]`. |
 | A branch is deleted or renamed in the sandbox, to a name that is a prefix of the old one or the reverse | Its exported ref is moved under `old/` before the fetch; export carries on `[ran]`. |
 | The base moved between verification and "merge it" | The merge is refused before it happens, with the differing paths and the way to verify again. |
 | A service dies while the daemon is being replaced | The daemon reconciles on start and applies that service's restart policy. |
-| A fork is requested mid-write, mid-commit, mid-build | The seal waits, then stops the containers; if it cannot, no fork is made. A native write or commit during the capture is reported by the fork. |
+| A fork is requested mid-write, mid-commit, mid-build | The seal waits, then (v23) puts every service on the production image (0.3) and freezes the workload, or stops it as the fall-back (4.4); if it cannot, no fork is made. A native write or commit during the capture is reported by the fork. |
 | A copy is made while a door-A turn is in flight (always so for a fork asked for from inside; also a save or capture taken mid-turn), and a host's server then starts on the copy | Decided (copy-settle, copy-settle-2; 5.2): one settle step, at the daemon's start, first in ready and from the login profile, removes the carried identity and sets the carried turn aside, so a host in the host list continues nothing **once that step has run**. **Every copy gets a new identity, a resume included** (copy-identity). **Not claimed** (5.2, eight cases): among them a host started through no login shell before any daemon started there; a host found already running when the settle first runs (left unsettled, and said so); a sandbox rlocal did not make; a host or version with no entry. **As built (`a0b30df`, `5527531`): the step runs at the daemon's start, first in ready and as the first line of the login files, and is restored with no `/host`. With the daemon doing the settle it was seen once, inside gate 6c's rerun (`/state` `carried` listed the identity and the turns as cleared); W24's legs are not run.** With nothing settled, T3's server on a fork cancelled the carried run and started a continuation by itself, and the turn ran again with nobody asking (6.7, item 4); with the settle done by a stand-in from outside, it did not (5.2). A stated hazard until W24's legs pass. Reaching a copy through the tools, with no host's server started there, runs nothing. |
 | A ready step cannot be completed | `failed`: listed, serving nothing and running nothing **of the daemon's own routes and services**, destroyable only. The source is unaffected. That does not bind a host's launcher: the settle is step 0 so that a copy that fails later is already settled; one on which the settle itself could not run is not claimed (5.2). |
 | The client dies between the platform fork and ready | The fork stays `preparing`; the next caller completes it; untouched, it idles out. A host's server started on it meanwhile meets a disk the daemon settled at its own start (5.2; built, `a0b30df`; not run live) [x1]. An `rlocal up` run there completes the procedure itself (5.2). |
+| (v23) Ready ended and the caller's own `up` has not | The daemon is `down`, "waiting for the caller's up": `/wait`, `/run` and the router hold. If the caller died, the daemon clears it itself (5.5, not-ready-until-the-callers-up-ends). |
 | A copy that nobody makes ready | It stays `preparing`: every route but `/state` and `/ready` answers 503 with the step. `rlocal up` there asks for the procedure before it applies (`98764be`). With no client and no `up`, it idles out, captured, still `preparing`. |
 | A disk comes up open that is a copy (a save made by a tree older than `a528066`, or a disk no daemon ever started on) | Closed from both sides (copy-always-preparing, ready-data-unknown, guard-at-start; 5.2). Every save writes the manifest, so a copy of it comes up `preparing` (read live, run 29), and a daemon names its own sandbox in the manifest at its first start, so a capture of a never-saved sandbox does too (`30c42d6`; unit, not seen live). And the daemon installs the guard at its own start and starts no carried container before it is verified; what it left is `/state.notStarted` (the gate seen live as built before guard-at-start; guard-at-start itself unit only). An automatic template with no manifest is deleted at its start and the bring-up goes on from nothing (seen, run 24). |
 | The guard cannot be installed | Nothing found on the disk is started. The daemon asks again by itself, 10 s apart for a minute and then once a minute; the first asking that holds releases what was held; a successor daemon takes what was held as due. `/state.guard` and `/state.notStarted` say it (5.2; `dc8f273`, `47e3f94`, `e7f683e`). Held and said: seen live. The retry and the release by the daemon itself: unit only. |
 | Nobody can tell whether a copy's data is the same | `unknown`: once-claims stand, the step, `/state.data` and the tools say so, and a `once` command runs again only when named (5.2, 4.5; ready-data-unknown; unit only). |
 | A checked save cannot be given its name | The earlier save of that name is put back, or kept under its aside name and said; the new one stays unchecked-named and cannot be started from (5.3 point 5; named-save-never-neither; unit only). Whether an earlier save stands under the name is asked of the platform's list first (`362b526`); if the list cannot be read nothing is renamed. The rule rests on one platform string in one race only (`Sandbox checkpoint not found`, a save listed and then gone). **No named save has gone through this path live.** |
 | A check fails after an earlier check of the same tree passed | The pass is withdrawn: the record is the last check's answer. Ship refuses and says the last check failed and when (6.5; verified-is-the-last-check; unit only). |
-| A check is asked again after a command ran or a container died, started or restarted | It is a real run, never an answer from the record (6.5; unit only). Since `d6f573c` (unit only) also when any workload container is not healthy now by Docker's word, and always in a sandbox with an agent host registered. A stated limit: a command run beside the daemon where no host is registered is not seen; ship still merges only the verified tree. |
+| A check is asked again after a command ran or a container died, started or restarted | It is a real run, never an answer from the record (6.5; unit only). (v23) Also once an agent host has exited since the record, and when a container that existed at the record is gone (record-limits-named). A container whose own probe passed since a thaw is not counted as changed (5.5). Since `d6f573c` (unit only) also when any workload container is not healthy now by Docker's word, and always in a sandbox with an agent host registered. A stated limit: a command run beside the daemon where no host is registered is not seen; ship still merges only the verified tree. |
 | A ship is asked of a copy in which no check has run | Refused: the record is its source's, said as "verified in <source> at <time>, not here"; a copy checks for itself first (6.5; unit only). |
 | A fork request the platform never answers | Counted as taken, so the base's after-check and unseal are not held up; the copy, if the platform makes one, is never handed over and is a sandbox left behind (5.1). The sweep counts them. |
-| A check is asked of a sandbox that cannot be reached, then a ship | The ship reads this machine's copy of the daemon's record and says that is what it read (6.5; unit only). Nothing but the daemon's own run of a check ever makes a record. |
+| A check is asked of a sandbox that cannot be reached, then a ship | The ship reads this machine's copy of the daemon's record and says that is what it read (6.5; unit only). (v23) Such a ship pushes and names the pull request and never merges (file-copy-never-merges; `mcp/server.ts`). Nothing but the daemon's own run of a check ever makes a record. |
 | The workload does not start after an unseal | The daemon tries again after 10 s and 60 s and says it in `/state.startFailed`; it is never refused as "not running here any more" (4.4; found live as a base down after every fork, fixed in `b5fc2e3`, seen live after). After the last try it stays down with the reason until something changes. |
 | A seal waits on a build or a command | `/state.sealing` says what it waits for; at ten minutes, or the caller's bound, the seal is given up and the workspace reopens with the reason (4.4; unit; the words seen live in run 29). |
 | An automatic save is asked for while the daemon builds | The daemon answers that it holds nothing and why; the save is put off and asked again (5.3; seen live, run 29: refused three times, given on the fourth). |
 | A save or a fork is taken while something is writing | The copy can hold a file's name without its contents (5.3; seen, 3,637 empty files). Decided (save-vouched) and built (5.3): the save is checked after the platform's acknowledgement and deleted if a vouched tree moved, and has its name only after that check; a fork owes the same pair; a start checks first; an automatic template that fails is deleted, a named save that fails is refused and kept. Seen live for a named save, an automatic save and a fork (runs 24 to 29). A home's live-written state is not vouched: the settle checks it on the copy. A teardown capture gets detection only, and its manifest must be its own (capture-one-take). Since `396f892` n forks are n copies of the one sealed base with one after-check, and the check removes the manifest from the source (5.1, 5.3). |
+| (v23) A take's seal runs out before the take ends | The take is never vouched. Its copies are destroyed; a named save is removed (5.5, holds-and-seals-apart). |
+| (v23) A copy's filesystem is called damaged by the kernel | Refused in those words. Never recovered (5.5). |
 | A daemon is replaced while the workspace is sealed | The successor reads the lock from disk before it listens and comes back sealed; frozen containers stay frozen (4.3). A seal caught half-way is not a seal: the workspace opens and says the seal was interrupted. |
 | A store cannot be made durable for a freezing seal, or a service with a volume is not a store | The whole workload is stopped cleanly instead; the reply and `/state` say so (4.4). The freeze is the default since `dc8f273`; the tests read the plan last applied. |
 | The daemon is killed while the workload is frozen | The containers stay paused; the successor reads the lock as sealed and frozen and the unseal thaws them (4.4; seen live once, data equal). |
@@ -4977,6 +5056,18 @@ Each step updates `docs/ARCHITECTURE.md` in the same commit.
 
 ## 14. What `docs/ARCHITECTURE.md` gains
 
+**(v23) This section is history.** It was the list of what the architecture document was to
+gain as the design was built. That document is now the as-built record and is kept by its
+own test (`test/architecture.test.ts`); it has the workspace model, the dev loop (its 3.3,
+"How an edit goes live"), W8, W24 and W25, and I8 in the decision's words. Read against the
+code for v22 and v23, it still lacks or misstates these, and the fix is that document's,
+not this one's: it calls `launch` "decided, not built" in one sentence and built in the
+one before; it lists the follower and the `0` switch as still to delete in its section 11
+while its 3.3 says they are gone; one row of its section 2 still describes
+`RAILWAY_MCP_WORKSPACE=0`; and it does not name the daemon's lock, the plan that follows
+`up`, the edit's own confirmation, or the build that stops at an edit (0.2 to 0.4 here).
+The text below is as v21 had it.
+
 Section 2 (the held stream; the follower gone; the door-A session and its attached client),
 section 3 (layers 3.4 to 3.7; the MCP server in either home), section 4 (the table of 3.3 here),
 section 5 (flows), section 6 (the stories of section 8 here, per door), section 7 (the code model
@@ -5005,6 +5096,28 @@ that follows this revision:
   scoped to the daemon's routes and services; and what of it is built (`src/hosts.ts`).
 
 ## 15. Open: each needs a measurement or a run
+
+**(v23) Open now, after the build.** This list is the current one. The lists under it are
+kept as each version wrote them; a line there that has changed carries a "(v23)" note.
+
+- **Checks beside the dev servers**: planned, on a branch, not on main (0.3). Until then
+  the first edit after a check costs an apply.
+- **The router's hold while a dev server reloads** (W22): unknown. Not traced.
+- **The S7 split**: how much of a resume is the platform's boot and how much is ours.
+  Unknown; no figure was read.
+- **Git LFS**: unknown what a project with LFS files gets. **Submodules**: not carried,
+  warned about; owed (0.1).
+- **Twenty forks at 2 vCPU on one host**: not tried. What 2 vCPU costs: unknown (0.5).
+- **The dev loop on local Docker (S8)**: built, unit tests only, not measured (0.8).
+- **An edit in a fork**: built as in the base; not measured in a fork (0.8).
+- **The panel's Changes tab listing files**: being built, not shown live (0.6).
+- **The size fall-back asking for small first**: planned (0.5).
+- **Dead code owed by workspace-is-the-only-path**: `treeDifference`, `shipChanges`,
+  `editInFlight` (0.1).
+- **The freeze's conditions 4, 8, 9 and 10**: owed in the daemon owner's slot (4.4).
+- **The dev loop through the hosted tools** (16.0): not read and not run (section 16).
+- Every "unit only" and "not run live" in sections 4 to 6 that no later note corrects
+  stands as written.
 
 **How runs are compared and kept apart** (decided, 2026-12-06; each is a rule of the
 harness and the reports, not of the product).
@@ -5045,11 +5158,12 @@ and retried (5.2; `41e0b34`); `nameChecked` asks the platform's list (5.3; `362b
 sweep tries its measure before any fork and reuses unused forks (9.4; `90eadb8`).
 **Decided, not built**: a hosted ship's merge follows Backboard's rule for a destructive
 tool (16.2). **Decided, not shown**: the freeze as the default, until the ten conditions
-of 4.4 are in a report. Seen live since v20: nothing at `442f324`; two things since, in the list below. **Open, each a run that is owed**, beside round 18's list which
+of 4.4 are in a report. (v23: six of the ten are shown since, by run 30-A; 4.4.) Seen live since v20: nothing at `442f324`; two things since, in the list below. **Open, each a run that is owed**, beside round 18's list which
 stands as written:
 
 - **the first default-freeze sweep**, conditions 1, 2, 3, 5, 6, 7 by the sweep harness,
-  and 4, 8, 9, 10 in the daemon owner's live slot (4.4);
+  and 4, 8, 9, 10 in the daemon owner's live slot (4.4); (v23: the sweep's six are run
+  and shown, run 30-A, by decision seal-freeze-shown-so-far; the other four are owed)
 - **the verified record's three rules**, live (6.5, W23);
 - **`nameChecked`'s first live success** (5.3 point 5);
 - **the two fixes of `41e0b34`** in a real sandbox (5.2);
@@ -5084,9 +5198,12 @@ save (the tools' run 6); a check from inside recorded and shipped as far as the 
 
 - **the headline sweep**: together against the chain, and the freeze against the stop, in
   a quiet window, every pass at a healthy pace (5.1; the harness's passes `sweep`,
-  `chain`, `again`, `stop`). Until it is run, what together costs the base is two single
+  `chain`, `again`, `stop`). (v23: run since as run 30-A, three passes under the freeze
+  and one under the stop, 50 of 50 checks, by the decisions seal-freeze-shown-so-far and
+  headline-is-ours; whether it settled together against the chain was not read.) Until it
+  was run, what together costs the base is two single
   samples, 60.7 s for three forks on a slow host and 37.4 s for four on a healthy one;
-- **the freeze as the default**, with no switch, under the client's checks in a sweep (4.4);
+- **the freeze as the default**, with no switch, under the client's checks in a sweep (4.4); (v23: shown by run 30-A, three passes with no switch set)
 - **guard-at-start and its retry** in a real sandbox (5.2, W6);
 - **a capture read as a crash image**, any case (5.3 point 6, W12);
 - **the data read as unknown**, and a never-saved sandbox's capture reading `preparing`
@@ -5167,7 +5284,7 @@ For the tools and the core:
    on that variable being set (4.6).
 8. Whether Docker on the image leaves a `restart: no` container stopped after a boot from a
    checkpoint (W12 runs it).
-9. Git LFS end to end and whether the image has git-lfs; nested submodules (3.1). Seal, unseal,
+9. Git LFS end to end and whether the image has git-lfs; nested submodules (3.1). (v23: still open, and wider: no submodule is carried at all, and LFS is not handled; 0.1.) Seal, unseal,
    capture, ready, seed and export times. How editors and hosting sites show remote-tracking-style
    refs with no remote; whether the panel can run an exec with its shell token.
 
@@ -5235,6 +5352,27 @@ For door A, before step 10 starts:
     a capture or save has been used once.
 
 ## 16. Prototype and production home
+
+**(v23) What the build changed in this section, and what it did not.** This section is about
+where each duty would live in production. The build since v21 did not move any duty. What
+it changed:
+
+- **The dev loop is the daemon's**, so it is the same in either home: the modes, the
+  confirmation in an edit's reply, the production image before a check (0.2, 0.3). The
+  prototype's `railway_edit` asks the daemon to wait (`wait: true`, `mcp/workspace.ts`).
+  Whether the hosted `sandbox-edit` asks the same was not read: **unknown**.
+- **The figures of 16.0 are older than the dev loop.** They were measured when the daemon's
+  share of an edit was about 1.5 s and every edit led to a build. They have not been
+  measured again through the hosted route: **unknown** what they are now.
+- **The checkout's records stay** (0.7). 16.3 lists them correctly as what the prototype
+  reads on the user's machine.
+- **A ship from this machine's copy never merges** (file-copy-never-merges); 16.3's
+  `railway_ship` row is corrected.
+- **Submodules and LFS**: 16's rule "a stand-in gets no new capability" is why neither is
+  built for the bundle seed. Since the old upload is deleted, that now means a project
+  with submodules runs without them, and LFS is unknown (0.1).
+- **16.7's last line** said sections 13 and 15 stand. Section 13 is history now; section 15
+  opens with the current list.
 
 What is built and run in this repository is a prototype. Two of its pieces would not exist in a
 product: the local MCP server (`mcp/server.ts`, a stdio process the host starts) and the rlocal
@@ -5773,7 +5911,7 @@ home with no checkout. "Daemon" in the last column means a route on the in-sandb
 | `railway_sweep` | `siteFor`; `record`; the plan from the checkout; the sweep's rows in a local file (`readSweep`, `writeSweep`). | The plan and the rows from the base's daemon. |
 | `railway_save` | `siteFor`; `record`; local job files; runs `bin/rlocal sandbox save` from the checkout (`runCli`). | Backboard's checkpoint controller in process, after the daemon seals. |
 | `railway_down`, and `keep=` | `siteFor`; `record`; the sweep's rows; runs `bin/rlocal sandbox destroy --keep` from the checkout, which exports into the user's repository and verifies it before `discard` (`exportForDestroy`, `sandboxDestroy`); then writes `home: <fork>` into the checkout's target file. **Needs the user's repository.** (v6's 16.2 said "only the plan and its own records"; that was wrong and this row is the one the code supports.) | 16.2, "Down" and "Verification before `discard`"; `home` as 16.2 b. |
-| `railway_ship` | `reach` or `channelFor`; the daemon's verified record, and the checkout's copy (`readVerified`) only when the sandbox cannot be asked (since `884e9f9`; v19: "the newer of it and the daemon's"); `siteFor`; an export into the user's repository (`sandboxExport`); then the user's `git` and `gh` (`mcp/ship.ts`). Since `442f324` the record is one of three things the daemon says (`verified`, `lastCheckFailed`, `verifiedInSource`) and only the first lets a ship go; the checkout's copy is removed when the daemon has none. The merge's confirmation is the approval of the tool call in the person's host (6.5); nothing here asks. | 16.2, "Ship": the gate is Backboard's own for a destructive tool (decided, not built). |
+| `railway_ship` | `reach` or `channelFor`; the daemon's verified record, and the checkout's copy (`readVerified`) only when the sandbox cannot be asked (since `884e9f9`; v19: "the newer of it and the daemon's"); `siteFor`; an export into the user's repository (`sandboxExport`); then the user's `git` and `gh` (`mcp/ship.ts`). Since `442f324` the record is one of three things the daemon says (`verified`, `lastCheckFailed`, `verifiedInSource`) and only the first lets a ship go; (v23) a ship that had to read the checkout's copy pushes and never merges (file-copy-never-merges); the checkout's copy is removed when the daemon has none. The merge's confirmation is the approval of the tool call in the person's host (6.5); nothing here asks. | 16.2, "Ship": the gate is Backboard's own for a destructive tool (decided, not built). |
 | `railway_open` | `reach` or `siteFor`; the verified record from the checkout; one exec in the sandbox; then `attachRelay`, which needs this process to keep running. A port forward for what is designed. | 16.2, the relay's and the forward's rows. |
 | `rlocal forget <sandbox>` (3.2) | Designed, not built as a command (`forgetRefs` in `src/export.ts` has no caller in `src/cli.ts`) `[reviewer]`. It would need the user's repository: it deletes refs there. | 16.2, "Names the user sees". |
 | Skills and canvas resources | Files of the checkout (`mcp/skills.ts`, `mcp/app/document.ts`). | 16.2, "Skills and the canvas". |
@@ -5977,7 +6115,7 @@ step is what the stand-in buys, and it does not carry over.
 - Everything whose home is the CLI: the bundle seed, the fallback export, the forward, the local
   target, the local-change note, the rename of `forget`. This project describes them and cannot
   build them (directive 5).
-- Anything about the build order of the prototype: sections 13 and 15 stand.
+- Anything about the build order of the prototype: (v23) section 13 is the order as it was planned and is history; section 15's first list is what is open now.
 
 ## Design review
 
