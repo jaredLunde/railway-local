@@ -5946,6 +5946,8 @@ test("a check's image row: only an image recorded as built from the workspace's 
   const foreign = imageOfTree({ name: "api", builds: false, codeHere: true, inSandbox: true, probed: "oven/bun@sha256:3aa0" });
   assert.equal(foreign?.ok, false);
   assert.match(foreign!.detail, /api runs oven\/bun@sha256:3aa0, which its environment deployed: it is not built from the code in this workspace/);
+  // The same of an image the slice names for a service whose code is in the workspace.
+  assert.match(imageOfTree({ name: "api", builds: false, codeHere: true, named: true, inSandbox: true, probed: "rlocal/launchpad-api:old" })!.detail, /api runs rlocal\/launchpad-api:old, which the slice names for it \(--image\): it is not built from the code in this workspace/);
   // No row: a service that is an image by definition; and, outside a sandbox, one the slice leaves on its deployed image.
   assert.equal(imageOfTree({ name: "unfurl", builds: false, codeHere: false, inSandbox: true, probed: "ghcr.io/x/y:1" }), undefined);
   assert.equal(imageOfTree({ name: "api", builds: false, codeHere: true, inSandbox: false, probed: "oven/bun@sha256:3aa0" }), undefined);

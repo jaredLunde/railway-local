@@ -1434,7 +1434,7 @@ async function serve(flags: Flags): Promise<void> {
         const applied = current.state.state.applied as Record<string, { image?: string } | undefined> | undefined;
         for (const service of plan.services) {
           if (service.kind !== "code" && service.kind !== "function") continue;
-          const row = imageOfTree({ name: service.name, builds: Boolean(service.build), codeHere: Boolean(service.build || service.fallback), inSandbox: Boolean(process.env.RAILWAY_SANDBOX_ID), record: service.build ? (set ? set.built?.[service.name] : builtImage(service, current.state)) : undefined, probed: set ? set.images[service.name] : (applied?.[service.key]?.image ?? service.image) });
+          const row = imageOfTree({ name: service.name, builds: Boolean(service.build), codeHere: Boolean(service.build || service.fallback || service.prebuilt), named: Boolean(service.prebuilt), inSandbox: Boolean(process.env.RAILWAY_SANDBOX_ID), record: service.build ? (set ? set.built?.[service.name] : builtImage(service, current.state)) : undefined, probed: set ? set.images[service.name] : (applied?.[service.key]?.image ?? service.image) });
           if (row) results.push({ group: "Health", ok: row.ok, subject: service.name, what: "image", target: row.target, detail: row.detail });
         }
       }

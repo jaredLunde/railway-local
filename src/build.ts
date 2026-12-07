@@ -406,14 +406,14 @@ export function builtImage(service: LocalService, state: StateDir): { image: str
  * A service built here passes only when its build record says the image was built from the tree as it is (the
  * record's fingerprint is the tree's) and that image is the one probed; with no record, or no word on which image
  * was probed, it cannot be told, and that fails. A service whose code is in the workspace of a sandbox and which
- * runs another image (the one its environment deployed) fails: nothing of this workspace was checked for it (found
+ * runs another image (the one its environment deployed, or one the slice names) fails: nothing of this workspace was checked for it (found
  * live: a commit that could not build passed a check on the environment's image). Undefined: no row (a store, a
  * service that is an image by its definition, or, outside a sandbox, a service the slice leaves on its deployed image).
  */
-export function imageOfTree(service: { name: string; builds: boolean; codeHere: boolean; inSandbox: boolean; record?: { image: string; current: boolean } | undefined; probed?: string | undefined }): { ok: boolean; detail: string; target: string } | undefined {
+export function imageOfTree(service: { name: string; builds: boolean; codeHere: boolean; inSandbox: boolean; /** Why it does not build: the slice names an image for it (`--image`). Otherwise its environment's deployed image. */ named?: boolean; record?: { image: string; current: boolean } | undefined; probed?: string | undefined }): { ok: boolean; detail: string; target: string } | undefined {
   if (!service.builds) {
     if (!service.codeHere || !service.inSandbox) return undefined;
-    return { ok: false, target: service.probed ?? "its image", detail: `${service.name} runs ${service.probed ?? "an image"}, which its environment deployed: it is not built from the code in this workspace, so nothing in this workspace was checked for ${service.name}` };
+    return { ok: false, target: service.probed ?? "its image", detail: `${service.name} runs ${service.probed ?? "an image"}, which ${service.named ? "the slice names for it (--image)" : "its environment deployed"}: it is not built from the code in this workspace, so nothing in this workspace was checked for ${service.name}` };
   }
   if (!service.record) return { ok: false, target: service.probed ?? "its image", detail: `it cannot be told whether ${service.probed ?? "the image that was probed"} is built from the code in this workspace: there is no build record for ${service.name}` };
   if (!service.probed) return { ok: false, target: service.record.image, detail: `it cannot be told which image of ${service.name} was probed, so not whether it is built from the code in this workspace` };
