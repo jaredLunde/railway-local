@@ -233,14 +233,14 @@ if (stage === "think2") {
   if (!check("left quiet with the door attached, the counted session ended by itself after one linger", /no work in hand/.test(ended), `${ended || "it did not end"}; waited ${Math.round((Date.now() - quietBegan) / 1000)} s (${load()})`)) finish();
   // 2. A turn; the daemon's ask; the session again.
   const nonce = `think${Date.now().toString(36)}`;
-  const started = await threadStart(state, model, `Run "sleep 40" in your shell. When it has finished, create the file THINK.md at the top of the repository containing exactly the line: ${nonce}`, fork.id);
+  const started = await threadStart(state, model, `Run this one command in your shell, in the foreground (not in the background), and wait for it to end: node -e "setTimeout(() => {}, 40000)"  When it has finished, create the file THINK.md at the top of the repository containing exactly the line: ${nonce}`, fork.id);
   if (!check("a turn is started on the fork's own server", Boolean(started.threadId), started.raw.slice(0, 200))) finish();
   const turnAt = Date.now();
   facts.think = { threadId: started.threadId, nonce };
   let stopped = "";
   for (let attempt = 0; attempt < 40 && !stopped; attempt += 1) {
     await sleep(3000);
-    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -f '^sleep 40' >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
+    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -f 'setTimeout.*40000' >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
     stopped = /^__stopped (.*)$/m.exec(ran.stdout)?.[1] ?? "";
   }
   if (!check("mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files", /^\d+ T /.test(stopped), stopped || "the agent's sleep was never seen")) finish();
@@ -396,14 +396,14 @@ if (stage === "think") {
   const door = state.doors[fork.label];
   check("the fork's door is open (railway_open, T3's server, the keeper)", Boolean(door) && alive(door!.pid), door ? `pid ${door.pid}` : "none");
   const nonce = `think${Date.now().toString(36)}`;
-  const started = await threadStart(state, model, `Run "sleep 40" in your shell. When it has finished, create the file THINK.md at the top of the repository containing exactly the line: ${nonce}`, fork.id);
+  const started = await threadStart(state, model, `Run this one command in your shell, in the foreground (not in the background), and wait for it to end: node -e "setTimeout(() => {}, 40000)"  When it has finished, create the file THINK.md at the top of the repository containing exactly the line: ${nonce}`, fork.id);
   if (!check("a turn is started on the fork's own server", Boolean(started.threadId), started.raw.slice(0, 200))) finish();
   facts.think = { threadId: started.threadId, nonce };
   // Wait for the agent's sleep to be running, then stop the agent's process: from here it burns nothing.
   let stopped = "";
   for (let attempt = 0; attempt < 40 && !stopped; attempt += 1) {
     await sleep(3000);
-    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -f '^sleep 40' >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
+    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -f 'setTimeout.*40000' >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
     stopped = /^__stopped (.*)$/m.exec(ran.stdout)?.[1] ?? "";
   }
   if (!check("mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see", /^\d+ T /.test(stopped), stopped || "the agent's sleep was never seen")) finish();
