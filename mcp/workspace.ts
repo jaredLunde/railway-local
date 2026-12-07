@@ -97,7 +97,7 @@ export interface CheckSummary {
   passed: number;
   failed: number;
   /** Every probe, when the daemon returns them (asked of the daemon owner): what the per-probe view is drawn from. */
-  results?: Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }>;
+  results?: Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string; ms?: number }>;
   /** The sandbox's daemon sends each failure as ONE STRING ("group: subject what -> target: detail", src/cli.ts); an object is taken too. */
   failures?: Array<string | { group?: string; subject?: string; what?: string; target?: string; detail?: string }>;
   /** The daemon answered from its record (the same generation and commit it had already verified): no probe was run for this call. */
@@ -124,6 +124,18 @@ export function checkRanSaid(summary: CheckSummary, generation: number | undefin
  * rows when it returns them; until it does, each failure as it named it and one row per probe that passed, which says
  * that the daemon gave a count and no detail. The counts are always the daemon's. Pure.
  */
+/**
+ * Where a check's time went in the daemon, for whoever measures it (docs/speed/loop.md, bring-up item 3): what the
+ * whole check took, and for each probe when its answer was in, counted from the check's start (probes run side by
+ * side and several share a container, so rows of one batch end together). Undefined when the probes were not run by
+ * this call (an answer from the record) or the daemon does not say. Pure.
+ */
+export function probeTiming(summary: CheckSummary | undefined, checkMs: number | undefined): { checkMs?: number; probes: Array<{ group: string; subject: string; what: string; ms: number }> } | undefined {
+  if (!summary || summary.fromRecord) return undefined;
+  const probes = (summary.results ?? []).filter(row => typeof row.ms === "number").map(row => ({ group: String(row.group ?? ""), subject: String(row.subject ?? ""), what: String(row.what ?? ""), ms: row.ms! }));
+  return checkMs === undefined && probes.length === 0 ? undefined : { ...(checkMs === undefined ? {} : { checkMs }), probes };
+}
+
 export function probesOf(summary: CheckSummary): Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }> {
   if (Array.isArray(summary.results) && summary.results.length) return summary.results.map(row => ({ group: String(row.group ?? ""), subject: String(row.subject ?? ""), what: String(row.what ?? ""), target: String(row.target ?? ""), ok: row.ok === true, detail: String(row.detail ?? "") }));
   const failed = (summary.failures ?? []).map(failure => {
@@ -208,6 +220,8 @@ export interface RunReply {
   git?: Record<string, unknown>;
   /** With a check: for how long, in ms, what runs had been what the check saw when the daemon answered (mcp/pages.ts `standingPages`). */
   unchangedMs?: number;
+  /** With a check whose probes were run now: what the whole check took in the daemon, in ms. Each row of `check.results` has its own `ms`. */
+  checkMs?: number;
 }
 
 /** What putting the dev-mode services on their production images took (the daemon's `promotion`). */

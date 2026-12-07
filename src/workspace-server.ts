@@ -309,7 +309,7 @@ export interface SealMarks {
 export type FreezeMs = { list: number; pauseApps?: number; durable?: number; pauseStores?: number };
 
 /** What a check answers: how many passed and failed, the failures as sentences, and each check's row. */
-export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string; ms?: number }>; /** What the whole check took in the daemon, in ms (absent on an answer from the record). */ ms?: number };
+export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string; ms?: number }> };
 
 export interface RunRequest {
   command?: string;
@@ -3230,6 +3230,8 @@ export class WorkspaceCore {
     const after = await this.workspace.flush();
     let check: (CheckAnswer & { fromRecord?: true; verifiedAt?: string }) | undefined;
     let promotion: Promotion | undefined;
+    // Set only when the probes were run by this request (not on an answer from the record): the reply's `checkMs`.
+    let checkMs: number | undefined;
     if (request.check && this.options.check && !result?.running) {
       const at = await this.barrier(after);
       // A check runs on the production image of this generation, started as production starts it: the services are
@@ -3248,7 +3250,7 @@ export class WorkspaceCore {
           // What the whole check took here (loading the project, the container list, every probe), beside each row's own `ms`.
           const began = Date.now();
           ran = await this.options.check();
-          ran = { ...ran, ms: Date.now() - began };
+          checkMs = Date.now() - began;
         } catch (error) {
           // A check that could not be run is the last check all the same: no earlier pass stands behind it.
           await this.recordCheck(at.generation, { passed: 0, failed: 1, failures: [`the check could not be run (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)})`] }, false);
@@ -3274,7 +3276,7 @@ export class WorkspaceCore {
     // was in flight (its pages) knows by it whether that was answered by the stack that was checked: only when this is
     // longer than its own wait. A duration, so no two clocks are compared.
     const unchangedMs = request.check && check ? Date.now() - Math.max(this.appliedAt, Date.parse(this.lastPromotion?.at ?? "") || 0, Date.now() - Math.round(process.uptime() * 1000)) : undefined;
-    return { where: this.where(), ...(look ? { look } : {}), ...(git ? { git } : {}), ...(unchangedMs === undefined ? {} : { unchangedMs }), ...(beside ? { ranBesideFailure: beside } : {}), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
+    return { where: this.where(), ...(look ? { look } : {}), ...(git ? { git } : {}), ...(unchangedMs === undefined ? {} : { unchangedMs }), ...(checkMs === undefined ? {} : { checkMs }), ...(beside ? { ranBesideFailure: beside } : {}), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }

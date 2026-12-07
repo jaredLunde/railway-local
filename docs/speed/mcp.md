@@ -996,3 +996,65 @@ From `test/reports/loop-debug.json`, `loop-build.json` and `loop-iterate.json` (
   (`modes[svc].doing`: "RIGHT NOW: … (since …)"). Not in the view: a view stops asking once the slice is ready, and an
   edit is made live after that, so there is no call of the view's to carry it. `plan` in `/state` is not shown.
 
+
+## A check and a status are one exchange with the daemon each (2026-12-07, branch `fewer-exchanges`)
+
+From `docs/speed/loop.md`, "Bring-up: where ask → running and checked goes" (rows 4a, 4c, 4d, 4e and item 5). Every
+claim below is **unit** or **read** unless it says live; the before/after on a large sandbox is not run yet.
+
+What the daemon's replies carry now (`src/workspace-server.ts`, the `/run` reply for a check and `/state`; nothing in
+`promote()`, seal or `applyMode` is touched):
+
+- `/run` with `check` and `look: <command>`: after the verdict the daemon runs the caller's command on its machine
+  (`runLook`: async, 10 s at most, never throws) and returns what it printed as `look`. The MCP server sends its own
+  `LOOK_COMMAND`, so the daemon does not know what a look is.
+- `/run` with `check`: `git` (the repository's facts and the check's standing, as `/git` gives them, read after the
+  record is written), `unchangedMs` (for how long what runs had been what the check saw: since the generation went
+  live, the last promotion ended, or the daemon started), and `checkMs` (what the whole check took in the daemon when
+  the probes were run; beside `check`, not in it, so what is recorded is unchanged).
+- `/state` asked with `look` and `git: true`: the same two beside the state.
+- `src/check.ts`: every row carries `ms`, when its answer was in, counted from the check's start. Rows of one batch
+  (the references share probe containers) end together, so the split it gives is by batch. Measurement only: nothing
+  about the probes is changed.
+
+What the tools do with it:
+
+| Tool | Before | Now |
+|---|---|---|
+| `railway_check`, this checkout's sandbox | `/wait`, `/run`, an exec (the look), `/git`, then the pages | `/run`; the pages beside it when that is safe, else after it |
+| `railway_check`, a sandbox by name or from inside the home | `/wait`, `/run`, then the pages | `/run`, then the pages |
+| `railway_status`, the agent's call | an exec (the look), `/git`, `/state`, `/state` | `/state` |
+
+- A failed generation is NOT CHECKED in the words `/wait`'s answer drew before (`notChecked`), now from the `/run`
+  reply's own `buildFailed`. The request's bound is the barrier's 15 minutes plus the check's ten.
+- A daemon from before this sends no `look` and no `git`: the exec and `/git` are made as before. A look that was cut
+  is not used. `structuredContent.lookedBy` says `daemon` or `exec` on a check and a status.
+- A status keeps the exec where the daemon cannot answer: a start is still running, the daemon is from before this, or
+  it did not answer in 4 s (`STATE_LOOK_MS`); in the last case the result says so in a line. A view never asks the
+  daemon this way.
+- Pages beside the check. Not always, by design: a check of a sandbox in dev mode restarts its services on their
+  production images, the router holds nothing during that, and a page asked into the restart would be counted by the
+  router as a failure nobody caused. So they go out early only when this server last saw that sandbox end a check on
+  production, no call that can change it has been made through this server since, and that was under 5 minutes ago
+  (`onProduction`). An early answer stands only by the daemon's word (`standingPages`): `unchangedMs` longer than the
+  whole wait, no promotion in the reply, every page answered below 500 by the checked generation (the router's
+  `X-Rlocal-Generation`). Anything else is asked again after the verdict, as before. `structuredContent.pagesAsked`
+  says which. So the pages' 1.5 s overlap the probes on a second check; on the check after an edit they cannot,
+  because the stack they must be asked of does not exist until the promotion ends.
+- Expected, not measured: `/wait` 0.4 to 0.5 s, the exec and `/git` 2.9 to 3.6 s off every check; the pages' 1.5 s
+  off a check with no promotion; a status from 2.8 to 3.6 s to one exchange plus the daemon's `docker ps` and
+  `docker inspect`.
+
+Open: whether the daemon's shell sees what an exec sees (`docker`, `nft` for the guard, `/data/*` mounts) is **read**,
+not live: the daemon runs Docker itself, but the guard's part of the look needs the same rights. The live run must
+compare the two pictures. If the guard reads differently, the look is not used for it and this is to be said.
+
+### railway_plan says when the sandbox's Railway file differs (decision `client-plans-from-the-checkouts-file`)
+
+No exchange is added. The plan already made one `/git` request (for the last check's standing); it is now asked with
+`diff` and the Railway file's path, so the reply holds the sandbox's diff of that file against the commit it was
+seeded from. This machine draws its own diff of the file against the same commit (`checkoutDiff`: local git, the
+algorithm and context fixed so the user's git configuration does not change it) and the two are compared from the
+first hunk on (`fileDiffers`). Two working trees that differ from one commit in the same way hold the same file. The
+line is said only when they differ; nothing is said when it cannot be told (no base, a base this checkout does not
+have, a diff that was cut, no answer in the plan's 4 s). **Unit** (two real repositories), not live.

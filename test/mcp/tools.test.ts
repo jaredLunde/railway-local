@@ -2321,7 +2321,7 @@ test("verified-is-the-last-check: a failed last check withdraws the pass and shi
   assert.doesNotMatch(describeChanges(passed), /FAILED|is a copy/);
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   assert.match(source, /\.\.\.\(!record && lastCheckSaid\(changes\) \? \{ check: lastCheckSaid\(changes\) \} : \{\}\),/, "the hand-over note");
-  assert.match(source, /const standing = channel \? lastCheckSaid\(await Promise\.race\(\[changesOf\(channel\)/, "the plan");
+  assert.match(source, /const inSandbox = channel \? await Promise\.race\(\[changesOf\(channel, [^\n]*\n[^\n]*\n  const standing = lastCheckSaid\(inSandbox\);/, "the plan");
   // This machine's copy of the record follows the last check: written after a pass, removed when the daemon answers that it has none.
   assert.match(source, /if \(copy\) writeVerified\(cwd, copy\);\n    else if \(after\) dropVerified\(cwd, channel\.sandboxId\);/);
   assert.match(source, /if \(now && !record\) dropVerified\(cwd, channel\.sandboxId\);/);
@@ -3322,7 +3322,7 @@ test("the daemon's reply to a check carries the caller's look (run after the ver
   const order: string[] = [];
   const core = new WorkspaceCore({ root, stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), check: async () => (order.push("check"), writeFileSync(join(root, ".checked"), ""), { passed: 2, failed: 0, results: [{ group: "Health", ok: true, subject: "api", what: "answers", target: "http://api:3000/health", detail: "200", ms: 41 }] }) }).start();
   try {
-    type Reply = { look?: { output: string; exitCode?: number; ms: number; error?: string }; git?: { head?: string; tree?: string; branch?: string; uncommitted?: unknown[]; verified?: unknown; lastCheckFailed?: unknown }; unchangedMs?: number; check?: { passed: number; ms?: number; results?: Array<{ ms?: number }> } };
+    type Reply = { look?: { output: string; exitCode?: number; ms: number; error?: string }; git?: { head?: string; tree?: string; branch?: string; uncommitted?: unknown[]; verified?: unknown; lastCheckFailed?: unknown }; unchangedMs?: number; checkMs?: number; check?: { passed: number; ms?: number; results?: Array<{ ms?: number }> } };
     // The look is the caller's own command, run in the workspace after the check ended (it sees what the check left).
     const reply = (await core.handle("/run", { check: true, look: "ls -a | grep -c checked; echo __ps_done; pwd; echo __mounted_done" })).reply as Reply;
     assert.deepEqual([reply.check?.passed, reply.look?.exitCode, reply.look?.error], [2, 0, undefined]);
@@ -3334,7 +3334,8 @@ test("the daemon's reply to a check carries the caller's look (run after the ver
     assert.deepEqual(Object.keys(reply.git!).filter(key => key === "verified" || key === "lastCheckFailed"), Object.keys(facts).filter(key => key === "verified" || key === "lastCheckFailed"), "with the check's standing, the same as /git says after it");
     // A duration, and the check's own time; a row's ms is passed through.
     assert.ok(typeof reply.unchangedMs === "number" && reply.unchangedMs >= 0);
-    assert.ok(typeof reply.check?.ms === "number" && reply.check.ms >= 0);
+    assert.ok(typeof reply.checkMs === "number" && reply.checkMs >= 0);
+    assert.equal("ms" in reply.check!, false, "the check's own answer is as it was: what is recorded has no timing in it");
     assert.equal(reply.check?.results?.[0]?.ms, 41);
     // Not asked for, not sent; a command without a check carries neither.
     const plain = (await core.handle("/run", { check: true, again: true })).reply as Reply;
@@ -3387,6 +3388,14 @@ test("a check is ONE exchange with the daemon: no /wait before it, the look and 
   assert.equal(changesFrom({ ...full.git, where: full.where }).head, "a".repeat(40));
   assert.match(server.checkLead(full.where, full.on, full.lastLive), /^In sandbox pinned-posts .* The check below ran on generation 7, which was made live with no build \(api: hot reload\)\.$/);
   assert.match(server.checkLead(full.where, full.on, undefined), / The check below ran on generation 7\.$/);
+  // Where the daemon's time went is on the result: the whole check, and each probe's answer from the check's start.
+  const { probeTiming } = await import("../../mcp/workspace.ts");
+  const row = { group: "Reference", subject: "api", what: "DATABASE_URL", target: "postgres:5432", ok: true, detail: "connects" };
+  const timed = await server.daemonCheck(channel({ where, output: "", ranOn: 7, checkMs: 6400, check: { passed: 2, failed: 0, results: [{ ...row, ms: 5100 }, { ...row, group: "Health", what: "answers", ms: 900 }] } }) as never);
+  assert.deepEqual(timed.ran.structured.timing, { checkMs: 6400, probes: [{ group: "Reference", subject: "api", what: "DATABASE_URL", ms: 5100 }, { group: "Health", subject: "api", what: "answers", ms: 900 }] });
+  assert.equal(probeTiming({ passed: 2, failed: 0, fromRecord: true, results: [{ ...row, ms: 5100 }] }, undefined), undefined, "an answer from the record ran no probe now");
+  assert.equal(probeTiming({ passed: 2, failed: 0, results: [row] }, undefined), undefined, "a daemon from before this");
+  assert.equal("timing" in full.ran.structured, false);
   // Not asked for a look (a sandbox this checkout has no picture of): none is sent for.
   sent.length = 0;
   await server.daemonCheck(channel({ where, output: "", check: { passed: 3, failed: 0 } }) as never);
@@ -3468,4 +3477,68 @@ test("a status asks the sandbox's daemon ONCE for its state, the look and the re
   assert.match(status, /What runs was read by an exec in the sandbox: its daemon did not answer in \$\{STATE_LOOK_MS \/ 1000\} s\./);
   // A view, and a start that is still running, are never the daemon's to answer this way.
   assert.match(status, /const box = input\.view \? undefined : remote\.boxOf\(site, fork\);\n    const channel = box && remote\.readJob\(site, fork\)\?\.job\.state !== "running" \? channelFor/);
+});
+
+test("railway_plan says in one line when the sandbox's Railway file differs from the checkout's, from the one request the plan already makes: each side's diff against the commit the sandbox was seeded from; nothing is said when they are the same or it cannot be told", async () => {
+  const { fileDiffers, hunksOf, PLAN_FILE_DIFFERS } = await import("../../mcp/changes.ts");
+  const { checkoutDiff } = await import("../../mcp/server.ts");
+  const { scratchDir } = await import("../temp.ts");
+  const { execFileSync } = await import("node:child_process");
+  const { writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const checkout = scratchDir("rlocal-plan-checkout-");
+  const git = (root: string, ...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
+  const file = (lines: string[]) => `${lines.join("\n")}\n`;
+  const start = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`);
+  writeFileSync(join(checkout, "railway.ts"), file(start));
+  git(checkout, "init", "-q", "-b", "main");
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "-q", "-m", "one");
+  const base = git(checkout, "rev-parse", "HEAD").trim();
+  // The sandbox's workspace is a clone at that commit; its daemon's diff is asked as src/workspace-server.ts gitFacts asks it.
+  const sandbox = scratchDir("rlocal-plan-sandbox-");
+  git(sandbox, "clone", "-q", checkout, ".");
+  const daemonDiff = () => ({ base, diff: git(sandbox, "-c", "core.quotePath=false", "diff", base, "--", "railway.ts").replace(/\n$/, "") });
+  const differs = () => fileDiffers(daemonDiff(), checkoutDiff(checkout, base, "railway.ts"));
+  // Neither changed it.
+  assert.equal(differs(), false);
+  // An agent changed it in the sandbox (two places, far apart): it differs, and the line is the decision's.
+  const edited = start.map((line, index) => (index === 3 ? "replicas: 2" : index === 30 ? "port: 8080" : line));
+  writeFileSync(join(sandbox, "railway.ts"), file(edited));
+  assert.equal(differs(), true);
+  assert.equal(PLAN_FILE_DIFFERS, "This plan is drawn from the Railway file in your checkout. The sandbox plans from its own copy in the workspace, and that copy differs from yours: what runs there is what railway_status says.");
+  // The same change made in the checkout: the same file, whatever this machine's git is configured to draw a diff with.
+  writeFileSync(join(checkout, "railway.ts"), file(edited));
+  git(checkout, "config", "diff.algorithm", "histogram");
+  git(checkout, "config", "diff.context", "10");
+  git(checkout, "config", "diff.noprefix", "true");
+  assert.equal(differs(), false);
+  // Committed on either side, it is still the same file: the diff is of the working tree against the base.
+  git(sandbox, "commit", "-q", "-am", "two replicas");
+  assert.equal(differs(), false);
+  git(checkout, "commit", "-q", "-am", "the same, here");
+  assert.equal(differs(), false);
+  // One more line here only.
+  writeFileSync(join(checkout, "railway.ts"), file([...edited, "region: us-west2"]));
+  assert.equal(differs(), true);
+  // It cannot be told: no base, another base, a diff that was cut, a daemon that did not answer, a commit or a file this checkout does not have.
+  assert.equal(fileDiffers({ diff: "" }, checkoutDiff(checkout, base, "railway.ts")), undefined);
+  assert.equal(fileDiffers({ base: "f".repeat(40), diff: "" }, checkoutDiff(checkout, base, "railway.ts")), undefined);
+  assert.equal(fileDiffers({ ...daemonDiff(), diffCut: true }, checkoutDiff(checkout, base, "railway.ts")), undefined);
+  assert.equal(fileDiffers({ base }, checkoutDiff(checkout, base, "railway.ts")), undefined);
+  assert.equal(fileDiffers(undefined, checkoutDiff(checkout, base, "railway.ts")), undefined);
+  assert.equal(checkoutDiff(checkout, "f".repeat(40), "railway.ts"), undefined);
+  assert.equal(checkoutDiff(checkout, base, "no-such.ts"), undefined);
+  assert.equal(checkoutDiff(checkout, base, "../railway.ts"), undefined);
+  assert.equal(fileDiffers(daemonDiff(), undefined), undefined);
+  // Only what changed is compared: the header (blob names, path prefixes) is not.
+  assert.equal(hunksOf("diff --git a/railway.ts b/railway.ts\nindex 1..2 100644\n--- a/railway.ts\n+++ b/railway.ts\n@@ -1 +1 @@\n-a\n+b"), "@@ -1 +1 @@\n-a\n+b");
+  assert.deepEqual([hunksOf(""), hunksOf(undefined)], ["", ""]);
+  // One request, the one the plan made before; the line goes right after the plan's own first line, and only when they differ.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const plan = source.slice(source.indexOf("async function sandboxPlan("), source.indexOf("async function sandboxUp("));
+  assert.equal(plan.split("changesOf(").length - 1, 1);
+  assert.equal(plan.split(".request(").length - 1, 0);
+  assert.match(plan, /changesOf\(channel, \{ diff: true, paths: \[railwayFile\], diffBytes: 400_000 \}\)/);
+  assert.match(plan, /if \(fileDiffers\(inSandbox, inSandbox\?\.base \? checkoutDiff\(site\.root, inSandbox\.base, railwayFile\) : undefined\)\) lines\.splice\(1, 0, PLAN_FILE_DIFFERS\);/);
 });

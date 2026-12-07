@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -52,7 +52,7 @@ import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
 import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, notInSandboxLine, pagesInSlice, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
-import { changesGiven, changesOf, codeAgainstBase, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
+import { PLAN_FILE_DIFFERS, changesGiven, changesOf, codeAgainstBase, fileDiffers, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
 import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, lookAt, lookedSaid, mayLook, productionOf, ship, userGh } from "./ship.ts";
@@ -61,7 +61,7 @@ import { describePages, pagesFor, requestPages, seenSaid, standingPages } from "
 import type { PageResult } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, probeTiming, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, LastLive, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1125,6 +1125,18 @@ function sandboxPlanOf(site: remote.Site, slice: Slice | undefined) {
   return planInSandbox(site.evaluated.project, site.root, { ...(slice ? { slice } : {}) });
 }
 
+/**
+ * This checkout's diff of one file against a commit, working tree included, in the form a sandbox's daemon gives its
+ * own (`/git` with `diff`): the same algorithm and context whatever this machine's git is configured with. Undefined
+ * when the commit or the file in it is not here.
+ */
+export function checkoutDiff(root: string, base: string, path: string): { base: string; diff: string } | undefined {
+  const git = (args: string[]) => spawnSync("git", ["-C", root, "-c", "core.quotePath=false", "-c", "diff.algorithm=myers", "-c", "diff.context=3", "-c", "diff.interHunkContext=0", ...args], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+  if (!/^[0-9a-f]{7,64}$/.test(base) || !path || path.startsWith("..") || git(["cat-file", "-e", `${base}:${path}`]).status !== 0) return undefined;
+  const ran = git(["diff", "--no-ext-diff", "--no-textconv", "--no-color", base, "--", path]);
+  return ran.status === 0 ? { base, diff: ran.stdout ?? "" } : undefined;
+}
+
 async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const volumes = toVolumes(input.volumes);
@@ -1144,7 +1156,12 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
   if (edges.length) lines.push(`References: ${edges.join(", ")}.`);
   // Where the sandbox's last check stands, when its daemon says it failed or was its source's (the same words as status and ship). Bounded: a plan does not wait for a sandbox.
   const channel = saved?.id && !lost ? channelFor(input as Record<string, unknown>) : undefined;
-  const standing = channel ? lastCheckSaid(await Promise.race([changesOf(channel).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(resolve, 4000).unref())])) : "";
+  // The same request asks for the sandbox's diff of the Railway file against the commit it was seeded from: beside this
+  // checkout's own diff against that commit it says whether the two files differ, with no request of its own.
+  const railwayFile = relative(site.root, site.evaluated.file);
+  const inSandbox = channel ? await Promise.race([changesOf(channel, { diff: true, paths: [railwayFile], diffBytes: 400_000 }).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(resolve, 4000).unref())]) : undefined;
+  if (fileDiffers(inSandbox, inSandbox?.base ? checkoutDiff(site.root, inSandbox.base, railwayFile) : undefined)) lines.splice(1, 0, PLAN_FILE_DIFFERS);
+  const standing = lastCheckSaid(inSandbox);
   if (standing) lines.push(standing);
   lines.push('Start it with railway_up (same arguments, target="sandbox").');
   const shown = onScreen("railway_plan", canvas.mode);
@@ -2776,7 +2793,7 @@ export async function daemonCheck(channel: Channel, again = false, options: { lo
   const said = summary ? [describePromotion(reply.promotion), checkRanSaid(summary, reply.where?.applied, again)].filter(Boolean).join("\n") : "";
   const said_ = summary ? [whereLine(reply.where), checkVerdict(summary), said].join("\n") : describeRun(reply);
   const notRun = Boolean(reply.buildFailed || reply.unknown || !summary);
-  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }), ...(reply.promotion ? { promotion: reply.promotion } : {}) };
+  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }), ...(reply.promotion ? { promotion: reply.promotion } : {}), ...(probeTiming(summary, reply.checkMs) ? { timing: probeTiming(summary, reply.checkMs) } : {}) };
   return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said, ...(reply.seen ? { seen: reply.seen } : {}), ...carried };
 }
 
@@ -2853,6 +2870,8 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   }
   const answer = remote_ ? (byDaemon ? await sandboxCheck(checkInput as SliceInput, toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS), byDaemon) : await toolCheck(checkInput as SliceInput)) : await serial(() => toolCheck(checkInput as SliceInput));
   if (promotion && answer.structuredContent) answer.structuredContent.promotion = promotion;
+  // Where the check's time went in the daemon (the bench reads structuredContent.timing).
+  if (checked?.ran.structured.timing && answer.structuredContent) answer.structuredContent.timing = checked.ran.structured.timing;
   const note = remote_ ? localNote(cwd) : "";
   // What a passing check proved is a commit and a tree, on the daemon's record. This machine keeps a COPY of that
   // record, read only when the sandbox cannot be asked (and said as that); it is never written from anything else.

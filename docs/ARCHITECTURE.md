@@ -99,7 +99,7 @@ What crosses each arrow:
 
 | From → to | Protocol | Direction of data | Where |
 |---|---|---|---|
-| Agent host → MCP server | MCP (JSON-RPC over stdio) | tool calls in; text, structured content and the app view out | `mcp/server.ts:3291` |
+| Agent host → MCP server | MCP (JSON-RPC over stdio) | tool calls in; text, structured content and the app view out | `mcp/server.ts:3450` |
 | MCP server → rlocal | TypeScript imports (pinned list) and `bin/rlocal` child processes whose logs land in `.railway/local/mcp/` | arguments in; return values, log files, exit codes out | `mcp/server.ts:28`, `mcp/remote.ts:282`, `mcp/remote.ts:1462` |
 | Agent host → hosted MCP server | MCP over HTTP: Railway's hosted server, the six `sandbox-*` tools behind the gate `sandboxWorkspace` (section 3.2). The production home of the workspace tools; the two rows above are its stand-ins for them | tool calls in; text out | `packages/backboard/src/handlers/http/routes/mcp/tools/sandboxWorkspace.ts` |
 | Hosted MCP server → daemon in the sandbox | An exec on tcp-proxy's `/ws/exec` whose command is the connector: one line `{ id, route, body }` in, one reply line out, to the daemon's Unix socket. One exec per call as built; one held per environment, sandbox and user when asked for | requests in; replies out | `packages/backboard/src/handlers/http/routes/mcp/tools/sandboxWorkspaceTransport.ts`, `packages/backboard/src/handlers/http/routes/mcp/tools/sandboxWorkspaceConnector.ts` |
@@ -384,7 +384,7 @@ never do. "Runs" says where its processes execute.
     is built by the daemon itself once edits have been quiet (10 s) on a machine with two CPUs or more, and
     on one CPU only when it is asked for (`productionQuiet`). A newer edit starts the quiet period again
     and stops a production build in flight, which is of a tree that is no longer the tree
-    (`supersedeProduction`, `src/workspace-server.ts:753`; `6d28fea`). Before a check and before a seal (a fork, a
+    (`supersedeProduction`, `src/workspace-server.ts:793`; `6d28fea`). Before a check and before a seal (a fork, a
     named save) the daemon puts every service on that image (`promote` in `src/workspace-server.ts`): what
     is verified, copied or saved is the production image, never a dev server. Unit-tested
     (`test/dev-mode.test.ts`, `test/dev-command.test.ts`); the live figures are in `docs/speed/loop.md`.
@@ -529,9 +529,9 @@ never do. "Runs" says where its processes execute.
   calls a start that did not finish "ready"; writes to stdout anything but the protocol.
 - **Interface:** twelve tools, `railway_plan`, `railway_up`, `railway_status`, `railway_check`,
   `railway_show`, `railway_fork`, `railway_sweep`, `railway_save`, `railway_logs`,
-  `railway_env`, `railway_run`, `railway_down` (`mcp/server.ts:126`); resources
+  `railway_env`, `railway_run`, `railway_down` (`mcp/server.ts:127`); resources
   `ui://railway-dev/canvas.html` and `skill://railway/…`.
-- **Beside them** (the workspace path of `docs/design/workspace.md`; `mcp/server.ts:302`; always offered:
+- **Beside them** (the workspace path of `docs/design/workspace.md`; `mcp/server.ts:303`; always offered:
   the server has no mode switch and reads no `RAILWAY_MCP_WORKSPACE`, `738ec49`, decision
   workspace-is-the-only-path): the
   workspace tools `railway_read`, `railway_search`, `railway_list`, `railway_edit`,
@@ -544,7 +544,7 @@ never do. "Runs" says where its processes execute.
   before. A `railway_run` request to a service's own loopback that did not get there from its container
   is made again from the sandbox, at the service's in-VM address, and the result says so with the
   command; one that cannot be repeated as it stands is given and not run (`requestFromWorkspace`,
-  `mcp/workspace.ts:717`; `56897f4`, unit only). The channel to the daemon is
+  `mcp/workspace.ts:737`; `56897f4`, unit only). The channel to the daemon is
   handed in by a test (`setWorkspaceChannels` in `mcp/server.ts`). `mcp/workspace.ts` imports nothing from `src/`. For the local target the channel is
   the daemon on this machine, reached on its Unix socket through `requestServer`
   (`src/apply-client.ts`, a pinned entry point), one request with an id per call; `railway_up`
@@ -822,14 +822,14 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    `6d28fea`; unit only).
 3. `[runtime]` the feed moves through its phases; `/state` says which generation is live.
 4. `[MCP]` every result begins with the sandbox, the branch and the generation, and whether that
-   generation is live (`mcp/workspace.ts:240`). `railway_run`, `railway_check` and `railway_logs` wait at
+   generation is live (`mcp/workspace.ts:260`). `railway_run`, `railway_check` and `railway_logs` wait at
    the daemon's barrier until the generation they need is applied, or say that it failed to build
-   (`src/workspace-server.ts:1930`). A failed generation does not refuse a command: `railway_run` runs
+   (`src/workspace-server.ts:1970`). A failed generation does not refuse a command: `railway_run` runs
    where its service is running, against what ran before the failed edit, and the reply says so first
    (`ranBesideFailure`). Refused only: a check, and a command in a service that is itself not running
-   (`notRunning`) (`src/workspace-server.ts:3155`; `dd6f5b7`, unit-tested in `test/workspace.test.ts`).
+   (`notRunning`) (`src/workspace-server.ts:3206`; `dd6f5b7`, unit-tested in `test/workspace.test.ts`).
 5. `[MCP]` `railway_check`: the daemon puts every service on the production image of the
-   generation (`src/workspace-server.ts:3186`), runs the rows, and records what passed (generation, commit,
+   generation (`src/workspace-server.ts:3239`), runs the rows, and records what passed (generation, commit,
    tree). An edit that is live is not verified until then.
 6. Panel: Architecture and Changes update from the feed within its poll interval.
 
@@ -837,18 +837,18 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
 
 1. `[MCP]` `railway_fork count=n` → `[client]` `sandbox fork --count n --log-dir …`.
 2. `[client]` reserves labels under the record's lock and asks the base's daemon to seal
-   (`/seal`): the daemon puts the services on the production image (`src/workspace-server.ts:1644`), freezes the
+   (`/seal`): the daemon puts the services on the production image (`src/workspace-server.ts:1684`), freezes the
    workload (the default seal) and writes this take's manifest. Then n `sandboxCreate` with
    `sourceSandboxId` go out together, each asked again only on the platform's own word that
    nothing was made.
 3. `[BB]` under a per-source lock: forks the source's disk and each of its volume forks.
 4. `[client]` when the last copy is answered: the after-check on the base, then `/unseal`. Each
    fork is recorded as soon as it exists; once RUNNING its own disk is checked against the
-   manifest, its daemon runs the ready procedure (its own branch, `src/workspace-server.ts:1847`), and
+   manifest, its daemon runs the ready procedure (its own branch, `src/workspace-server.ts:1887`), and
    `rlocal up` runs in it with the base's slice and mounts (`forkUpArgs`), on the images as built.
    A fork whose disk is not vouched is destroyed, not handed over.
 5. `[MCP]` `railway_sweep` deals one candidate to each ready fork: a command, or edits made in
-   that fork's own workspace and built there and then a command (`mcp/server.ts:223`), run in the named
+   that fork's own workspace and built there and then a command (`mcp/server.ts:224`), run in the named
    service's container, with the mount and guard reading in the same exec; verdicts go to
    `.railway/local/mcp/sweep.json`.
 6. `[MCP]` `railway_down keep="<label>"` → `[client]` `sandbox destroy --keep`: each other fork's
@@ -932,7 +932,7 @@ sandbox is the workspace; section 7).
 **Where the agent works:** in a sandbox job, in the sandbox. It reads, searches and edits the
 workspace with `railway_read`, `railway_search`, `railway_list`, `railway_edit` and
 `railway_write`, and runs commands there with `railway_run` (3.6). Files on the person's machine
-are not what runs; a result notes when they changed and blocks nothing (`mcp/server.ts:2610`). Through
+are not what runs; a result notes when they changed and blocks nothing (`mcp/server.ts:2683`). Through
 door A the host's agent runs inside the sandbox (`railway_open`). In the local job (S8) the
 workspace is the directory on the person's machine, edited with the host's own file tools
 (`mcp/skill/railway/SKILL.md:15`).
@@ -959,7 +959,7 @@ What the agent is told while it waits, and by whom:
 | Situation | What is said | Where |
 |---|---|---|
 | A start is in flight | Progress by stage, never "ready" | `mcp/model.ts:191`, `test/mcp.test.ts` |
-| A newer generation is not live yet | The result begins with the sandbox, branch and generation and whether it is live, and ends with which generation the addresses still answer | `mcp/workspace.ts:240`, `mcp/workspace.ts:252` |
+| A newer generation is not live yet | The result begins with the sandbox, branch and generation and whether it is live, and ends with which generation the addresses still answer | `mcp/workspace.ts:260`, `mcp/workspace.ts:272` |
 | The generation a command needed failed to build | "FAILED TO BUILD" with the service and its lines; the command is not run | `mcp/workspace.ts` (`buildFailed`) |
 | The sandbox did not answer | Unreachable, not a guess | `mcp/remote.ts` (`Unreachable`) |
 | A fork is still being made | Named as in flight; sweep and save refuse | `mcp/server.ts` (`forksInFlight`) |
@@ -984,8 +984,8 @@ is still in the tree, none of it reached for a sandbox, is in section 10.
 | How does an edit become live? | The daemon in the sandbox watches the workspace, counts a generation per change of content, and applies it: to a dev server, by a restart, or by a build (3.3). | The same daemon, on this machine. |
 | Is there git in the sandbox's copy? | Yes: it is a repository, on a branch named for the sandbox (`workBranch` in `src/sandbox.ts`). The Changes document is written inside from it (`src/state-feed.ts:1574`). | The person's own. |
 | Checkout ↔ sandbox binding | A checkout records one base sandbox, as a pointer (`.railway/local/sandbox.raildev.json`); a tool call can name any other sandbox of the environment (`sandbox=`, 3.6). A sandbox records what it was seeded from (`/work/.rlocal/seed.json`). | None. |
-| What a fork means for code | A fork is a copy of the base's disk taken under the daemon's seal: its workspace is the base's as it lay, uncommitted changes included, moved onto a branch of its own by the ready procedure (`src/workspace-server.ts:1847`). An edit in a fork stays in that fork. A fork comes up on the images as built; a later edit there is applied as in the base (`src/cli.ts:1742`). | None. |
-| What "n ways" covers | Per fork: a command, or edits and a command (`railway_sweep`, `mcp/server.ts:223`). | None. |
+| What a fork means for code | A fork is a copy of the base's disk taken under the daemon's seal: its workspace is the base's as it lay, uncommitted changes included, moved onto a branch of its own by the ready procedure (`src/workspace-server.ts:1887`). An edit in a fork stays in that fork. A fork comes up on the images as built; a later edit there is applied as in the base (`src/cli.ts:1742`). | None. |
+| What "n ways" covers | Per fork: a command, or edits and a command (`railway_sweep`, `mcp/server.ts:224`). | None. |
 | What a template means for code | A named save's disk carries its workspace, and a start from it inherits that workspace as it lay. An automatic template is taken for its built images only: the checkout's seed replaces its repository (`src/sandbox.ts:1714`). | None. |
 | How work leaves | As git refs in the repository the sandbox was seeded from, then by `railway_ship` or the person's own git. A destroy sent by rlocal exports first (E2). | By the person's own git. |
 
@@ -1013,7 +1013,7 @@ today than the ones above.
 
 | # | Invariant | Enforced at | Proved by |
 |---|---|---|---|
-| E1 | **No tool answers on stale code without saying so.** | The daemon's barrier: a run, a check and the logs wait until what runs is at least the generation current when they were asked, or are told its build failed (`src/workspace-server.ts:1930`). Every reply carries `where`, and the tools begin with it and end with which generation the addresses still answer (`mcp/workspace.ts:240`, `mcp/workspace.ts:252`). **Not covered:** a request a person makes themselves (a browser, curl) while a generation builds is answered by the old code; the result says so. | `test/workspace.test.ts` ("W2 (a), with builds slowed: a run right after a change runs on a generation that is at least the change's", "W22"), `test/mcp/tools.test.ts` ("door B S3 run 2: a result returned while a generation is building ENDS with which generation the addresses still answer"; "railway_logs after the barrier"). |
+| E1 | **No tool answers on stale code without saying so.** | The daemon's barrier: a run, a check and the logs wait until what runs is at least the generation current when they were asked, or are told its build failed (`src/workspace-server.ts:1970`). Every reply carries `where`, and the tools begin with it and end with which generation the addresses still answer (`mcp/workspace.ts:260`, `mcp/workspace.ts:272`). **Not covered:** a request a person makes themselves (a browser, curl) while a generation builds is answered by the old code; the result says so. | `test/workspace.test.ts` ("W2 (a), with builds slowed: a run right after a change runs on a generation that is at least the change's", "W22"), `test/mcp/tools.test.ts` ("door B S3 run 2: a result returned while a generation is building ENDS with which generation the addresses still answer"; "railway_logs after the barrier"). |
 | E2 | **A destroy sent by rlocal strands no work.** The code lives in the sandbox (section 7), so it is made durable by git before the sandbox goes. | `src/sandbox.ts:4228`: the sandbox's work is exported into the person's repository first, and the platform is told `discard` only when that export is verified complete; otherwise the platform captures the disk before teardown (`captureOnTeardown`, asked at create, `src/raildev.ts`). The exception: two destroys send `discard` with no export, both of a copy on which nothing was started, so that it holds nothing of anyone's that its source does not: a start from a template or capture whose disk is not whole, and a fork whose disk is not vouched (both in `src/sandbox.ts`). For a teardown rlocal did not send (the idle timer, the dashboard) there is the daemon's teardown prepare (3.3) and that capture. **Not enforced:** between exports the work is only in the sandbox. | `test/export.test.ts` ("F13: a sandbox never holds code that exists nowhere else: unpushed work is kept. Destroy may discard only after the export is verified complete and quiet"). The capture is the platform's and is not tested here. |
 | E3 | **Every wait is told:** a start, a fork, a save or an apply in flight is reported as in flight, with its stage, never as done. | `mcp/model.ts:191`, `mcp/server.ts` (`forksInFlight` refusals), the feed's `phase`. | `test/mcp.test.ts` ("never called ready", "a fork still being brought up… reads as a start in flight", and "every wait is told": a start, a fork, a save this tool stopped waiting for and an apply, each asked of the function that words it). That every tool's result carries those words: convention. |
 | E4 | **What a result claims about data and production is what was read in the sandbox for that call.** | `mcp/fanout.ts:41` in the same exec as the command. | `test/mcp.test.ts` (PRODUCTION and DATA lines). |
@@ -1093,15 +1093,15 @@ says they stay and one (the panel's words) is open, being changed.
 | | `.railway/local.env` is taken from the checkout | `src/sandbox.ts:868`, `src/sandbox.ts:1346` | **Still there**, narrower: it is handed over on a start that is not a copy, never by a follower. It is rlocal's own input and not a file of the repository, so the seed does not carry it. Listed decision local-env-comes-from-the-checkout: it stays |
 | Follower | A file watcher on the local tree was the only path an edit took | `src/watch.ts` | **Gone**, closed in `5c67da4`: the follower's process, its start and the watcher of `rlocal up --watch` are deleted from `src/watch.ts` and `src/cli.ts`, with the coalescer and the manifest diff in `src/sync.ts` that only they used; `test/architecture.test.ts` pins that nothing starts one. The `0` escape is deleted too, closed in `738ec49`: neither `RLOCAL_WORKSPACE` nor `RAILWAY_MCP_WORKSPACE` is named in `src/` or `mcp/`, pinned by the same test. What `src/watch.ts` still holds of it is the reading and stopping of a follower that older code left behind |
 | | The apply lock is on the local root | `src/cli.ts:307`, `src/watch.ts:227` | **Still there**: `rlocal sandbox up` holds it around the bring-up, so two bring-ups from one checkout take turns. No follower contends for it now. Listed decision apply-lock-stays-on-the-checkout: it stays |
-| Forks | Forking stopped the follower; one local tree was pushed into one fork at a time, by hand | `src/cli.ts:327` | **Changed**, closed in `f4d645a`: no follower runs for a sandbox and nothing pushes a tree into a fork; a fork's code is its own workspace on its own branch (`src/workspace-server.ts:1847`). The call at a fork stops only a follower that older code left behind, and says so |
+| Forks | Forking stopped the follower; one local tree was pushed into one fork at a time, by hand | `src/cli.ts:327` | **Changed**, closed in `f4d645a`: no follower runs for a sandbox and nothing pushes a tree into a fork; a fork's code is its own workspace on its own branch (`src/workspace-server.ts:1887`). The call at a fork stops only a follower that older code left behind, and says so |
 | | A fork inherits the base's sync manifest; "what differs between forks" was what was sent, not what they hold | `src/sandbox.ts:3148`, `src/sandbox.ts:1024` | **Changed**: the manifest a fork inherits is of rlocal's own code only, and `treeDifference` has no caller in `src/` or `mcp/`. Listed decision workspace-is-the-only-path names both for deletion |
-| | A sweep varied a command string, never code | `mcp/server.ts:1972` | **Gone**, closed in `1dea65d`: a candidate may carry edits, made in its own fork's workspace and built there (`mcp/server.ts:223`) |
+| | A sweep varied a command string, never code | `mcp/server.ts:2045` | **Gone**, closed in `1dea65d`: a candidate may carry edits, made in its own fork's workspace and built there (`mcp/server.ts:224`) |
 | Identity | The records of which sandbox, forks and templates exist, and of what was sent, live in the checkout | `src/sandbox.ts:253`, `src/sandbox.ts:903`, `src/sandbox.ts:3325`, `src/watch.ts:73`, `mcp/remote.ts:110` | **Still there**, as pointers. A tool call can now name any sandbox of the environment, answered from the platform's list and that sandbox's own seed record (3.6), so the checkout's record is no longer the only way in. Listed decision checkout-records-are-pointers: they stay, as pointers |
 | | A sandbox is planned from the local IaC file | `src/sandbox.ts:1043`, `src/sandbox.ts:1023`, `mcp/remote.ts:80` | **Still there** for the plan the tools draw and the arguments a start is given. The `rlocal up` inside the sandbox plans from the file in the workspace, and the sandbox's daemon goes by the arguments of the last `up` applied there (`src/applied-plan.ts`, 3.3). Listed decision client-plans-from-the-checkouts-file: it stays, and `railway_plan` is to say in one line when the sandbox's file differs (asked of the tools' owner; not read in `mcp/` here) |
-| | One checkout, one sandbox; a template is tied to the checkout that saved it | `mcp/remote.ts:137`, `mcp/server.ts:1175`, `src/sandbox.ts:2439` | **Still there.** Listed decision one-checkout-one-home: it stays |
-| Tools | Every tool took a local directory; none read, wrote, searched or ran git inside a sandbox. `railway_run` ran in a service container, not in the tree | `mcp/server.ts:70`, `mcp/server.ts:84` | **Gone**, closed in `a2d9a94`: the workspace tools (`mcp/server.ts:302`) read, search, list and edit in the sandbox and `railway_run` runs in the workspace. A tool still takes `cwd`, to find the checkout's record |
-| | "Stale" meant "a local save not yet applied" | `src/watch.ts:212` | **Changed**, closed in `a2d9a94`: the tools say the generation a result ran on and whether it is live (`mcp/workspace.ts:240`; E1). `editInFlight` remains in `src/watch.ts` with no caller in `src/` or `mcp/`: it goes with the follower, listed decision workspace-is-the-only-path |
-| | Server instructions and result wording told the agent to edit its own tree | `mcp/server.ts:388` | **Gone**, closed in `a2d9a94`: the instructions say the sandbox is the workspace; the old words file is deleted |
+| | One checkout, one sandbox; a template is tied to the checkout that saved it | `mcp/remote.ts:137`, `mcp/server.ts:1193`, `src/sandbox.ts:2439` | **Still there.** Listed decision one-checkout-one-home: it stays |
+| Tools | Every tool took a local directory; none read, wrote, searched or ran git inside a sandbox. `railway_run` ran in a service container, not in the tree | `mcp/server.ts:71`, `mcp/server.ts:85` | **Gone**, closed in `a2d9a94`: the workspace tools (`mcp/server.ts:303`) read, search, list and edit in the sandbox and `railway_run` runs in the workspace. A tool still takes `cwd`, to find the checkout's record |
+| | "Stale" meant "a local save not yet applied" | `src/watch.ts:212` | **Changed**, closed in `a2d9a94`: the tools say the generation a result ran on and whether it is live (`mcp/workspace.ts:260`; E1). `editInFlight` remains in `src/watch.ts` with no caller in `src/` or `mcp/`: it goes with the follower, listed decision workspace-is-the-only-path |
+| | Server instructions and result wording told the agent to edit its own tree | `mcp/server.ts:389` | **Gone**, closed in `a2d9a94`: the instructions say the sandbox is the workspace; the old words file is deleted |
 | Skill | "Your edits stay in your own checkout"; "either way you edit here"; "You have one working tree"; "Save the edit" | the old path's skill, deleted; what the skill says now is at `mcp/skill/railway/SKILL.md:15` | **Gone**, closed in `a2d9a94` |
 | Harnesses | Each copies a project to a local directory, points the host at it, and edits there | `test/loops/lib.ts:233`, `test/parallel/mcp.ts:121`, `test/parallel/t3.ts:295`, `test/story/t3.ts:288`, `test/t3/uber.ts:362` | **Changed**, closed in `fda5342`: the harnesses written for the first model make their changes in the sandbox through the workspace tools and no longer write locally and wait for a sync, and `a841737` brought their words to the built model; `test/loops/lib.ts` stops no follower (`84fca2e`). The local directory each still makes is the checkout a sandbox is seeded from, which the workspace model keeps; `test/t3/uber.ts` runs on the local target, where that directory is the workspace. Neither commit ran a harness live: which of them has a report since is the ledger's to say (rows A6 and A8). The newer ones were written to the tools (`test/bench/boards.ts:890`) |
 | Unit tests | Pin the sync rules and the follower's behaviour | `test/sync.test.ts`, `test/mcp.test.ts` | **Still there**: `test/sync.test.ts` pins `src/sync.ts` and `src/watch.ts`, and one test in `test/mcp.test.ts` still pins `editInFlight`'s words. They go with what they pin: listed decision workspace-is-the-only-path |
@@ -1112,18 +1112,18 @@ says they stay and one (the panel's words) is open, being changed.
 
 | # | What | Where | Belongs | Risk | Stands |
 |---|---|---|---|---|---|
-| M1 | Runs Docker itself for a local project: `docker volume ls`, `docker exec` | `mcp/server.ts:531`, `mcp/server.ts:1709` | Functions in `src/docker.ts` | Low | Still there, pinned so it cannot grow. Listed decision production-home |
+| M1 | Runs Docker itself for a local project: `docker volume ls`, `docker exec` | `mcp/server.ts:532`, `mcp/server.ts:1782` | Functions in `src/docker.ts` | Low | Still there, pinned so it cannot grow. Listed decision production-home |
 | M2 | Re-implements the guard reading in shell, with the table name as a literal, and re-derives mount truth | `mcp/fanout.ts:41` | The in-sandbox runtime: `guardState` (`src/isolation.ts:186`) and the feed's volume facts, exposed by one `rlocal` command | Medium: the PRODUCTION and DATA lines depend on it | Still there, pinned. Listed decision production-home |
 | M3 | Derives service state itself from `docker ps` run in the sandbox, parallel to the feed's derivation. It reads the feed only to wait for a change and to spot a failure (`feedOf`) | `mcp/remote.ts:496`, `mcp/model.ts:642` against `src/state-feed.ts:462` | One derivation, in the runtime; the MCP server reads it | Medium-high: all status wording is built on it | Still there. Listed decision production-home |
 | M4 | Parses rlocal's human-readable output to learn progress, where an event stream exists | `mcp/model.ts:191`, `mcp/model.ts:284` against `src/progress.ts` | Read `--events` / the feed | Medium | Still there. Listed decision production-home |
-| M5 | The job runner exists twice (job file, tail reader, liveness, spawn wrapper) | `mcp/server.ts:407` and `mcp/remote.ts:183` | One module in `mcp/` | Low | Still there. Listed decision production-home |
+| M5 | The job runner exists twice (job file, tail reader, liveness, spawn wrapper) | `mcp/server.ts:408` and `mcp/remote.ts:183` | One module in `mcp/` | Low | Still there. Listed decision production-home |
 | M6 | Re-parses rlocal's command-line flags to recover a slice, and builds them in two more places | `mcp/remote.ts:1328`, `mcp/model.ts:52`, `mcp/model.ts:141` against `src/cli.ts:159` | One flag codec exported by rlocal | Low | Still there. Listed decision production-home |
-| M7 | Reads `.railway/local/state.json` directly, around `StateDir` | `mcp/server.ts:625` | A read-only accessor in `src/state.ts` | Low | Still there. Listed decision production-home |
-| M8 | Second record of the slice, volumes and template a sandbox runs | `mcp/remote.ts:110` against `src/sandbox.ts:168`; readers fall back between them at `mcp/server.ts:1186` | rlocal's sandbox record; the MCP file keeps only local-or-sandbox | Medium | Still there. Listed decision production-home |
-| M9 | Harness tracing in the product path, including a patch of the SDK's private request-handler map | `mcp/server.ts:3092`, `mcp/server.ts:3309` | A wrapper in `test/` | Low | Still there. Listed decision production-home |
-| M10 | The sweep exists only here: there is no `rlocal sandbox` command that runs one command across forks | `mcp/server.ts:1972` | Its exec fan-out in 3.4; dealing and verdict wording stay in 3.6 | Medium | Still there. Listed decision production-home |
-| M11 | A refused replacement reads the file again to show the nearest text, and to apply a whitespace-only match (a second and third request on the refusal path) | `mcp/workspace.ts:1394` | The daemon's `/edit` does both | Low | Still there. Listed decision production-home |
-| M12 | A check this server ran by exec was not seen by the daemon, so what it verified was kept by the checkout it was asked from | was `mcp/server.ts` | The daemon runs every check | Low | Gone, closed in `884e9f9`: every check of a sandbox is run by that sandbox's daemon (`mcp/server.ts:2710`), and this machine's file is only a copy of the daemon's record |
+| M7 | Reads `.railway/local/state.json` directly, around `StateDir` | `mcp/server.ts:626` | A read-only accessor in `src/state.ts` | Low | Still there. Listed decision production-home |
+| M8 | Second record of the slice, volumes and template a sandbox runs | `mcp/remote.ts:110` against `src/sandbox.ts:168`; readers fall back between them at `mcp/server.ts:1204` | rlocal's sandbox record; the MCP file keeps only local-or-sandbox | Medium | Still there. Listed decision production-home |
+| M9 | Harness tracing in the product path, including a patch of the SDK's private request-handler map | `mcp/server.ts:3247`, `mcp/server.ts:3468` | A wrapper in `test/` | Low | Still there. Listed decision production-home |
+| M10 | The sweep exists only here: there is no `rlocal sandbox` command that runs one command across forks | `mcp/server.ts:2045` | Its exec fan-out in 3.4; dealing and verdict wording stay in 3.6 | Medium | Still there. Listed decision production-home |
+| M11 | A refused replacement reads the file again to show the nearest text, and to apply a whitespace-only match (a second and third request on the refusal path) | `mcp/workspace.ts:1414` | The daemon's `/edit` does both | Low | Still there. Listed decision production-home |
+| M12 | A check this server ran by exec was not seen by the daemon, so what it verified was kept by the checkout it was asked from | was `mcp/server.ts` | The daemon runs every check | Low | Gone, closed in `884e9f9`: every check of a sandbox is run by that sandbox's daemon (`mcp/server.ts:2853`), and this machine's file is only a copy of the daemon's record |
 
 **rlocal**
 

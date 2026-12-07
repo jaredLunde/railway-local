@@ -122,67 +122,67 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  625
+  626
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  531
+  532
  ],
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2710
+  2853
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1175
+  1193
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1972
+  2045
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  70
+  71
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  388
+  389
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  126
+  127
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  84
+  85
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1186
+  1204
  ],
  [
   "mcp/server.ts",
   "export const WORKSPACE_TOOLS",
-  302
+  303
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  3291
+  3450
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3309
+  3468
  ],
  [
   "mcp/server.ts",
@@ -192,27 +192,27 @@
  [
   "mcp/server.ts",
   "function localNote(",
-  2610
+  2683
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  3092
+  3247
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  407
+  408
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1709
+  1782
  ],
  [
   "mcp/server.ts",
   "to try several changes to the CODE in one call",
-  223
+  224
  ],
  [
   "mcp/skill/railway/SKILL.md",
@@ -222,22 +222,22 @@
  [
   "mcp/workspace.ts",
   "export async function settleEdit",
-  1394
+  1414
  ],
  [
   "mcp/workspace.ts",
   "export function buildingLine",
-  252
+  272
  ],
  [
   "mcp/workspace.ts",
   "export function requestFromWorkspace",
-  717
+  737
  ],
  [
   "mcp/workspace.ts",
   "export function whereLine",
-  240
+  260
  ],
  [
   "src/applied-plan.ts",
@@ -772,37 +772,37 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1930
+  1970
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3186
+  3239
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a seal\")",
-  1644
+  1684
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1847
+  1887
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1847
+  1887
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3155
+  3206
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  753
+  793
  ],
  [
   "test/bench/boards.ts",
