@@ -25,7 +25,7 @@ process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
 const REPO = join(import.meta.dirname, "..", "..");
 
 const { enterLive } = await import("./live.ts");
-const room = await enterLive("daemon agent 2 (test/harness/beside-live.ts): the production set beside the dev servers; one small sandbox and one small fork", { slots: [2] });
+const room = await enterLive("daemon agent 2 (test/harness/beside-live.ts): the production set beside the dev servers; one small sandbox and one small fork", { slots: [Number(process.env.BESIDE_LIVE_SLOT) || 3] });
 
 const { fixture, prepareCopy, recordOf, inside, verifySourceRetried, httpsGetAsync, sleep } = await import("../loops/lib.ts");
 const { destroySandbox, liveSandboxes, mintToken } = await import("../../src/raildev.ts");
@@ -234,6 +234,30 @@ try {
   note("base: containers at ready", rows0);
   check("at ready no production set is up", !rows0.some(row => row.project === SET) && !state0.production?.set, `${rows0.filter(row => row.project === SET).length} containers of ${SET}`);
 
+  // One daemon, by ps, before anything is asked of it and again at the end of the base's part.
+  const daemons = async (): Promise<number> => Number((await base.sh("ps -eo args | grep -c '[r]local up --serve'")).output.trim().split("\n").pop());
+  numbers.daemonsAtReady = await daemons();
+  check("one daemon runs in the sandbox at ready", numbers.daemonsAtReady === 1, `${numbers.daemonsAtReady} by ps`);
+  // The automatic template's save follows a verified bring-up and seals the workspace: the first edit is asked once
+  // the lock is open again, and how long that took is said (an edit under a seal is held, which is not the edit's time).
+  const openBegan = Date.now();
+  let lockSeen = String((await base.state()).lock);
+  const locks = [lockSeen];
+  while (Date.now() - openBegan < 5 * 60_000) {
+    const now = await base.state();
+    lockSeen = String(now.lock);
+    if (locks.at(-1) !== lockSeen) locks.push(lockSeen);
+    // Open, and the save either done or not started within the first 20 s.
+    if (lockSeen === "open" && (locks.length > 1 || now.saved || Date.now() - openBegan > 20_000)) break;
+    await sleep(1000);
+  }
+  numbers.waitedForOpenMs = Date.now() - openBegan;
+  note("base: the lock between ready and the first edit", locks);
+  note("base: what the daemon says was saved", (await base.ask("/saved").catch(error => ({ error: String(error).slice(0, 200) }))) as Json);
+  const stateOpen = await base.state();
+  note("base: modes after the automatic save", stateOpen.modes);
+  check("after the automatic template's save the services are on what they were on at ready (no mode changed)", JSON.stringify(stateOpen.modes) === JSON.stringify(state0.modes), JSON.stringify(stateOpen.modes));
+
   // ---- 2. three source edits ------------------------------------------------------------------------------------------
   const edits: Json[] = [];
   for (const [what, value] of (ONLY ? [["api", "e1"], ["api", "e2"], ["api", "e3"]] : [["api", "e1"], ["web", "e2"], ["worker", "e3"]]) as Array<["api" | "web" | "worker", string]>) {
@@ -282,6 +306,22 @@ try {
   const state4 = await base.state();
   check("the set of the older generation is taken down after the edit", !rows4.some(row => row.project === SET) && !state4.production?.set, `${seconds(numbers.setGoneAfterEditsMs)} s after the second edit's answer (2 s polls); setsEnded ${state4.production?.setsEnded}`);
 
+  // Twice more: a check of the edited tree (it builds), then the first edit after it.
+  const rounds: Json[] = [];
+  for (const value of ["r1", "r2"]) {
+    await room.quiet();
+    const checked = await base.check();
+    const edited = await base.edit("api", value);
+    rounds.push({ check: checked, firstEditAfter: edited });
+    check(`round ${rounds.length + 1}: a check after an edit passes, and the first edit after it is made live by the dev server`, checked.promotion?.ok === true && checked.failed === 0 && edited.ok && edited.publicSeen === true && !edited.building, JSON.stringify({ checkMs: checked.ms, promotionMs: checked.promotion?.ms, edit: edited }).slice(0, 1500));
+  }
+  numbers.checkThenEditRounds = rounds;
+  const how = (done: Json): string => String(Object.values((done.lastLive?.synced ?? {}) as Record<string, { how?: string }>)[0]?.how ?? (done.building ? "a build" : "not said"));
+  numbers.firstEditsAfterBringUp = edits.map(each => ({ how: how(each), replyMs: each.replyMs, publicMs: each.publicMs, daemonMs: each.lastLive?.ms }));
+  numbers.firstEditsAfterACheck = [after1, ...rounds.map(each => each.firstEditAfter)].map(each => ({ how: how(each), replyMs: each.replyMs, publicMs: each.publicMs, daemonMs: each.lastLive?.ms }));
+  check("the first edit after bring-up (the automatic template on) is a reload, not a build", how(edits[0]!) === "reload seen", JSON.stringify(numbers.firstEditsAfterBringUp));
+  check("each first edit after a check is a reload, not a build", (numbers.firstEditsAfterACheck as Json[]).every(each => each.how === "reload seen"), JSON.stringify(numbers.firstEditsAfterACheck));
+
   // ---- 5. a check asked while an edit lands --------------------------------------------------------------------------------
   await room.quiet();
   const raceBegan = Date.now();
@@ -325,6 +365,9 @@ try {
   const rows7 = await base.containers();
   const setImages = rows7.filter(row => row.project === SET).map(row => `${row.name} ${row.image} ${row.state}`);
   check("after check 4 every container of the set runs, on an image that still exists", setImages.length > 0 && rows7.filter(row => row.project === SET).every(row => row.state === "running" || /predeploy|pre-deploy|trending/.test(row.name)), setImages.join("; "));
+
+  numbers.daemonsAtEnd = await daemons();
+  check("one daemon runs in the sandbox after all of it", numbers.daemonsAtEnd === 1, `${numbers.daemonsAtEnd} by ps`);
 
   // ---- 7. one small fork ---------------------------------------------------------------------------------------------------
   await room.quiet();
