@@ -291,7 +291,7 @@
   function volumeHow(volume) {
     if (volume.source === "fork") return { how: "fork", what: volume.forkOf ? `of ${volume.forkOf}` : volume.name, long: `Fork of ${volume.forkOf || "an existing volume"}, mounted at ${volume.mountPath}. Writes stay in the fork.`, icon: ICON.branch };
     if (volume.source === "directory") return { how: "mounted directory", what: tailPath(volume.hostPath || "", 26), long: `${volume.hostPath} is mounted at ${volume.mountPath}: data that already exists, used in place.`, icon: ICON.folder };
-    if (volume.exists === true) return { how: "existing volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath} already exists and keeps the data from earlier runs.`, icon: ICON.hardDrive };
+    if (volume.exists === true) return { how: "existing volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath}: this machine's own volume, not the environment's data. It holds only what runs here have written, and is kept between runs.`, icon: ICON.hardDrive };
     if (volume.exists === false) return { how: "new volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath} does not exist yet: it is created on the first start and kept between runs.`, icon: ICON.hardDrive };
     return { how: "volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath}: named, kept between runs.`, icon: ICON.hardDrive };
   }

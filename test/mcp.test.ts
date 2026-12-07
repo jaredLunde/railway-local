@@ -148,7 +148,12 @@ test("volumes say whether they are a new volume or a mounted directory", () => {
   assert.equal(node(scene("check-pass"), "db").volumes[0]!.exists, undefined);
   assert.equal(volumeWords({ name: "db-data", mountPath: "/d", source: "volume" }), "volume db-data (named, kept between runs)");
   assert.match(volumeWords({ name: "db-data", mountPath: "/d", source: "volume", exists: false }), /new, created empty on first start/);
-  assert.match(volumeWords({ name: "db-data", mountPath: "/d", source: "volume", exists: true }), /keeps its data/);
+  // A volume that exists may be minutes old (this up made it): nothing is claimed of earlier runs, and it is said
+  // not to be the environment's data, as the check's DATA line says of the same volume.
+  const existing = volumeWords({ name: "db-data", mountPath: "/d", source: "volume", exists: true });
+  assert.match(existing, /not the environment's data/);
+  assert.match(existing, /kept between runs/);
+  assert.doesNotMatch(existing, /earlier runs|empty/);
   for (const { canvas: any } of scenes()) assert.ok(!/starts empty|empty volume/.test(describeCanvas(any)));
   assert.equal(node(canvas, "api").prebuilt, "ghcr.io/acme/launchpad-api:7f3c2d1");
   assert.equal(node(canvas, "api").flavor, "image");

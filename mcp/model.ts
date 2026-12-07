@@ -1031,11 +1031,17 @@ export function verdictOf(checks: Array<Pick<CheckResult, "group" | "ok">>): str
   return `${failed} of ${checks.length} checks failed`;
 }
 
-/** How a volume's data is described, to a person or to the model. Never "empty" unless that is known. */
+/**
+ * How a volume's data is described, to a person or to the model. Never "empty" unless that is known.
+ * A volume that exists is not said to hold "data from earlier runs": after a first `up` it exists because that `up`
+ * made it, and the sentence then contradicted the check's DATA line ("NEW EMPTY volume (not the environment's data)")
+ * in the same turn (found live, test/t3/uber.ts, 2026-12-07: the agent reported the two as disagreeing). What is known
+ * is whose it is and that it is kept; both lines now say it is not the environment's data.
+ */
 export function volumeWords(volume: VolumeView): string {
   if (volume.source === "fork") return `fork of ${volume.forkOf ?? "an existing volume"}`;
   if (volume.source === "directory") return `mounted directory ${volume.hostPath ?? ""}`.trim();
-  if (volume.exists === true) return `volume ${volume.name} (exists, keeps its data from earlier runs)`;
+  if (volume.exists === true) return `volume ${volume.name} (this machine's own volume, not the environment's data: it holds only what runs here have written, and is kept between runs)`;
   if (volume.exists === false) return `volume ${volume.name} (new, created empty on first start)`;
   return `volume ${volume.name} (named, kept between runs)`;
 }
