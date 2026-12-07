@@ -167,9 +167,11 @@ async function main(): Promise<void> {
 
   // From outside: the platform has it, and what the sandbox held when it was saved.
   const afterOne = await listTemplates(facts.environmentId);
-  const made = afterOne.filter(entry => !templatesBefore!.has(entry.name));
+  // What a thread saved by name. The bring-up's own automatic template (auto-<slug>-…, saved by rlocal for its built images, with no data) is not one the thread saved.
+  const made = afterOne.filter(entry => !templatesBefore!.has(entry.name) && !entry.name.startsWith("auto-"));
+  run.note("automatic templates saved by the bring-up (not the thread's)", afterOne.filter(entry => !templatesBefore!.has(entry.name) && entry.name.startsWith("auto-")).map(entry => entry.name).join(", ") || "none");
   const template = made.find(entry => entry.name === name) ?? made[0];
-  if (!run.check("platform: one new template is listed in the environment, holding the db volume", made.length === 1 && template?.volumeMountPaths.join() === "/data/db", made.map(entry => `${entry.name} [${entry.volumeMountPaths.join(",")}] saved ${entry.createdAt}`).join("; ") || "none")) return;
+  if (!run.check("platform: one new template saved by name is listed in the environment, holding the db volume", made.length === 1 && template?.volumeMountPaths.join() === "/data/db", made.map(entry => `${entry.name} [${entry.volumeMountPaths.join(",")}] saved ${entry.createdAt}`).join("; ") || "none")) return;
   const first = recordOf(project);
   if (first?.id) created.push(first.id);
   const trace1 = session.trace();

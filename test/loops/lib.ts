@@ -20,7 +20,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { destroySandbox, liveSandboxes, mintToken, serviceVariables } from "../../src/raildev.ts";
+import { deleteTemplate, destroySandbox, listTemplates, liveSandboxes, mintToken, serviceVariables } from "../../src/raildev.ts";
 import { execIn, useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
 import { Browser, findChrome, waitFor } from "../t3/cdp.ts";
@@ -788,6 +788,17 @@ export async function cleanup(run: Run, staged: Stage | undefined, session: Sess
     run.check("cleanup: every sandbox the thread created is destroyed, by id", left.length === 0, `${mine.length} destroyed in ${Math.round((Date.now() - began) / 1000)}s: ${mine.map(id => id.slice(0, 8)).join(", ") || "none were created"}${left.length ? `; STILL LIVE: ${left.join(", ")}` : ""}`);
   } catch (error) {
     run.check("cleanup: every sandbox the thread created is destroyed, by id", false, run.oneLine(String(error), 300));
+  }
+  // A first bring-up saves an automatic template named for the project's slug, which carries this run's instance: it is
+  // this run's and nobody else can ever start from it, so it is deleted, by its exact name.
+  try {
+    const own = (name: string): boolean => name.startsWith(`auto-launchpad-${INSTANCE}-`);
+    const mineNow = (await listTemplates(facts.environmentId)).filter(entry => own(entry.name));
+    for (const entry of mineNow) await deleteTemplate(facts.environmentId, entry.name).catch(() => false);
+    const leftNow = (await listTemplates(facts.environmentId)).filter(entry => own(entry.name));
+    run.check("cleanup: the automatic template this run's bring-up saved (named for this run's instance) is deleted", leftNow.length === 0, `${mineNow.length} found, ${mineNow.length - leftNow.length} deleted${leftNow.length ? `; STILL THERE: ${leftNow.map(entry => entry.name).join(", ")}` : ""}`);
+  } catch (error) {
+    run.check("cleanup: the automatic template this run's bring-up saved (named for this run's instance) is deleted", false, run.oneLine(String(error), 300));
   }
   const source = await verifySourceRetried();
   run.check("cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)", source.ok, source.detail);
