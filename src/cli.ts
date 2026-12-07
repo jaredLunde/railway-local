@@ -13,12 +13,15 @@ import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, save
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage } from "./build.ts";
+import { applyMode, besideCheckOn, besideDeps, besideDown, besideSaid, besideUp, endConsumers, joinStores } from "./beside.ts";
+import type { BesideUp } from "./beside.ts";
 import { annotateDev, classifyEdit, devTrialVerdict, ensureLaunchHere, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
 import type { ModeSaid, SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import type { BesideRendered } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, besideProject, renderBeside, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, linesSince, dockerAvailable, addressesByName, OutputWatch, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -863,6 +866,10 @@ async function serve(flags: Flags): Promise<void> {
     }
     return current.plan;
   };
+  /** The production set that is up beside the dev servers (src/beside.ts), as this daemon started it; undefined: none. */
+  let besideNow: { up: BesideUp; stores: BesideRendered["stores"]; images: Record<string, string>; routes: Array<{ service: string; host: string; url: string }>; consumersRan?: Record<string, number> } | undefined;
+  /** This daemon's removal, at its start, of a set an earlier one left: no set is started before it has ended. */
+  let besideCleared: Promise<void> = Promise.resolve();
   /** A service whose dev server failed after an edit: said in /state until an edit or an apply makes it live again. */
   const devFailed = new Map<string, { at: string; lines: string[] }>();
   /** Per service: the time of the output last taken as a reload. Output up to it is never an edit's evidence again. */
@@ -1178,17 +1185,42 @@ async function serve(flags: Flags): Promise<void> {
       for (const each of Object.values(said)) if (syncDoing.has(each.key)) each.doing = syncDoing.get(each.key)!;
       return said;
     },
-    // The production gate. A promotion is the daemon's own apply with every service on its image as built: the
-    // image is built when it is not of this tree (the daemon's own background build may have made it already),
-    // nothing is mounted, and the pre-deploy step runs, because each service's definition changed.
-    promote: async () => {
+    // The production gate (decision checks-run-beside-the-dev-servers): the production set of the tree as it is,
+    // started beside the dev servers in a project of its own (src/beside.ts). The image is built when it is not
+    // of this tree (the daemon's own background build may have made it already). Not in the apply queue: an
+    // edit's sync never waits behind it, and an edit that arrives stops it (`signal`).
+    promote: async ({ signal }) => {
       const began = Date.now();
-      const before = new Map(current.plan.services.filter(service => service.build).map(service => [service.name, builtImage(service, current.state)]));
-      const outcome = await building({ signal: new AbortController().signal }, { RLOCAL_MODE: "production" });
-      if (outcome.ok) devFailed.clear();
-      devStamp = -1;
-      const services = Object.fromEntries(current.plan.services.filter(service => service.build).map(service => [service.name, { image: service.image, built: !(before.get(service.name)?.current && before.get(service.name)?.image === service.image) }]));
-      return { ok: outcome.ok, ms: Date.now() - began, services, ...(outcome.service ? { service: outcome.service } : {}), ...(outcome.ok ? {} : { lines: outcome.lines ?? [] }) };
+      await queue;
+      await tidying;
+      await besideCleared;
+      const plan = devPlan();
+      const before = new Map(plan.services.filter(service => service.build).map(service => [service.name, builtImage(service, current.state)?.current === true]));
+      const built = signal.aborted ? { ok: false, superseded: true } : await buildProductionImages(plan, current.state, signal);
+      const imageOf = (service: LocalService) => (service.build ? (recordedImage(service, current.state) ?? service.image) : undefined);
+      const services = Object.fromEntries(plan.services.filter(service => service.build).map(service => [service.name, { image: imageOf(service)!, built: !before.get(service.name) }]));
+      if (!built.ok) return { ok: false, ms: Date.now() - began, services, ...(built.superseded ? { superseded: true } : {}), lines: built.lines ?? [] };
+      const rendered = renderBeside(plan, stateDir, undefined, imageOf);
+      const up = await besideUp(plan, rendered, besideDeps(stateDir, slug), { signal, startMs: Math.max(...plan.services.map(service => stages.startBudget(service, { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000), 60_000) });
+      mark("beside:up", { ok: up.ok, ms: up.ms, superseded: Boolean(up.superseded) });
+      besideNow = up.ok ? { up, stores: rendered.stores, images: Object.fromEntries(plan.services.filter(service => service.kind !== "database").map(service => [service.name, imageOf(service) ?? service.image])), routes: plan.router.routes.map(route => ({ service: plan.services.find(service => service.key === route.upstream)?.name ?? route.upstream, host: `${route.host}:${route.listen}`, url: `http://127.0.0.1:${up.ports[route.listen]}` })) } : undefined;
+      return { ok: up.ok, ms: Date.now() - began, services, ...(up.superseded ? { superseded: true } : {}), ...(up.service ? { service: up.service } : {}), ...(up.ok ? {} : { lines: up.lines ?? [] }), set: { project: up.project, shared: Object.fromEntries(Object.entries(up.stores).map(([name, store]) => [name, store.container])), ...(besideNow ? { routes: besideNow.routes } : {}), preDeploy: up.preDeploy, onlyForTheCheck: Object.keys(up.consumers), notRun: up.cron, freshVolumes: up.freshVolumes, steps: up.steps } };
+    },
+    beside: {
+      down: async () => {
+        besideNow = undefined;
+        const down = await besideDown(slug, besideDeps(stateDir, slug));
+        mark("beside:down", { ok: down.ok, removed: down.removed, ms: down.ms });
+      },
+      now: async () => (besideNow ? { containers: await workloadIds(besideProject(slug)), stores: Object.fromEntries(Object.entries(besideNow.up.stores).map(([name, store]) => [name, store.id])), images: besideNow.images } : undefined),
+      // The set's own containers by Docker's record of each; and each store it shared is still the container it was.
+      changed: async (sinceMs, recorded) => {
+        const set = await workloadChangedSince(besideProject(slug), sinceMs, undefined, recorded.containers);
+        if (set) return set;
+        const dev = await containersAsync(slug);
+        const other = Object.entries(recorded.stores).find(([, id]) => !dev.some(row => row.id === id && row.state === "running"));
+        return other ? `${other[0]}'s container is not the one the check shared` : undefined;
+      },
     },
     // The production image of the tree as it is, built and not started: each service in dev mode whose image is
     // not of this tree. Never beside an apply (it waits for the queue and for the last prune), and stopped by the
@@ -1333,6 +1365,7 @@ async function serve(flags: Flags): Promise<void> {
     },
     // Ready, step 1: whatever workload container the copied disk holds is removed, never started.
     removeContainers: async () => {
+      await besideDown(slug, besideDeps(stateDir, slug));
       const left = first.compose.ps().filter(row => row.service !== ROUTER_KEY);
       if (left.length === 0) return { ok: true };
       const ran = spawnSync("docker", ["rm", "--force", ...left.map(row => row.id)], { encoding: "utf8" });
@@ -1372,13 +1405,27 @@ async function serve(flags: Flags): Promise<void> {
     // evaluated (src/watch.ts `rebuiltBy`).
     rebuilds: paths => watching.rebuiltBy(paths, { iac: definitionDir() ?? ".", contexts: watching.contextsOf(first.evaluated.root, current.plan.services), all: current.plan.router.routes.map(route => route.upstream) }),
     check: async () => {
-      const results = await check(await load(flags));
+      // With the production set up beside the dev servers, it is what is probed: its containers and network, its
+      // router's loopback ports, and the stores it shares (joined again first if one's container is another now).
+      const set = besideNow;
+      const deps = besideDeps(stateDir, slug);
+      if (set) {
+        const joined = await joinStores(slug, set.stores, set.up.network, deps);
+        if (!joined.ok) return { passed: 0, failed: 1, failures: [`the production set lost a store it shares with the dev servers: ${joined.lines.join("; ")}`] };
+        set.up.stores = joined.stores;
+      }
+      const results = await check(await load(flags), set ? { on: await besideCheckOn(slug, set.up, deps) } : {});
+      // A service that only consumes ran beside the dev one for the probes only: ended before anything is recorded.
+      if (set) set.consumersRan ??= (await endConsumers(set.up, deps)).ran;
+      const production = set ? { production: { project: set.up.project, said: besideSaid(set.up, set.consumersRan), routes: set.routes } } : {};
       const failures = results.filter(result => !result.ok).map(result => `${result.group}: ${result.subject} ${result.what} -> ${result.target}: ${result.detail}`);
       // Each check as `rlocal check` prints it (group, what was asked of what, pass or fail, what was seen), so a
       // caller on the laptop builds its per-probe view from the daemon's own check instead of running a second one.
-      return { passed: results.length - failures.length, failed: failures.length, ...(failures.length ? { failures } : {}), results: checkRows(results) };
+      return { passed: results.length - failures.length, failed: failures.length, ...(failures.length ? { failures } : {}), results: checkRows(results), ...production };
     },
   });
+  // A production set a daemon before this one left (or one that came with a copied disk) is of nothing this daemon knows.
+  besideCleared = besideDown(slug, besideDeps(stateDir, slug)).then(() => undefined, () => undefined);
 
   const startedAt = new Date().toISOString();
   const server = createServer((request, response) => {
@@ -1733,23 +1780,6 @@ let fitWarning: string | undefined;
 const SUPERSEDED_EXIT = 77;
 class Superseded extends Error {}
 
-/**
- * What an apply runs each service as. Said (`RLOCAL_MODE=dev|production`) it is that. A copy of another machine (a
- * fork) comes up on the images as built. The start after a seal comes back as it was last applied. Anything else on
- * the workspace path is dev mode: an edit, a first up. Off the workspace path there is no daemon to reach a dev
- * server with, and every service runs its image.
- */
-function applyMode(copyOf: string | undefined, applied: Record<string, unknown> | undefined): "dev" | "production" {
-  const asked = process.env.RLOCAL_MODE;
-  if (asked === "dev" || asked === "production") return asked;
-  if (copyOf) return "production";
-  if (process.env.RLOCAL_SAME_DATA) {
-    const modes = Object.values(appliedModes(applied));
-    return modes.length && !modes.includes("dev") ? "production" : "dev";
-  }
-  return "dev";
-}
-
 /** True when every one of these images is on this machine (one `docker image inspect`). */
 async function imagesPresent(images: string[]): Promise<boolean> {
   const wanted = [...new Set(images)];
@@ -1780,7 +1810,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // Dev mode (decisions edits-reach-a-dev-server, dev-command-is-found-not-asked): how an edit reaches each service
   // is decided here, from rlocal's own record and the source, with what the last build recorded of each image.
   // Decided again after the builds, when every image's working directory is known.
-  const devMode = applyMode(copyOf, state.state.applied);
+  const devMode = applyMode(process.env, true, state.state.applied);
   // The platform's rules are launch's (decision detection-is-launch): in a sandbox its pinned binary is fetched on
   // first use. Failing that there is no second rule set, and each service's `chosen` says why.
   if (devMode === "dev") {
@@ -2647,10 +2677,21 @@ async function status(flags: Flags): Promise<void> {
 
 // ---- check ---------------------------------------------------------------
 
+/** The mode of each service of the Compose file last applied (src/compose.ts `appliedModes`). */
+const modesOfApplied = (loaded: Loaded): string[] => Object.values(appliedModes(loaded.state.state.applied));
+
 async function runCheck(flags: Flags): Promise<void> {
   requireDocker();
   const loaded = await load(flags);
-  const results = await check(loaded, flags.groups ? { groups: flags.groups } : {});
+  // With a daemon (the workspace path) a whole check is the daemon's own: the production set beside the dev servers
+  // is what is probed, and its answer is what is recorded. Without one, or for part of a check, what is running is
+  // probed from here, and the output says so: a service in dev mode is then its dev server, and nothing is verified.
+  const asked = !flags.groups ? await requestServer(loaded.state.dir, "/run", { check: true }).catch(() => undefined) : undefined;
+  const answer = (asked?.reply as { check?: { failures?: string[]; results?: CheckResult[]; fromRecord?: true; verifiedAt?: string; production?: { project: string; said: string[] } } } | undefined)?.check;
+  const results: CheckResult[] = answer ? (answer.results ?? (answer.failures ?? ["the daemon's check gave no result"]).map(detail => ({ group: "Health" as const, ok: false, subject: "production", what: "start", target: "the production set", detail }))) : await check(loaded, flags.groups ? { groups: flags.groups } : {});
+  const probed = answer
+    ? `Probed by the daemon: ${answer.production ? `the production set ${answer.production.project}, beside the dev servers` : "this project's own containers, each on its image as built"}${answer.fromRecord ? ` (answered from the record of the check at ${answer.verifiedAt}: nothing has changed since)` : ""}.`
+    : `Probed from here: the containers that are running${modesOfApplied(loaded).includes("dev") ? ", which are DEV SERVERS for the services in dev mode. Nothing is verified by this: the production image was not started" : ""}${flags.groups ? " (part of a check: the daemon was not asked)" : asked ? ` (the daemon ran no check: ${String((asked.reply as { error?: unknown; buildFailed?: unknown } | null)?.error ?? ((asked.reply as { buildFailed?: unknown } | null)?.buildFailed ? "the build of this generation failed" : "it gave no reason")).slice(0, 200)})` : serverMode() ? " (no daemon answered)" : ""}.`;
   // The machine's own facts (mounts, the guard) are read again with every check, and say when.
   feed.readMachine(loaded.state.dir, loaded.plan.slug);
   // The feed's last check is a whole one: part of a check is the caller's to show, with what it carries from earlier.
@@ -2666,6 +2707,9 @@ async function runCheck(flags: Flags): Promise<void> {
       heading(group === "Reference" ? "References (connected from inside the consuming container)" : group === "Route" ? "Public routes (requested through the local router)" : group === "Health" ? "Healthchecks" : "Isolation (the environment this sandbox was made in, tried from here)");
       out(table(mine.map(result => [result.ok ? sym.ok : sym.fail, c.bold(result.subject), result.what, sym.arrow, result.target, c.dim(result.detail)])));
     }
+    out();
+    out(c.dim(`  ${probed}`));
+    for (const text of answer?.production?.said ?? []) out(c.dim(`  ${text}`));
     const failed = results.filter(result => !result.ok).length;
     out();
     out(failed ? c.red(`  ${failed} of ${results.length} checks failed`) : c.green(`  ${results.length} of ${results.length} checks passed`));
@@ -2751,6 +2795,8 @@ async function down(flags: Flags): Promise<void> {
   if (lockOnDisk(join(state.dir, "workspace"), process.env.RAILWAY_SANDBOX_ID ?? "")?.lock !== "closing") rmSync(join(state.dir, "workspace", "lock.json"), { force: true });
   // Containers a freezing seal left frozen are thawed first: Compose stops them with their own signal like any other.
   await thawWorkload(local.slug, "");
+  // The production set beside the dev servers, if one is up: its containers, its network and its volumes, always.
+  await besideDown(local.slug, besideDeps(state.dir, local.slug));
   const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
   if (result.status !== 0) throw new Error(result.stderr.trim());
   feed.publish(loaded, { phase: "stopped", containers: [] });

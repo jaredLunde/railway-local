@@ -2780,6 +2780,51 @@ started by an edit its dev server reloads") was false for this case and was corr
 stopped replica beside a running one is not this case: commands run in the other, and it stays stopped until
 an apply. `rlocal up` itself was not run here; the built edit is the same apply.
 
+### A check beside the dev servers, live (2026-12-07; two sittings of `test/harness/beside-live.ts`)
+
+Run on raildev, smallest sandbox (2 vCPU, 2.2 GB), launchpad's api with db, cache and media, from branch `beside`
+(`c7af6a3` at 06:08Z to 06:20Z, then `c31c87c` at 07:07Z to 07:17Z; decision checks-run-beside-the-dev-servers). Times
+are wall times on the machine that ran the harness: `reply` is the daemon's `/edit` with `wait`, `public` is to the first
+new answer through the sandbox's public domain (150 ms polls). The second sitting's superseded step fell inside a
+Backboard restart (07:12:47Z to 07:13:15Z) and is DISTURBED.
+
+| step | first sitting | second sitting |
+|---|---|---|
+| first edit after a check (three each): how | reload seen, 3 of 3 | reload seen, 3 of 3 |
+| the same: reply | 1.44, 1.00, 1.24 s | 1.06, 1.94, 0.79 s |
+| the same: public | 1.47, 1.02, 1.25 s | 1.08, 1.96, 0.84 s |
+| dev containers across checks and edits | same ids | same ids |
+| check with the image to build (of which the promotion) | 23.0 s (16.9 s) | 22.7 s (16.6 s) |
+| check after an edit (of which the promotion) | 18.5, 19.1, 20.5 s (12.5, 11.5, 12.8 s) | 23.6, 21.2, 19.8 s (16.3, 12.0, 13.0 s) |
+| the same check asked again | 0.69 s, from the record | 0.58, 1.15, 0.55 s, from the record |
+| a check an edit overtakes | not shown (the build ended first) | "superseded by an edit ... Ask again" 4.4 s after the edit; DISTURBED |
+| the seal for a fork (of which the set taken down) | 5.5 s (2.9 s), nothing promoted or built | 6.3 s (1.8 s), nothing promoted or built |
+| fork ready, in dev mode | 58.6 s | 55.8 s |
+| first edit in the fork, and the next | not measured (the harness's own fault) | reload seen 4.66 s, then 0.98 s |
+| check in the fork | 21.5 s, image not rebuilt, pre-deploy held from the copied record | 38.6 s after two edits, image built |
+| lowest MemAvailable with the set up | not sampled | 1,069 MB of 2,259 MB (268 one-second samples); nothing OOM-killed by Docker's word |
+
+Before this, on 1 vCPU with a check switching modes in place: first edit after a check 23.3 s, first edit in a fork
+29.4 s, check after edits 91.6 s (81.4 s building), repeated check 0.4 s. The sizes differ (1 vCPU then, 2 now), so the
+check times are not a like-for-like comparison; the first edit after a check is, in kind: it was a build and is a reload.
+
+Not exercised: the prune of old image tags against a set that is up (a manifest edit is an install in the dev
+container, 4.9 s, not a build), a service that only consumes, a job on a schedule, the whole app.
+
+**Open: the first edit after a bring-up.** Asked 21 s after READY in the first sitting (a bring-up that built from
+nothing, with the automatic template's save to follow): the `/edit` reply came in 0.42 s with `ok`, no `lastLive`,
+and `rebuilds: ["api"]`; the first new public answer came 32.5 s after the request; the dev containers were the same
+before and after. Captured: the reply's fields named here, `/state`'s lock ("open" for the 21 s before the edit),
+`/saved` answering ok, the container ids. Not captured: the reply's other fields, `/state` during the 32 s (whether
+a hold, a build beside or the save was in hand), the api container's own log, the client's lines about the template.
+So whether the edit waited behind the save's capture, behind a build, or was live sooner and unseen is not known.
+In the second sitting (started from that template, no save after it) the first edit, asked 45 s after READY, was
+answered in 8.56 s as "synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is
+healthy", with the change live; by the daemon owner's reading that is main's late reload watch, changed since
+(not-running-and-late-reload), and not this branch's. The edits asked 100 s after READY were reloads in 1.06 s and
+0.78 s. The harness now records, for an edit answered with no word of how it went live, the reply's other fields,
+`/state` at that moment and the daemon's `/wait` for its generation.
+
 ## Bring-up: where ask → running and checked goes
 
 Measure and proposal only: nothing in `src/` or `mcp/` was changed for this section. The subject is the S1 measure
