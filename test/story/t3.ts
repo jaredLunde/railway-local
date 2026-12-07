@@ -68,6 +68,8 @@ const model = option("--model", "claude-haiku-4-5");
 const skipLocal = args.includes("--skip-local");
 const keep = args.includes("--keep");
 const startedAt = new Date();
+// The commit this run is of: the ledger takes a report only with the commit it ran on (test/ledger/lib.ts, report-green `commit`).
+const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 const instance = `story${randomBytes(3).toString("hex")}`;
 
 // The prompts of docs/story.md, word for word. No tool names.
@@ -84,7 +86,7 @@ const PROMPTS = {
 if (args.includes("--not-run")) {
   // Leaves an honest marker for the ladder and the proof page when the run was not attempted.
   mkdirSync(join(REPO, "test", "reports"), { recursive: true });
-  writeFileSync(REPORT, `${JSON.stringify({ suite: "story-t3", level: "t3", startedAt: startedAt.toISOString(), durationMs: 0, result: "NOT RUN", notRun: option("--not-run", "not attempted"), passed: 0, total: 0, model, threads: 0, turns: 0, prompts: Object.values(PROMPTS), checks: [] }, null, 2)}\n`);
+  writeFileSync(REPORT, `${JSON.stringify({ suite: "story-t3", level: "t3", commit: COMMIT, startedAt: startedAt.toISOString(), durationMs: 0, result: "NOT RUN", notRun: option("--not-run", "not attempted"), passed: 0, total: 0, model, threads: 0, turns: 0, prompts: Object.values(PROMPTS), checks: [] }, null, 2)}\n`);
   console.log(`marked not run: ${option("--not-run", "not attempted")}`);
   process.exit(0);
 }
@@ -522,7 +524,8 @@ async function main(): Promise<void> {
   // the fork to keep and deletes the others. The second counts only when the tool says it kept that fork and deleted exactly
   // the two other recorded forks, and the fork named is the one that holds the rename fix.
   const keeps = keptTurn.calls.filter(call => call.tool === "railway_down" && typeof call.input?.keep === "string").map(call => {
-    const said = /kept fork (\S+?)[ ,.].*?(\d+) other forks? deleted[^(.]*(?:\(([^)]*)\))?/s.exec(call.output);
+    // The tool's words (mcp/workspace.ts describeKeep): "Kept <fork> (it ran <candidate>). Home is now … <n> other forks deleted (<a>, <b>)."
+    const said = /Kept (\S+?)(?: \(it ran [^)]*\))?\.\s.*?(\d+) other forks? deleted \(([^)]*)\)/s.exec(call.output.replace(/\\n/g, "\n"));
     return { keep: String(call.input.keep).trim(), kept: said?.[1], deleted: (said?.[3] ?? "").split(",").map(label => label.trim()).filter(Boolean) };
   });
   const others = forks.filter(fork => fork.id !== mergeFork?.id).map(fork => fork.label).sort();
@@ -598,7 +601,7 @@ mkdirSync(join(REPO, "test", "reports"), { recursive: true });
 writeFileSync(
   REPORT,
   `${JSON.stringify(
-    { suite: "story-t3", level: "t3", workspace: "sandbox (this machine's directory for the first beat)", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "story-t3", level: "t3", commit: COMMIT, workspace: "sandbox", firstBeat: skipLocal ? "skipped (--skip-local)" : "on this machine, in the copy's own directory, before the sandbox exists", door: "the tools from the person's machine (B)", startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, threads, turns, prompts: (skipLocal ? [PROMPTS.sandbox, PROMPTS.forks, PROMPTS.keep] : Object.values(PROMPTS)), timings, replies: replies.map(reply => redact(reply)), observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,

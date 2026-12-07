@@ -2,7 +2,7 @@
 // (docs/design/workspace.md 7.3 item 4; build step 2).
 //
 // One real T3 Code thread on a copy of launchpad/ (the real app), with the probe's MCP server
-// (test/probe/server.ts) in place of the product's. The same story test/loops/iterate.ts tells,
+// (test/probe/server.ts, since retired) in place of the product's. The same story test/loops/iterate.ts tells,
 // at realistic length (directive 5b):
 //   1. "Add pinned posts to profiles … against production's data … give me the link."
 //   2. "Pin @quiet_fern's most-liked post and show me her profile."
@@ -37,10 +37,16 @@ import type { Session, Stage, Step } from "../loops/lib.ts";
 if (process.argv.includes("--parse")) process.exit(0);
 const condition = option("--condition", "local") as "local" | "none";
 const round = Number(option("--round", "1"));
-// --server probe (default): test/probe/server.ts, the prototype. --server product: the product's own railway-dev server
+// --server product (the only one, and the default): the product's own railway-dev server
 // (mcp/server.ts) in workspace mode (RAILWAY_MCP_WORKSPACE=1), with the product's daemon, seed and wording; nothing of test/probe
 // is then between the thread and the sandbox, and what the harness knows of generations it reads from the results' own first lines.
-const product = option("--server", "probe") === "product";
+// The prototype server (test/probe/server.ts) is retired: the product seeds the workspace and serves the six workspace tools
+// itself, and two seeds and two builders would meet in one directory. Only the product's server is run here.
+if (option("--server", "product") !== "product") {
+  console.error("test/probe/s1.ts: --server probe is retired with test/probe/server.ts (the prototype); the story runs on the product's server, which is the default.");
+  process.exit(2);
+}
+const product = true as boolean;
 const label = option("--label", `${product ? "product-" : ""}${option("--model", "claude-haiku-4-5").replace(/^claude-/, "")}-${condition}-r${round}-${new Date().toISOString().replace(/[-:]/g, "").slice(4, 13)}`);
 mkdirSync(join(REPO, "test", "probe", "runs"), { recursive: true });
 const run = newRun(`../probe/runs/${label}`);
@@ -213,10 +219,7 @@ async function main(): Promise<void> {
   if (product) {
     // The product's server needs the project's directory: it is the thread's working directory (condition local only).
     writeFileSync(join(desk, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`);
-  } else writeFileSync(
-    join(desk, ".mcp.json"),
-    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "test", "probe", "server.ts")], env: { PROBE_SEED: seed, ...(condition === "local" ? { PROBE_LOCAL: seed } : {}), PROBE_TRACE: probeTrace, PROBE_WORDING: String(round), RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
-  );
+  }
   writeFileSync(join(desk, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
   if (condition === "none") {
     // The seed checkout is the client's: its own .mcp.json (written by stage) is not what the thread uses.

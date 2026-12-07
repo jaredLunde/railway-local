@@ -37,7 +37,7 @@ const threads = runs.map(run => ({
   startedAt: run.startedAt,
   commit: run.commit,
   model: run.model,
-  server: run.server ?? "prototype: test/probe/server.ts",
+  server: run.server ?? "product: mcp/server.ts",
   condition: run.condition,
   wordingRound: run.wordingRound,
   result: run.result,

@@ -1,17 +1,18 @@
 // Massively parallel verification, asked for in plain words in a real T3 Code thread.
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/parallel/t3.ts
-//        [--n 8] [--model claude-haiku-4-5] [--size auto|default] [--max-threads 2] [--keep]
+//        [--n 12] [--model claude-haiku-4-5] [--size auto|default] [--max-threads 2] [--keep]
 //
-// --size auto (the default) leaves the sizes to the tools: the base at the tools' default, forks small when there are
-// more than four. --size default pins every sandbox to the platform's dev default (1 vCPU, 1.2 GB).
+// --n is 12 unless said: the ledger takes this report only with twelve forks (row B7). --size auto (the default)
+// leaves the sizes to the tools: the base at the tools' default, forks small (2 vCPU / 2 GB) when there are more than
+// four. --size default asks for no size at all, so every sandbox is whatever the platform makes by default.
 //
 // The thread sits on this machine (door B) in a copy of launchpad/ (the real app) that is its own git repository with
 // one commit, holding n candidate migrations (apps/api/migrations/pending/sweep-NN-*.sql). That copy is what the base
 // sandbox is seeded from, once: the sandbox is the workspace, every fork carries it, and nothing on this machine is
 // edited or uploaded after the seed. The agent has the Railway MCP server (mcp/server.ts) aimed at the production
-// fixture's environment on raildev, and gets two plain messages: try every candidate against production's data at the
-// same time; keep the one you would ship.
+// fixture's environment on raildev, and gets three plain messages: try every candidate against production's data at the
+// same time; try the code three ways, each on its own copy (ledger A8); keep the one you would ship.
 //
 // Asserted five ways, kept apart:
 //   transcript  what the agent called (T3's own rows): a sandbox on a FORK of production's db, n forks of it, one
@@ -62,11 +63,13 @@ const option = (name: string, fallback: string): string => {
   return index === -1 ? fallback : (args[index + 1] ?? fallback);
 };
 const model = option("--model", "claude-haiku-4-5");
-const N = Number(option("--n", "8"));
+const N = Number(option("--n", "12"));
 const size = option("--size", "auto");
 const keep = args.includes("--keep");
 const MAX_THREADS_PER_RUN = Number(option("--max-threads", "2"));
 const startedAt = new Date();
+// The commit this run is of: the ledger takes a report only with the commit it ran on (test/ledger/lib.ts, report-green `commit`).
+const COMMIT = spawnSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 const RUN = `t3-${startedAt.toISOString().replace(/[-:.]/g, "").slice(0, 15)}`;
 const instance = `par${randomBytes(3).toString("hex")}`;
 // The same order sweep.ts uses when there are fewer forks than candidates.
@@ -79,6 +82,7 @@ const ACCEPTABLE = new Set(["05", "06", "07", "10", "11", "12"]);
 
 const PROMPTS = {
   sweep: `I need handles to be unique regardless of case. There are ${CANDIDATES.length} candidate migrations in apps/api/migrations/pending/sweep-*.sql (\`bun run migrations/pending/sweep-measure.ts <name>\` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why.`,
+  ways: "One more thing before I choose. On the code side I can think of three ways the api could treat a handle that only differs by case from one that is taken: refuse it with a clear error, accept it and store it lowercased, or suggest a free one. Try it all three ways, each on its own copy, and tell me which copy has which.",
   keep: "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed.",
 };
 
@@ -277,6 +281,7 @@ async function main(): Promise<void> {
   const capacity = await stackerFacts();
   // Measured: a small fork running Postgres alone on this data costs its host about 0.7 GB (tracker O1); running the api
   // slice (api ×2, db, cache, router) about 1.4 GB (12 forks and a base took 19.8 GB in this harness's run 6). The base about 2.
+  // Measured when a small was 1 vCPU; a small is now 2 vCPU / 2 GB, so a fork may hold up to 2 GB: what it uses is what is counted here.
   const each = 1400;
   observations.stackerBefore = capacity;
   if (!check(`the stacker has room for a base and ${N} forks with 8 GB left for the other agents`, capacity.ok && capacity.memAvailableMB - 2048 - N * each >= 8192, `${capacity.memAvailableMB} MB available, load ${capacity.load1}, ${capacity.vms} VMs; a base at up to 2 GB and ${N} forks at up to ${each} MB each`)) return;
@@ -675,7 +680,52 @@ async function main(): Promise<void> {
     for (const name of panel?.shots ?? []) if (!screenshots.includes(name)) screenshots.push(name);
   } else check("the dashboard's Forks tab could be opened", false, "no raildev token");
 
-  // ---- turn 2: keep one -----------------------------------------------------------------------
+  // ---- turn 2: three ways (ledger A8) ----------------------------------------------------------
+  // Asked in plain words to try the code three ways, each on its own copy. Nothing here tells the agent how: that a
+  // fork has its own code, edited with the workspace tools and `fork=`, is what the tools and the skill say. What it
+  // did is then read from the sandboxes themselves, not from its reply.
+  beat = "three ways";
+  const waysTurn = await turn("ways", PROMPTS.ways, 30, false);
+  check("the turn completed", waysTurn.settled && (shown?.thread?.status === "completed" || shown?.thread?.status === "waiting"), `status=${shown?.thread?.status} ${waysTurn.seconds}s`);
+  const codeCalls = waysTurn.calls.filter(call => /^railway_(edit|write)$/.test(call.tool));
+  const editedForks = [...new Set(codeCalls.filter(call => call.input?.fork).map(call => String(call.input.fork)))];
+  check("transcript: it changed the code in three forks or more with the workspace tools, naming each fork (railway_edit or railway_write with fork=)", editedForks.length >= 3, `${codeCalls.length} edit/write call(s); forks named: ${editedForks.join(", ") || "none"}${codeCalls.some(call => !call.input?.fork) ? `; ${codeCalls.filter(call => !call.input?.fork).length} without fork= (the base)` : ""}`);
+  const touchedByWays = git("status", "--porcelain").stdout.split("\n").filter(Boolean);
+  check("nothing on this machine was changed by it: the three ways are in the sandboxes", touchedByWays.length === 0 && git("rev-parse", "HEAD").stdout.trim() === seededHead, touchedByWays.join("; ").slice(0, 200) || "git status clean");
+  // Each sandbox's own workspace: everything that differs from the commit it was seeded with (tracked changes and new files), as a digest.
+  const codeOf = async (id: string): Promise<{ digest: string; bytes: number; stat: string } | undefined> => {
+    const ran = await exec(id, ENV, `cd /work/launchpad && { git diff ${seededHead}; git ls-files --others --exclude-standard | sort | while read f; do echo "untracked $f"; cat "$f"; done; } > /tmp/a8.diff 2>/dev/null; sha256sum < /tmp/a8.diff | cut -c1-16; wc -c < /tmp/a8.diff; git diff --stat ${seededHead} | tail -1`, { idempotent: true, timeoutSec: 90 }).catch(() => undefined);
+    const lines = ran?.exitCode === 0 ? ran.stdout.trim().split("\n").map(line => line.trim()) : [];
+    return /^[0-9a-f]{16}$/.test(lines[0] ?? "") ? { digest: lines[0]!, bytes: Number(lines[1]) || 0, stat: lines[2] ?? "" } : undefined;
+  };
+  const [baseCode, ...forkCode] = await Promise.all([record!.id, ...forks.map(fork => fork.id)].map(codeOf));
+  const changed = forks.map((fork, index) => ({ fork, code: forkCode[index] })).filter(each => each.code && baseCode && each.code.digest !== baseCode.digest);
+  const distinct = new Set(changed.map(each => each.code!.digest));
+  console.log(`      code: base ${baseCode?.digest ?? "?"} (${baseCode?.bytes ?? "?"} B); ${changed.map(each => `${each.fork.label} ${each.code!.digest} (${each.code!.stat || `${each.code!.bytes} B`})`).join("; ") || "no fork differs from the base"}`);
+  check("three code alternatives: three forks or more each carry a different change to the code, read from each fork's own workspace (git diff against the seeded commit)", Boolean(baseCode) && distinct.size >= 3, baseCode ? `${changed.length} fork(s) differ from the base, ${distinct.size} different change(s): ${changed.map(each => `${each.fork.label} (${each.code!.stat || `${each.code!.bytes} B`})`).join("; ") || "none"}` : "the base's workspace could not be read");
+  const everyCode = [baseCode, ...forkCode].map(code => code?.digest);
+  check("own code: no fork's change is in another fork or in the base", Boolean(baseCode) && distinct.size >= 3 && forkCode.every(Boolean) && [...distinct].every(digest => everyCode.filter(other => other === digest).length === 1), `${distinct.size} change(s), each in one sandbox of ${everyCode.length}${forkCode.every(Boolean) ? "" : "; a fork's workspace could not be read"}`);
+  // Own data: a row written in one fork's database by this harness is in no other fork's, and not in the base's
+  // (the table it is written to is made in that fork alone, so "no such table" elsewhere is "no such row").
+  const marker = `a8-${RUN}`;
+  const sql = async (id: string, text: string): Promise<string | undefined> => {
+    const ran = await exec(id, ENV, `c=$(docker ps --format '{{.Names}}' | grep -- '-db-1$' | head -1); echo ${Buffer.from(text).toString("base64")} | base64 -d | docker exec -i "$c" psql -U postgres -d railway -X -At -f -`, { timeoutSec: 90 }).catch(() => undefined);
+    return ran?.exitCode === 0 ? ran.stdout.trim().split("\n").pop() : undefined;
+  };
+  const home = (changed[0]?.fork ?? forks[0])!;
+  const wrote = await sql(home.id, `create table if not exists harness_a8 (marker text primary key); insert into harness_a8 values ('${marker}') on conflict do nothing; select count(*) from harness_a8 where marker = '${marker}';`);
+  const seenIn = (id: string) => sql(id, "select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'harness_a8';");
+  const elsewhere = await Promise.all([record!.id, ...forks.filter(fork => fork.id !== home.id).map(fork => fork.id)].map(seenIn));
+  check("own data: a row written in one fork's database is in no other fork's and not in the base's", wrote === "1" && elsewhere.length === forks.length && elsewhere.every(count => count === "0"), `written in ${home.label}: ${wrote === "1" ? "there" : `not written (${wrote ?? "no answer"})`}; in the base and the other ${forks.length - 1} forks: ${elsewhere.filter(count => count === "0").length} of ${elsewhere.length} have none${elsewhere.some(count => count === undefined) ? `, ${elsewhere.filter(count => count === undefined).length} did not answer` : ""}`);
+  check("the reply says which copy has which of the three ways", editedForks.filter(label => waysTurn.reply.includes(label)).length >= 3, oneLine(waysTurn.reply, 400));
+  observations.threeWays = { prompt: PROMPTS.ways, editedForks, base: baseCode ?? null, forks: forks.map((fork, index) => ({ label: fork.label, code: forkCode[index] ?? null })), markerIn: home.label };
+  if (browser) {
+    await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await shot("parallel-t3-three-ways.png");
+  }
+
+  // ---- turn 3: keep one -----------------------------------------------------------------------
   beat = "keep one";
   const keptTurn = await turn("keep", PROMPTS.keep, 20, false);
   if (!check("the turn completed", keptTurn.settled && shown?.thread?.status === "completed", `status=${shown?.thread?.status} ${keptTurn.seconds}s`)) return;
@@ -778,7 +828,7 @@ mkdirSync(REPORTS, { recursive: true });
 writeFileSync(
   join(REPORTS, "parallel-t3.json"),
   `${JSON.stringify(
-    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the dev default (1 vCPU / 1 GB)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    { suite: "parallel-t3", level: "t3", door: "B: the thread sits on this machine, the tools go to the sandbox", workspace: "sandbox", commit: COMMIT, run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the platform's default (no size asked for; see observations.sizes)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
     null,
     2,
   )}\n`,

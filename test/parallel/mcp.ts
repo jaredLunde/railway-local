@@ -22,6 +22,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { enterLive } from "../harness/live.ts";
+import { SANDBOX_SIZES } from "../../src/sandbox.ts";
 import { head, prepareCopy } from "../loops/lib.ts";
 import { REPO, REPORTS, adopt, destroy, exec, fixture, liveBoxes, ready, stackerFacts, verifySourceUnchanged } from "./lib.ts";
 
@@ -60,7 +61,7 @@ const created: string[] = [];
 type Result = { content: Array<{ text: string }>; structuredContent?: any; isError?: boolean };
 let call: (name: string, input?: Record<string, unknown>) => Promise<Result>;
 const words = (result: Result): string => result.content[0]?.text ?? "";
-const record = (): { id: string; forks?: Array<{ id: string; label: string; kept?: boolean; requested?: { cpu: number } }>; requested?: { cpu: number; memoryGB: number } } | undefined => {
+const record = (): { id: string; forks?: Array<{ id: string; label: string; kept?: boolean; requested?: { cpu: number; memoryGB: number } }>; requested?: { cpu: number; memoryGB: number } } | undefined => {
   try {
     return JSON.parse(readFileSync(join(project, ".railway", "local", "sandbox.raildev.json"), "utf8"));
   } catch {
@@ -138,11 +139,12 @@ async function main(): Promise<void> {
   track();
   const base = record();
   if (!check("the base reports READY", /^[^\n]*: READY\b/m.test(words(based.result)) && Boolean(base?.id), `${timings.baseReadySeconds} s; ${/^[^\n]*: (READY|FAILED)[^\n]*/m.exec(words(based.result))?.[0] ?? words(based.result).split("\n")[0]}`)) return;
-  const want = { small: 1, medium: 2, large: 4 }[size] ?? 0;
-  check(`the sandbox was created at the size asked for (${size})`, base!.requested?.cpu === want, JSON.stringify(base!.requested));
+  // The sizes are the product's own (src/sandbox.ts): small is 2 vCPU / 2 GB, and small and medium differ only in memory.
+  const want = (SANDBOX_SIZES as Record<string, { cpu: number; memoryGB: number }>)[size];
+  check(`the sandbox was created at the size asked for (${size}: ${want?.cpu} vCPU / ${want?.memoryGB} GB)`, Boolean(want) && base!.requested?.cpu === want!.cpu && base!.requested?.memoryGB === want!.memoryGB, JSON.stringify(base!.requested));
   const dataLine = /DATA: [^\n]*/.exec(words(based.result))?.[0] ?? "";
   const baseTruth = await truth(base!.id);
-  check("its DATA line says db is a fork of the environment's volume, CHECKED in the sandbox; and it is (bind from /data/db, a mountpoint, 5,000 users)", /db = fork of the environment's db volume \(real rows; checked in the sandbox/.test(dataLine) && /bind:\/data\/db/.test(baseTruth.mount) && baseTruth.mountpoint && baseTruth.users === 5000, `${dataLine.slice(0, 150)} | actual: ${JSON.stringify(baseTruth)}`);
+  check("its DATA line says db is a fork of the environment's volume, CHECKED in the sandbox; and it is (bind from /data/db, a mountpoint, 5,000 users)", /db = fork of the environment's db volume \([^\n]*real rows[^\n]*; checked in the sandbox/.test(dataLine) && /bind:\/data\/db/.test(baseTruth.mount) && baseTruth.mountpoint && baseTruth.users === 5000, `${dataLine.slice(0, 260)} | actual: ${JSON.stringify(baseTruth)}`);
   // The workspace: the status begins with where the agent's code is, the base holds the seeded commit in its own
   // repository, and the status says how each service takes an edit (never as a verdict).
   check("the READY status begins with the one instruction about the agent's home: the workspace is the sandbox, edited with the workspace tools", /^Your workspace is sandbox [^\n]*workspace tools/m.test(words(based.result)), (words(based.result).match(/^Your workspace is[^\n]*/m)?.[0] ?? words(based.result).split("\n")[0] ?? "").slice(0, 200));
@@ -195,7 +197,7 @@ async function main(): Promise<void> {
   check(`all ${N + 1} forks are READY`, listed.length === N + 1 && listed.every(fork => fork.state === "ready"), `${timings.forksReadySeconds} s after the first fork call; ${listed.map(fork => `${fork.label}=${fork.state}`).join(" ")}`);
   const live = await liveBoxes(ENV);
   check(`the API lists the base and its ${N + 1} forks RUNNING, each fork naming the base as its source`, forks.length === N + 1 && forks.every(fork => live.some(box => box.id === fork.id && box.status === "RUNNING" && box.sourceSandboxId === base!.id)), forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", "));
-  check("the forks asked for small were asked of the platform as 1 vCPU", forks.filter(fork => fork.label.startsWith("try")).every(fork => fork.requested?.cpu === 1), forks.map(fork => `${fork.label}:${fork.requested?.cpu ?? "?"}`).join(" "));
+  check(`the forks asked for small were asked of the platform as small (${SANDBOX_SIZES.small.cpu} vCPU / ${SANDBOX_SIZES.small.memoryGB} GB)`, forks.filter(fork => fork.label.startsWith("try")).every(fork => fork.requested?.cpu === SANDBOX_SIZES.small.cpu && fork.requested?.memoryGB === SANDBOX_SIZES.small.memoryGB), forks.map(fork => `${fork.label}:${fork.requested?.cpu ?? "?"}/${fork.requested?.memoryGB ?? "?"}`).join(" "));
   const truths = await Promise.all(forks.map(fork => truth(fork.id)));
   check("independently: every fork's Postgres is on its own fork of the data (bind from /data/db, a mountpoint, 5,000 users), the raced one included", truths.every(entry => /bind:\/data\/db/.test(entry.mount) && entry.mountpoint && entry.users === 5000), forks.map((fork, index) => `${fork.label}:${truths[index]!.users}${/bind:\/data\/db/.test(truths[index]!.mount) ? "" : " NOT-BIND"}`).join(" "));
   const forkRepos = await Promise.all(forks.map(fork => workspaceOf(fork.id, "apps/api/src/index.ts")));
