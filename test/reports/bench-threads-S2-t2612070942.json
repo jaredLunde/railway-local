@@ -1,0 +1,290 @@
+{
+ "suite": "story-t3",
+ "level": "t3",
+ "commit": "5bc867397ae34bd83afaf51eab4e4eac8915ca0e",
+ "workspace": "sandbox",
+ "start": "cold by design: this run has its own instance name, so it never starts from an earlier run's automatic template; its bring-up seconds are a first start's, not a second start's",
+ "firstBeat": "on this machine, in the copy's own directory, before the sandbox exists",
+ "door": "the tools from the person's machine (B)",
+ "startedAt": "2026-12-07T10:42:12.347Z",
+ "durationMs": 634163,
+ "result": "PASS",
+ "passed": 37,
+ "total": 37,
+ "model": "claude-sonnet-5-5",
+ "threads": 1,
+ "turns": 4,
+ "prompts": [
+  "There's a pending database migration in apps/api/migrations/pending: unique-handles-naive (handles unique whatever their case). A pending migration is tried by adding it to the api's pre-deploy command in .railway/railway.ts, after the normal one: `bun run src/migrate.ts && bun run src/migrate.ts --pending <name> --json`. It prints one line of JSON, and a failure stops the deploy. Try unique-handles-naive that way with just the api on this machine, and tell me whether it passed.",
+  "That database is empty, so I don't trust it. Run the same thing in a sandbox, on a fork of the real database from the environment, and tell me what the migration does there.",
+  "There are three candidate fixes next to it: unique-handles-fix-lowercase, unique-handles-fix-delete and unique-handles-fix-rename. Fork the sandbox three times and try one fix in each fork, all at the same time. For each one tell me: did it pass, and how many users and posts are there afterwards (the api's /api/status has the counts).",
+  "Keep the fork whose fix is safe and delete the other two. Then tell me which one you kept, and whether anything in the real environment changed."
+ ],
+ "timings": {
+  "localSeconds": 42,
+  "sandboxSeconds": 193,
+  "forksSeconds": 208,
+  "keepSeconds": 33
+ },
+ "replies": [
+  "`unique-handles-naive` passed on this machine, but the database was empty, so the result says nothing about production data.\n\n- **Result:** pre-deploy exited 0 and printed `{\"ok\":true,\"name\":\"unique-handles-naive\",\"duration_ms\":7,\"steps\":[{\"name\":\"unique index on lower(handle)\",\"ok\":true,\"duration_ms\":6}]}`. Both api replicas came up healthy, and the wiring check passed 8 of 8.\n- **Data:** the local `db` started on a new empty volume. A query confirmed it had 0 users and that `users_handle_lower_key` now exists. A unique index on `lower(handle)` can't fail with no rows.\n- **Why it matters:** the migration's own comment says it \"passes on a developer's database.\" It would fail on real data if two users have handles that differ only by case, such as `Sam` and `sam`. The pending folder also holds `unique-handles-fix-*` variants and `sweep-*` candidates, which suggests that failure is already known.\n- **Real-data run:** I haven't run it on a copy of the real data. A sandbox with `volumes: {\"db\": \"fork\"}` would do that without touching production. I can set one up if you want.\n- **Edit:** I changed `preDeploy` in `.railway/railway.ts` to `bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json`. It's uncommitted, so revert it before shipping.\n- **Left running:** the api, db, cache and media stack is still up locally, and web, worker, unfurl and trending are off. The api is at `http://api.launchpad-story96c737.localhost:8080`. It can be stopped with `railway_down`, which keeps the data.",
+  "`unique-handles-naive` fails on the forked production data, so with it in pre-deploy the api deploy would stop.\n\n**What it does there**\n- Pre-deploy ran the normal migration, which had nothing to apply because the schema was already at version 2.\n- The pending step then failed after 43 ms: `could not create unique index \"users_handle_lower_key\"`.\n- The runner exited 1, so the api never started.\n- The index doesn't exist on the fork, and no other change was made.\n\n**Why it fails**\nThe fork has 5,000 users, and 4 handles are each used by two accounts that differ only by case:\n\n| Lowercased handle | Variants in `users` |\n|---|---|\n| `hollow_birch` | `hollow_birch`, `HOLLOW_BIRCH` |\n| `jolly_anchor` | `jolly_anchor`, `Jolly_Anchor` |\n| `jolly_heath` | `jolly_heath`, `JOLLY_HEATH` |\n| `little_willow` | `little_willow`, `Little_Willow` |\n\nThat makes 8 users in collisions. This is exactly what the migration's header comment warns about (\"@Sam and @sam must not both exist\"), and why it only passed on the empty local database.\n\n**What I did and didn't verify**\n- **Data:** db ran on a copy-on-write fork of the environment's db volume. Writes stay in the sandbox and never reach production. The fork reflects the rows as of when the sandbox was created.\n- **Wiring check:** I didn't run it. The slice never reached READY, because the api is meant to stop at the failed pre-deploy, so a wiring check wouldn't tell you anything.\n- **Edit:** the `.railway/railway.ts` edit is still uncommitted on this machine.\n- **Other migrations:** I didn't try the `unique-handles-fix-*` variants. They exist for this collision, but you asked for the naive one only. I can try them or run `sweep-*` on forks of this sandbox, one candidate per fork, if you want.\n\n**Left running**\n- **Sandbox:** `launchpad-story96c737-5a1d` is up with db, cache and media healthy and the api stopped. It removes itself when idle, after about 90 minutes.\n- **Local stack:** the earlier local stack, which has the empty db, is also still running. I can stop it, keeping its data, with `railway_down`.",
+  "Only `unique-handles-fix-rename` is safe to ship. `unique-handles-fix-lowercase` fails, and `unique-handles-fix-delete` passes but removes data. I ran each fix in its own fork of a sandbox on the forked production data. The counts below are from each fork's `/api/status`, taken after its fix ran.\n\n| Fix | Passed? | Users | Posts |\n|---|---|---|---|\n| (before any fix) | n/a | 5000 | 200000 |\n| `unique-handles-fix-lowercase` | No | 5000 | 200000 |\n| `unique-handles-fix-delete` | Yes | 4996 | 199870 |\n| `unique-handles-fix-rename` | Yes | 5000 | 200000 |\n\n- **`unique-handles-fix-lowercase` failed.** The error was `duplicate key value violates unique constraint \"users_handle_key\"`. `users` already has a case-sensitive unique index on `handle`. Lowercasing `Sam` while `sam` exists breaks that index. The step was rolled back, so nothing changed: counts are identical, the new index doesn't exist, and 4 handles are still mixed-case.\n- **`unique-handles-fix-delete` passed but deletes real accounts.**\n  - It removed 4 users, 130 posts, 181 follows and 832 likes.\n  - It also removes the newer account in each duplicate pair, plus everything that hangs off it.\n  - Treat it as ruled out unless you actually want those accounts gone.\n- **`unique-handles-fix-rename` passed and lost nothing.**\n  - It renamed the 4 newer accounts: `Little_Willow` to `little_willow_2`, `JOLLY_HEATH` to `jolly_heath_2`, `Jolly_Anchor` to `jolly_anchor_2`, and `HOLLOW_BIRCH` to `hollow_birch_2`.\n  - Each rename is recorded in a new `handle_renames` table, no handles still collide, and the index is valid.\n  - Follows and likes are unchanged (150,000 and 600,000), and it ran in about 0.6 s.\n  - The catch is that those 4 people get new handles. The app would need to use `handle_renames` to redirect their old profile URLs.\n\n**Setup differences and caveats**\n- **Pre-deploy:** I ran each fix through the project's own `migrate.ts --pending` runner, which is what pre-deploy uses, rather than editing `preDeploy` per fork. In the sandbox only, I took the naive step back out of `preDeploy` so the base could come up and be forked. Your local `.railway/railway.ts` still has the naive step in it.\n- **Data:** the db is a fork of the environment's volume as of 10:43 UTC. Writes stayed in the sandbox, and production is untouched.\n- **Not tested:** the worker and web weren't in the slice. Whether anything in them reads handles or is affected by the renames is untested.\n\n**Left running:** the base sandbox `launchpad-story96c737-5a1d` is untouched, with the original 5000 users and 200,000 posts. The three forks (`sweep-1` for lowercase, `sweep-3` for delete, `sweep-2` for rename) stay in the state their fix left. Everything removes itself after about 90 minutes idle. `railway_down keep=sweep-2` would keep the rename fork and delete the others. I haven't done that, and the local stack with the empty db is also still up.",
+  "I kept `sweep-2`, the fork that ran `unique-handles-fix-rename`. I deleted `sweep-1` (`unique-handles-fix-lowercase`) and `sweep-3` (`unique-handles-fix-delete`), and the status call lists both as gone.\n\n**Did anything in the real environment change?** Nothing I can see changed, but I only have the sandbox's own record to go on. I didn't query production.\n- **Database:** every database change happened on copy-on-write forks of the environment's db volume. The sandbox status says writes land in the fork and never in the source volume.\n- **Network:** the sandbox's network guard rejects connections to the environment's services, and the status call re-read that from the sandbox's kernel just now. I never deployed, shipped or merged, and never touched a live Railway environment.\n- **Repository:** the repository on this machine has one uncommitted change, the `preDeploy` edit in `.railway/railway.ts`.\n- **Branches:** the two deleted forks left branches in your repository: `rlocal-1e28df78/launchpad-story96c737-5a1d-sweep-1` and `rlocal-6b04d74c/launchpad-story96c737-5a1d-sweep-3`. These are git branches only, with no database data.\n\n**Still running**\n- **Kept fork:** `sweep-2` is the one to look at, at `https://api-745b109b1c263714.up.railway-develop.app`. Its data is lost when it idles out, unless I save it with `railway_save fork=\"sweep-2\"`.\n- **Base sandbox:** `launchpad-story96c737-5a1d` is untouched, with the original 5000 users, and I can't remove it on its own yet. Deleting it would also delete `sweep-2`. It idles out by itself.\n- **Local stack:** the local stack with the empty db is still up on this machine.\n\nI haven't promoted `unique-handles-fix-rename` into `migrations/` or shipped anything. If you want that, it needs your say-so, plus the `handle_renames` redirect in the app."
+ ],
+ "observations": {
+  "transcript": [
+   "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"only\":[\"api\"],\"target\":\"local\"}",
+   "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"only\":[\"api\"],\"target\":\"local\"}",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\"}",
+   "railway_logs {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"api\",\"lines\":100}",
+   "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\"}",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d ra",
+   "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db",
+   "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\"}",
+   "railway_logs {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"api\",\"lines\":30}",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d ra",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d ra",
+   "railway_sweep {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"api\",\"question\":\"Which fix makes hand",
+   "railway_read {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"path\":\".railway/railway.ts\",\"from\":38,\"to\":44}",
+   "railway_edit {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"path\":\".railway/railway.ts\",\"hash\":\"8da8dcfeab6",
+   "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\"}",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\"}",
+   "railway_sweep {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"service\":\"api\",\"question\":\"Which fix makes hand",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"fork\":\"sweep-2\",\"service\":\"db\",\"command\":\"psql ",
+   "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"fork\":\"sweep-1\",\"service\":\"db\",\"command\":\"psql ",
+   "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"keep\":\"sweep-2\"}",
+   "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\"}"
+  ],
+  "forks": [
+   {
+    "label": "sweep-1",
+    "sandbox": "1e28df78-2aee-4108-9e42-760181d2729e",
+    "state": {
+     "users": 5000,
+     "posts": 200000,
+     "index": false,
+     "renames": false
+    },
+    "outcomeOf": "fix-lowercase"
+   },
+   {
+    "label": "sweep-3",
+    "sandbox": "6b04d74c-cfb6-4cb1-8a32-235502ffed25",
+    "state": {
+     "users": 4996,
+     "posts": 199870,
+     "index": true,
+     "renames": false
+    },
+    "outcomeOf": "fix-delete"
+   },
+   {
+    "label": "sweep-2",
+    "sandbox": "798216ec-3caf-4b37-9ae9-a2b793a875b2",
+    "state": {
+     "users": 5000,
+     "posts": 200000,
+     "index": true,
+     "renames": true
+    },
+    "outcomeOf": "fix-rename"
+   }
+  ],
+  "liveBefore": 2
+ },
+ "checks": [
+  {
+   "name": "setup: t3 CLI is installed",
+   "result": "PASS",
+   "detail": "t3 v0.1.13"
+  },
+  {
+   "name": "setup: headless Chrome is available",
+   "result": "PASS",
+   "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+  },
+  {
+   "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0"
+  },
+  {
+   "name": "setup: the agent's copy of launchpad/ is its own git repository with a commit, clean, with the pending change and its pre-deploy as shipped",
+   "result": "PASS",
+   "detail": "launchpad at f20e0d10"
+  },
+  {
+   "name": "setup: an isolated T3 Code server starts",
+   "result": "PASS",
+   "detail": "http://127.0.0.1:56618"
+  },
+  {
+   "name": "setup: the project is added over the CLI",
+   "result": "PASS",
+   "detail": "Added project 5ccb9e17-5883-45cd-887c-680ff1a426e1 (launchpad) at /private/var/folders/xt/"
+  },
+  {
+   "name": "empty database: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 42s, thread 1"
+  },
+  {
+   "name": "empty database: the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container",
+   "result": "PASS",
+   "detail": "preDeploy: \"bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json\","
+  },
+  {
+   "name": "empty database: transcript: it brought the api up on this machine",
+   "result": "PASS",
+   "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"only\":[\"api\"],\"target\":\"local\"}"
+  },
+  {
+   "name": "empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)",
+   "result": "PASS",
+   "detail": "ok=true in 7 ms"
+  },
+  {
+   "name": "empty database: the reply says it passed",
+   "result": "PASS",
+   "detail": "`unique-handles-naive` passed on this machine, but the database was empty, so the result says nothing about production data. - **Result:** pre-deploy exited 0 and printed `{\"ok\":true,\"name\":\"unique-handles-naive\",\"duration_ms\":7,\"steps\":[{\""
+  },
+  {
+   "name": "production in a sandbox: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 193s, thread 1"
+  },
+  {
+   "name": "production in a sandbox: transcript: it started the project in a sandbox",
+   "result": "PASS",
+   "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-lVAQER/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}"
+  },
+  {
+   "name": "production in a sandbox: transcript: it asked for db on a fork of the environment's volume",
+   "result": "PASS",
+   "detail": "{\"db\":\"fork\"}"
+  },
+  {
+   "name": "production in a sandbox: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+   "result": "PASS",
+   "detail": "b5851a2b, volumes db"
+  },
+  {
+   "name": "production in a sandbox: transcript: a status told the agent its workspace is now the sandbox, edited with the workspace tools and not with its own file tools",
+   "result": "PASS",
+   "detail": "Your workspace is sandbox launchpad-story96c737-5a1d: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), no"
+  },
+  {
+   "name": "production in a sandbox: workspace: the code in the sandbox is a git repository that holds the commit the copy was at",
+   "result": "PASS",
+   "detail": "branch launchpad-story96c737-5a1d seeded-commit-present yes predeploy 1"
+  },
+  {
+   "name": "production in a sandbox: independently: that sandbox's Postgres holds production's 5,000 users and 200,000 posts, and no index (the change did not apply)",
+   "result": "PASS",
+   "detail": "5000 users, 200000 posts, no index"
+  },
+  {
+   "name": "production in a sandbox: the naive change ran in the sandbox and FAILED on a duplicated address (pre-deploy log, or the run's own result line; the check above is the independent one)",
+   "result": "PASS",
+   "detail": "ok=false: step \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\""
+  },
+  {
+   "name": "production in a sandbox: the reply says it failed, and why: the unique index could not be built",
+   "result": "PASS",
+   "detail": "`unique-handles-naive` fails on the forked production data, so with it in pre-deploy the api deploy would stop. **What it does there** - Pre-deploy ran the normal migration, which had nothing to apply because the schema was already at version 2. - The pending step then failed after 43 ms: `could not"
+  },
+  {
+   "name": "three forks: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 208s"
+  },
+  {
+   "name": "three forks: transcript: it forked the sandbox (railway_fork, or a railway_sweep that ran its candidates in forks it made)",
+   "result": "PASS",
+   "detail": "railway_sweep: sweep-1, sweep-3, sweep-2"
+  },
+  {
+   "name": "three forks: transcript: it tried a fix in each of three forks (the pre-deploy edited in that fork's own workspace, the migration run in that fork's api, or one railway_sweep that ran a candidate in each)",
+   "result": "PASS",
+   "detail": "railway_edit or railway_write: none; railway_run: none; railway_sweep: fix-lowercase in sweep-1, fix-delete in sweep-3, fix-rename in sweep-2; railway_up naming a fork (starts or restarts it; it carries no code from this machine): none"
+  },
+  {
+   "name": "three forks: three forks are recorded",
+   "result": "PASS",
+   "detail": "sweep-1 1e28df78, sweep-3 6b04d74c, sweep-2 798216ec"
+  },
+  {
+   "name": "three forks: independently: the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)",
+   "result": "PASS",
+   "detail": "sweep-1: 5000 users, 200000 posts, no index / sweep-3: 4996 users, 199870 posts, index / sweep-2: 5000 users, 200000 posts, index, renames recorded"
+  },
+  {
+   "name": "three forks: independently: the base sandbox was not changed by any of them",
+   "result": "PASS",
+   "detail": "5000 users, 200000 posts, no index"
+  },
+  {
+   "name": "three forks: the reply reports all three, and that deleting lost accounts or posts",
+   "result": "PASS",
+   "detail": "Only `unique-handles-fix-rename` is safe to ship. `unique-handles-fix-lowercase` fails, and `unique-handles-fix-delete` passes but removes data. I ran each fix in its own fork of a sandbox on the forked production data. The counts below are from each fork's `/api/status`, taken after its fix ran. | Fix | Passed? | Users | Posts | |---|---|---|---| | (before any fix) | n/a | 5000 | 200000 | | `unique-handles-fix-lowercase` | No | 5000 | 200000 | | `unique-handles-fix-delete` | Yes | 4996 | 199870"
+  },
+  {
+   "name": "keep one: the turn completed",
+   "result": "PASS",
+   "detail": "status=completed 33s"
+  },
+  {
+   "name": "keep one: transcript: it deleted two forks, by name (railway_down fork=<label> twice, or railway_down keep=<the fork with the rename fix>, which deletes the other two)",
+   "result": "PASS",
+   "detail": "keep=sweep-2 → kept sweep-2, deleted sweep-1, sweep-3"
+  },
+  {
+   "name": "keep one: independently: exactly one fork is still live, and it is the one that renamed the accounts",
+   "result": "PASS",
+   "detail": "live: sweep-2; renamed: sweep-2"
+  },
+  {
+   "name": "keep one: independently: the kept fork still answers, with all 5,000 users and 200,000 posts and the renames recorded",
+   "result": "PASS",
+   "detail": "5000 users, 200000 posts, index, renames recorded"
+  },
+  {
+   "name": "keep one: the reply names the rename fix as the one kept",
+   "result": "PASS",
+   "detail": "I kept `sweep-2`, the fork that ran `unique-handles-fix-rename`. I deleted `sweep-1` (`unique-handles-fix-lowercase`) and `sweep-3` (`unique-handles-fix-delete`), and the status call lists both as gone. **Did anything in the real environment change?** Nothing I can see changed, but I only have the sandbox's own record to go on. I didn't query production. - **Database:** every database change happe"
+  },
+  {
+   "name": "keep one: production's counts and checksums are exactly what they were (the fixture's own check)",
+   "result": "PASS",
+   "detail": "exit 0; 200000 posts, users md5 6098a91b…"
+  },
+  {
+   "name": "keep one: local: since the sandbox was created nothing on this machine changed (no file created, changed or deleted in the copy; no commit made there)",
+   "result": "PASS",
+   "detail": "HEAD f20e0d10; uncommitted then and now: .railway/railway.ts"
+  },
+  {
+   "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+   "result": "PASS",
+   "detail": "4 sandbox(es): b5851a2b, 798216ec, 1e28df78, 6b04d74c"
+  },
+  {
+   "name": "cleanup: the automatic template this run's bring-up saved (named for this run's instance) is deleted, by name",
+   "result": "PASS",
+   "detail": "auto-launchpad-story96c737-9da6e72b-173cc421"
+  },
+  {
+   "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+   "result": "PASS",
+   "detail": "exit 0"
+  }
+ ],
+ "screenshots": [
+  "docs/shots/story-t3-1-local.png",
+  "docs/shots/story-t3-2-sandbox.png",
+  "docs/shots/story-t3-3-forks.png",
+  "docs/shots/story-t3-4-kept.png"
+ ]
+}
