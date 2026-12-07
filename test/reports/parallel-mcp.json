@@ -1,77 +1,215 @@
 {
   "suite": "parallel-mcp",
+  "commit": "180cb77748e1297b8bc81e89fa942b2df8083673",
   "level": "mcp tools, no model",
-  "run": "mcp-20261205T133423",
-  "startedAt": "2026-12-05T13:34:23.939Z",
-  "durationMs": 529072,
+  "door": "the tools from the person's machine (B)",
+  "workspace": "sandbox",
+  "run": "mcp-20261207T130847",
+  "startedAt": "2026-12-07T13:08:47.755Z",
+  "durationMs": 1182782,
   "result": "PASS",
-  "passed": 36,
-  "total": 36,
+  "passed": 47,
+  "total": 47,
   "n": 3,
-  "baseSize": "large",
+  "baseSize": "small",
   "candidates": [
     "sweep-01-plain-index",
     "sweep-03-delete-newer",
     "sweep-07-rename-newer-id"
   ],
   "timings": {
-    "baseReadySeconds": 168,
-    "forksReadySeconds": 118,
-    "sweepSeconds": 52,
-    "keepCallSeconds": 2,
-    "othersGoneSeconds": 5
+    "baseReadySeconds": 224,
+    "forksReadySeconds": 178,
+    "sweepSeconds": 85,
+    "keepCallSeconds": 17,
+    "othersGoneSeconds": 10
   },
   "observations": {
     "stackerBefore": {
-      "at": "2026-12-05T13:34:58.063Z",
+      "at": "2026-12-07T13:09:18.831Z",
       "ok": true,
       "cpus": 16,
-      "load1": 2.89,
+      "load1": 5.05,
       "memTotalMB": 32094,
-      "memAvailableMB": 28320,
-      "vms": 0,
-      "vmRssMB": 0,
-      "rootUsedMB": 21512,
-      "rootAvailMB": 36259,
-      "depotUsedMB": 3149,
-      "depotAvailMB": 21428,
-      "ublkDevices": 11
+      "memAvailableMB": 23671,
+      "vms": 2,
+      "vmRssMB": 5328,
+      "rootUsedMB": 26780,
+      "rootAvailMB": 30991,
+      "depotUsedMB": 4913,
+      "depotAvailMB": 19664,
+      "ublkDevices": 14
+    },
+    "devModes": {
+      "api": {
+        "key": "api",
+        "mode": "dev server",
+        "chosen": "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts",
+        "command": "bun --watch run src/index.ts",
+        "image": "rlocal/launchpad-api:1790b8613b7d",
+        "found": {
+          "launch": {
+            "name": "app",
+            "dir": ".",
+            "runtimes": [
+              {
+                "language": "javascript",
+                "name": "node",
+                "install": "npm install",
+                "start": "npm run start",
+                "package_manager": {
+                  "name": "npm"
+                }
+              }
+            ],
+            "env": [],
+            "detectedBy": [
+              "context:."
+            ],
+            "language": "javascript",
+            "packageManager": "npm",
+            "install": "npm install",
+            "start": "npm run start"
+          },
+          "start": "bun run src/index.ts",
+          "candidates": [
+            {
+              "command": "bun --watch run src/index.ts",
+              "reload": "watches",
+              "rule": "bun's own watch form of the start command (bun run src/index.ts)",
+              "by": "ours",
+              "chosen": true
+            }
+          ]
+        }
+      }
+    },
+    "imageProvenance": {
+      "template": "none: not started from a template",
+      "containers": [
+        "container launchpad-api-2 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:12:52Z",
+        "container launchpad-api-1 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:12:52Z",
+        "container launchpad-cache-1 image redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 imageCreated 2026-12-04T20:41:14Z started 2026-12-07T13:12:41Z",
+        "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:12:43Z",
+        "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa imageCreated 2026-12-04T23:17:18Z started 2026-12-07T13:12:42Z",
+        "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:10:10Z"
+      ],
+      "code": [
+        "code launchpad-api-2 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME",
+        "code launchpad-api-1 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME"
+      ],
+      "builtBeforeTheRun": [],
+      "differentCode": []
     },
     "forkLead": [
-      "Forking sandbox f080f8f9-fd8b-487d-b827-8667953d44e2 3 times at once in the background (try-1, try-2, try-3), each small (1 vCPU / 2 GB): each fork gets a copy of the disk and its own fork of the data (db), then the slice is started in it.",
+      "Forking sandbox 8cf2e2cb-4f32-4f6a-a0bc-f2216e41fe58 3 times at once in the background (try-1, try-2, try-3), each small (2 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>.",
       "The platform copies one sandbox at a time (about 2 s each), so the last of 3 exists after about 10 s; each boots and starts its slice as soon as it exists.",
-      "Capacity: the plan allows 100 running sandboxes in this environment and 1 were running before this call. 3 forks of 2 GB can use up to 6 GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.",
-      "Call railway_status until no fork is forking or starting. Then railway_sweep runs one candidate per fork, or railway_run fork=<label> one command in one."
+      "Capacity: the plan allows 100 running sandboxes in this environment and 3 were running before this call. 3 forks of 2 GB can use up to 6 GB on the host the base runs on (a 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.",
+      "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one. railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork."
     ],
+    "runWhileForkStarts": [
+      "No workspace daemon answers in sandbox launchpad-70a4-try-1 (0191b179). It is started by the bring-up (railway_up); a sandbox brought up before the workspace path has none."
+    ],
+    "imageProvenanceForks": {
+      "try-3": {
+        "template": "none: not started from a template",
+        "containers": [
+          "container launchpad-api-1 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:14:39Z",
+          "container launchpad-api-2 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:14:41Z",
+          "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa imageCreated 2026-12-04T23:17:18Z started 2026-12-07T13:14:33Z",
+          "container launchpad-cache-1 image redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 imageCreated 2026-12-04T20:41:14Z started 2026-12-07T13:14:32Z",
+          "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:14:31Z",
+          "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:14:29Z"
+        ],
+        "code": [
+          "code launchpad-api-1 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME",
+          "code launchpad-api-2 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME"
+        ],
+        "builtBeforeTheRun": [],
+        "differentCode": []
+      },
+      "try-2": {
+        "template": "none: not started from a template",
+        "containers": [
+          "container launchpad-api-2 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:14:42Z",
+          "container launchpad-api-1 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:14:41Z",
+          "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa imageCreated 2026-12-04T23:17:18Z started 2026-12-07T13:14:36Z",
+          "container launchpad-cache-1 image redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 imageCreated 2026-12-04T20:41:14Z started 2026-12-07T13:14:33Z",
+          "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:14:34Z",
+          "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:14:31Z"
+        ],
+        "code": [
+          "code launchpad-api-2 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME",
+          "code launchpad-api-1 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME"
+        ],
+        "builtBeforeTheRun": [],
+        "differentCode": []
+      },
+      "try-1": {
+        "template": "none: not started from a template",
+        "containers": [
+          "container launchpad-api-1 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:14:40Z",
+          "container launchpad-api-2 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:14:41Z",
+          "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa imageCreated 2026-12-04T23:17:18Z started 2026-12-07T13:14:32Z",
+          "container launchpad-cache-1 image redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 imageCreated 2026-12-04T20:41:14Z started 2026-12-07T13:14:32Z",
+          "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:14:34Z",
+          "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:14:29Z"
+        ],
+        "code": [
+          "code launchpad-api-1 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME",
+          "code launchpad-api-2 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME"
+        ],
+        "builtBeforeTheRun": [],
+        "differentCode": []
+      },
+      "late": {
+        "template": "none: not started from a template",
+        "containers": [
+          "container launchpad-api-2 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:15:41Z",
+          "container launchpad-api-1 image rlocal/launchpad-api:1790b8613b7d imageCreated 2026-12-07T13:11:45Z started 2026-12-07T13:15:40Z",
+          "container launchpad-db-1 image ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa imageCreated 2026-12-04T23:17:18Z started 2026-12-07T13:15:32Z",
+          "container launchpad-cache-1 image redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3 imageCreated 2026-12-04T20:41:14Z started 2026-12-07T13:15:31Z",
+          "container launchpad-railway-storage-1 image versity/versitygw:v1.11.0 imageCreated 2026-11-10T09:25:32Z started 2026-12-07T13:15:30Z",
+          "container launchpad-railway-router-1 image caddy:2-alpine imageCreated 2026-11-05T19:37:08Z started 2026-12-07T13:15:15Z"
+        ],
+        "code": [
+          "code launchpad-api-2 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME",
+          "code launchpad-api-1 src/index.ts container=6ef56a691e19 workspace=6ef56a691e19 SAME"
+        ],
+        "builtBeforeTheRun": [],
+        "differentCode": []
+      }
+    },
     "stackerAtPeak": {
-      "at": "2026-12-05T13:39:58.332Z",
+      "at": "2026-12-07T13:17:03.493Z",
       "ok": true,
       "cpus": 16,
-      "load1": 5.99,
+      "load1": 9.49,
       "memTotalMB": 32094,
-      "memAvailableMB": 20782,
-      "vms": 5,
-      "vmRssMB": 7844,
-      "rootUsedMB": 25465,
-      "rootAvailMB": 32305,
-      "depotUsedMB": 3166,
-      "depotAvailMB": 21411,
-      "ublkDevices": 16
+      "memAvailableMB": 18264,
+      "vms": 7,
+      "vmRssMB": 10831,
+      "rootUsedMB": 28497,
+      "rootAvailMB": 29274,
+      "depotUsedMB": 4927,
+      "depotAvailMB": 19650,
+      "ublkDevices": 19
     },
     "sweep": [
       {
-        "fork": "try-1",
+        "fork": "try-3",
+        "generation": 1,
         "candidate": "sweep-01-plain-index",
         "exitCode": 1,
-        "ms": 8484,
+        "ms": 25111,
         "numbers": [
           {
             "name": "lock_ms",
-            "value": "45"
+            "value": "76"
           },
           {
             "name": "duration_ms",
-            "value": "85"
+            "value": "117"
           },
           {
             "name": "owners_renamed",
@@ -87,27 +225,28 @@
           },
           {
             "name": "write_probes",
-            "value": "5"
+            "value": "4"
           }
         ],
-        "at": "2026-12-05T13:41:11.039Z",
+        "at": "2026-12-07T13:25:00.492Z",
         "verdict": "fail",
         "label": "Failed",
         "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated."
       },
       {
         "fork": "try-2",
-        "candidate": "sweep-03-delete-newer",
-        "exitCode": 0,
-        "ms": 15997,
+        "generation": 1,
+        "candidate": "sweep-02-lowercase-all",
+        "exitCode": 1,
+        "ms": 22445,
         "numbers": [
           {
             "name": "lock_ms",
-            "value": "218"
+            "value": "78"
           },
           {
             "name": "duration_ms",
-            "value": "3151"
+            "value": "118"
           },
           {
             "name": "owners_renamed",
@@ -123,10 +262,47 @@
           },
           {
             "name": "write_probes",
-            "value": "213"
+            "value": "3"
           }
         ],
-        "at": "2026-12-05T13:41:30.387Z",
+        "at": "2026-12-07T13:24:57.897Z",
+        "verdict": "fail",
+        "label": "Failed",
+        "note": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists."
+      },
+      {
+        "fork": "try-1",
+        "generation": 1,
+        "candidate": "sweep-03-delete-newer",
+        "exitCode": 0,
+        "ms": 27206,
+        "numbers": [
+          {
+            "name": "lock_ms",
+            "value": "66"
+          },
+          {
+            "name": "duration_ms",
+            "value": "2943"
+          },
+          {
+            "name": "owners_renamed",
+            "value": "0"
+          },
+          {
+            "name": "handles_changed",
+            "value": "0"
+          },
+          {
+            "name": "lock_limit_ms",
+            "value": "2000"
+          },
+          {
+            "name": "write_probes",
+            "value": "321"
+          }
+        ],
+        "at": "2026-12-07T13:25:02.459Z",
         "verdict": "warn",
         "label": "Changed data",
         "note": "users 5000 → 4996, follows 150000 → 149819, posts 200000 c2ed8191d85bec345e4919a8bc377094 → 199870 c16f035184c7323b60f682f0a4a51d12, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes",
@@ -154,18 +330,19 @@
         ]
       },
       {
-        "fork": "try-3",
+        "fork": "sweep",
+        "generation": 1,
         "candidate": "sweep-07-rename-newer-id",
         "exitCode": 0,
-        "ms": 8915,
+        "ms": 18706,
         "numbers": [
           {
             "name": "lock_ms",
-            "value": "27"
+            "value": "103"
           },
           {
             "name": "duration_ms",
-            "value": "123"
+            "value": "253"
           },
           {
             "name": "owners_renamed",
@@ -181,10 +358,10 @@
           },
           {
             "name": "write_probes",
-            "value": "15"
+            "value": "11"
           }
         ],
-        "at": "2026-12-05T13:41:27.173Z",
+        "at": "2026-12-07T13:24:56.229Z",
         "verdict": "pass",
         "label": "Passed",
         "note": "same as the base",
@@ -193,11 +370,12 @@
     ]
   },
   "sandboxes": [
-    "f080f8f9-fd8b-487d-b827-8667953d44e2",
-    "3edf2953-ea44-4a33-bef3-1d6715962f0e",
-    "e8f72af3-6188-4510-b83c-906098c529cf",
-    "72ee951d-ca53-463f-a94d-14e395153819",
-    "1b815091-ed96-411e-a5b9-80bdd607ef28"
+    "8cf2e2cb-4f32-4f6a-a0bc-f2216e41fe58",
+    "e3ecdf31-9e1d-485b-95e1-9400f2c81e59",
+    "ad4b4490-e3f0-47b2-a0ae-f71c1f66424d",
+    "0191b179-d45b-4149-9e81-0cac5b491c8a",
+    "2f0af9b5-fffa-418d-9170-80a290e9dcfd",
+    "a93e22da-eb8a-40b0-9098-fffa78e94467"
   ],
   "checks": [
     {
@@ -208,37 +386,57 @@
     {
       "name": "setup: the stacker has room for 4 sandboxes with 8 GB left for the others",
       "result": "PASS",
-      "detail": "28320 MB available, 0 VMs"
+      "detail": "23671 MB available, 2 VMs"
     },
     {
-      "name": "base: railway_up target=sandbox volumes={db: fork} size=large starts",
+      "name": "base: railway_up target=sandbox volumes={db: fork} size=small starts",
       "result": "PASS",
-      "detail": "Started in the background (job cf582f67): creating a sandbox, then syncing your working tree in and building there. Builds can take minutes."
+      "detail": "Started in the background (job a0e5d5e3): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes."
     },
     {
       "name": "base: the base reports READY",
       "result": "PASS",
-      "detail": "168 s; launchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+      "detail": "224 s; launchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending."
     },
     {
-      "name": "base: the sandbox was created at the size asked for (large)",
+      "name": "base: the sandbox was created at the size asked for (small: 2 vCPU / 2 GB)",
       "result": "PASS",
-      "detail": "{\"cpu\":4,\"memoryGB\":8}"
+      "detail": "{\"cpu\":2,\"memoryGB\":2}"
     },
     {
       "name": "base: its DATA line says db is a fork of the environment's volume, CHECKED in the sandbox; and it is (bind from /data/db, a mountpoint, 5,000 users)",
       "result": "PASS",
-      "detail": "DATA: db = fork of the environment's db volume (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY  | actual: {\"mount\":\"bind:/data/db volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data\",\"mountpoint\":true,\"users\":5000,\"index\":false}"
+      "detail": "DATA: db = fork of the environment's db volume (the environment's real rows as of 2026-12-07 13:09 UTC, when this sandbox forked them; rows written to the environment since are not here; checked in the sandbox: its container reads /data/db, a mounted volume);  | actual: {\"mount\":\"volume:/var/lib/docker/volumes/8428a13e1e7b6611354453b09da594e8c839c3b40b08c6fa022ea2f28272701d/_data bind:/data/db\",\"mountpoint\":true,\"users\":5000,\"index\":false}"
     },
     {
-      "name": "base: railway_run returns a 1.7 KB line whole, and says what data it ran on",
+      "name": "base: the READY status begins with the one instruction about the agent's home: the workspace is the sandbox, edited with the workspace tools",
       "result": "PASS",
-      "detail": "db in sandbox f080f8f9-fd8b-487d-b827-8667953d44e2: exit 0. Data there: db is a fork of the environment's db volume (checked: mounted from /data/db); cache is on a new empty volume, not the environment's data."
+      "detail": "Your workspace is sandbox launchpad-70a4: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_"
+    },
+    {
+      "name": "base: independently (git in the base): the workspace there is a repository at the commit the copy was seeded from",
+      "result": "PASS",
+      "detail": "branch launchpad-70a4 at 23a19e86 (seeded 23a19e86); uncommitted: none"
+    },
+    {
+      "name": "base: the status says how the api takes an edit (dev server, restarts on edit or production image), under a heading that says it is not a check",
+      "result": "PASS",
+      "detail": "api: dev server"
+    },
+    {
+      "name": "base: railway_run returns a 1.7 KB line whole, and begins with where it ran (the sandbox, its branch, the live generation)",
+      "result": "PASS",
+      "detail": "In sandbox launchpad-70a4 (8cf2e2cb), branch launchpad-70a4, generation 1 (live). | exit 0, on generation 1."
     },
     {
       "name": "fan-out: railway_fork count=3 size=small is accepted in one call and says what it costs",
       "result": "PASS",
-      "detail": "Forking sandbox f080f8f9-fd8b-487d-b827-8667953d44e2 3 times at once in the background (try-1, try-2, try-3), each small (1 vCPU / 2 GB): each fork gets a copy of the disk and its own fork of the data (db), then the slice is started in it. | The platform copies one sandbox at a time (about 2 s each), so the last of 3 exists after about 10 s; each boots and starts its slice as soon as it exists. | Capacity: the plan allows 100 running sandboxes in this environment and 1 were running before this call. 3 forks of 2 GB can use up to 6 GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance."
+      "detail": "Forking sandbox 8cf2e2cb-4f32-4f6a-a0bc-f2216e41fe58 3 times at once in the background (try-1, try-2, try-3), each small (2 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>. | The platform copies one sandbox at a time (about 2 s each), so the last of 3 exists after about 10 s; each boots and starts its slice as soon as it exists. | Capacity: the plan allows 100 running sandboxes in this environment and 3 were running before this call. 3 forks of 2 GB can use up to 6 GB on the host the base runs on (a 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance."
+    },
+    {
+      "name": "fan-out: it says each fork is a fork of the workspace, code and data together",
+      "result": "PASS",
+      "detail": "each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it."
     },
     {
       "name": "fan-out: the fork tree lists all 3 at once, each forking",
@@ -248,72 +446,102 @@
     {
       "name": "fan-out: a railway_up sent to a fork while railway_fork is still bringing it up does NOT start a second bring-up: it attaches and says so",
       "result": "PASS",
-      "detail": "44 s after the fork call: Fork try-1 is still being brought up by railway_fork (its slice is starting on its own copy of the data); this call did not start another. Wait for it: call railway_status fork=\"try-1\" until it says READY or FAILED."
+      "detail": "61 s after the fork call: Fork try-1 is still being brought up by railway_fork (its slice is starting on its own copy of the data); this call did not start another. Wait for it: call railway_status fork=\"try-1\" until it says READY or FAILED."
     },
     {
-      "name": "fan-out: railway_run in that fork meanwhile is refused as still starting, not run",
+      "name": "fan-out: railway_run in that fork meanwhile is either not run (an error result) or run in that fork and no other",
       "result": "PASS",
-      "detail": "A railway_up is still starting this sandbox. Wait for railway_status to report READY or FAILED, then run the command."
+      "detail": "No workspace daemon answers in sandbox launchpad-70a4-try-1 (0191b179). It is started by the bring-up (railway_up); a sandbox brought up before the workspace path has none."
     },
     {
       "name": "fan-out: railway_status for that fork says STARTING, never STOPPED",
       "result": "PASS",
-      "detail": "launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+      "detail": "Your workspace is sandbox launchpad-70a4-try-1 (fork try-1): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs."
     },
     {
-      "name": "fan-out: a second railway_fork while the first is in flight adds a fork instead of being refused",
+      "name": "fan-out: a second railway_fork while the first is in flight adds a fork instead of being refused, and says the earlier ones exist too",
       "result": "PASS",
-      "detail": "Forking sandbox f080f8f9-fd8b-487d-b827-8667953d44e2 once in the background (late), each large (4 vCPU / 8 GB): each fork gets a copy of the disk and its own fork of the data (db), then the slice is started in it. 3 forks were already being made; these are added."
+      "detail": "Forking sandbox 8cf2e2cb-4f32-4f6a-a0bc-f2216e41fe58 once in the background (late), each small (2 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice starte"
     },
     {
       "name": "fan-out: all 4 forks are READY",
       "result": "PASS",
-      "detail": "118 s after the first fork call; late=ready try-1=ready try-2=ready try-3=ready"
+      "detail": "178 s after the first fork call; late=ready try-1=ready try-2=ready try-3=ready"
     },
     {
       "name": "fan-out: the API lists the base and its 4 forks RUNNING, each fork naming the base as its source",
       "result": "PASS",
-      "detail": "try-1 3edf2953, try-2 e8f72af3, try-3 72ee951d, late 1b815091"
+      "detail": "try-3 e3ecdf31, try-2 ad4b4490, try-1 0191b179, late 2f0af9b5"
     },
     {
-      "name": "fan-out: the forks asked for small were asked of the platform as 1 vCPU",
+      "name": "fan-out: the forks asked for small were asked of the platform as small (2 vCPU / 2 GB)",
       "result": "PASS",
-      "detail": "try-1:1 try-2:1 try-3:1 late:4"
+      "detail": "try-3:2/2 try-2:2/2 try-1:2/2 late:2/2"
     },
     {
       "name": "fan-out: independently: every fork's Postgres is on its own fork of the data (bind from /data/db, a mountpoint, 5,000 users), the raced one included",
       "result": "PASS",
-      "detail": "try-1:5000 try-2:5000 try-3:5000 late:5000"
+      "detail": "try-3:5000 try-2:5000 try-1:5000 late:5000"
+    },
+    {
+      "name": "fan-out: independently (git in each fork): every fork carries the workspace, a repository at the seeded commit",
+      "result": "PASS",
+      "detail": "try-3: launchpad-70a4-try-3 at 23a19e86; try-2: launchpad-70a4-try-2 at 23a19e86; try-1: launchpad-70a4-try-1 at 23a19e86; late: launchpad-70a4-late at 23a19e86"
     },
     {
       "name": "re-up: railway_up into a settled fork starts",
       "result": "PASS",
-      "detail": "Started in the background (job cee94370): syncing your working tree into sandbox late. Builds can take minutes."
+      "detail": "Started in the background (job 6f6ecb78): starting the slice in sandbox late, on the code that is in the sandbox. Builds can take minutes."
     },
     {
       "name": "re-up: afterwards its Postgres is STILL on the fork with production's rows, and the plan inside did not move db's volume",
       "result": "PASS",
-      "detail": "{\"mount\":\"volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data bind:/data/db\",\"mountpoint\":true,\"users\":5000,\"index\":false}; status data line: DATA: db = fork of base's db data (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); c"
+      "detail": "{\"mount\":\"bind:/data/db volume:/var/lib/docker/volumes/99ba55afc393afdb35185c436e74fdcfba09c0ae53b08bb6aa0dfb17e76b9d07/_data\",\"mountpoint\":true,\"users\":5000,\"index\":false}; status data line: DATA: db = fork of base's db data (the base sandbox's rows as of 2026-12-07 13:15 UTC, when this fork was made; checked "
     },
     {
-      "name": "re-up: railway_run there counts 5,000 users and says the data is a fork (checked)",
+      "name": "re-up: railway_run there counts 5,000 users and says in its first line that it ran in fork late",
       "result": "PASS",
-      "detail": "db in sandbox 1b815091-ed96-411e-a5b9-80bdd607ef28 (fork late): exit 0. Data there: db is a fork of base's db data (checked: mounted from /data/db); cache is on a new empty volume, not the environment's data. 5000"
+      "detail": "In sandbox launchpad-70a4-late (2f0af9b5), fork late, branch launchpad-70a4-late, generation 1 (live). exit 0, on generation 1. 5000"
     },
     {
-      "name": "sweep: a sweep with more candidates than unused forks is refused before anything runs, with the number to make",
+      "name": "fork code: railway_write fork=late changes that fork's workspace and says where and which generation",
       "result": "PASS",
-      "detail": "There are 5 candidates and only 4 forks that are ready and unused. Make 1 more with railway_fork (count=1), wait for them with railway_status, then call railway_sweep again with the same arguments."
+      "detail": "In sandbox launchpad-70a4-late (2f0af9b5), fork late, branch launchpad-70a4-late, generation 2 (live). | Changed 1 file in the sandbox: PARALLEL-MCP.txt (hash 7aa84bc137f0bcd6). That is generation 2. No service is built from these files, so nothing is rebuilt."
     },
     {
-      "name": "sweep: railway_sweep ran 3 candidates, one per fork, never in the base",
+      "name": "fork code: independently (in the sandboxes): the file is in fork late's workspace, uncommitted, and in neither the base nor another fork",
       "result": "PASS",
-      "detail": "01@try-1 03@try-2 07@try-3"
+      "detail": "late: there (PARALLEL-MCP.txt); base: absent; try-1: absent"
+    },
+    {
+      "name": "fork code: nothing was written on this machine: the copy the base was seeded from has no such file and no change",
+      "result": "PASS",
+      "detail": "parallel-mcp-m3D9yr/launchpad at 23a19e86"
+    },
+    {
+      "name": "fork code: railway_read fork=late reads it back from the fork",
+      "result": "PASS",
+      "detail": "In sandbox launchpad-70a4-late (2f0af9b5), fork late, branch launchpad-70a4-late, generation 2 (live). | --- PARALLEL-MCP.txt (1 lines, hash 7aa84bc137f0bcd6) --- | written in fork late by mcp-20261207T130847"
+    },
+    {
+      "name": "fork code: the fork tree says, from the sandboxes' own repositories, that late has 1 uncommitted file and another fork is the same code as base",
+      "result": "PASS",
+      "detail": "late: same commit as base (23a19e8); 1 uncommitted file here; try-1: same code as base; try-2: same code as base; try-3: same code as base"
+    },
+    {
+      "name": "sweep: railway_sweep ran 4 candidates, one per fork, never in the base",
+      "result": "PASS",
+      "detail": "01@try-3 02@try-2 03@try-1 07@sweep"
+    },
+    {
+      "name": "sweep: with one candidate more than the unused forks, the sweep says which forks it reused (the 3 unused ones), makes exactly the 1 that was missing and says so, and names late as not reused, with why",
+      "result": "PASS",
+      "detail": "Forks: try-3 reused, try-2 reused, try-1 reused, sweep made by this call. Reused = a fork this checkout already had in which no candidate has run (a sweep whose candidates did not run leaves its forks unused). 1 made: one per candidate that had no unused fork. | Not reused: late (its code is at generation 2, the base's at 1: changed since the fork was made). railway_down fork=<name> removes one."
     },
     {
       "name": "sweep: every candidate got the verdict the API-level sweep measured (fail on the real rows / green but data changed or not acceptable / pass)",
       "result": "PASS",
-      "detail": "01:fail(fail) 03:warn(warn) 07:pass(pass)"
+      "detail": "01:fail(fail) 02:fail(fail) 03:warn(warn) 07:pass(pass)"
     },
     {
       "name": "sweep: the candidate that goes green and deletes accounts is caught by the measurement, with both numbers",
@@ -328,42 +556,47 @@
     {
       "name": "sweep: the fork tree the view draws carries each fork's candidate and verdict",
       "result": "PASS",
-      "detail": "try-1:fail try-2:warn try-3:pass late:-"
+      "detail": "try-3:fail try-2:fail try-1:warn sweep:pass late:-"
+    },
+    {
+      "name": "sweep: the sweep's fork tree names, with its sandbox, every fork a candidate ran in",
+      "result": "PASS",
+      "detail": "try-3 e3ecdf31, try-2 ad4b4490, try-1 0191b179, sweep a93e22da, late 2f0af9b5"
     },
     {
       "name": "sweep: independently (psql in each fork): a failed candidate left 5,000 users and no index; the deleting ones 4,996; a pass 5,000 with the index",
       "result": "PASS",
-      "detail": "01:5000 03:4996+idx 07:5000+idx"
+      "detail": "01:5000 02:5000 03:4996+idx 07:5000+idx"
     },
     {
       "name": "sweep: independently: the base still holds production's rows, no index",
       "result": "PASS",
-      "detail": "{\"mount\":\"bind:/data/db volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data\",\"mountpoint\":true,\"users\":5000,\"index\":false}"
+      "detail": "{\"mount\":\"volume:/var/lib/docker/volumes/8428a13e1e7b6611354453b09da594e8c839c3b40b08c6fa022ea2f28272701d/_data bind:/data/db\",\"mountpoint\":true,\"users\":5000,\"index\":false}"
     },
     {
       "name": "sweep: a fork that ran a candidate is not handed another one",
       "result": "PASS",
-      "detail": "1 candidates, one per fork, all at once in 16.9 s (10.8 s of runs): 0 passed, 0 passed but should not ship, 1 failed."
+      "detail": "Forks: sweep-1 made by this call. 1 made: one per candidate that had no unused fork."
     },
     {
       "name": "keep: railway_down keep=<fork> answers in one call without waiting for the platform",
       "result": "PASS",
-      "detail": "2 s: launchpad: kept fork try-3 (it ran sweep-07-rename-newer-id: Passed), still running at https://api-2a63834f5698bdb0.up.railway-develop.app. 3 other forks deleted with their copies of the data (try-1, try-2, late); the pl"
+      "detail": "17 s: Kept sweep (it ran sweep-07-rename-newer-id). Home is now sweep: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).\nThe preview is now https://api-8f0c67e4ad7a171f"
     },
     {
       "name": "keep: independently: exactly the kept fork and the base are still live",
       "result": "PASS",
-      "detail": "live forks: try-3; the others were gone 5 s after the call"
+      "detail": "live forks: sweep; the others were gone 10 s after the call"
     },
     {
       "name": "keep: status afterwards: the kept fork is marked kept and ready; the deleted ones stay in the comparison as gone, with what they ran",
       "result": "PASS",
-      "detail": "try-1=gone try-2=gone try-3=ready(kept) late=gone"
+      "detail": "try-3=gone try-2=gone try-1=gone sweep=ready(kept) sweep-1=gone"
     },
     {
       "name": "keep: the kept fork still answers, in the state its candidate left",
       "result": "PASS",
-      "detail": "{\"mount\":\"volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data bind:/data/db\",\"mountpoint\":true,\"users\":5000,\"index\":true}"
+      "detail": "{\"mount\":\"bind:/data/db volume:/var/lib/docker/volumes/19fc9aaf0075bebf79b276444ac1cd73649beb2ad8ff716536344e21de0160ee/_data\",\"mountpoint\":true,\"users\":5000,\"index\":true}"
     },
     {
       "name": "fixture: production's counts and checksums are exactly what they were",
@@ -373,7 +606,7 @@
     {
       "name": "cleanup: every sandbox this run created is destroyed, by id",
       "result": "PASS",
-      "detail": "5: f080f8f9, 3edf2953, e8f72af3, 72ee951d, 1b815091"
+      "detail": "6: 8cf2e2cb, e3ecdf31, ad4b4490, 0191b179, 2f0af9b5, a93e22da"
     },
     {
       "name": "cleanup: the fixture's source data is unchanged after cleanup",

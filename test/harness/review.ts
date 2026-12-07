@@ -89,26 +89,49 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
     const entries = await page.evaluate(() => [...document.querySelectorAll("[data-preview-entry]")].map(el => ({ name: el.getAttribute("data-preview-entry"), status: el.getAttribute("data-preview-status"), selected: el.getAttribute("aria-selected") === "true" })));
     check("preview: the strip names the slice's public services with their state (web and api, online)", entries.some((entry: any) => entry.name === "web" && entry.status === "online") && entries.some((entry: any) => entry.name === "api" && entry.status === "online"), JSON.stringify(entries));
     if (!entries.find((entry: any) => entry.name === "web")?.selected) await page.locator("[data-preview-entry='web']").click().catch(() => {});
-    const frameOf = async () => {
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        const frame = page.frames().find((candidate: any) => candidate.url().includes(web));
-        if (frame) return frame;
-        await sleep(1000);
+    // Two waits, kept apart (they were one sentence in the failure's words until 2026-12-07): up to 40 s for a frame at
+    // web's address to be attached to the page, then up to 30 s for the app's posts to appear in that frame's
+    // document. Until that day the document was read once, the moment the frame was attached, so a page caught
+    // part-loaded counted as a blank frame. Every look at the document is recorded, so a frame that filled in a second
+    // is told from one that stayed blank for most of the wait: a person looking at the Preview sees the second as a fault.
+    const webFrame = () => page.frames().find((candidate: any) => candidate.url().includes(web));
+    const selectedAt = Date.now();
+    let frame = webFrame();
+    while (!frame && Date.now() - selectedAt < 40_000) {
+      await sleep(500);
+      frame = webFrame();
+    }
+    const attachedAt = Date.now();
+    const frameLooks: Array<{ ms: number; url: string; readyState: string; bodyLength: number; posts: number; times: number }> = [];
+    let home: { title: string; text: string; posts: number } | undefined;
+    let filledMs: number | undefined;
+    while (frame && Date.now() - attachedAt < 30_000) {
+      frame = webFrame() ?? frame;
+      const seen = await frame.evaluate(() => ({ url: location.href, readyState: document.readyState, bodyLength: document.body?.innerHTML.length ?? 0, title: document.title, text: document.body?.innerText.replace(/\s+/g, " ").slice(0, 400) ?? "", posts: document.querySelectorAll("[data-post-id], article").length })).catch((error: unknown) => ({ url: frame.url(), readyState: `unread: ${String(error).slice(0, 60)}`, bodyLength: 0, title: "", text: "", posts: 0 }));
+      const last = frameLooks.at(-1);
+      if (last && last.url === seen.url && last.readyState === seen.readyState && last.bodyLength === seen.bodyLength && last.posts === seen.posts) last.times += 1;
+      else frameLooks.push({ ms: Date.now() - attachedAt, url: seen.url.slice(0, 140), readyState: seen.readyState, bodyLength: seen.bodyLength, posts: seen.posts, times: 1 });
+      home = { title: seen.title, text: seen.text, posts: seen.posts };
+      if (seen.posts > 0) {
+        filledMs = Date.now() - attachedAt;
+        break;
       }
-      return undefined;
-    };
-    let frame = await frameOf();
-    const home = frame ? await frame.evaluate(() => ({ title: document.title, text: document.body?.innerText.replace(/\s+/g, " ").slice(0, 400) ?? "", posts: document.querySelectorAll("[data-post-id], article").length })).catch(() => undefined) : undefined;
+      await sleep(500);
+    }
+    const frameTiming = { attachedAfterSeconds: frame ? Math.round((attachedAt - selectedAt) / 100) / 10 : null, firstPostAfterSeconds: filledMs === undefined ? null : Math.round(filledMs / 100) / 10, looks: frameLooks };
+    note("preview: the frame, from attached to its first post", frameTiming);
+    if (filledMs !== undefined && filledMs > 5000) note("preview: SLOW FILL: the frame stayed without a post for more than 5 s after it was attached", `${frameTiming.firstPostAfterSeconds} s; a person looking at the Preview sees an empty frame that long`);
+    const frameSaid = !frame ? `no frame at ${web} was attached within 40 s` : filledMs === undefined ? `a frame at ${web} was attached after ${frameTiming.attachedAfterSeconds} s, and no post appeared in it within 30 s (last look: readyState ${frameLooks.at(-1)?.readyState}, body ${frameLooks.at(-1)?.bodyLength} chars)` : `attached after ${frameTiming.attachedAfterSeconds} s, first post ${frameTiming.firstPostAfterSeconds} s later`;
     const framed = Boolean(frame && home && home.posts > 0);
     framedSeen = framed;
     await page.waitForTimeout(1500);
     const refused = consoleErrors.find(text => /Refused to frame|frame-ancestors|X-Frame-Options/i.test(text));
     await shot("review-preview.png");
     if (framed) {
-      check("preview: the frame shows the real web app, served from the sandbox, with production's posts", true, `${frame!.url().replace(/^https:\/\//, "")}; "${home?.title}"; ${home?.posts} posts`);
+      check("preview: the frame shows the real web app, served from the sandbox, with production's posts", true, `${frame!.url().replace(/^https:\/\//, "")}; "${home?.title}"; ${home?.posts} posts; ${frameSaid}`);
       if (input.profilePath && input.expectText) {
         await frame!.goto(`https://${web}${input.profilePath}`, { waitUntil: "domcontentloaded" }).catch(() => {});
-        frame = (await frameOf()) ?? frame;
+        frame = webFrame() ?? frame;
         const seen = await frame!.waitForFunction((text: string) => document.body?.innerText.includes(text), input.expectText, { timeout: 30_000 }).then(() => true, () => false);
         check(`preview: the page the change is about shows it, inside the panel ("${input.expectText}")`, seen, input.profilePath);
         await shot("review-preview-change.png");
@@ -116,7 +139,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
     } else {
       // The app forbids being framed (its own Content-Security-Policy), so the panel's frame stays blank. Not asserted as
       // passing: listed as a defect. What a reviewer can do from the panel is open the service's address, and that is checked.
-      note("preview: the panel's frame is blank", refused ?? `no frame for ${web}`);
+      note("preview: the panel's frame is blank", refused ?? frameSaid);
       // Which of the two it is, a policy that forbids the frame or a frame that never arrived, is read at this moment:
       // from the address itself, and in the sandbox (the router's rendered file, whether a production set a check
       // started is up beside the dev servers, and which generation the daemon says is live).
@@ -127,7 +150,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
       console.log(`INFO  review: preview: the capture when the panel drew no frame\n${JSON.stringify({ served: capture.served, frames: capture.frames }, null, 2)}\n${capture.inTheSandbox}`);
       if (input.framingAllowed) {
         console.log(`BLANK-FRAME sandbox ${sandbox.id}`);
-        check("preview: framing is allowed for the dashboard on this sandbox, and the panel's frame shows the real web app", false, `no frame with the app in it within 40 s; ${refused ?? `no frame for ${web}`}; ${served}`);
+        check("preview: framing is allowed for the dashboard on this sandbox, and the panel's frame shows the real web app", false, `${frameSaid}; ${refused ?? "the browser reported no refusal to frame"}; ${served}`);
       } else
         defects.push(`Preview: the web service answers with Content-Security-Policy "frame-ancestors 'none'" (the app's own header), the browser refuses to frame it, and the Preview tab shows an empty white frame with no word about why (docs/shots/review-preview.png). It should say the app does not allow framing and offer the open-in-new-tab link as the way in.`);
       const address = await page.evaluate(() => (document.querySelector('[data-tab-pane="preview"] input') as HTMLInputElement | null)?.value ?? (document.querySelector('[data-tab-pane="preview"]') as HTMLElement | null)?.innerText.match(/[a-z0-9-]+\.up\.[a-z0-9.-]+/)?.[0] ?? "");
@@ -267,6 +290,6 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.me
   process.env.RLOCAL_RAILDEV_TOKEN = await mintToken();
   await useTarget("raildev");
   const other = option("--other", "");
-  const result = await review({ facts: fixture(), project, sandbox: saved, ...(other && recordOf(other)?.id ? { other: recordOf(other)! } : {}), ...(option("--path", "") ? { profilePath: option("--path", ""), expectText: option("--expect", "") } : {}), ...(saved.template ? { template: saved.template } : {}) });
+  const result = await review({ facts: fixture(), project, sandbox: saved, ...(other && recordOf(other)?.id ? { other: recordOf(other)! } : {}), ...(option("--path", "") ? { profilePath: option("--path", ""), expectText: option("--expect", "") } : {}), ...(saved.template ? { template: saved.template } : {}), ...(process.argv.includes("--framing-allowed") ? { framingAllowed: true } : {}) });
   process.exit(result.passed === result.total ? 0 : 1);
 }

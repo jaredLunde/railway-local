@@ -1,11 +1,17 @@
 {
   "suite": "isolation",
-  "startedAt": "2026-12-05T07:43:40.330Z",
-  "durationMs": 347207,
+  "startedAt": "2026-12-07T12:37:29.023Z",
+  "durationMs": 459146,
   "result": "PASS",
-  "passed": 31,
-  "total": 31,
-  "model": "claude-haiku-4-5",
+  "passed": 34,
+  "total": 34,
+  "commit": "8419664c4d3ec139574e05235c5b5f1a0b3ed0ef",
+  "code": {
+    "head": "8419664c4d3ec139574e05235c5b5f1a0b3ed0ef",
+    "productIsThatCommit": true,
+    "productLastChangedIn": "8419664"
+  },
+  "model": "claude-sonnet-5-5",
   "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
   "what": "network isolation of a sandbox from the environment it was made in (API level, no LLM)",
   "slice": "api (db forked, then db left out)",
@@ -21,7 +27,7 @@
     {
       "name": "setup: a raildev token is minted and the CLI aims at raildev",
       "result": "PASS",
-      "detail": "in 10.7s, held in memory only"
+      "detail": "in 11.2s, held in memory only"
     },
     {
       "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
@@ -41,7 +47,7 @@
     {
       "name": "forked: an api-only slice comes up in a new sandbox in production's environment, db on a fork of production's volume",
       "result": "PASS",
-      "detail": "exit 0 in 191.3s; sandbox 7270fba4 2 vCPU; Ready in 2m33s"
+      "detail": "exit 0 in 161.4s; sandbox ee73ea8d 2 vCPU; Ready in 2m13s"
     },
     {
       "name": "forked: bring-up says the environment's services are unreachable from this sandbox",
@@ -86,7 +92,7 @@
     {
       "name": "container: internet egress works from the slice's network (a public address, a public name)",
       "result": "PASS",
-      "detail": "1.1.1.1:443 open; example.com resolves 104.20.23.154"
+      "detail": "1.1.1.1:443 open; example.com resolves 172.66.147.243"
     },
     {
       "name": "control: the probe is not vacuous. With the guard lifted for one TCP connect, production's db accepts; with it back, it does not",
@@ -106,12 +112,12 @@
     {
       "name": "public address: the sandbox's api answers over its own HTTPS domain",
       "result": "PASS",
-      "detail": "GET https://api-db66297f15951ac8.up.railway-develop.app/health → 200"
+      "detail": "GET https://api-f69e36296d5f355d.up.railway-develop.app/health → 200"
     },
     {
       "name": "rlocal check (inside): every check passes, the api's reference to its own db included",
       "result": "PASS",
-      "detail": "exit 0; 12/12 passed; "
+      "detail": "exit 0; 13/13 passed; "
     },
     {
       "name": "rlocal check (inside): isolation is a passed check, not prose: the guard, and production's private addresses refusing from here",
@@ -129,9 +135,14 @@
       "detail": "/health → 200"
     },
     {
+      "name": "guard: at a bring-up the guard is written into the kernel before any container is started (the kernel's nftables events against Docker's start events, both read on the machine)",
+      "result": "PASS",
+      "detail": "bring-up exit 0; 52 guard event(s), the first at 1796647344.959073508; 7 container start(s), the first (launchpad-railway-router-1) at 1796647349.245471478: the guard was 4.286 s earlier"
+    },
+    {
       "name": "without db: the plan says, by name, that the api references db, that db is off in this slice, and that it will not resolve",
       "result": "PASS",
-      "detail": "! api api references db (DATABASE_URL), which is off in this slice: add db to the slice or it will not resolve. It never reaches the environment's real db. will not resolve. It never reaches the environment's real web."
+      "detail": "✗ api healthcheck failed: it answered, and not with success, for 30 s; the likely cause is a reference that does not resolve here: api references db (DATABASE_URL), which is off in this slice: add db to the slice or it will not resolve. It never reaches the environment's real db.; api references web"
     },
     {
       "name": "without db: no db container runs in the sandbox",
@@ -159,9 +170,19 @@
       "detail": "ok production network guard → this sandbox (new connections to the private network are rejected) | ok production 8 private addresses → refuse a connection from here (refused from the machine and from the slice's network: api fd12:4014:13b5:1:4000:1:b222:8595:8080, api 10.162.133.149:8080, cache fd12:4014:13b5:1:4000:1:281d:8fd0:6379, cache 10.157.143.208:6379, db fd12:4014:13b5:1:4000:1:5e7e:6fe8:5432, db 10.254.111.232:5432, web fd12:4014:13b5:1:4000:1:ecdf:4c80:8080, web 10.223.76.128:8080) | ok production private names of services off in this slice → do not resolve here (no such host: db.railway.internal, web.railway.internal) | ok api DATABASE_URL → db.railway.internal:5432 (api referenc"
     },
     {
+      "name": "without db: the bring-up fails fast (not after the whole health budget) and names the dead reference api → db",
+      "result": "PASS",
+      "detail": "exit 1 in 49.9s; 4s ✓ router 2 routes on port 80 unchanged ✗ api healthcheck failed: it answered, and not with success, for 30 s; the likely cause is a reference that does not resolve here: api references db (DATABASE_URL), which is off in this slice: add db to the slice or it will not resolve."
+    },
+    {
+      "name": "without db: rlocal check gives a failing Health row for the api and names the reference api → db as dead",
+      "result": "PASS",
+      "detail": "FAIL api GET /health → launchpad-v-api-2 ×2 (0/2 healthy); api → db.railway.internal:5432 (api references db, which is off in this slice: add it or it will not resolve (it never reaches the environment's db))"
+    },
+    {
       "name": "cleanup: every sandbox the thread created is destroyed, by id",
       "result": "PASS",
-      "detail": "1 destroyed in 4s: 7270fba4"
+      "detail": "1 destroyed in 13s: ee73ea8d"
     },
     {
       "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
@@ -188,7 +209,17 @@
       "joined": "--network container:launchpad-api-1",
       "resolvers": "nameserver 127.0.0.11 search internal railway.internal options ndots:0"
     },
-    "without db: what bringing the api up with its database left out did": "exit 0 in 31.2s; Ready in 10.3s",
+    "forked: the watchers started before the second bring-up (nft monitor, docker events), after rlocal down in the sandbox": "✓ launchpad stopped (data kept; --volumes deletes it) left=0; watching=4 4",
+    "forked: the second bring-up's order on the machine": {
+      "guardEvents": "52",
+      "guardAt": "1796647344.959073508",
+      "starts": "7",
+      "firstStartAt": "1796647349.245471478",
+      "firstStart": "launchpad-railway-router-1",
+      "nftSample": "1796647344.959073508 delete rule inet rlocal_guard private handle 4|1796647345.015547514 delete rule inet rlocal_guard private handle 6|1796647345.018764191 delete set inet rlocal_guard __set0|",
+      "up": "exit 0 in 30.2s"
+    },
+    "without db: what bringing the api up with its database left out did": "exit 1 in 49.9s; ✗ api healthcheck failed: it answered, and not with success, for 30 s; the likely cause is a reference that does not resolve here: api references db (DATABASE_URL), which is off in this slice: add db to the slice or it will not resolve. It never reaches the environment's real db.; api references web",
     "without db: the slice's network": {
       "joined": "--network container:launchpad-api-1",
       "resolvers": "nameserver 127.0.0.11 search internal railway.internal options ndots:0"

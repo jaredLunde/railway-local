@@ -1,14 +1,20 @@
 {
   "suite": "sidecar-v4",
-  "startedAt": "2026-12-05T07:29:22.300Z",
-  "durationMs": 576741,
+  "startedAt": "2026-12-07T13:00:17.634Z",
+  "durationMs": 493095,
   "result": "PASS",
-  "passed": 48,
-  "total": 48,
-  "model": "claude-haiku-4-5",
+  "passed": 51,
+  "total": 51,
+  "commit": "0a9681472decf765f5d98d46ef0d728ec6a810aa",
+  "code": {
+    "head": "0a9681472decf765f5d98d46ef0d728ec6a810aa",
+    "productIsThatCommit": true,
+    "productLastChangedIn": "8419664"
+  },
+  "model": "claude-sonnet-5-5",
   "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
   "loop": "sidecar v4: a failed first up, a front page that forbids framing, per-service times, a sandbox started from a template",
-  "template": "sidecar-v4-3dlks",
+  "template": "sidecar-v4-a2vdu",
   "slice": "web,api",
   "timings": {},
   "numbers": {},
@@ -21,7 +27,7 @@
     {
       "name": "setup: a raildev token is minted and the CLI aims at raildev",
       "result": "PASS",
-      "detail": "in 13.1s, held in memory only"
+      "detail": "in 12.2s, held in memory only"
     },
     {
       "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
@@ -41,27 +47,27 @@
     {
       "name": "A: a first `sandbox up` with a broken api build fails, and says only the router is left",
       "result": "PASS",
-      "detail": "exit 1 after 117s; sandbox 819a6580"
+      "detail": "exit 1 after 47s; sandbox d1afa3f5"
     },
     {
       "name": "3: the failed build's stage names the step that failed (the build script, where `bun build` broke), not the last step the builder started",
       "result": "PASS",
-      "detail": "stage: npm run build"
+      "detail": "stage: npm run build (the whole document, HTTP 200); the public document: build.state failed"
     },
     {
       "name": "3: the builder's own lines agree: the error is in that step",
       "result": "PASS",
-      "detail": "#19 3.051 error: Could not resolve: \"./handle.ts\""
+      "detail": "#15 1.920 error: Could not resolve: \"./handle.ts\""
     },
     {
       "name": "5: the failed build carries when it began and ended",
       "result": "PASS",
-      "detail": "{\"startedAt\":\"2026-12-05T07:30:27.704Z\",\"finishedAt\":\"2026-12-05T07:31:18.413Z\"}"
+      "detail": "{\"startedAt\":\"2026-12-07T13:01:04.371Z\",\"finishedAt\":\"2026-12-07T13:01:22.095Z\"}"
     },
     {
       "name": "4: 45 s after the failed up, with only the router running, the feed is still being written (updatedAt is seconds old) and still says failed",
       "result": "PASS",
-      "detail": "updatedAt 0.5s old, moved 48s; phase failed"
+      "detail": "updatedAt 0.2s old, moved 49s; phase failed"
     },
     {
       "name": "4: the panel, 20 s after opening on the settled failure, says \"Updated now\" and never \"Last heard from the stack …\"",
@@ -74,9 +80,14 @@
       "detail": "api Build failed at npm run build Log error: Could not resolve: \"./handle.ts\" at /app/src/index.ts:1:8"
     },
     {
-      "name": "B: with the import fixed the same sandbox comes up",
+      "name": "B: the fix is made in the sandbox's workspace (its own repository), not on this machine: git status there names the two files put back",
       "result": "PASS",
-      "detail": "exit 0 in 103s"
+      "detail": "exit 0: M apps/api/package.json M apps/api/src/index.ts"
+    },
+    {
+      "name": "B: with the import fixed in its workspace the same sandbox comes up",
+      "result": "PASS",
+      "detail": "exit 0 in 28s"
     },
     {
       "name": "P: `sandbox up` says what it does to frame headers, whose policy it replaced, and how to turn it off",
@@ -86,32 +97,32 @@
     {
       "name": "P: the feed says web is frameable here because the router relaxed it, with what is served and the app's own policy side by side",
       "result": "PASS",
-      "detail": "{\"state\":\"answered\",\"status\":200,\"ms\":846,\"frameable\":true,\"frameAncestors\":[\"https://railway-develop.com\"],\"at\":\"2026-12-05T07:34:26.915Z\",\"frameRewritten\":true,\"frameAncestorsOriginal\":[\"'none'\"]}"
+      "detail": "{\"state\":\"answered\",\"status\":200,\"ms\":3353,\"frameable\":true,\"frameAncestors\":[\"https://railway-develop.com\"],\"at\":\"2026-12-07T13:03:08.333Z\",\"frameRewritten\":true,\"frameAncestorsOriginal\":[\"'none'\"]}"
     },
     {
       "name": "P: on the public address only frame-ancestors differs from what the app sends: the rest of the policy byte for byte, and every other header",
       "result": "PASS",
-      "detail": "9 headers; differing: none; served: default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors https://railway-develop.com; base-uri 'none'; form-action 'self'"
+      "detail": "10 headers; differing: none; served: default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors https://railway-develop.com; base-uri 'none'; form-action 'self'"
     },
     {
       "name": "P: the Preview tab shows the real app, live, inside the panel: its own page rendered in the frame",
       "result": "PASS",
-      "detail": "{\"blocked\":0,\"frames\":1,\"url\":\"https://web-c7743df400e3e566.up.railway-develop.app/?__railway_preview=1796456080236.0.0\",\"title\":\"Launchpad\",\"posts\":13,\"text\":\"Skip to content Launchpad Search people and tags Home Sign in Theme Everyone You are reading as a guest. Sign in to post, reply, like and follow. Latest from ev\"}"
+      "detail": "{\"blocked\":0,\"frames\":1,\"url\":\"https://web-24fedd98f57a903b.up.railway-develop.app/?__railway_preview=1796648602356.0.0\",\"title\":\"Launchpad\",\"posts\":68,\"text\":\"Skip to content Launchpad Search people and tags Home Sign in Theme Everyone You are reading as a guest. Sign in to post, reply, like and follow. Latest from ev\"}"
     },
     {
       "name": "P: a small note in the Preview strip says the app's policy was relaxed for this panel, quotes the app's own header on hover, and links the app in a tab of its own",
       "result": "PASS",
-      "detail": "{\"text\":\"This app forbids framing in production; allowed here for this panel. Sign-in may need its own tab.Open preview\",\"href\":\"https://web-c7743df400e3e566.up.railway-develop.app\",\"stripHeight\":37}"
+      "detail": "{\"text\":\"This app forbids framing in production; allowed here for this panel. Sign-in may need its own tab.Open preview\",\"href\":\"https://web-24fedd98f57a903b.up.railway-develop.app\",\"stripHeight\":37}"
     },
     {
       "name": "P: a real profile page from the fork of production's data is on screen inside the panel",
       "result": "PASS",
-      "detail": "{\"url\":\"https://web-c7743df400e3e566.up.railway-develop.app/u/little_willow\",\"text\":\"Skip to content Launchpad Search people and tags Home Sign in Theme K Follow Kasimir Redfern @little_willow 211 posts 25 following 387 followers Joined Dec 2024 Posts Posts and replies 8h K Kasimir Redfern @little_willow Still thinking about sorting a shared calendar. Replies open. #walks #makers Reply 1 Like 3 17h K Kasimir Redfern @little_willow Small tip: labelling cables. It changed how I work\",\"articles\":20}"
+      "detail": "{\"url\":\"https://web-24fedd98f57a903b.up.railway-develop.app/u/little_willow\",\"text\":\"Skip to content Launchpad Search people and tags Home Sign in Theme K Follow Kasimir Redfern @little_willow 211 posts 25 following 387 followers Joined Dec 2024 Posts Posts and replies 3d K Kasimir Redfern @little_willow Still thinking about sorting a shared calendar. Replies open. #walks #makers Reply 1 Like 3 3d K Kasimir Redfern @little_willow Small tip: labelling cables. It changed how I work.\",\"articles\":20}"
     },
     {
       "name": "P: framed by a page on another origin (the sandbox's own canvas site), the same address is still refused by the browser",
       "result": "PASS",
-      "detail": "Refused to frame 'https://web-c7743df400e3e566.up.railway-develop.app/' because an ancestor violates the following Content Security Policy directive: \"frame-ancestors https://railway-develop.com\".; frame is at chrome-error://chromewebdata/"
+      "detail": "Refused to frame 'https://web-24fedd98f57a903b.up.railway-develop.app/' because an ancestor violates the following Content Security Policy directive: \"frame-ancestors https://railway-develop.com\".; frame is at chrome-error://chromewebdata/"
     },
     {
       "name": "P: sign-in works in a tab of its own (the note's \"Open preview\"); inside the frame the session cookie (SameSite=Lax) is withheld, which is what the note warns of",
@@ -121,7 +132,7 @@
     {
       "name": "P: `sandbox up --preview-headers app` re-applies and says each app's own headers are served",
       "result": "PASS",
-      "detail": "exit 0 in 30s"
+      "detail": "exit 0 in 14s"
     },
     {
       "name": "P: with the flag off the public address serves exactly what the app sends, frame-ancestors 'none' included",
@@ -131,12 +142,12 @@
     {
       "name": "1: the feed says web answers and forbids framing, by its own Content-Security-Policy",
       "result": "PASS",
-      "detail": "{\"state\":\"answered\",\"status\":200,\"ms\":121,\"frameable\":false,\"frameBlockedBy\":\"content-security-policy\",\"frameAncestors\":[\"'none'\"],\"at\":\"2026-12-05T07:35:23.957Z\"}"
+      "detail": "{\"state\":\"answered\",\"status\":200,\"ms\":546,\"frameable\":false,\"frameBlockedBy\":\"content-security-policy\",\"frameAncestors\":[\"'none'\"],\"at\":\"2026-12-07T13:03:55.081Z\"}"
     },
     {
       "name": "1: the feed says the api answers too, and names no frame restriction it does not have",
       "result": "PASS",
-      "detail": "{\"state\":\"answered\",\"status\":200,\"ms\":13,\"frameable\":true,\"at\":\"2026-12-05T07:35:23.958Z\"}"
+      "detail": "{\"state\":\"answered\",\"status\":200,\"ms\":59,\"frameable\":true,\"at\":\"2026-12-07T13:03:55.081Z\"}"
     },
     {
       "name": "1: with --preview-headers app the sandbox does not touch the app's security header: a browser still receives frame-ancestors 'none' from the public address",
@@ -146,22 +157,22 @@
     {
       "name": "5: the feed times each service: web and api carry a finished build and deploy, db a deploy",
       "result": "PASS",
-      "detail": "{\"web\":{\"build\":{\"startedAt\":\"2026-12-05T07:30:27.697Z\",\"finishedAt\":\"2026-12-05T07:31:34.789Z\"},\"deploy\":{\"startedAt\":\"2026-12-05T07:34:20.772Z\",\"finishedAt\":\"2026-12-05T07:34:25.181Z\"}},\"api\":{\"build\":{\"startedAt\":\"2026-12-05T07:33:11.734Z\",\"finishedAt\":\"2026-12-05T07:34:03.606Z\"},\"deploy\":{\"startedAt\":\"2026-12-05T07:34:17.873Z\",\"finishedAt\":\"2026-12-05T07:34:25.715Z\"}},\"db\":{\"deploy\":{\"startedAt\":\"2026-12-05T07:34:13.692Z\",\"finishedAt\":\"2026-12-05T07:34:17.869Z\"}}}"
+      "detail": "{\"web\":{\"build\":{\"startedAt\":\"2026-12-07T12:44:54.310Z\",\"finishedAt\":\"2026-12-07T12:46:45.422Z\"},\"deploy\":{\"startedAt\":\"2026-12-07T13:03:05.900Z\",\"finishedAt\":\"2026-12-07T13:03:09.729Z\"}},\"api\":{\"build\":{\"startedAt\":\"2026-12-07T13:01:04.371Z\",\"finishedAt\":\"2026-12-07T13:01:22.095Z\"},\"deploy\":{\"startedAt\":\"2026-12-07T13:03:03.642Z\",\"finishedAt\":\"2026-12-07T13:03:10.177Z\"}},\"db\":{\"deploy\":{\"startedAt\":\"2026-12-07T13:02:58.870Z\",\"finishedAt\":\"2026-12-07T13:03:03.639Z\"}}}"
     },
     {
       "name": "1: the Preview tab of the real app draws no frame: it gives the address, the reason and \"Open preview\"",
       "result": "PASS",
-      "detail": "{\"shown\":true,\"frames\":0,\"why\":\"This app does not allow itself to be framed, so it cannot be embedded here.\",\"address\":\"web-c7743df400e3e566.up.railway-develop.app\",\"href\":\"https://web-c7743df400e3e566.up.railway-develop.app\",\"target\":\"_blank\",\"openText\":\"Open preview\",\"status\":\"200 OK\",\"detail\":\"20 ms\",\"checked\":\"checked just now\",\"header\":\"Content-Security-Policy: frame-ancestors 'none'\",\"entries\":[\"web:online\",\"api:online\"]}"
+      "detail": "{\"shown\":true,\"frames\":0,\"why\":\"This app does not allow itself to be framed, so it cannot be embedded here.\",\"address\":\"web-24fedd98f57a903b.up.railway-develop.app\",\"href\":\"https://web-24fedd98f57a903b.up.railway-develop.app\",\"target\":\"_blank\",\"openText\":\"Open preview\",\"status\":\"200 OK\",\"detail\":\"174 ms\",\"checked\":\"checked just now\",\"header\":\"Content-Security-Policy: frame-ancestors 'none'\",\"entries\":[\"web:online\",\"api:online\"]}"
     },
     {
       "name": "1: it says the app is alive: its status and how fast it answered",
       "result": "PASS",
-      "detail": "{\"status\":\"200 OK\",\"detail\":\"20 ms\",\"checked\":\"checked just now\"}"
+      "detail": "{\"status\":\"200 OK\",\"detail\":\"174 ms\",\"checked\":\"checked just now\"}"
     },
     {
       "name": "1: the status is refreshed: rlocal asked the front page again, and the tab (never reloaded) still shows a fresh answer and no frame",
       "result": "PASS",
-      "detail": "asked 07:35:34 then 07:35:45; 200 OK 218 ms checked just now"
+      "detail": "asked 13:04:05 then 13:04:15; 200 OK 1.9 s checked just now"
     },
     {
       "name": "1: the address the tab links to is the running app",
@@ -171,12 +182,12 @@
     {
       "name": "5: the cards of the real stack say how long each build and deploy took",
       "result": "PASS",
-      "detail": "{\"media\":null,\"trending\":null,\"unfurl\":null,\"worker\":null,\"cache\":\"Deploy 3s\",\"db\":\"Deploy 4s\",\"api\":\"Build 52s Deploy 8s\",\"web\":\"Build 1m 7s Deploy 4s\"}"
+      "detail": "{\"media\":null,\"trending\":null,\"unfurl\":null,\"worker\":null,\"cache\":\"Deploy 2s\",\"db\":\"Deploy 5s\",\"api\":\"Build 18s Deploy 7s\",\"web\":\"Build 1m 51s Deploy 4s\"}"
     },
     {
       "name": "C: the sandbox is saved as a template",
       "result": "PASS",
-      "detail": "exit 0 in 8s"
+      "detail": "exit 0 in 24s"
     },
     {
       "name": "C: the sandbox it was saved from is destroyed (one sandbox at a time)",
@@ -186,37 +197,37 @@
     {
       "name": "C: a new sandbox starts from the template",
       "result": "PASS",
-      "detail": "exit 0 in 56s; sandbox f56b8d57"
+      "detail": "exit 0 in 43s; sandbox 11851a4c"
     },
     {
       "name": "2: the feed names the template, when it was saved, the sandbox it was saved from, and the environment volume its db data began as",
       "result": "PASS",
-      "detail": "{\"name\":\"sidecar-v4-3dlks\",\"savedAt\":\"2026-12-05T07:35:57.056Z\",\"from\":\"819a6580-f18e-4c27-87cf-5176ad74b937\",\"volumes\":[{\"service\":\"db\",\"mountPath\":\"/data/db\",\"sourceVolumeInstanceId\":\"1f1f84fc-e145-40d5-bc77-a12104a4b535\"}]}"
+      "detail": "{\"name\":\"sidecar-v4-a2vdu\",\"automatic\":false,\"data\":\"template\",\"savedAt\":\"2026-12-07T13:04:26.980Z\",\"from\":\"d1afa3f5-0c2c-4891-bdcb-1ea386a333b6\",\"volumes\":[{\"service\":\"db\",\"mountPath\":\"/data/db\",\"sourceVolumeInstanceId\":\"1f1f84fc-e145-40d5-bc77-a12104a4b535\"}]}"
     },
     {
       "name": "2: the header says \"Started from template <name> · saved <when>\"",
       "result": "PASS",
-      "detail": "Started from template sidecar-v4-3dlks · saved 1m ago"
+      "detail": "Started from template sidecar-v4-a2vdu · saved 1m ago"
     },
     {
       "name": "2: the db card says whose data it is: a fork of production's volume, through the template",
       "result": "PASS",
-      "detail": "{\"line\":\"Started from template sidecar-v4-3dlks · saved 1m ago\",\"volume\":\"Fork of db-volume\",\"where\":\"production\",\"title\":\"From template sidecar-v4-3dlks, originally a fork of production's db-volume · attached to the sandbox at /data/db · mounted in the service at /var/lib/postgresql/data · 420 MB of 5.4 GB used · this sandbox's own copy-on-write fork: writes stay in it\",\"templateRow\":\"sidecar-v4-3dlks\"}"
+      "detail": "{\"line\":\"Started from template sidecar-v4-a2vdu · saved 1m ago\",\"volume\":\"Fork of db-volume\",\"where\":\"production\",\"title\":\"From template sidecar-v4-a2vdu, originally a fork of production's db-volume · attached to the sandbox at /data/db · mounted in the service at /var/lib/postgresql/data · 420 MB of 5.4 GB used · this sandbox's own copy-on-write fork: writes stay in it\",\"templateRow\":\"sidecar-v4-a2vdu\"}"
     },
     {
       "name": "2: the Forks tab is rooted at the template, with this sandbox under it, and says nothing of a sandbox that is gone",
       "result": "PASS",
-      "detail": "{\"template\":\"sidecar-v4-3dlks Template saved 1m ago A saved disk and a copy of db-volume saved from sandbox 819a6580\",\"rows\":[{\"id\":\"f56b8d57-449a-4f9a-a3ac-b6de1686f21b\",\"depth\":1,\"relation\":\"template\",\"current\":true}]}"
+      "detail": "{\"template\":\"sidecar-v4-a2vdu Template saved 1m ago A saved disk and a copy of db-volume saved from sandbox d1afa3f5\",\"rows\":[{\"id\":\"11851a4c-c533-4b84-b04b-57d1ba1310c7\",\"depth\":1,\"relation\":\"template\",\"current\":true}]}"
     },
     {
       "name": "2: its data is \"From template <name>, originally a fork of production's <volume>\"",
       "result": "PASS",
-      "detail": "From template sidecar-v4-3dlks originally a fork of production's db-volume, where db runs on it /data/db used here by db 420 MB of 5.4 GB used forked 1m ago"
+      "detail": "From template sidecar-v4-a2vdu originally a fork of production's db-volume, where db runs on it /data/db used here by db 420 MB of 5.4 GB used forked 49s ago"
     },
     {
       "name": "6: sandboxes of the environment that are not this one's are folded under \"Other sandboxes in this environment\", closed, and none is in its tree",
       "result": "PASS",
-      "detail": "1 other sandbox(es) were live before this run; {\"count\":1,\"open\":false,\"listed\":0}"
+      "detail": "2 other sandbox(es) were live before this run; {\"count\":2,\"open\":false,\"listed\":0}"
     },
     {
       "name": "the panel raised no page error",
@@ -226,27 +237,37 @@
     {
       "name": "D: the pending handle migration is applied on the fork's rows, so a renamed account exists to review",
       "result": "PASS",
-      "detail": "{\"ok\":true,\"name\":\"unique-handles-fix-rename\",\"duration_ms\":2257,\"steps\":[{\"name\":\"a table that records each rename\",\"ok\":true,\"duration_ms\":155},{\"name\":\"rename the newer account of each pair\",\"ok\":t"
+      "detail": "{\"ok\":true,\"name\":\"unique-handles-fix-rename\",\"duration_ms\":844,\"steps\":[{\"name\":\"a table that records each rename\",\"ok\":true,\"duration_ms\":97},{\"name\":\"rename the newer account of each pair\",\"ok\":tru"
     },
     {
-      "name": "D: the author's edit (two files, one per service) is brought into the sandbox and the wiring check run",
+      "name": "D: the author's edit (two files, one per service) is made in the sandbox's workspace and goes live by itself, with no command and no file sent from this machine",
       "result": "PASS",
-      "detail": "up exit 0 in 53s; check exit 0"
+      "detail": "written: exit 0, 0; live after 4s (HTTP 200); git status there: M apps/api/package.json MM apps/api/src/index.ts M apps/web/views.js"
     },
     {
-      "name": "D: the review story passes on this sandbox, its Preview frame the real app (test/reports/review.json)",
+      "name": "D: the wiring check passes on the edited workspace",
       "result": "PASS",
-      "detail": "10/10"
+      "detail": "check exit 0 in 93s"
+    },
+    {
+      "name": "D: the copy on this machine is as it was committed: nothing of the edit was written here",
+      "result": "PASS",
+      "detail": "clean"
+    },
+    {
+      "name": "D: every check of the review story passes on this sandbox, and the review saw the real app inside the Preview frame, not a blank frame (test/reports/review.json)",
+      "result": "PASS",
+      "detail": "10/10; the Preview frame: the app"
     },
     {
       "name": "cleanup: no template of this run is left in the environment",
       "result": "PASS",
-      "detail": "0 template(s) there"
+      "detail": "53 template(s) there"
     },
     {
       "name": "cleanup: every sandbox the thread created is destroyed, by id",
       "result": "PASS",
-      "detail": "2 destroyed in 2s: f56b8d57, 819a6580"
+      "detail": "2 destroyed in 18s: 11851a4c, d1afa3f5"
     },
     {
       "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
@@ -255,29 +276,38 @@
     }
   ],
   "observations": {
+    "A: the whole document (with the stack's token) for the failed build": {
+      "status": 200,
+      "token": "read in the sandbox (not shown)",
+      "state": "failed",
+      "stage": "npm run build",
+      "tail": 24
+    },
     "A: the failed build as the feed reports it": {
       "phase": "failed",
       "state": "crashed",
       "detail": "build failed",
-      "stage": "npm run build",
-      "step": 22,
       "timing": {
         "build": {
-          "startedAt": "2026-12-05T07:30:27.704Z",
-          "finishedAt": "2026-12-05T07:31:18.413Z"
+          "startedAt": "2026-12-07T13:01:04.371Z",
+          "finishedAt": "2026-12-07T13:01:22.095Z"
+        },
+        "deploy": {
+          "startedAt": "2026-12-07T12:47:11.548Z",
+          "finishedAt": "2026-12-07T12:47:29.469Z"
         }
       },
-      "tail": 24
+      "tail": 0
     },
     "P: web's front page as the feed reports it by default": {
       "state": "answered",
       "status": 200,
-      "ms": 846,
+      "ms": 3353,
       "frameable": true,
       "frameAncestors": [
         "https://railway-develop.com"
       ],
-      "at": "2026-12-05T07:34:26.915Z",
+      "at": "2026-12-07T13:03:08.333Z",
       "frameRewritten": true,
       "frameAncestorsOriginal": [
         "'none'"
@@ -297,26 +327,28 @@
       "web": {
         "state": "answered",
         "status": 200,
-        "ms": 121,
+        "ms": 546,
         "frameable": false,
         "frameBlockedBy": "content-security-policy",
         "frameAncestors": [
           "'none'"
         ],
-        "at": "2026-12-05T07:35:23.957Z"
+        "at": "2026-12-07T13:03:55.081Z"
       },
       "api": {
         "state": "answered",
         "status": 200,
-        "ms": 13,
+        "ms": 59,
         "frameable": true,
-        "at": "2026-12-05T07:35:23.958Z"
+        "at": "2026-12-07T13:03:55.081Z"
       }
     },
     "C: the template as the feed carries it": {
-      "name": "sidecar-v4-3dlks",
-      "savedAt": "2026-12-05T07:35:57.056Z",
-      "from": "819a6580-f18e-4c27-87cf-5176ad74b937",
+      "name": "sidecar-v4-a2vdu",
+      "automatic": false,
+      "data": "template",
+      "savedAt": "2026-12-07T13:04:26.980Z",
+      "from": "d1afa3f5-0c2c-4891-bdcb-1ea386a333b6",
       "volumes": [
         {
           "service": "db",
@@ -328,8 +360,8 @@
   },
   "screenshots": [
     "docs/shots/sidecar-v4-real-build-failed.png",
-    "docs/shots/sidecar-v5-preview-note.png",
     "docs/shots/sidecar-v5-preview-live.png",
+    "docs/shots/sidecar-v5-preview-note.png",
     "docs/shots/sidecar-v4-real-preview-blocked.png",
     "docs/shots/sidecar-v5-preview-flag-off.png",
     "docs/shots/sidecar-v4-real-timings.png",

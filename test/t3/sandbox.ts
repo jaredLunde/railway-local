@@ -576,7 +576,7 @@ async function main(): Promise<void> {
   // result (only the tool, its phase and the result's size), so the text is T3's stored copy; the trace's own word
   // for that call and the two sizes are in the detail, so a stored copy that was cut short can be told from a line
   // the status never had.
-  const previews = [...(readyStatus?.output.match(/^\s*preview: (.*)$/m)?.[1] ?? "").matchAll(/(\S+) (https:\/\/\S+)/g)].map(match => ({ name: match[1]!, url: match[2]! }));
+  const previews = [...(readyStatus?.output.match(/^\s*preview: (.*)$/m)?.[1] ?? "").matchAll(/(\S+) (https:\/\/[A-Za-z0-9.-]+)/g)].map(match => ({ name: match[1]!, url: match[2]! }));
   const sliceAddress = previews.find(preview => inSlice(preview.name) && new RegExp(`^https://${preview.name}-[0-9a-f]+\\.up\\.railway-develop\\.app$`).test(preview.url));
   const tracedReady = everyTrace().filter(entry => entry.tool === "railway_status" && entry.phase === "ready").at(0);
   check("transcript: railway_status reached READY, naming the sandbox and the HTTPS address of a service in the slice", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output) && sliceAddress), `${statuses().length} status call(s); ${oneLine(readyStatus?.output.match(/Runs in sandbox[^;]*/)?.[0] ?? statuses().at(-1)?.output ?? "", 110)}; preview: ${previews.map(preview => `${preview.name} ${preview.url}`).join("  ") || "no preview line in the stored text"}; stored ${readyStatus?.output.length ?? 0} chars; the server's trace: ${tracedReady ? `phase ready, a result of ${tracedReady.chars} chars` : "no status call with phase ready"}`);
@@ -596,7 +596,12 @@ async function main(): Promise<void> {
   check("transcript: asked to leave it running, it did not stop or delete the sandbox", downs.length === 0, downs.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_down");
   check("transcript: the sandbox results tell the model what is on screen, and status draws nothing", ups.every(step => step.app && /On screen:/.test(step.output)) && statuses().every(step => !step.app), `${ups.length} up frame(s), ${statuses().length} status call(s) with none`);
   const rawSteps = () => spawnSync("sqlite3", ["-readonly", join(base, "userdata", "statev2.sqlite"), `select payload_json from orchestration_v2_projection_turn_items where thread_id = '${threadId.replaceAll("'", "''")}'`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout ?? "";
-  if (withData && readyStatus) check("transcript: the status says the data is a fork and whose credentials it uses, and the password appears nowhere in the thread", /data: db runs on a copy-on-write fork of the environment's db volume, mounted at \/data\/db, with the credentials that data was created with \(POSTGRES_PASSWORD\)/.test(readyStatus.output) && sourcePassword !== "" && !rawSteps().includes(sourcePassword) && !JSON.stringify(shown ?? "").includes(sourcePassword), oneLine(readyStatus.output.match(/data: db[^.]*\./)?.[0] ?? "", 120));
+  // After a start from an automatic template (taken for its built images) the line adds that the data is the
+  // environment's as it was when this sandbox was created and that nothing of it is the template's: both forms say
+  // what this check is for, the fork of the environment's volume and the credentials by name.
+  // (The preview line's addresses are read up to the end of the host: T3 stores a long result with its line breaks
+  // escaped, which left a backslash on the last address of the line.)
+  if (withData && readyStatus) check("transcript: the status says the data is a fork and whose credentials it uses, and the password appears nowhere in the thread", /data: db runs on a copy-on-write fork of the environment's db volume(?: as it was when this sandbox was created \(nothing of the data is the template's\))?, mounted at \/data\/db, with the credentials that data was created with \(POSTGRES_PASSWORD\)/.test(readyStatus.output) && sourcePassword !== "" && !rawSteps().includes(sourcePassword) && !JSON.stringify(shown ?? "").includes(sourcePassword), oneLine(readyStatus.output.match(/data: db[^.]*\./)?.[0] ?? "", 320));
   const reply1 = replies().at(-1) ?? "";
   note("turn 1 reply", oneLine(reply1, 700));
   check("the agent's reply gives the sandbox address", /https:\/\/api-[0-9a-f]+\.up\.railway-develop\.app/.test(replies().join("\n")), oneLine(reply1.match(/https:\/\/api-[^\s)`*]+/)?.[0] ?? "no address in the reply", 80));
@@ -839,9 +844,8 @@ async function main(): Promise<void> {
       check("fork tree frame: each fork says what sets it apart", drawn.length === 3 && drawn.slice(1).every(fork => (!withData || fork.differs.some(text => /db: its own fork of base's data/.test(text))) && fork.differs.filter(text => /\bcode\b|\bcommit\b/.test(text)).every(text => CODE_LINE.test(text))), oneLine(drawn[1]?.differs.join(" | ") ?? "", 140));
       // The record that settles a fork tree frame without its forks (2026-12-07: the server's results all carried both
       // rows, so the cause is on the page or the host): every look at the frame, and the server's own trace of every
-      // call the views made (view: true) from the fork call on, each with its time. The trace keeps no count of fork
-      // rows (mcp/server.ts traceOf: tool, arguments, phase, mode, job, states, chars): the result's size is what it
-      // has. Whole in the report when any of the three fork tree checks is red; a summary otherwise.
+      // call the views made (view: true) from the fork call on, each with its time. The trace carries each result's count
+      // of fork rows (`forks`). Whole in the report when any of the three fork tree checks is red; a summary otherwise.
       const sinceFork = Date.parse(everyTrace().find(entry => entry.tool === "railway_fork")?.at ?? "") || 0;
       const viewCalls = everyTrace().filter(entry => entry.tool && (entry.arguments as { view?: unknown } | undefined)?.view === true && Date.parse(entry.at) >= sinceFork);
       const forkFrameRed = checks.some(entry => !entry.ok && entry.name.startsWith("fork tree frame:"));
@@ -853,13 +857,15 @@ async function main(): Promise<void> {
         rowsSeen: [...new Set(live.forkLooks.map(look => look.rows.join(" ") || "(no rows)"))],
         viewCalls: viewCalls.length,
         viewCallsByTool: viewCalls.reduce<Record<string, number>>((count, entry) => ({ ...count, [`${entry.tool}${(entry.arguments as { forks?: unknown }).forks === true ? " forks" : ""}`]: (count[`${entry.tool}${(entry.arguments as { forks?: unknown }).forks === true ? " forks" : ""}`] ?? 0) + 1 }), {}),
+        // The trace's own count of fork rows in each view call's result (`forks`, since 8419664), in the order asked.
+        viewCallForkRows: viewCalls.map(entry => (entry.forks === undefined ? "-" : String(entry.forks))).join(" "),
         last: live.forkLooks.slice(-5),
       };
       if (forkFrameRed) {
         observations.forkFrameLooks = live.forkLooks;
         observations.forkFrameTrace = viewCalls;
       }
-      note("fork tree frame: the looks and the views' calls", `${live.forkLooks.length} distinct look(s); data-refresh said ${(observations.forkFrame as any).refreshSaid.join(" / ")}; data-source ${(observations.forkFrame as any).sources.join(" / ")}; data-as-of ${(observations.forkFrame as any).asOf.join(" / ")}; ${viewCalls.length} view call(s) in the server's trace since the fork call${forkFrameRed ? "; RED: every look and every traced call is in the report (forkFrameLooks, forkFrameTrace)" : ""}`);
+      note("fork tree frame: the looks and the views' calls", `${live.forkLooks.length} distinct look(s); data-refresh said ${(observations.forkFrame as any).refreshSaid.join(" / ")}; data-source ${(observations.forkFrame as any).sources.join(" / ")}; data-as-of ${(observations.forkFrame as any).asOf.join(" / ")}; ${viewCalls.length} view call(s) in the server's trace since the fork call, their results holding ${(observations.forkFrame as any).viewCallForkRows || "none"} fork row(s)${forkFrameRed ? "; RED: every look and every traced call is in the report (forkFrameLooks, forkFrameTrace)" : ""}`);
       note("fork tree frame: how each fork's code stands against the base's", drawn.slice(1).map(fork => `${fork.label}: ${fork.differs.find(text => CODE_LINE.test(text)) ?? "not said (a repository did not answer in time)"}`).join("; ") || "no fork tree frame");
       note("turn 3 reply", oneLine(replies().at(-1) ?? "", 500));
       await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`);
