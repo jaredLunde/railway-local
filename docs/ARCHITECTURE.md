@@ -935,7 +935,7 @@ Where the local-checkout assumption is built in:
 | Tools | Every tool takes a local directory; none reads, writes, searches or runs git inside a sandbox. `railway_run` runs in a service container, not in the tree | `mcp/server.ts:72`, `mcp/server.ts:86` |
 | | "Stale" means "a local save not yet applied" | `src/watch.ts:280` (the MCP server's note built on it is deleted) |
 | | Server instructions and result wording tell the agent to edit its own tree | `mcp/server.ts:390` (the old words file and the "Sync working tree" step are deleted) |
-| Skill | "Your edits stay in your own checkout"; "either way you edit here"; "You have one working tree"; "Save the edit" | the old path's skill, deleted with it |
+| Skill | "Your edits stay in your own checkout"; "either way you edit here"; "You have one working tree"; "Save the edit" | the old path's skill, deleted with it; what the skill says now is at `mcp/skill/railway/SKILL.md:15` |
 | Harnesses | Each copies a project to a local directory, points the host at it, and edits there | `test/loops/lib.ts:234`, `test/parallel/mcp.ts:94`, `test/parallel/t3.ts:271`, `test/story/t3.ts:248`, `test/t3/uber.ts:296`, `test/bench/speed.ts:501`, `test/harness/sync.ts` |
 | Unit tests | Pin the sync rules and the follower's behaviour | `test/sync.test.ts`, `test/mcp.test.ts` |
 | Panel | Tells the person to run `rlocal sandbox up` from a checkout; Changes renders the shipped local diff | `packages/frontend/src/components/sandbox-panel/SandboxPanelChanges.tsx`, `packages/frontend/src/components/sandbox-panel/SandboxBringUp.tsx`, `packages/frontend/src/components/sandbox-panel/useRlocalChanges.ts` |
