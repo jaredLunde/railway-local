@@ -34,6 +34,11 @@ const SERVER = join(REPO, "mcp", "server.ts");
 const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
 // Not "railway": the owner's user-level server (`railway mcp`, production) has that name.
 export const SERVER_NAME = "railway-dev";
+// This run's own instance name, as test/harness/no-iac.ts has: the copy's IaC file names its project "launchpad", and
+// the owner runs a Compose project of that name on this machine. With an instance, anything the thread plans, starts,
+// stops or sweeps on this machine is the Compose project launchpad-<instance> and can never be his. It is in the
+// thread's MCP server (.mcp.json) and in every rlocal call a loop makes itself.
+export const INSTANCE = `loop-${Date.now().toString(36).slice(-5)}`;
 // An earlier thread overwrote the owner's Railway CLI login. No rule here names an MCP tool: T3 refuses every
 // app-to-server call while any deny rule could cover one, which stops the views refreshing.
 const KEEP_OFF_THE_CLI = ["Bash(railway:*)", "Bash(mise x railway:*)", "Bash(npx railway:*)", "Edit(~/.railway/**)", "Write(~/.railway/**)", "Read(~/.railway/**)"];
@@ -254,7 +259,7 @@ export function configureAgent(copy: Copy, facts: Fixture): void {
   mkdirSync(join(copy.project, ".claude"), { recursive: true });
   writeFileSync(
     join(copy.project, ".mcp.json"),
-    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
+    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RLOCAL_INSTANCE: INSTANCE, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
   );
   writeFileSync(join(copy.project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
 }
@@ -741,6 +746,7 @@ export async function stage(run: Run, prefix: string, prepare?: (copy: Copy) => 
   const copy = prepareCopy(prefix);
   prepare?.(copy);
   configureAgent(copy, facts);
+  run.check("setup: the thread's Railway server runs under this run's own instance name, so nothing it does on this machine can name another project's containers", JSON.parse(readFileSync(join(copy.project, ".mcp.json"), "utf8")).mcpServers[SERVER_NAME].env.RLOCAL_INSTANCE === INSTANCE && /^loop-[a-z0-9]{5}$/.test(INSTANCE), `RLOCAL_INSTANCE=${INSTANCE}: a local Compose project would be launchpad-${INSTANCE}`);
   run.check("setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean", dirty(copy.project).length === 0 && !copy.project.startsWith(REPO), `${git(copy.project, "log", "--oneline").trim().split("\n").length} commit(s) on ${git(copy.project, "rev-parse", "--abbrev-ref", "HEAD").trim()}; .mcp.json holds no token: ${!readFileSync(join(copy.project, ".mcp.json"), "utf8").includes(run.secrets[0]!)}`);
   return { facts, copy, liveBefore };
 }

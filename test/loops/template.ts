@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { deleteTemplate, destroySandbox, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
 import { execIn } from "../../src/sandbox.ts";
 import { enterLive } from "../harness/live.ts";
-import { REPO, calledRailway, cleanup, dirty, domainOf, feedOf, head, httpsGet, inputText, inside, newRun, recordOf, sleep, stage } from "./lib.ts";
+import { INSTANCE, REPO, calledRailway, cleanup, dirty, domainOf, feedOf, head, httpsGet, inputText, inside, newRun, recordOf, sleep, stage } from "./lib.ts";
 import { openSession } from "./lib.ts";
 import type { FrameState, Session, Stage, Step } from "./lib.ts";
 
@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   let outcome = { settled: false, seconds: 0 };
   if (RESUME_ONLY) {
     // ---- thread 1's work, by the harness: the CLI an agent's tools run, no LLM ------------------------------------
-    const rlocal = (args: string[], timeout = 20 * 60_000) => spawnSync(join(REPO, "bin", "rlocal"), args, { cwd: project, encoding: "utf8", timeout, env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "" }).filter(([key]) => key !== "FORCE_COLOR")) });
+    const rlocal = (args: string[], timeout = 20 * 60_000) => spawnSync(join(REPO, "bin", "rlocal"), args, { cwd: project, encoding: "utf8", timeout, env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: INSTANCE }).filter(([key]) => key !== "FORCE_COLOR")) });
     const began = Date.now();
     const up = rlocal(["sandbox", "up", "--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId, "--volume", "db=fork", "--only", "web,api"]);
     stagedCold = Math.round((Date.now() - began) / 100) / 10;
@@ -115,7 +115,7 @@ async function main(): Promise<void> {
     if (!run.check("staged (no LLM): the migration is applied there and the sandbox is saved as a template", /"ok":\s*true/.test(migrated.output) && save.status === 0, `${run.oneLine(migrated.output, 80)}; save exit ${save.status}: ${run.oneLine((save.stdout + save.stderr).split("\n").find(line => /template/.test(line)) ?? "", 160)}`)) return;
     // What a first thread leaves in the checkout: where this copy last ran, as the MCP server records it.
     mkdirSync(join(project, ".railway", "local", "mcp"), { recursive: true });
-    writeFileSync(join(project, ".railway", "local", "mcp", "target-default.json"), `${JSON.stringify({ target: "sandbox", slice: { only: ["web", "api"] }, volumes: { db: "fork" } }, null, 2)}\n`);
+    writeFileSync(join(project, ".railway", "local", "mcp", `target-${INSTANCE}.json`), `${JSON.stringify({ target: "sandbox", slice: { only: ["web", "api"] }, volumes: { db: "fork" } }, null, 2)}\n`);
     run.note("thread 1 in this run", "not a thread: staged by the harness through rlocal's CLI. The real first thread is in the earlier run (see the tracker); this run's thread is the second one");
   } else {
     // ---- thread 1: get it right, and save it ---------------------------------------------------------
