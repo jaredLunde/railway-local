@@ -2855,6 +2855,29 @@ parts of this sitting, so no figure here is a timing to quote; what happened is 
 - A new file that nothing imports is not followed by bun's watcher: "restarted" after the wait (7.2 s; 11.2 s on
   the first after a start). As designed; it is why this sitting's edits change a file that is imported.
 
+### pnpm installs in place; the lockfile left behind is said (branch `second-round`, 2026-12-07 08:07Z to 08:13Z; HOST SHARED)
+
+One small sandbox, one daemon by `ps`; another run's quiet marker was up, so the times are what happened and
+not figures to quote.
+
+- **Why pnpm failed:** with no store named, pnpm opens a temporary file (`_tmp_<pid>_<hash>`) in the project
+  directory to learn whether it can link from its store, and the project directory is the read-only source
+  mount. Reproduced in a scratch container (node 22, pnpm 9.15.4). With a store named it does not. The form is
+  now `pnpm install --no-lockfile --store-dir node_modules/.pnpm-store --config.confirmModulesPurge=false`: the
+  store is inside `node_modules`, the container's own writable directory. The first such install replaces the
+  modules the image was built with (they are linked from the image's store); later ones are incremental.
+- **Live:** a `pnpm-lock.yaml` added to web (detected as npm) is now a build, and that apply detected pnpm. Then
+  a dependency added to `package.json` alone: "installed" in 2.1 s (the first, with the replacement), and a
+  second in 1.7 s; both modules importable in the container, the source directory unchanged, the store at
+  `/app/node_modules/.pnpm-store/v3`.
+- **The lockfile sentence, as answered live:** "dependencies installed in the dev container; the production
+  image is rebuilt before a check. pnpm-lock.yaml was not changed by this edit: if the edit changed the
+  dependencies, the image's build, which installs from the lockfile as it is (frozen), will refuse it, as
+  production's would. Update pnpm-lock.yaml in the same tree". And it is so: in this same run a manifest ahead
+  of its lockfile failed the image's build with `ERR_PNPM_OUTDATED_LOCKFILE` (1m19s on this machine).
+- Seen once and not explained: one `/state` request was reset (`ECONNRESET`) while that first pnpm image was
+  being built; the daemon had not restarted (same pid, by `ps`).
+
 ## Bring-up: where ask → running and checked goes
 
 Measure and proposal only: nothing in `src/` or `mcp/` was changed for this section. The subject is the S1 measure

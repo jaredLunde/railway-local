@@ -110,7 +110,12 @@ export function installInPlace(install: string | undefined, runs?: string): stri
   const node = /^(?:npm|pnpm|yarn|bun)\b/.test(text);
   if (node && /^(?:exec\s+)?bun\b/.test((runs ?? "").trim())) return "bun install --no-save";
   if (/^npm (?:install|ci|i)\b/.test(text)) return "npm install --no-package-lock --no-audit --no-fund";
-  if (/^pnpm (?:install|i)\b/.test(text)) return "pnpm install --no-lockfile";
+  // pnpm, with no store named, opens a temporary file in the project directory to learn whether it can link from
+  // its store (seen live: EROFS on the read-only source mount, and every dependency change became an image build).
+  // A store that is named is taken as it is: the one here is inside node_modules, which is the container's own and
+  // writable, so nothing is written to the source. The modules the image was built with are linked from another
+  // store; pnpm replaces them from this one the first time, without asking (confirmModulesPurge).
+  if (/^pnpm (?:install|i)\b/.test(text)) return "pnpm install --no-lockfile --store-dir node_modules/.pnpm-store --config.confirmModulesPurge=false";
   if (/^yarn(?: install)?\b/.test(text)) return "yarn install --no-lockfile --non-interactive";
   if (/^bun (?:install|i)\b/.test(text)) return "bun install --no-save";
   if (/^pip install -r [\w./-]+$/.test(text)) return text;
