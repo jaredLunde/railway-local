@@ -260,64 +260,64 @@
   34
  ],
  [
+  "src/beside.ts",
+  "export function applyMode(",
+  23
+ ],
+ [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  307
+  310
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  327
+  330
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  1956
+  1986
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1764
+  1794
  ],
  [
   "src/cli.ts",
   "async function sandbox(argv",
-  235
+  238
  ],
  [
   "src/cli.ts",
   "async function serve(flags",
-  779
+  782
  ],
  [
   "src/cli.ts",
   "const WATCH_REFUSED",
-  518
+  521
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1826
+  1856
  ],
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2123
- ],
- [
-  "src/cli.ts",
-  "function applyMode(",
-  1742
+  2153
  ],
  [
   "src/cli.ts",
   "function parse(argv",
-  159
+  162
  ],
  [
   "src/cli.ts",
   "request.url === \"/plan\"",
-  1396
+  1443
  ],
  [
   "src/compose.ts",
@@ -772,37 +772,37 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1930
+  2009
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3186
- ],
- [
-  "src/workspace-server.ts",
-  "await this.promote(\"a seal\")",
-  1644
+  3272
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1847
+  1926
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1847
+  1926
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3155
+  3241
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  753
+  805
+ ],
+ [
+  "src/workspace-server.ts",
+  "the production set beside the dev servers taken down",
+  1723
  ],
  [
   "test/bench/boards.ts",
