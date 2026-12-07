@@ -155,7 +155,20 @@ function analyse(trace: any[], report: any) {
   // The workspace tools: how the thread read and changed the code, which is in the sandbox. An edit is an edit or a write, or a run that carried edits.
   const workspace = calls.filter(entry => /^railway_(read|search|list|edit|write)$/.test(entry.tool) || (entry.tool === "railway_run" && entry.arguments?.edits !== undefined));
   const edits = calls.filter(entry => /^railway_(edit|write)$/.test(entry.tool) || (entry.tool === "railway_run" && entry.arguments?.edits !== undefined));
-  return { byTool, toolMs, workspaceCalls: workspace.length, workspaceEdits: edits.length, railwayCalls: calls.length, statusPolls: byTool.railway_status?.calls ?? 0, frameRefreshes: frameCalls.length, frameRefreshMs: frameCalls.reduce((sum, entry) => sum + Number(entry.ms ?? 0), 0), repeated, statusAfterReady, errors: calls.filter(entry => entry.isError).length, wrongFirstMoves, otherToolCalls: { shell: transcript.filter(line => line.startsWith("shell ")).length, fileChanges: transcript.filter(line => line.startsWith("file_change")).length, reads: transcript.filter(line => /^(Read|Grep|Glob) /.test(line)).length } };
+  // What the views cost: every refresh a frame made, split by whether forks were on screen then. "Forks on screen" is a
+  // refresh of the forks view (forks: true), one whose result held fork rows (the trace's own count), or any refresh
+  // after the first fork was made in this thread (a railway_fork or railway_sweep that did not fail): the status view
+  // of a sandbox that has forks reads them too. Seconds are the MCP server's own, per call. (Asked for 2026-12-07:
+  // S9 at four spent 163 calls and 491 s here, more than the agent's own tools apart from its two waits.)
+  const firstForkAt = trace.findIndex(entry => (entry.tool === "railway_fork" || entry.tool === "railway_sweep") && !entry.isError);
+  const withForks = (entry: any) => entry.arguments?.forks === true || Number(entry.forks) > 0 || (firstForkAt !== -1 && trace.indexOf(entry) > firstForkAt);
+  const cost = (entries: any[]) => {
+    const ms = entries.reduce((sum, entry) => sum + Number(entry.ms ?? 0), 0);
+    const each = entries.map(entry => Number(entry.ms ?? 0)).sort((a, b) => a - b);
+    return { calls: entries.length, seconds: Math.round(ms / 100) / 10, secondsPerCall: entries.length ? Math.round(ms / entries.length / 10) / 100 : null, slowestSeconds: entries.length ? Math.round(each.at(-1)! / 10) / 100 : null };
+  };
+  const viewRefresh = { ...cost(frameCalls), withForksOnScreen: cost(frameCalls.filter(withForks)), withoutForks: cost(frameCalls.filter(entry => !withForks(entry))) };
+  return { viewRefresh, byTool, toolMs, workspaceCalls: workspace.length, workspaceEdits: edits.length, railwayCalls: calls.length, statusPolls: byTool.railway_status?.calls ?? 0, frameRefreshes: frameCalls.length, frameRefreshMs: frameCalls.reduce((sum, entry) => sum + Number(entry.ms ?? 0), 0), repeated, statusAfterReady, errors: calls.filter(entry => entry.isError).length, wrongFirstMoves, otherToolCalls: { shell: transcript.filter(line => line.startsWith("shell ")).length, fileChanges: transcript.filter(line => line.startsWith("file_change")).length, reads: transcript.filter(line => /^(Read|Grep|Glob) /.test(line)).length } };
 }
 
 for (const id of only) {
@@ -291,6 +304,8 @@ for (const id of only) {
     timesAre: "under load: measured beside other functional runs, not a quoted timing",
     toolCalls: { railway: stats.railwayCalls, railwayStatus: stats.statusPolls, workspace: stats.workspaceCalls, workspaceEdits: stats.workspaceEdits, ...stats.otherToolCalls },
     toolSecondsByTool: Object.fromEntries(Object.entries(stats.byTool).map(([tool, value]) => [tool, { calls: value.calls, seconds: Math.round(value.ms / 100) / 10 }])),
+    // The views' own cost, top-level: the calls the frames made to redraw themselves, their seconds, and seconds per call with and without forks on screen; and what part of the thread's wall that is.
+    viewRefresh: { ...stats.viewRefresh, shareOfThreadWall: threadWallSeconds ? Math.round((stats.viewRefresh.seconds / threadWallSeconds) * 100) / 100 : null, what: "railway_status calls with view: true, made by the frames on screen, never by the agent; seconds are the MCP server's own per call; they run beside the agent's tools, so the share is of the thread's wall, not a part of it" },
     frameRefreshes: { calls: stats.frameRefreshes, seconds: Math.round(stats.frameRefreshMs / 100) / 10, what: "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool" },
     repeatedCalls: stats.repeated,
     statusPollsAfterReady: stats.statusAfterReady,
