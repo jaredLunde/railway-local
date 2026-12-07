@@ -835,7 +835,8 @@ test("the production gate: a start that fails verifies nothing and leaves no set
     assert.deepEqual(reply.check.failures, ["the production image of this generation could not be built or started (api): nothing was checked", "error: build failed"]);
     assert.equal(failing.did.some(step => step.startsWith("check")), false, "no probe ran");
     await sleep(10);
-    assert.equal(failing.did.at(-1), "set down", "what was left of the set that failed is taken down");
+    // (The isolation group, asked alone after the failed start, probes no service: the test after this one.)
+    assert.equal(failing.did.filter(step => !step.startsWith("asked for")).at(-1), "set down", "what was left of the set that failed is taken down");
     const state = failing.core.state() as Gate;
     assert.deepEqual([state.verified, Boolean(state.lastCheckFailed), state.production.set], [undefined, true, undefined]);
   } finally {
