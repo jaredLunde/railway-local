@@ -428,6 +428,20 @@ test("dev mode: a file the program reads and does not import is not followed by 
   const left = await syncEdit([target("web", { paths: ["README.md", "src/app.test.js"], command: "node --watch server.js", own: true })], papers.deps, { since: () => 1100 });
   assert.deepEqual([left.synced.web!.how, left.synced.web!.confirmed, left.notSeen, papers.did, papers.now()], ["not confirmed", false, ["web"], ["wait p-web-1 since 1100 settle 0"], 1000 + 1500]);
   assert.match(left.synced.web!.said, /printed nothing in 1\.5 s after the write/);
+  // Not healthy at the bound and healthy soon after, its line not yet printed (measured: both replicas printed 4.4 s
+  // after the write and the answer was "not confirmed"): the line is watched for until 5 s after the write, and the
+  // answer is "reload seen" with the reload's own time. Nothing is restarted.
+  const tail = fakeDocker({ reloadsAt: {}, healthyAfter: { web: 2700 } });
+  const waits: number[] = [];
+  const caught = await syncEdit([target("web", { paths: ["server.js"], command: "node --watch server.js", own: true })], { ...tail.deps, outputSince: async (names, sinceMs, options) => (waits.push(options.timeoutMs), waits.length === 1 ? tail.deps.outputSince(names, sinceMs, options) : 5500) }, { since: () => 1100 });
+  assert.deepEqual([caught.synced.web!.how, caught.synced.web!.confirmed, caught.synced.web!.printedAfterMs, caught.seen, caught.notSeen, tail.did], ["reload seen", true, 4400, { web: 5500 }, [], ["wait p-web-1 since 1100 settle 0"]]);
+  assert.equal(waits[0], 1500);
+  assert.ok(waits[1]! >= 1000 && waits[1]! <= 5000 - 1400, `the second watch is what is left of 5 s after the write: ${waits[1]}`);
+  // And when the line never comes: "not confirmed", after that watch and not before; still nothing restarted.
+  const never = fakeDocker({ reloadsAt: {}, healthyAfter: { web: 2700 } });
+  const unseen = await syncEdit([target("web", { paths: ["server.js"], command: "node --watch server.js", own: true })], never.deps, { since: () => 1100 });
+  assert.deepEqual([unseen.synced.web!.how, unseen.synced.web!.confirmed, unseen.notSeen, never.did.filter(line => line.startsWith("restart"))], ["not confirmed", false, ["web"], []]);
+  assert.ok(never.now() >= 1100 + 5000, `watched until 5 s after the write: ${never.now()}`);
   // One of them beside a file that may be read: restarted.
   const mixed = fakeDocker({ reloadsAt: {} });
   assert.equal((await syncEdit([target("web", { paths: ["README.md", "index.html"], command: "node --watch server.js", own: true })], mixed.deps, { since: () => 1100 })).synced.web!.how, "restarted");
@@ -648,7 +662,7 @@ test("the daemon's /dev: asked with no service it says the modes; a daemon given
 
 // ---- the production gate: dev mode is live, never verified ----
 
-async function gated(options: { promoteFails?: boolean; staysDev?: boolean; quietMs?: number; buildMs?: number } = {}) {
+async function gated(options: { promoteFails?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-gate-")));
   const root = join(base, "repo");
@@ -659,25 +673,33 @@ async function gated(options: { promoteFails?: boolean; staysDev?: boolean; quie
   git("add", "-A");
   git("commit", "-q", "-m", "one");
   const did: string[] = [];
-  let mode: "dev server" | "production image" = "dev server";
-  let image = "rlocal/p-api:base";
+  // The service is on its dev server throughout: nothing here ever changes that. What a check probes is the
+  // production set, when one is up beside it.
+  const mode = "dev server";
+  /** The production set that is up: which start it was, or 0. */
+  const set = { up: 0, starts: 0, changed: undefined as string | undefined };
   const builds: Array<{ signal: AbortSignal }> = [];
   const core = new WorkspaceCore({
     root,
     stateDir: join(base, "state"),
     quietMs: 20,
-    // A build is what the first edit after a promotion gets: the service goes back to its dev server.
-    build: async () => (did.push("build"), (mode = "dev server"), { ok: true }),
-    syncEdit: () => (mode === "dev server" ? (did.push("sync"), Promise.resolve({ ok: true, synced: {} })) : undefined),
+    build: async () => (did.push("build"), { ok: true }),
+    syncEdit: () => (did.push("sync"), Promise.resolve({ ok: true, synced: {} })),
     rebuilds: paths => (paths.some(path => path.startsWith("api/")) ? ["api"] : []),
     services: () => ["api"],
-    modes: () => ({ api: { mode, chosen: "…", image } }),
-    promote: async () => {
+    modes: () => ({ api: { mode, chosen: "…", image: "rlocal/p-api:base" } }),
+    promote: async ({ signal }) => {
       did.push("promote");
+      if (options.promoteMs) await sleep(options.promoteMs);
+      if (signal.aborted) return { ok: false, ms: 5, services: {}, superseded: true };
       if (options.promoteFails) return { ok: false, ms: 5, services: {}, service: "api", lines: ["error: build failed"] };
-      if (!options.staysDev) mode = "production image";
-      image = "rlocal/p-api:prod1";
-      return { ok: true, ms: 5, services: { api: { image, built: true } } };
+      set.up = set.starts += 1;
+      return { ok: true, ms: 5, services: { api: { image: `rlocal/p-api:prod${set.up}`, built: true } }, set: { project: "p-v", shared: { db: "p-db-1" } } };
+    },
+    beside: {
+      down: async () => (did.push("set down"), void (set.up = 0)),
+      now: async () => (set.up ? { containers: [`v-api-${set.up}`], stores: { db: "dev-db" }, images: { api: `rlocal/p-api:prod${set.up}` } } : undefined),
+      changed: async () => set.changed,
     },
     productionBuild: async context => {
       builds.push(context);
@@ -688,73 +710,148 @@ async function gated(options: { promoteFails?: boolean; staysDev?: boolean; quie
     productionQuiet: () => ({ ms: options.quietMs ?? 0, why: "a test" }),
     stopServices: async () => (did.push("stop"), { ok: true }),
     startServices: async () => ({ ok: true }),
-    check: async () => (did.push(`check on ${mode}`), { passed: 1, failed: 0, results: [] }),
+    check: async () => {
+      did.push(`check on ${set.up ? "the production set" : "the dev servers"}`);
+      if (options.checkMs) await sleep(options.checkMs);
+      return { passed: 1, failed: 0, results: [], ...(set.up ? { production: { project: "p-v", said: ["db: shared with the dev servers"] } } : {}) };
+    },
   }).start();
-  return { root, core, did, builds, toDev: () => (mode = "dev server") };
+  return { root, core, did, builds, set, mode: () => (core.state() as { modes: Record<string, { mode: string }> }).modes.api!.mode };
 }
 
-type Gate = { verified?: { generation: number; images?: Record<string, string> }; lastCheckFailed?: { failures?: string[] }; production: { generation?: number; live: number; building?: number; byItself: boolean; builds: number; superseded: number; lastPromotion?: { ok: boolean; why: string } } };
+type Gate = { verified?: { generation: number; images?: Record<string, string>; production?: { containers: string[]; stores: Record<string, string> } }; lastCheckFailed?: { failures?: string[] }; production: { generation?: number; live: number; building?: number; byItself: boolean; builds: number; superseded: number; setsEnded?: number; set?: { generation: number; project?: string; shared?: Record<string, string> }; lastPromotion?: { ok: boolean; why: string; superseded?: boolean } } };
+const edit = (root: string, value: number) => writeFileSync(join(root, "api", "src", "index.ts"), `export const v = ${value};\n`);
 
-test("the production gate: a check never writes verified in dev mode: the services are put on the production image first, and verified names it", async () => {
-  const { root, core, did } = await gated();
+test("the production gate: a check changes no mode: the production set is started beside the dev servers, the check probes it, and verified names it", async () => {
+  const { root, core, did, set, mode } = await gated();
   try {
-    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 1;\n");
+    edit(root, 1);
     await core.barrier();
     assert.equal((core.state() as Gate).verified, undefined, "live is not verified");
-    const reply = (await core.handle("/run", { check: true })).reply as { check: { passed: number; fromRecord?: true }; promotion?: { ok: boolean; ms: number; services: Record<string, { image: string; built: boolean }> } };
-    assert.deepEqual(did.slice(-2), ["promote", "check on production image"], "the check ran on the production image");
-    assert.deepEqual([reply.check.passed, reply.promotion], [1, { ok: true, ms: 5, services: { api: { image: "rlocal/p-api:prod1", built: true } } }]);
+    const reply = (await core.handle("/run", { check: true })).reply as { check: { passed: number; fromRecord?: true; production?: { said: string[] } }; promotion?: { ok: boolean; services: Record<string, { image: string; built: boolean }> } };
+    assert.deepEqual(did.slice(-2), ["promote", "check on the production set"], "the check ran on the production set");
+    assert.deepEqual([reply.check.passed, reply.promotion?.ok, reply.promotion?.services], [1, true, { api: { image: "rlocal/p-api:prod1", built: true } }]);
+    assert.deepEqual(reply.check.production?.said, ["db: shared with the dev servers"], "the result says what was shared");
+    // No mode changed and nothing was applied: the dev server is what it was.
+    assert.equal(mode(), "dev server");
+    assert.equal(did.includes("build"), false);
     const state = core.state() as Gate;
-    assert.deepEqual([state.verified?.generation, state.verified?.images], [core.workspace.generation, { api: "rlocal/p-api:prod1" }]);
-    assert.deepEqual([state.production.generation, state.production.lastPromotion?.why], [core.workspace.generation, "a check"]);
-    // Asked again, nothing changed and still on the production image: the record answers, no promotion.
-    const again = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true }; promotion?: unknown };
-    assert.deepEqual([again.check.fromRecord, again.promotion, did.filter(step => step === "promote").length], [true, undefined, 1]);
-    // The next edit returns the service to its dev server (a build-class apply), and the record no longer answers.
-    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 2;\n");
-    await core.barrier();
-    assert.equal(did.at(-1), "build");
-    const after = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true }; promotion?: { ok: boolean } };
-    assert.deepEqual([after.check.fromRecord, after.promotion?.ok, did.slice(-2)], [undefined, true, ["promote", "check on production image"]]);
+    // Verified names what it was of: the production images, the set's containers, the stores it shared.
+    assert.deepEqual([state.verified?.generation, state.verified?.images, state.verified?.production], [core.workspace.generation, { api: "rlocal/p-api:prod1" }, { containers: ["v-api-1"], stores: { db: "dev-db" } }]);
+    assert.deepEqual([state.production.generation, state.production.lastPromotion?.why, state.production.set?.generation, state.production.set?.shared], [core.workspace.generation, "a check", core.workspace.generation, { db: "p-db-1" }]);
+    assert.equal(set.up, 1, "the set stays up, so that a check asked again is answered from the record");
   } finally {
     core.close();
   }
 });
 
-test("the production gate: a promotion that fails, or a service still in dev mode when the check ends, verifies nothing", async () => {
+test("the production gate: the record repeats while the set is up and as it was; an edit after a check causes no apply and takes the set down after its own sync, without waiting for it", async () => {
+  const { root, core, did, set } = await gated();
+  try {
+    await core.barrier();
+    await core.handle("/run", { check: true });
+    // Asked again, nothing changed and the set still up: the record answers. No start, no probe.
+    const again = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true }; promotion?: unknown };
+    assert.deepEqual([again.check.fromRecord, again.promotion, did.filter(step => step === "promote").length, did.filter(step => step.startsWith("check")).length], [true, undefined, 1, 1]);
+    // A container of the set ended, or a store it shared is another container: a real run, on the set as it is.
+    set.changed = "p-v-api-1 ended at 10:00:00";
+    const changed = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true } };
+    assert.deepEqual([changed.check.fromRecord, did.at(-1)], [undefined, "check on the production set"]);
+    set.changed = undefined;
+    // The next edit is an edit: a sync, never an apply. The set is of the generation before and is taken down.
+    const before = did.length;
+    edit(root, 2);
+    await core.barrier();
+    assert.deepEqual(did.slice(before).filter(step => step !== "set down"), ["sync"], "the first edit after a check is a sync: no build, no apply, no switch of modes");
+    await sleep(20);
+    assert.deepEqual([did.slice(before), set.up, (core.state() as Gate).production.set, (core.state() as Gate).production.setsEnded], [["sync", "set down"], 0, undefined, 1]);
+    // And the record no longer answers: a check now starts the set of this generation.
+    const after = (await core.handle("/run", { check: true })).reply as { check: { fromRecord?: true }; promotion?: { ok: boolean } };
+    assert.deepEqual([after.check.fromRecord, after.promotion?.ok, did.slice(-2), set.up], [undefined, true, ["promote", "check on the production set"], 2]);
+    assert.equal((core.state() as Gate).verified?.images?.api, "rlocal/p-api:prod2");
+  } finally {
+    core.close();
+  }
+});
+
+test("the production gate: a start that fails verifies nothing and leaves no set up; no probe ever runs on a dev server in its place", async () => {
   const failing = await gated({ promoteFails: true });
   try {
     await failing.core.barrier();
     const reply = (await failing.core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number; failures: string[] }; promotion: { ok: boolean } };
     assert.deepEqual([reply.check.passed, reply.check.failed, reply.promotion.ok], [0, 1, false]);
     assert.deepEqual(reply.check.failures, ["the production image of this generation could not be built or started (api): nothing was checked", "error: build failed"]);
-    assert.equal(failing.did.includes("check on dev server"), false, "no probe ran on a dev server");
+    assert.equal(failing.did.some(step => step.startsWith("check")), false, "no probe ran");
+    await sleep(10);
+    assert.equal(failing.did.at(-1), "set down", "what was left of the set that failed is taken down");
     const state = failing.core.state() as Gate;
-    assert.deepEqual([state.verified, Boolean(state.lastCheckFailed)], [undefined, true]);
+    assert.deepEqual([state.verified, Boolean(state.lastCheckFailed), state.production.set], [undefined, true, undefined]);
   } finally {
     failing.core.close();
   }
-  const dev = await gated({ staysDev: true });
+});
+
+test("the production gate: a pass does not stand when the generation moved: an edit while the set is started supersedes it, and an edit while the probes run withdraws the pass", async () => {
+  // While the image is built or the set started: stopped, nothing probed, "ask again".
+  const starting = await gated({ promoteMs: 150 });
   try {
-    await dev.core.barrier();
-    await dev.core.handle("/run", { check: true });
-    const state = dev.core.state() as Gate;
-    assert.match(state.lastCheckFailed!.failures![0]!, /a service was running a dev server and not its production image: nothing is verified by it/);
-    assert.equal(state.verified, undefined);
+    await starting.core.barrier();
+    const asked = starting.core.handle("/run", { check: true });
+    while (!starting.did.includes("promote")) await sleep(5);
+    edit(starting.root, 5);
+    const reply = (await asked).reply as { check: { failed: number; failures: string[] }; promotion: { ok: boolean; superseded?: boolean } };
+    assert.deepEqual([reply.check.failed, reply.promotion.ok, reply.promotion.superseded], [1, false, true]);
+    assert.match(reply.check.failures[0]!, /^superseded by an edit: generation \d+ arrived while the production image of generation \d+ was being built or started\. Ask again$/);
+    assert.equal(starting.did.some(step => step.startsWith("check")), false);
+    await starting.core.barrier();
+    await sleep(10);
+    assert.deepEqual([(starting.core.state() as Gate).verified, starting.set.up, starting.did.includes("build")], [undefined, 0, false]);
+    // Asked again: the set of the tree as it is now, and a pass.
+    const again = (await starting.core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number } };
+    assert.deepEqual([again.check.passed, again.check.failed, (starting.core.state() as Gate).verified?.generation], [1, 0, starting.core.workspace.generation]);
   } finally {
-    dev.core.close();
+    starting.core.close();
+  }
+  // While the probes run: they pass, of a tree that is no longer the tree.
+  const probing = await gated({ checkMs: 150 });
+  try {
+    await probing.core.barrier();
+    const asked = probing.core.handle("/run", { check: true });
+    while (!probing.did.some(step => step.startsWith("check"))) await sleep(5);
+    edit(probing.root, 6);
+    const reply = (await asked).reply as { check: { passed: number } };
+    assert.equal(reply.check.passed, 1);
+    const state = probing.core.state() as Gate;
+    assert.equal(state.verified, undefined);
+    assert.match(state.lastCheckFailed!.failures![0]!, /the tree changed while it ran \(superseded by an edit: ask again\)/);
+    await probing.core.barrier();
+    await sleep(10);
+    assert.equal(probing.set.up, 0, "the set never outlives its generation");
+  } finally {
+    probing.core.close();
   }
 });
 
-test("the production gate: a seal promotes before anything is stopped", async () => {
-  const { core, did } = await gated();
+test("the production gate: a seal does not promote and does not build; a set that is up is taken down before anything is stopped", async () => {
+  const bare = await gated();
+  try {
+    await bare.core.barrier();
+    const sealed = await bare.core.seal({ kind: "stop" });
+    assert.equal(sealed.ok, true);
+    assert.deepEqual(bare.did.filter(step => step !== "sync"), ["stop"], "no promotion, no build, no set to take down");
+    assert.equal(bare.mode(), "dev server");
+  } finally {
+    bare.core.close();
+  }
+  const { core, did, set } = await gated();
   try {
     await core.barrier();
+    await core.handle("/run", { check: true });
     const sealed = await core.seal({ kind: "stop" });
     assert.equal(sealed.ok, true);
-    assert.deepEqual(did.filter(step => step === "promote" || step === "stop"), ["promote", "stop"]);
-    assert.ok(sealed.steps!.some(step => /the services put on the production image of this generation$/.test(step.step)));
-    assert.equal((core.state() as Gate).production.lastPromotion?.why, "a seal");
+    assert.deepEqual(did.filter(step => step === "promote" || step === "set down" || step === "stop"), ["promote", "set down", "stop"]);
+    assert.ok(sealed.steps!.some(step => step.step === "the production set beside the dev servers taken down"));
+    assert.deepEqual([set.up, (core.state() as Gate).production.set], [0, undefined]);
   } finally {
     core.close();
   }

@@ -257,7 +257,7 @@ test("read gives the hash an edit is checked against (the whole file's, even for
 
 // ---- the request side: builds, applied, the barrier, the routes ----------------------------------------------------
 
-async function core(options: { buildMs?: number; fail?: () => boolean; serviceRunning?: (service: string) => Promise<{ running: boolean; why?: string } | undefined> } = {}) {
+async function core(options: { buildMs?: number; fail?: () => boolean; serviceRunning?: (service: string) => Promise<{ running: boolean; container?: string; why?: string } | undefined>; runner?: (where: { workspace?: boolean; service?: string; container?: string }) => { argv: string[] } | { error: string } } = {}) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const { root, state } = scratch();
   const built: string[] = [];
@@ -274,6 +274,7 @@ async function core(options: { buildMs?: number; fail?: () => boolean; serviceRu
     },
     rebuilds: paths => (paths.some(path => path.startsWith("src/")) ? ["api"] : []),
     ...(options.serviceRunning ? { serviceRunning: options.serviceRunning } : {}),
+    ...(options.runner ? { runner: options.runner } : {}),
   }).start();
   return { root, state, built, core: made };
 }
@@ -347,7 +348,13 @@ test("W2 (d): two callers at once both get an answer from a generation that hold
 
 test("W2 (e): a failed build returns the failure, and a command still runs beside it, said first to have run on what was running before; a check, and a command in a service that is not running, are refused; the next change is built and clears it", async () => {
   let failing = false;
-  const { root, core: daemon } = await core({ fail: () => failing, serviceRunning: async service => (service === "api" ? { running: false, why: "its container is exited, exit 1" } : service === "db" ? { running: true } : undefined) });
+  // api has two replicas, both stopped; worker has two and the first is stopped; db has one, running.
+  const ranIn: Array<string | undefined> = [];
+  const { root, core: daemon } = await core({
+    fail: () => failing,
+    serviceRunning: async service => (service === "api" ? { running: false, why: "p-api-1 is exited, exit 1; p-api-2 is exited, exit 0" } : service === "worker" ? { running: true, container: "p-worker-2" } : service === "db" ? { running: true, container: "p-db-1" } : undefined),
+    runner: where => (ranIn.push(where.container), { argv: ["sh", "-c"] }),
+  });
   try {
     await daemon.barrier();
     const good = daemon.applied;
@@ -363,14 +370,16 @@ test("W2 (e): a failed build returns the failure, and a command still runs besid
     const ran = (await daemon.handle("/run", { command: "echo ran beside" })).reply as Beside;
     assert.deepEqual([ran.exitCode, ran.output, ran.ranOn, ran.buildFailed], [0, "ran beside\n", good, undefined]);
     assert.deepEqual(ran.ranBesideFailure, { generation: answer.where.generation, service: "api", lines: ["npm error 404", "ERROR: failed to build"], said: `Generation ${answer.where.generation} failed in api: this command ran against what was running before the failed edit (generation ${good}).` });
-    // In a service that is running: started (this test has no way into a container, which is what it then says).
-    const inDb = (await daemon.handle("/run", { command: "true", in: { service: "db" } })).reply as Beside;
-    assert.deepEqual([inDb.notRunning, inDb.exitCode, inDb.output], [undefined, 127, "no way to run in db from here"]);
-    // In a service that is itself not running: refused, with why and what to do.
+    // In a service that is running: run in the container that is running, which for a service with replicas need
+    // not be the first (found live: api's first replica was stopped, its second ran, and the command was refused).
+    const inDb = (await daemon.handle("/run", { command: "echo in db", in: { service: "db" } })).reply as Beside;
+    const inWorker = (await daemon.handle("/run", { command: "echo in worker", in: { service: "worker" } })).reply as Beside;
+    assert.deepEqual([inDb.notRunning, inDb.exitCode, inDb.output, inWorker.exitCode, inWorker.output, ranIn.slice(-2)], [undefined, 0, "in db\n", 0, "in worker\n", ["p-db-1", "p-worker-2"]]);
+    // In a service none of whose containers is running: refused, with why, and with what starts them (run live:
+    // an edit to the service's files restarted both stopped replicas in 8.6 s, and so did an edit that was built).
     const inApi = (await daemon.handle("/run", { command: "true", in: { service: "api" } })).reply as Beside;
     assert.deepEqual([inApi.exitCode, inApi.output, inApi.buildFailed?.generation], [undefined, "", answer.where.generation]);
-    assert.deepEqual(inApi.notRunning, { service: "api", said: `Nothing was run: api is not running (its container is exited, exit 1), and generation ${answer.where.generation} failed in api. Fix the edit and it is started again; its output is in its logs. A command in a service that is running, or in the workspace, still runs.` });
-    assert.deepEqual([answer.buildFailed?.service, answer.buildFailed?.lines.at(-1)], ["api", "ERROR: failed to build"]);
+    assert.deepEqual(inApi.notRunning, { service: "api", said: `Nothing was run: no container of api is running (p-api-1 is exited, exit 1; p-api-2 is exited, exit 0), and generation ${answer.where.generation} failed in api. Its containers are started by the next edit to the service's own files (its dev server does not answer, so they are restarted) or by the next apply (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.` });
     assert.equal(answer.where.applied, good, "applied stays at the last generation that built");
     assert.deepEqual(answer.where.failed, { generation: answer.where.generation, service: "api" });
     // A read is not a core result about running code: it still answers, and says the generation failed.
@@ -381,6 +390,10 @@ test("W2 (e): a failed build returns the failure, and a command still runs besid
     writeFileSync(join(root, "src", "f0.ts"), "export const fixed = true;\n");
     const fixed = (await daemon.handle("/run", { command: "cat src/f0.ts" })).reply as { output: string; where: { failed?: unknown; applied: number; generation: number } };
     assert.deepEqual([fixed.output, fixed.where.failed, fixed.where.applied], ["export const fixed = true;\n", undefined, fixed.where.generation]);
+    // With no failure on record the same holds: refused only when no container of the service runs, and said without one.
+    const still = (await daemon.handle("/run", { command: "true", in: { service: "api" } })).reply as { output: string; exitCode?: number; buildFailed?: unknown; notRunning?: { said: string } };
+    assert.deepEqual([still.exitCode, still.buildFailed], [undefined, undefined]);
+    assert.match(still.notRunning!.said, /^Nothing was run: no container of api is running \(p-api-1 is exited, exit 1; p-api-2 is exited, exit 0\)\. Its containers are started by the next edit/);
   } finally {
     daemon.close();
   }

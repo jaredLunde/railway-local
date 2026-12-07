@@ -291,6 +291,31 @@ function writeSaved(loaded: Loaded, saved: Saved): void {
   loaded.state.write(savedName(), `${JSON.stringify(saved, null, 2)}\n`);
 }
 
+/** Whether the record of some forked volume holds no credential names (a start that was cut off before it wrote them, or one made before they were written at the sync). Pure. */
+export function lacksCredentialNames(saved: Pick<Saved, "volumes"> | undefined, forked: string[]): boolean {
+  return forked.some(name => saved?.volumes?.[name] !== undefined && !(saved.volumes[name]!.credentials ?? []).length);
+}
+
+/**
+ * Puts the NAMES of the credentials each forked volume's data was created with into the record, in memory and on disk, at once:
+ * a status asked while the bring-up is still running (the daemon inside says ready before this side's `up` returns) reads the
+ * record on disk. Only the record of the same sandbox is written, and only its volumes' names: whatever else was written to it
+ * meanwhile is kept. Never a value.
+ */
+export function recordCredentialNames(loaded: Loaded, saved: Saved, names: Record<string, string[]>): void {
+  for (const [name, list] of Object.entries(names)) if (saved.volumes?.[name]) saved.volumes[name]!.credentials = list;
+  const disk = readSaved(loaded);
+  if (!disk || disk.id !== saved.id || !disk.volumes) return;
+  let changed = false;
+  for (const [name, list] of Object.entries(names)) {
+    const volume = disk.volumes[name];
+    if (!volume || JSON.stringify(volume.credentials ?? []) === JSON.stringify(list)) continue;
+    volume.credentials = list;
+    changed = true;
+  }
+  if (changed) writeSaved(loaded, disk);
+}
+
 /**
  * Changes the record under a lock: forks are made at the same time, by one process or several, and each adds itself.
  * The lock is a directory (made atomically); one left behind by a process that died is taken over after 10 s.
@@ -1383,6 +1408,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       // The same machine as last time, still running: checked where it lies (in memory), by its hash. Nothing is read from the environment, nothing sent.
       stage.push(`{ [ "$(sha256sum < "$SNAP/${SNAPSHOT_NAME}" 2>/dev/null | cut -d' ' -f1)" = "${trust}" ] || { ${signal("stale snapshot")}; exit 44; }; }`);
       snapshot = trust;
+      // The snapshot is held, so nothing is read from the environment; a record that lacks the names takes them from what was handed last time (kept here).
+      const handedBefore = lacksCredentialNames(saved, forked) ? readHanded(loaded)[box.id] : undefined;
+      if (handedBefore) credentials = await adoptedCredentials(loaded, JSON.parse(handedBefore.body) as EnvironmentFacts, forked);
     } else if (wantsSnapshot) {
       handing = readHanded(loaded)[box.id] ?? (options.handedFrom ? readHanded(loaded)[options.handedFrom] : undefined);
       if (!handing) {
@@ -1491,7 +1519,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)}) in ${duration(performance.now() - began)}`)}`);
         for (const name of forked) {
           const names = credentials?.[name] ?? saved!.volumes![name]?.credentials ?? [];
-          if (credentials && saved!.volumes![name]) saved!.volumes![name]!.credentials = names;
+          // In the record on disk now, not when this bring-up returns: the sandbox can be reported ready before that.
+          if (credentials) recordCredentialNames(loaded, saved!, { [name]: names });
           say(names.length ? `${sym.ok} ${c.bold(name)} ${c.dim(`uses the credentials its data was created with (${names.join(", ")}, from the environment; values not shown)`)}` : `${sym.warn} ${c.bold(name)} ${c.dim("the environment's service has none of the generated credentials; the fork may refuse rlocal's own")}`);
         }
         say(framing.length ? `${sym.ok} preview ${c.dim(`framing allowed for the Railway dashboard (${framing.join(", ")}) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers`)}` : `${sym.ok} preview ${c.dim("each app's own frame headers are served, as in production (--preview-headers app); --preview-headers dashboard lets the dashboard frame them")}`);

@@ -3,6 +3,7 @@ import { request } from "node:http";
 import { connect as tcpConnect } from "node:net";
 import { IMAGES, containerName, isolatedDns } from "./compose.ts";
 import { ownCheckPasses } from "./docker.ts";
+import type { Container } from "./docker.ts";
 import { guardState, privateNetwork, resolvePrivate } from "./isolation.ts";
 import type { GuardState } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
@@ -45,11 +46,26 @@ export function parseGroups(value: string): Array<CheckResult["group"]> {
   return [...new Set(groups)] as Array<CheckResult["group"]>;
 }
 
-/** `options.groups`: run only these groups' probes (every probe of each). Without it, everything. */
-export async function check(loaded: Loaded, options: { groups?: Array<CheckResult["group"]> } = {}): Promise<CheckResult[]> {
+/**
+ * Where a check looks when it is not the project's own containers: the production set that runs beside the dev
+ * servers (src/beside.ts). The plan is the same plan (the same variables, references and routes); what differs is
+ * which containers answer for it.
+ */
+export interface CheckOn {
+  /** The containers probed: the production set's, and the dev project's stores it shares. */
+  rows: Container[];
+  /** The network a probe joins when a service has no running container (a job on a schedule). */
+  network: string;
+  /** The loopback port the production router's listen port is published on. */
+  port: (listen: number) => number | undefined;
+}
+
+/** `options.groups`: run only these groups' probes (every probe of each). Without it, everything. `options.on`: the containers to probe, in place of the project's own. */
+export async function check(loaded: Loaded, options: { groups?: Array<CheckResult["group"]>; on?: CheckOn } = {}): Promise<CheckResult[]> {
   const { plan, compose } = loaded;
   const wanted = (group: CheckResult["group"]) => !options.groups || options.groups.includes(group);
-  const rows = compose.ps();
+  const rows = options.on?.rows ?? compose.ps();
+  const projectNetwork = options.on?.network ?? `${plan.slug}_default`;
   const byName = new Map(plan.services.map(service => [service.name, service]));
   const routeOf = new Map(plan.router.routes.map(route => [route.upstream, route]));
   mark("check:start");
@@ -67,7 +83,7 @@ export async function check(loaded: Loaded, options: { groups?: Array<CheckResul
     const container = rows.find(row => row.service === service.key && row.state === "running");
     // A cron service has no running container between runs; probe from the
     // project network, which is the network its container joins.
-    const network = container ? `container:${container.name}` : `${plan.slug}_default`;
+    const network = container ? `container:${container.name}` : projectNetwork;
 
     // Several variables can point at one endpoint (a bucket's four
     // credentials); that is one connection to prove.
@@ -125,7 +141,7 @@ export async function check(loaded: Loaded, options: { groups?: Array<CheckResul
     const service = plan.services.find(candidate => candidate.key === route.upstream);
     const path = service?.healthcheck?.path ?? "/";
     jobs.push(
-      get(route.listen, route.host, path).then(result => ({
+      get(options.on?.port(route.listen) ?? route.listen, route.host, path, route.listen).then(result => ({
         group: "Route" as const,
         // Any answer from the service proves the route; 5xx means the router
         // could not reach it.
@@ -153,7 +169,7 @@ export async function check(loaded: Loaded, options: { groups?: Array<CheckResul
           ok: healthy === service.replicas,
           subject: service.name,
           what: service.healthcheck!.path ? `GET ${service.healthcheck!.path}` : "ready probe",
-          target: containerName(plan, service.key) + (service.replicas > 1 ? ` ×${service.replicas}` : ""),
+          target: (options.on ? (mine[0]?.name ?? containerName(plan, service.key)) : containerName(plan, service.key)) + (service.replicas > 1 ? ` ×${service.replicas}` : ""),
           detail: `${healthy}/${service.replicas} healthy${passes.some(Boolean) ? " (asked now: Docker's last check is older)" : ""}`,
         };
       }),
@@ -163,7 +179,7 @@ export async function check(loaded: Loaded, options: { groups?: Array<CheckResul
   // In a sandbox: proof, from here, that the environment this sandbox was made in cannot be reached.
   if (wanted("Isolation") && privateNetwork()) {
     const inside = plan.services.map(service => rows.find(row => row.service === service.key && row.state === "running")).find(Boolean);
-    jobs.push(isolation(plan, inside ? `container:${inside.name}` : `${plan.slug}_default`));
+    jobs.push(isolation(plan, inside ? `container:${inside.name}` : projectNetwork));
   }
 
   // Each row is stamped as its answer comes in, so a check's reply says where its time went (docs/speed/loop.md, bring-up item 3).
@@ -405,10 +421,11 @@ export function lastWord(stderr: string): string {
 
 // `*.localhost` names are for browsers; from Node the request goes to the
 // router on loopback with the Host header the route matches on.
-function get(port: number, host: string, path: string): Promise<{ status: number; ms: number; error: string }> {
+// `listen` is the port the route's site listens on, when the router's port is published on another one (`port`).
+function get(port: number, host: string, path: string, listen = port): Promise<{ status: number; ms: number; error: string }> {
   return new Promise(resolve => {
     const started = performance.now();
-    const req = request({ host: "127.0.0.1", port, path, method: "GET", headers: { host: port === 80 ? host : `${host}:${port}` }, timeout: 8000 }, response => {
+    const req = request({ host: "127.0.0.1", port, path, method: "GET", headers: { host: listen === 80 ? host : `${host}:${listen}` }, timeout: 8000 }, response => {
       response.resume();
       response.on("end", () => resolve({ status: response.statusCode ?? 0, ms: Math.round(performance.now() - started), error: "" }));
     });

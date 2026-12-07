@@ -1035,7 +1035,7 @@ What the tools do with it:
 - A status keeps the exec where the daemon cannot answer: a start is still running, the daemon is from before this, or
   it did not answer in 4 s (`STATE_LOOK_MS`); in the last case the result says so in a line. A view never asks the
   daemon this way.
-- Pages beside the check. Not always, by design: a check of a sandbox in dev mode restarts its services on their
+- Pages beside the check (written before `beside` merged; see the note after this item). Not always, by design: a check of a sandbox in dev mode restarts its services on their
   production images, the router holds nothing during that, and a page asked into the restart would be counted by the
   router as a failure nobody caused. So they go out early only when this server last saw that sandbox end a check on
   production, no call that can change it has been made through this server since, and that was under 5 minutes ago
@@ -1044,6 +1044,11 @@ What the tools do with it:
   `X-Rlocal-Generation`). Anything else is asked again after the verdict, as before. `structuredContent.pagesAsked`
   says which. So the pages' 1.5 s overlap the probes on a second check; on the check after an edit they cannot,
   because the stack they must be asked of does not exist until the promotion ends.
+  After `beside` (main f97604d): a check no longer restarts anything. It starts a production set beside the dev
+  servers and changes no dev mode, and the public addresses are answered by what answered them before. The rule
+  above still reads the right fields and is still correct (`unchangedMs` counts the set's coming up as a change, and a
+  reply with a promotion has its pages asked again), but it is now stricter than it must be: pages could go out
+  beside every check, the one after an edit included. Not changed here; it needs its own live run.
 
 **Live** (`test/mcp/exchanges-live.ts`, report `test/reports/mcp-exchanges.json`, 38 of 38, 2026-12-07 07:17:53 to
 07:19:49Z): one large sandbox (4 vCPU / 7.7 GB, us-west1) brought up from this branch at `3dcae44`; main's server

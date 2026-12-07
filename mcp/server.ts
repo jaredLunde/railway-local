@@ -2743,12 +2743,13 @@ export function checkLead(where: Where, generation: number, lastLive: LastLive |
 }
 
 /**
- * The sandboxes whose services this server last saw on their production images (a check of them ended so), and at
- * which generation. Only of such a sandbox are the pages asked WHILE its next check is in flight: a check of a
- * sandbox in dev mode restarts its services first, and a page asked into that restart would be counted by the
- * sandbox's router as a failure nobody caused. Forgotten at any call that can change what runs (`callTool`), and old
- * after `ON_PRODUCTION_MS`. It decides only whether to ask early: whether an early answer STANDS is the daemon's word
- * (`standingPages`).
+ * The sandboxes this server last saw end a check with nothing pending, and at which generation. Only of such a
+ * sandbox are the pages asked WHILE its next check is in flight. Written when a check restarted the services on their
+ * production images, and a page asked into that restart was counted by the sandbox's router as a failure nobody
+ * caused. A check no longer restarts anything (it starts a production set beside the dev servers, src/beside.ts), so
+ * the rule is now stricter than it must be; it is kept until asking early on every check is shown live. Forgotten at
+ * any call that can change what runs (`callTool`), and old after `ON_PRODUCTION_MS`. It decides only whether to ask
+ * early: whether an early answer STANDS is the daemon's word (`standingPages`).
  */
 const onProduction = new Map<string, { generation: number; at: number }>();
 export const ON_PRODUCTION_MS = 5 * 60_000;
@@ -2876,7 +2877,7 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], structuredContent: ran.ran.structured, isError: true };
     }
     promotion = ran.ran.structured.promotion;
-    // A check that ended with nothing pending left every service on its production image: the next one may ask its pages early.
+    // A check that ended with nothing pending: the next one may ask its pages early.
     if (ran.where.generation === ran.where.applied) onProduction.set(channel!.sandboxId!, { generation: ran.on, at: Date.now() });
     else onProduction.delete(channel!.sandboxId!);
     byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[], said: ran.said, ...(ran.look ? { look: ran.look } : {}) };
