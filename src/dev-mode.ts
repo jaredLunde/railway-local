@@ -125,6 +125,33 @@ export function modesOf(plan: LocalPlan, state: DevState): Record<string, ModeSa
   return said;
 }
 
+/**
+ * `rlocal status`: how an edit reaches each service, a row each: its name, its mode in /state's own three terms
+ * ("dev server", "restarts on edit", "production image"), and why (the `chosen` sentence), with a dev server that
+ * failed after an edit said first. Pure.
+ */
+export function modeRows(modes: Record<string, Pick<ModeSaid, "mode" | "chosen" | "failed">>): string[][] {
+  return Object.entries(modes).map(([name, said]) => [name, said.mode, `${said.failed ? `FAILED after an edit at ${said.failed.at} (rlocal logs ${name}); ` : ""}${said.chosen}`]);
+}
+
+/**
+ * The modes as the applied Compose file has them (`applied`: src/compose.ts `appliedModes`), for when no daemon
+ * is there to ask: a service whose containers were started on the image as built is that, whatever it could have,
+ * and one the applied slice leaves out is not said. Writes the modes on the plan, as `annotateDev` does.
+ */
+export function modesApplied(plan: LocalPlan, stateDir: string, applied: Record<string, "dev" | "production">, image: (service: LocalService) => ImageFacts | undefined): Record<string, ModeSaid> {
+  annotateDev(plan, stateDir, Object.values(applied).includes("dev") ? "dev" : "production", image);
+  for (const service of plan.services) {
+    if (!service.dev || applied[service.key] === "dev") continue;
+    delete service.dev;
+    service.mode = "production image";
+    service.modeChosen = "its containers run the image as built";
+  }
+  const said = modesOf(plan, readDevState(stateDir));
+  for (const service of plan.services) if (!(service.key in applied)) delete said[service.name];
+  return said;
+}
+
 // ---- which edits need no build ----
 
 export interface EditTarget {

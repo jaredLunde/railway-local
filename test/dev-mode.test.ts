@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appliedModes, render } from "../src/compose.ts";
 import { detectDev, findDevCommand } from "../src/dev-command.ts";
-import { classifyEdit, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { classifyEdit, modeRows, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { evaluate } from "../src/evaluate.ts";
@@ -778,4 +778,22 @@ test("dev mode: one clock: a line Docker stamped 50 ms BEFORE the write (Docker 
   );
   assert.equal(outcome.ok, true);
   assert.deepEqual([...new Set(asked)], [777]);
+});
+
+test("rlocal status says each service's mode: /state's own three terms and the sentence that says why, a failed dev server first (rlocal up promises status says which)", () => {
+  const rows = modeRows({
+    web: { mode: "dev server", chosen: "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js" },
+    api: { mode: "dev server", chosen: "found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts", failed: { at: "2026-12-07T03:23:48.738Z", lines: ['error: Expected ")" but found ";"'] } },
+    worker: { mode: "restarts on edit", chosen: "found: a Python main file (main.py) (the platform's rule): python main.py; it does not reload by itself, so it is restarted on an edit" },
+    unfurl: { mode: "production image", chosen: "it runs an image that is not built from this workspace" },
+  });
+  assert.deepEqual(rows.map(row => row.slice(0, 2)), [["web", "dev server"], ["api", "dev server"], ["worker", "restarts on edit"], ["unfurl", "production image"]]);
+  assert.equal(rows[0]![2], "found: node's own watch form of the start command (node server.js) (rlocal's rule): node --watch server.js");
+  assert.equal(rows[1]![2], "FAILED after an edit at 2026-12-07T03:23:48.738Z (rlocal logs api); found: bun's own watch form of the start command (bun run src/index.ts) (rlocal's rule): bun --watch run src/index.ts");
+  assert.equal(rows[3]![2], "it runs an image that is not built from this workspace");
+  // What a failed server printed is not repeated in status (it may hold a value): rlocal logs has it.
+  assert.ok(!rows.flat().join("\n").includes("Expected"));
+  // The line `up` ends with still says where to look.
+  assert.match(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8"), /rlocal status says which/);
+  assert.match(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8"), /heading\("How an edit reaches each service"\)/);
 });

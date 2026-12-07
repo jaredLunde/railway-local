@@ -13,8 +13,8 @@ import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, save
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage } from "./build.ts";
-import { annotateDev, classifyEdit, productionQuiet, makeKeptMountPoints, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
-import type { SyncDeps } from "./dev-mode.ts";
+import { annotateDev, classifyEdit, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
+import type { ModeSaid, SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
@@ -2471,8 +2471,25 @@ async function status(flags: Flags): Promise<void> {
   const rows = compose.ps();
   feed.publish(loaded, { containers: rows });
   const follower = watching.following(loaded.state.dir);
+  // How an edit reaches each service (`up` says status tells): the daemon's own word, /state.modes, which is what
+  // runs now (a check's production image and a dev server that failed included). With no daemon to ask, what the
+  // applied Compose file started, and said as that.
+  let modes: Record<string, ModeSaid> | undefined;
+  let modesFrom = "";
+  if (serverMode() && rows.length) {
+    const asked = await requestServer(loaded.state.dir, "/state", {}).catch(() => undefined);
+    modes = asked?.status === 200 ? (asked.reply as { modes?: Record<string, ModeSaid> }).modes : undefined;
+    if (!modes) {
+      let applied: Record<string, unknown> | undefined;
+      try {
+        applied = (JSON.parse(readFileSync(join(loaded.state.dir, "compose.json"), "utf8")) as { services?: Record<string, unknown> }).services;
+      } catch {}
+      modes = modesApplied(local, loaded.state.dir, appliedModes(applied), service => imageFacts(service, loaded.state));
+      modesFrom = "rlocal's daemon does not answer: this is what was last started, and nothing makes an edit live beyond a dev server's own reload until rlocal up starts it";
+    }
+  }
   if (flags.json) {
-    out(JSON.stringify({ project: local.project, slug: local.slug, routerPort: local.router.port, containers: rows, following: follower ?? null }, null, 2));
+    out(JSON.stringify({ project: local.project, slug: local.slug, routerPort: local.router.port, containers: rows, following: follower ?? null, ...(modes ? { modes: Object.fromEntries(Object.entries(modes).map(([name, said]) => [name, { mode: said.mode, chosen: said.chosen, ...(said.command ? { command: said.command } : {}), ...(said.failed ? { failed: said.failed.at } : {}) }])) } : {}) }, null, 2));
     return;
   }
   banner(loaded);
@@ -2508,6 +2525,11 @@ async function status(flags: Flags): Promise<void> {
     lines.push([c.bold(bucket.name), c.dim("bucket"), storage?.state === "running" ? c.green("healthy") : c.red(storage?.state ?? "not started"), c.cyan(local.storage!.hostEndpoint)]);
   }
   out(table(lines));
+  if (modes && Object.keys(modes).length) {
+    heading("How an edit reaches each service");
+    out(table(modeRows(modes).map(([name, mode, why]) => [c.bold(name!), mode === "production image" ? c.dim(mode) : c.green(mode!), c.dim(why!)])));
+    if (modesFrom) out(c.dim(`  ${modesFrom}`));
+  }
   const followLines = watching.followingLines(follower);
   if (followLines.length) out();
   for (const text of followLines) out(`  ${/FAILED/.test(text) ? c.red(text) : c.dim(text)}`);
