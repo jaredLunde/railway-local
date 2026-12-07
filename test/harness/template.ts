@@ -13,8 +13,9 @@
 // Asserted from outside: each new sandbox holds the migration and the marker,
 // not what was written after the save; each has its own fork (writes diverge);
 // nothing was rebuilt (the builder's own words, and the same image ids); the
-// follower and the state feed work again (an edit saved in the author's
-// checkout reaches its sandbox by itself); deleting the template leaves the
+// dev loop and the state feed work again (an edit made in the author's
+// sandbox, where the workspace is, with the MCP's workspace tools reaches the
+// running services with no command run); deleting the template leaves the
 // sandboxes started from it alone; time to ready against the cold bring-up;
 // production's rows unchanged. Then the review story (test/harness/review.ts)
 // is run against the author's sandbox, which now carries an edit.
@@ -81,22 +82,39 @@ function timesOf(ran: Ran): { wallSeconds: number; sandboxSeconds: number | null
 }
 
 /** The change the author is working on: a renamed account's profile says what it was called. Two files, one per service. */
-function applyChange(project: string): string[] {
-  const api = join(project, "apps", "api", "src", "index.ts");
-  const web = join(project, "apps", "web", "views.js");
-  const apiSource = readFileSync(api, "utf8");
-  const before = "    is_viewer: viewer?.id === Number(user.id),\n  };\n}";
-  if (!apiSource.includes(before)) throw new Error("launchpad's api no longer has the profile() this harness edits");
-  writeFileSync(
-    api,
-    apiSource
-      .replace(before, "    is_viewer: viewer?.id === Number(user.id),\n    // Set by the handle migration for an account that had to give its handle up.\n    renamed_from: await renamedFrom(Number(user.id)),\n  };\n}\n\n/** The handle this account had before the handle migration renamed it, if it did. */\nasync function renamedFrom(id: number): Promise<string | null> {\n  try {\n    const [row] = await q(`select old_handle from handle_renames where user_id = $1`, [id]);\n    return row ? String(row.old_handle) : null;\n  } catch {\n    // Before the migration there is no such table.\n    return null;\n  }\n}"),
-  );
-  const webSource = readFileSync(web, "utf8");
-  const chip = '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}</p>';
-  if (!webSource.includes(chip)) throw new Error("launchpad's web no longer has the profile header this harness edits");
-  writeFileSync(web, webSource.replace(chip, '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}${user.renamed_from ? ` <span class="chip" data-renamed-from>Was @${esc(user.renamed_from)}</span>` : ""}</p>'));
-  return ["apps/api/src/index.ts", "apps/web/views.js"];
+const CHANGE: Array<{ path: string; old: string; new: string }> = [
+  {
+    path: "apps/api/src/index.ts",
+    old: "    is_viewer: viewer?.id === Number(user.id),\n  };\n}",
+    new: "    is_viewer: viewer?.id === Number(user.id),\n    // Set by the handle migration for an account that had to give its handle up.\n    renamed_from: await renamedFrom(Number(user.id)),\n  };\n}\n\n/** The handle this account had before the handle migration renamed it, if it did. */\nasync function renamedFrom(id: number): Promise<string | null> {\n  try {\n    const [row] = await q(`select old_handle from handle_renames where user_id = $1`, [id]);\n    return row ? String(row.old_handle) : null;\n  } catch {\n    // Before the migration there is no such table.\n    return null;\n  }\n}",
+  },
+  {
+    path: "apps/web/views.js",
+    old: '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}</p>',
+    new: '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}${user.renamed_from ? ` <span class="chip" data-renamed-from>Was @${esc(user.renamed_from)}</span>` : ""}</p>',
+  },
+];
+
+/**
+ * Makes the change where the workspace is: in the author's sandbox, with the MCP server's own workspace tools
+ * (railway_read for the file's hash, then railway_edit), this process being the server as test/bench/boards.ts is.
+ * Nothing is written in the checkout. Returns the files edited and what each edit's result said.
+ */
+async function applyChange(project: string): Promise<{ files: string[]; ok: boolean; said: string[] }> {
+  Object.assign(process.env, { RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RLOCAL_SANDBOX_TARGET: "raildev" });
+  const server = await import("../../mcp/server.ts");
+  const call = (name: string, input: Record<string, unknown>) => server.callTool(name, { cwd: project, ...input }) as Promise<{ isError?: boolean; content?: Array<{ text?: string }>; structuredContent?: any }>;
+  const said: string[] = [];
+  let ok = true;
+  for (const change of CHANGE) {
+    if (!readFileSync(join(project, change.path), "utf8").includes(change.old)) throw new Error(`launchpad's ${change.path} no longer has the text this harness edits`);
+    const read = await call("railway_read", { path: change.path });
+    const hash: string | undefined = read.structuredContent?.files?.[0]?.hash;
+    const edited = await call("railway_edit", { path: change.path, old: change.old, new: change.new, ...(hash ? { hash } : {}) });
+    ok &&= !edited.isError && edited.structuredContent?.ok === true;
+    said.push(`${change.path}: ${run.oneLine(edited.content?.[0]?.text ?? "no words", 300)}`);
+  }
+  return { files: CHANGE.map(change => change.path), ok, said };
 }
 
 let staged: Stage | undefined;
@@ -237,7 +255,7 @@ async function main(): Promise<void> {
   const againA = await sql(author)(`select string_agg(id::text, ',' order by id) || '|' || (select count(*) from handle_renames) from harness_marker`);
   run.check("forks: writes diverge: a row and a delete in one are not in the other", wroteA.last === "1,10" && wroteB.last === "1,20|3" && againA.last === "1,10|4", `author ${againA.last}; teammate ${wroteB.last}`);
 
-  // ---- 8. the loop works again: follower, check ----------------------------------------------------
+  // ---- 8. the loop works again: the dev loop, check ----------------------------------------------------
   const check = await cli(author, ["sandbox", "exec", ...where, "check", "--json"], "8-check");
   let checks: Array<{ ok: boolean }> = [];
   try {
@@ -246,21 +264,24 @@ async function main(): Promise<void> {
     // Reported below.
   }
   run.check("loop (author): rlocal's own wiring check passes inside the sandbox started from the template", checks.length > 0 && checks.every(entry => entry.ok), `${checks.filter(entry => entry.ok).length}/${checks.length} passed`);
-  run.check("loop (author): the sandbox is following the working tree again", /Following the working tree/.test(mineUp.output), run.oneLine(mineUp.output.split("\n").find(line => /ollowing/.test(line)) ?? "no such line", 160));
+  // The sandbox holds the workspace (decision workspace-is-the-only-path): nothing follows the checkout, the daemon in the sandbox watches the workspace.
+  run.check("loop (author): the start says the sandbox holds the workspace, not that it follows the checkout", !/Following the working tree/.test(mineUp.output), run.oneLine(mineUp.output.split("\n").find(line => /ollowing|workspace/i.test(line)) ?? "no such line", 160));
   const profile = `https://${domainOf(a, "web")}/u/${RENAMED.was.toLowerCase()}_2`;
   const beforeEdit = httpsGet(profile);
-  const files = applyChange(author);
   const editedAt = Date.now();
+  const change = await applyChange(author);
+  const files = change.files;
+  run.check("loop (author): the two edits are made in the sandbox's workspace with railway_read and railway_edit, and both are taken", change.ok, change.said.join(" | "));
   let appliedAfter = 0;
   for (let attempt = 0; attempt < 120 && !appliedAfter; attempt += 1) {
     await sleep(2500);
     if (httpsGet(profile, 10).body.includes(`Was @${RENAMED.was}`)) appliedAfter = Math.round((Date.now() - editedAt) / 100) / 10;
   }
   run.timings.editToLiveSeconds = appliedAfter;
-  run.check(`loop (author): an edit saved in the checkout (${files.join(", ")}) reaches the sandbox by itself: the renamed account's profile says what it was called`, !beforeEdit.body.includes("Was @") && appliedAfter > 0, appliedAfter ? `"Was @${RENAMED.was}" on ${profile.replace(/^https:\/\//, "")} ${appliedAfter}s after the files were written, with no command` : "not seen in 300 s");
+  run.check(`loop (author): an edit made in the sandbox's workspace (${files.join(", ")}) reaches the running services with no command run: the renamed account's profile says what it was called`, !beforeEdit.body.includes("Was @") && appliedAfter > 0, appliedAfter ? `"Was @${RENAMED.was}" on ${profile.replace(/^https:\/\//, "")} ${appliedAfter}s after the files were written, with no command` : "not seen in 300 s");
   const mateProfile = httpsGet(`https://${domainOf(b, "web")}/u/${RENAMED.was.toLowerCase()}_2`);
   run.check("loop: the teammate's sandbox, from the same template, does not have the author's edit", mateProfile.status === 200 && !mateProfile.body.includes("Was @"), `HTTP ${mateProfile.status}`);
-  // Let the follower's apply settle and ship what the tree changes, so the feed and the panel show it.
+  // Let the edit settle, so the feed and the panel show it.
   let feedA: any;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     feedA = await feedOf(a);
@@ -286,7 +307,7 @@ async function main(): Promise<void> {
 
   const source = await verifySourceRetried();
   run.check("production: the fixture's rows are what was recorded (counts and checksums), after a migration, two forks' writes and a template", source.ok, source.detail);
-  run.check("working tree: the only changes in the author's checkout are the two edited files", dirty(author).sort().join() === files.sort().join(), dirty(author).join(", "));
+  run.check("working tree: the author's checkout is untouched (the edit was made in the sandbox's workspace)", dirty(author).length === 0, dirty(author).join(", ") || "clean");
 }
 
 let crashed: string | undefined;
