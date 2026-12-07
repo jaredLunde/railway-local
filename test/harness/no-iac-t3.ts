@@ -342,7 +342,12 @@ async function main(): Promise<void> {
   } catch {
     // Reported below.
   }
-  slug = parsed?.plan.slug ?? "";
+  // The Compose project this run may look at and remove is its own and no other's: rlocal names it <project>-<instance>, and
+  // this run's instance is unique. A slug without the instance (another project on this machine, such as one named
+  // "launchpad") is never taken: nothing below filters on it or removes by it.
+  const planned = String(parsed?.plan.slug ?? "");
+  slug = planned.endsWith(`-${INSTANCE}`.toLowerCase()) ? planned : "";
+  check("the plan's Compose project is this run's own (it ends with this run's instance name)", slug !== "", planned || "no slug in the plan");
   const rows = Object.fromEntries(
     docker("ps", "-a", "--filter", `label=com.docker.compose.project=${slug}`, "--format", '{{.Label "com.docker.compose.service"}}\t{{.ID}}\t{{.State}}\t{{.Status}}')
       .split("\n")
@@ -442,6 +447,7 @@ try {
     // Stop what the thread started (and its follower), by this instance only.
     const down = rlocal(["down", "--volumes"]);
     slug ||= `${FIXTURE.projectName}-${INSTANCE}`.toLowerCase();
+    if (!slug.endsWith(`-${INSTANCE}`.toLowerCase())) throw new Error(`refusing to remove containers of Compose project "${slug}": it is not this run's instance ${INSTANCE}`);
     const ids = docker("ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`);
     if (ids) spawnSync("docker", ["rm", "-f", ...ids.split("\n")], { stdio: "ignore" });
     const volumes = docker("volume", "ls", "-q", "--filter", `label=com.docker.compose.project=${slug}`);
