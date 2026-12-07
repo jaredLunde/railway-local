@@ -1200,6 +1200,84 @@ async function mustBeReady(up: BringUp, what: string): Promise<void> {
   }
 }
 
+/**
+ * Where a door-B call's time goes, per call (BENCH_CALLS). Each round: ten api source edits (railway_edit, which holds
+ * the wait for its own generation), each followed by the verifying request on the public address (curl's own phase
+ * times, a new connection each, as an agent's curl is), a query in db (railway_run), and a read of a small file (a
+ * request that asks no work of the daemon: the floor of one request). For each tool call: its whole time in the MCP
+ * server (callTool to its result), each request it sent up the held stream with that request's round trip
+ * (connection.ts `stream:reply`), and what the daemon says of its own work where it says it (an edit's lastLive.ms;
+ * a run's own duration when its reply carries one). MCP's own share is the whole minus the requests' round trips;
+ * the stream's share of a request is its round trip minus the daemon's work.
+ */
+async function callBreakdown(rounds: number): Promise<void> {
+  const base = recordOf(projectDir)!;
+  const apiHealth = `https://${domainOf(base as never, "api")}/health`;
+  const timed = async (name: string, input: Record<string, unknown>) => {
+    const began = Date.now();
+    const result = await call(name, input).catch(error => ({ content: [{ text: String(error) }], isError: true }) as Result);
+    const ended = Date.now();
+    await sleep(30);
+    const requests = hostMarks(began, ended + 25).filter(mark => mark.phase === "stream:reply").map(mark => ({ route: String((mark as any).route ?? "?"), ms: Number((mark as any).ms ?? 0) }));
+    return { result, ms: ended - began, requests, requestsMs: requests.reduce((sum, request) => sum + request.ms, 0), ok: !result.isError };
+  };
+  const curlPhases = (url: string): Promise<Record<string, number>> =>
+    new Promise(resolve => {
+      const child = spawn("curl", ["-s", "-o", "/dev/null", "--max-time", "20", "-w", "%{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{http_code}", url], { stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      child.stdout.on("data", chunk => (out += chunk));
+      child.on("close", () => {
+        const [dns = 0, tcp = 0, tls = 0, first = 0, total = 0, code = 0] = out.trim().split(/\s+/).map(Number);
+        resolve({ dnsMs: Math.round(dns * 1000), tcpMs: Math.round((tcp - dns) * 1000), tlsMs: Math.round((tls - tcp) * 1000), serverMs: Math.round((first - tls) * 1000), bodyMs: Math.round((total - first) * 1000), totalMs: Math.round(total * 1000), status: code });
+      });
+      child.on("error", () => resolve({ totalMs: -1 }));
+    });
+  const read = await timed("railway_read", { path: "apps/api/src/index.ts" });
+  let content = readFileSync(join(projectDir, "apps/api/src/index.ts"), "utf8");
+  let hash: string | undefined = read.result.structuredContent?.files?.[0]?.hash;
+  if (!hash || workspaceHash(content) !== hash) throw new Error("the api's source in the sandbox is not the text this measurement holds");
+  const all: Array<Record<string, unknown>> = [];
+  for (let round = 1; round <= rounds; round += 1) {
+    for (let turn = 1; turn <= 10; turn += 1) {
+      const value = nonce();
+      const made = healthChange(value).make!(content);
+      const edit = await timed("railway_edit", { path: "apps/api/src/index.ts", old: made.old, new: made.new, hash });
+      const said = edit.result.structuredContent ?? {};
+      if (said.ok === true) {
+        content = content.replace(made.old, () => made.new);
+        hash = workspaceHash(content);
+      }
+      const synced = Object.values((said.lastLive?.synced ?? {}) as Record<string, { ms?: number; printedAfterMs?: number; how?: string }>)[0];
+      const curl = await curlPhases(apiHealth);
+      const got = await publicGet(apiHealth);
+      const query = await timed("railway_run", { service: "db", command: `psql -U postgres -d railway -X -Atc "select count(*) from users"` });
+      const floor = await timed("railway_read", { path: "apps/web/package.json" });
+      all.push({
+        round,
+        turn,
+        edit: { ms: edit.ms, ok: said.ok === true, state: said.edit, requests: edit.requests, mcpMs: edit.ms - edit.requestsMs, daemonMs: said.lastLive?.ms, how: synced?.how, printedAfterMs: synced?.printedAfterMs, streamMs: typeof said.lastLive?.ms === "number" ? edit.requestsMs - said.lastLive.ms : undefined },
+        curl: { ...curl, seen: got.body.includes(value), nodeGetMs: got.ms },
+        query: { ms: query.ms, ok: query.ok, requests: query.requests, mcpMs: query.ms - query.requestsMs },
+        read: { ms: floor.ms, ok: floor.ok, requests: floor.requests, mcpMs: floor.ms - floor.requestsMs },
+      });
+      record(`calls ${round}.${turn}: railway_edit ${edit.ms} ms, curl ${curl.totalMs} ms, railway_run ${query.ms} ms, railway_read ${floor.ms} ms`, "edit→live", edit.ms + (curl.totalMs ?? 0) + query.ms + floor.ms, { ok: said.ok === true && said.edit === "live" && got.body.includes(value) && query.ok && floor.ok });
+    }
+  }
+  const median = (values: number[]): number | null => (values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]! : null);
+  const of = (pick: (row: any) => unknown): number[] => all.map(pick).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const perRound = (pick: (row: any) => unknown) => Array.from({ length: rounds }, (_, index) => median(all.filter(row => row.round === index + 1).map(pick).filter((value): value is number => typeof value === "number")));
+  facts.calls = {
+    what: "medians over every call (and per round) in ms; each round is ten calls of each kind on one sandbox",
+    rounds,
+    n: all.length,
+    edit: { ms: median(of(row => row.edit.ms)), perRound: perRound(row => row.edit.ms), requestsMs: median(of(row => row.edit.requests.reduce((sum: number, request: any) => sum + request.ms, 0))), requestsPerCall: median(of(row => row.edit.requests.length)), routes: [...new Set(all.flatMap(row => (row.edit as any).requests.map((request: any) => request.route)))], daemonMs: median(of(row => row.edit.daemonMs)), printedAfterMs: median(of(row => row.edit.printedAfterMs)), streamMs: median(of(row => row.edit.streamMs)), mcpMs: median(of(row => row.edit.mcpMs)) },
+    curl: { totalMs: median(of(row => row.curl.totalMs)), perRound: perRound(row => row.curl.totalMs), dnsMs: median(of(row => row.curl.dnsMs)), tcpMs: median(of(row => row.curl.tcpMs)), tlsMs: median(of(row => row.curl.tlsMs)), serverMs: median(of(row => row.curl.serverMs)), bodyMs: median(of(row => row.curl.bodyMs)), nodeGetMs: median(of(row => row.curl.nodeGetMs)) },
+    query: { ms: median(of(row => row.query.ms)), perRound: perRound(row => row.query.ms), requestsMs: median(of(row => row.query.requests.reduce((sum: number, request: any) => sum + request.ms, 0))), requestsPerCall: median(of(row => row.query.requests.length)), routes: [...new Set(all.flatMap(row => (row.query as any).requests.map((request: any) => request.route)))], mcpMs: median(of(row => row.query.mcpMs)) },
+    read: { ms: median(of(row => row.read.ms)), perRound: perRound(row => row.read.ms), requestsMs: median(of(row => row.read.requests.reduce((sum: number, request: any) => sum + request.ms, 0))), requestsPerCall: median(of(row => row.read.requests.length)), routes: [...new Set(all.flatMap(row => (row.read as any).requests.map((request: any) => request.route)))], mcpMs: median(of(row => row.read.mcpMs)) },
+    each: all,
+  };
+}
+
 async function S1(): Promise<void> {
   const slice = { only: ["web", "api"], volumes: { db: "fork", cache: "fork" } };
   begin("s1.ready", "s1.story");
@@ -1219,6 +1297,13 @@ async function S1(): Promise<void> {
   // The loop at realistic length: ten edits in a row, each waited for with railway_status and verified the way the
   // thread did. The mix is the one the feature of last night's run needed (api source, web source, a migration):
   // api ×5, web ×3, migration ×2.
+  // BENCH_CALLS=<rounds> (a measurement, not the board): instead of the story's ten edits, <rounds> rounds of ten
+  // calls each of what a later turn is made of, on this one sandbox, each call broken into its parts.
+  if (DOOR === "B" && process.env.BENCH_CALLS) {
+    await callBreakdown(Math.max(1, Number(process.env.BENCH_CALLS) || 3));
+    await tearDown();
+    return;
+  }
   // Before the first edit the agent finds where to make it, in the sandbox where the code is: one search for the
   // api's health answer and one listing of its migrations (ledger rows A15.10 and A15.11 read these two steps by
   // their tool). In the story, in no edit's measure.
