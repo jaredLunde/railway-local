@@ -1,0 +1,173 @@
+{
+ "suite": "destroying-live",
+ "what": "Invariant I5 live on raildev: a destroyed sandbox's record is closed only when the platform no longer has it. Untimed.",
+ "commit": "9efc839f1dc4fa47564c7ae7abf249df3965e195",
+ "startedAt": "2026-12-07T01:12:41.111Z",
+ "finishedAt": "2026-12-07T01:28:27.124Z",
+ "passed": 13,
+ "failed": 0,
+ "total": 13,
+ "sandboxes": [
+  "99c40eeb-bf30-40fe-ae8a-f03297f6566e",
+  "a5d6302c-84d0-4578-a207-a4a229f09747"
+ ],
+ "looks": [
+  {
+   "when": "before the destroy",
+   "at": "2026-12-07T01:20:32.254Z",
+   "live": [
+    "99c40eeb-bf30-40fe-ae8a-f03297f6566e"
+   ],
+   "destroying": [],
+   "file": false
+  },
+  {
+   "when": "just after the destroy returned",
+   "at": "2026-12-07T01:20:48.453Z",
+   "live": [],
+   "destroying": [
+    "99c40eeb-bf30-40fe-ae8a-f03297f6566e"
+   ],
+   "file": true
+  },
+  {
+   "when": "before the later up",
+   "at": "2026-12-07T01:20:49.576Z",
+   "live": [],
+   "destroying": [
+    "99c40eeb-bf30-40fe-ae8a-f03297f6566e"
+   ],
+   "file": true
+  },
+  {
+   "when": "after the later up",
+   "at": "2026-12-07T01:27:41.262Z",
+   "live": [
+    "a5d6302c-84d0-4578-a207-a4a229f09747"
+   ],
+   "destroying": [],
+   "file": false
+  },
+  {
+   "when": "just after the second destroy",
+   "at": "2026-12-07T01:27:59.908Z",
+   "live": [],
+   "destroying": [
+    "a5d6302c-84d0-4578-a207-a4a229f09747"
+   ],
+   "file": true
+  },
+  {
+   "when": "after asking again (1)",
+   "at": "2026-12-07T01:28:18.839Z",
+   "live": [],
+   "destroying": [],
+   "file": false
+  }
+ ],
+ "checks": [
+  {
+   "name": "a small base comes up and is on the checkout's record",
+   "ok": true,
+   "detail": "exit 0; sandbox 99c40eeb-bf30-40fe-ae8a-f03297f6566e"
+  },
+  {
+   "name": "before the destroy the platform lists the base live and nothing is listed as destroying",
+   "ok": true,
+   "detail": "{\"live\":1,\"destroying\":0}"
+  },
+  {
+   "name": "the destroy exits 0 and the checkout's record of what runs is gone",
+   "ok": true,
+   "detail": "exit 0; record removed"
+  },
+  {
+   "name": "the destroy says which it did, and the file agrees: kept as destroying, or closed at once",
+   "ok": true,
+   "detail": "KEPT as destroying (the file lists 99c40eeb)"
+  },
+  {
+   "name": "an entry is never closed while the platform still lists the sandbox live",
+   "ok": true,
+   "detail": "platform live: false; listed as destroying: true"
+  },
+  {
+   "name": "a later sandbox up in the same checkout comes up as a new sandbox",
+   "ok": true,
+   "detail": "exit 0; sandbox a5d6302c-84d0-4578-a207-a4a229f09747"
+  },
+  {
+   "name": "after the later up, the first sandbox's entry is closed if and only if the platform no longer lists it",
+   "ok": true,
+   "detail": "the platform lists the first sandbox: false; listed as destroying: false; left before the up: 1"
+  },
+  {
+   "name": "the later up closed what the destroy had left (or there was nothing left to close)",
+   "ok": true,
+   "detail": "left before: 99c40eeb; after: none"
+  },
+  {
+   "name": "the second destroy exits 0",
+   "ok": true,
+   "detail": "exit 0"
+  },
+  {
+   "name": "no entry is closed while the platform still lists its sandbox live",
+   "ok": true,
+   "detail": "live 0; destroying 0"
+  },
+  {
+   "name": "in the end the platform lists none of this run's sandboxes and no record is left as destroying (the file is removed)",
+   "ok": true,
+   "detail": "live 0; destroying 0; file removed"
+  },
+  {
+   "name": "cleanup: every sandbox this run made is gone from the platform's list",
+   "ok": true,
+   "detail": "2 made, none left"
+  },
+  {
+   "name": "cleanup: the fixture is untouched",
+   "ok": true,
+   "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  }
+ ],
+ "notes": [
+  {
+   "name": "look: before the destroy",
+   "detail": "the platform lists 1 of this run's sandboxes live (99c40eeb); this checkout lists as destroying: none"
+  },
+  {
+   "name": "look: just after the destroy returned",
+   "detail": "the platform lists 0 of this run's sandboxes live (none); this checkout lists as destroying: 99c40eeb"
+  },
+  {
+   "name": "the destroy's own words",
+   "detail": "✓ sandbox 99c40eeb-bf30-40fe-ae8a-f03297f6566e destroyed |   The platform acknowledged the destroy and still lists launchpad-43b5 (a teardown can take minutes): its record is kept as \"destroying\" and closed when the platform no longer has it; the next rlocal sandbox command of this checkout asks again."
+  },
+  {
+   "name": "look: before the later up",
+   "detail": "the platform lists 0 of this run's sandboxes live (none); this checkout lists as destroying: 99c40eeb"
+  },
+  {
+   "name": "look: after the later up",
+   "detail": "the platform lists 1 of this run's sandboxes live (a5d6302c); this checkout lists as destroying: none"
+  },
+  {
+   "name": "the second destroy's own words",
+   "detail": "✓ sandbox a5d6302c-84d0-4578-a207-a4a229f09747 destroyed |   The platform acknowledged the destroy and still lists launchpad-d081 (a teardown can take minutes): its record is kept as \"destroying\" and closed when the platform no longer has it; the next rlocal sandbox command of this checkout asks again."
+  },
+  {
+   "name": "look: just after the second destroy",
+   "detail": "the platform lists 0 of this run's sandboxes live (none); this checkout lists as destroying: a5d6302c"
+  },
+  {
+   "name": "a destroy with nothing recorded asks again",
+   "detail": "No sandbox recorded for this project. |   Destroyed earlier: the platform no longer lists it: its record is closed."
+  },
+  {
+   "name": "look: after asking again (1)",
+   "detail": "the platform lists 0 of this run's sandboxes live (none); this checkout lists as destroying: none"
+  }
+ ]
+}
