@@ -1,15 +1,15 @@
 {
   "sandbox": "idle-1",
-  "sandboxId": "dd0f40c0-148b-46c0-a260-6f6fb3eff580",
-  "pid": 60730,
-  "localPort": 58005,
+  "sandboxId": "69e1834c-8295-424c-b82e-e117da8759f9",
+  "pid": 21901,
+  "localPort": 50018,
   "remotePort": 3773,
-  "openedInMs": 168600,
+  "openedInMs": 166796,
   "stages": [
     {
       "stage": "prepared",
-      "ms": 78099,
-      "detail": "Sandbox launchpad-c107-idle-1 (dd0f40c0) is prepared to be opened as a remote environment (56.9 s). Nothing was copied or converted: it is the same sandbox, cod"
+      "ms": 66224,
+      "detail": "Sandbox launchpad-9fea-idle-1 (69e1834c) is prepared to be opened as a remote environment (53.6 s). Nothing was copied or converted: it is the same sandbox, cod"
     },
     {
       "stage": "attached",
@@ -18,41 +18,41 @@
     },
     {
       "stage": "agent settings",
-      "ms": 5510,
+      "ms": 5739,
       "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
     },
     {
       "stage": "host",
-      "ms": 31438,
-      "detail": "install warm; server started pid 3510 16897 ms; as root uid=0 home=/root; 2259 total 1032 available cpus 1; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
+      "ms": 42312,
+      "detail": "install warm; server started pid 3368 21454 ms; as root uid=0 home=/root; 2259 total 1052 available cpus 1; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
     },
     {
       "stage": "opened again",
-      "ms": 29525,
-      "detail": "TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target=\"sandbox\" size=\"medium\" or larger, || daemon: __host {\"pid\":3510,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":6769,\"lingerMs\":180000} "
+      "ms": 25142,
+      "detail": "TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target=\"sandbox\" size=\"medium\" or larger, || daemon: __host {\"pid\":3368,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":5739,\"lingerMs\":180000} "
     },
     {
       "stage": "project",
-      "ms": 9041,
+      "ms": 12141,
       "detail": "    at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23)"
     },
     {
       "stage": "forward",
-      "ms": 3820,
-      "detail": "127.0.0.1:58005 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+      "ms": 4536,
+      "detail": "127.0.0.1:50018 answers HTTP 200 from the server in the sandbox (port 3773 there)"
     },
     {
       "stage": "pairing",
-      "ms": 11162,
-      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-07T01:22:26.064Z); the app link is in a file of mode 600 outside the repository"
+      "ms": 10696,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-07T02:36:53.297Z); the app link is in a file of mode 600 outside the repository"
     }
   ],
   "host": {
     "who": "root uid=0 home=/root",
     "install": "warm",
-    "server": "started pid 3510 16897 ms",
-    "environmentId": "fb899444-15e6-4085-90d4-182727d2cd33",
-    "memory": "2259 total 1032 available cpus 1",
+    "server": "started pid 3368 21454 ms",
+    "environmentId": "28f8ce9e-3edd-46b0-96dd-49f087cb883b",
+    "memory": "2259 total 1052 available cpus 1",
     "registered": "not by the door (left to railway_open)",
     "keeper": "off (not started; one found running was stopped)",
     "carried": "not judged by the door (its own settle is off)",

@@ -50,9 +50,16 @@ if (stage === "fork") {
   serverEnv(state.copy!.project, join(dir, "idle-fork.mcp-trace.jsonl"));
   const server = await import("../../mcp/server.ts");
   // The fork is taken while a turn is in flight in its source, so its disk carries a run T3 believes is running.
-  const mid = await threadStart(state, model, 'Run "sleep 90" in your shell, then reply with the single word: done');
+  const asked = Date.now();
+  const mid = await threadStart(state, model, 'Run this one command in your shell, in the foreground (not in the background), and wait for it to end: node -e "setTimeout(() => {}, 90000)"  Then reply with the single word: done');
   await sleep(20_000);
-  const midShown = await threadShow(state, mid.threadId);
+  // On a loaded host the turn can still be queued ("waiting") at 20 s: the fork is taken only once T3 shows it
+  // running (read every 5 s, at most 60 s more), and the check below is on what was read last before the fork.
+  let midShown = await threadShow(state, mid.threadId);
+  for (let attempt = 0; attempt < 12 && midShown?.thread?.status !== "running"; attempt += 1) {
+    await sleep(5_000);
+    midShown = await threadShow(state, mid.threadId);
+  }
   check("a turn is in flight in the source when the fork is taken", Boolean(mid.threadId) && midShown?.thread?.status === "running", `thread ${mid.threadId}: ${midShown?.thread?.status}`);
   const began = Date.now();
   const forked = words(await server.callTool("railway_fork", { label: forkLabel, count: 1, size: "small" }));
@@ -73,7 +80,7 @@ if (stage === "fork") {
   check("the fork's own record of its idle timeout is the short one (what the daemon's linger is derived from)", new RegExp(`"idleTimeoutMinutes":\\s*${idleMinutes}\\b`).test(seed.output), seed.output.replace(/\s+/g, " ").slice(0, 300));
   const midAfter = await threadSettle(state, mid.threadId, 5);
   console.log(`INFO  the source's own turn went on and ended :: ${midAfter.shown?.thread?.status}`);
-  facts.fork = { midTurn: { threadId: mid.threadId, requestedAt: new Date(began - 20_000).toISOString(), sourceEnded: midAfter.shown?.thread?.status }, id: fork!.id, name: live?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, idleMinutes, readySeconds: Math.round((Date.now() - began) / 1000) };
+  facts.fork = { midTurn: { threadId: mid.threadId, requestedAt: new Date(asked).toISOString(), sourceEnded: midAfter.shown?.thread?.status }, id: fork!.id, name: live?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, idleMinutes, readySeconds: Math.round((Date.now() - began) / 1000) };
   finish();
 }
 

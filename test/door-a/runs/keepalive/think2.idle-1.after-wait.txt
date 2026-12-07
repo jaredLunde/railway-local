@@ -1,0 +1,20 @@
+__at 2026-12-07T02:19:47Z
+__mark 69e1834c-8295-424c-b82e-e117da8759f9
+__settled {  "sandbox": "69e1834c-8295-424c-b82e-e117da8759f9",  "copy": true,  "from": "32a40404-1292-476a-9aca-2dd1e2e23781",  "cleared": [    "the registered host",    "the source's session pid file",    "a turn in flight when the save was taken (t3 thread mcp:a1fe8ed2-1b07-4f41-afc1-723055752c27, since 2026-12-07T02:01:13.494Z): it ended on the source, not here",    "the home's live-written state: checked, whole: .t3/userdata/statev2.sqlite, .t3/userdata/server-owner.sqlite, .claude.json, 1 .jsonl file",    "t3: the source's server record (server-runtime.json)",    "t3: its identity (environment-id)",    "t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide; 1 of them allowed it)",    "t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"  ],  "at": "2026-12-07T02:02:40.281Z",  "restored": [    {      "host": "t3",      "at": "2026-12-07T02:05:43.753Z",      "by": "recovery",      "what": "t3: continueThreadsAfterServerUpdate as it was (absent); its startup recovery was seen finished (no run left open)"    }  ]}
+__keep 
+__hostfile {"pid":3368,"providers":["claude"]}
+__session pid file: 6602; running: yes; ended: 
+__env 28f8ce9e-3edd-46b0-96dd-49f087cb883b
+__settings {"projectSettingsFolded":true,"idleCompaction":"onReturn"}
+__t3 1
+__claude 4
+__keeper 0
+__runs [{"status":"cancelled","requested_at":"2026-12-07T02:01:13.494Z","completed_at":"2026-12-07T02:05:43.073Z"},{"status":"running","requested_at":"2026-12-07T02:09:46.104Z","completed_at":null}]
+__notices [{"id":"5752c27%3Aordinal%3A1:signal:server-recovery","updated_at":"2026-12-07T02:05:43.073Z"}]
+__home 69e1834c-8295-424c-b82e-e117da8759f9
+__seed {"kind":"rlocal.seed","sandbox":"69e1834c-8295-424c-b82e-e117da8759f9","name":"launchpad-9fea-idle-1","branch":"launchpad-9fea-idle-1","projectDir":"/work/launchpad","idleTimeoutMinutes":6,"head":"88034e4a0bcbb91e8dc0085befcf77d8ec1555fd","start":"88034e4a0bcbb91e8dc0085befcf77d8ec1555fd","uncommitt
+__state {"carried":{"from":"32a40404-1292-476a-9aca-2dd1e2e23781","cleared":["the registered host","the source's session pid file","a turn in flight when the save was taken (t3 thread mcp:a1fe8ed2-1b07-4f41-afc1-723055752c27, since 2026-12-07T02:01:13.494Z): it ended on the source, not here","the home's live-written state: checked, whole: .t3/userdata/statev2.sqlite, .t3/userdata/server-owner.sqlite, .claude.json, 1 .jsonl file","t3: the source's server record (server-runtime.json)","t3: its identity (environment-id)","t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide; 1 of them allowed it)","t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"],"at":"2026-12-07T02:02:40.281Z","hosts":[],"restored":[{"host":"t3","at":"2026-12-07T02:05:43.753Z","by":"recovery","what":"t3: continueThreadsAfterServerUpdate as it was (absent); its startup recovery was seen finished (no run left open)"}]},"clients":0,"sessionAsks":{"asked":1,"lastAt":"2026-12-07T02:09:48.615Z","clients":1,"answers":[200]},"alive":{"session":{"running":true},"work":["a request is being answered","a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02:09:46.104Z; counts as work until 2026-12-07T04:09:46.104Z)"],"idleMs":0,"lingerMs":180000}}
+__host {"pid":3368,"providers":["claude"]}
+__alive {"work":["a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02:09:46.104Z; counts as work until 2026-12-07T04:09:46.104Z)"],"idleMs":0,"lingerMs":180000}
+__proc 6537 T
+__continued 6537 at 02:19:52

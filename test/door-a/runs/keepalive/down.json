@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-07T01:07:14.819Z",
+  "at": "2026-12-07T02:33:31.030Z",
   "door base": "signalled",
   "door idle-1": "already gone",
   "sandboxes": {
     "asked": [
-      "d4bdd145-4c86-4963-97f9-96ca0830482b",
-      "dd0f40c0-148b-46c0-a260-6f6fb3eff580"
+      "32a40404-1292-476a-9aca-2dd1e2e23781",
+      "69e1834c-8295-424c-b82e-e117da8759f9"
     ],
     "stillListed": [],
     "capturesLeft": []

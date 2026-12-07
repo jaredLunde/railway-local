@@ -1,12 +1,21 @@
-PASS  the fork's door is open (the product's relay attached; no keeper)  ::  pid 60730
-PASS  left quiet with the door attached, the counted session ended by itself after one linger  ::  {"at":"2026-12-07T00:55:07.088Z","why":"no work in hand for 192 s (the linger is 180 s)"}; waited 174 s (load 7.7 10.0 11.0)
-PASS  a turn is started on the fork's own server  ::  {"threadId":"mcp:25f348cc-7a13-4bfe-ac71-50d0a1ae55b7","projectId":"81d7d686-b0d8-411f-88b9-8884f0ba614b","runId":"run:thread:mcp%3A25f348cc-7a13-4bfe-ac71-50d0a1ae55b7:ordinal:1"} 
-PASS  mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files  ::  7134 T at 00:56:15
-FAIL  with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it  ::  pid file: 7196; {"clients":1,"sessionAsks":{"asked":1,"lastAt":"2026-12-07T00:55:51.608Z","clients":1,"answers":[200]},"alive":{"session":{"running":true},"work":["a request is being answered","a turn is in flight in t3 (thread mcp:25f348cc-7a13-4bfe-ac71-50d0a1ae55b7, since 2026-12-07T00:55:50.675Z; counts as work until 2026-12-07T02:55:50.675Z)"],"idleMs":0,"lingerMs":180000}}; 191 s after the t
-PASS  the laptop side is gone: the fork's door process has exited  ::  pid 60730; its log's last line: [00:58:26Z +528.6s] holding: forward pid 32310 (restarted 0×), 0 tool call(s) from inside answered
-[01:00:05Z] untouched for 1 min: RUNNING (load 7.9 8.7 10.1)
-[01:01:07Z] untouched for 2 min: RUNNING (load 9.7 8.9 10.1)
-[01:02:08Z] untouched for 3 min: RUNNING (load 7.4 8.4 9.8)
-[01:03:09Z] untouched for 4 min: RUNNING (load 6.7 8.0 9.6)
-[01:04:10Z] untouched for 5 min: RUNNING (load 5.7 7.4 9.2)
-[01:05:11Z] untouched for 6 min: RUNNING (load 4.9 6.8 8.9)
+PASS  the fork's door is open (the product's relay attached; no keeper)  ::  pid 21901
+PASS  left quiet with the door attached, the counted session ended by itself after one linger  ::  {"at":"2026-12-07T02:09:34.232Z","why":"no work in hand for 194 s (the linger is 180 s)"}; waited 141 s (load 9.4 8.2 8.3)
+PASS  a turn is started on the fork's own server  ::  {"threadId":"mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de","projectId":"81d7d686-b0d8-411f-88b9-8884f0ba614b","runId":"run:thread:mcp%3A355fcb71-2a1f-4e5b-9b43-df73d66d10de:ordinal:1"} 
+PASS  mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files  ::  6537 T at 02:10:07
+PASS  with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it  ::  pid file: 6602; running: yes; {"clients":1,"sessionAsks":{"asked":1,"lastAt":"2026-12-07T02:09:48.615Z","clients":1,"answers":[200]},"alive":{"session":{"running":true},"work":["a request is being answered","an agent process under the host's server is working (/root/.local/bin/claude --output-format )","a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02
+PASS  the laptop side is gone: the fork's door process has exited  ::  pid 21901; its log's last line: [02:09:53Z +346.8s] holding: forward pid 55236 (restarted 0×), 0 tool call(s) from inside answered
+[02:11:26Z] untouched for 1 min: RUNNING (load 10.5 9.5 8.8)
+[02:12:28Z] untouched for 2 min: RUNNING (load 9.5 9.3 8.8)
+[02:13:30Z] untouched for 3 min: RUNNING (load 9.5 9.4 8.9)
+[02:14:32Z] untouched for 4 min: RUNNING (load 9.6 9.5 8.9)
+[02:15:33Z] untouched for 5 min: RUNNING (load 7.2 8.8 8.7)
+[02:16:34Z] untouched for 6 min: RUNNING (load 5.5 8.0 8.4)
+[02:17:36Z] untouched for 7 min: RUNNING (load 7.2 8.1 8.4)
+[02:18:38Z] untouched for 8 min: RUNNING (load 7.3 7.8 8.3)
+[02:19:39Z] untouched for 9 min: RUNNING (load 6.5 7.5 8.1)
+PASS  after 9 minutes untouched (idle timeout 6 min, linger 3 min), agent stopped mid-turn, no laptop, no keeper: the sandbox is still there  ::  1m RUNNING, 2m RUNNING, 3m RUNNING, 4m RUNNING, 5m RUNNING, 6m RUNNING, 7m RUNNING, 8m RUNNING, 9m RUNNING
+PASS  what held it: the counted session still running, on the daemon's own count of a turn in flight (no hold, no keeper)  ::  pid file: 6602; running: yes; ended:; /alive {"work":["a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02:09:46.104Z; counts as work until 2026-12-07T04:09:46.104Z)"],"idleMs":0,"lingerMs":180000}; keep.json ""; keeper processes 0
+PASS  the daemon's own count of attached clients at the end of the wait is zero  ::  {"carried":{"from":"32a40404-1292-476a-9aca-2dd1e2e23781","cleared":["the registered host","the source's session pid file","a turn in flight when the save was taken (t3 thread mcp:a1fe8ed2-1b07-4f41-afc1-723055752c27, since 2026-12-07T02:01:13.494Z): it ended on the source, not here","the home's live-written state: checked, whole: .t3/userdata/statev2.sqlite, .t3/userdata/server-owner.sqlite, .cla
+PASS  continued, the turn completed and did its work  ::  status completed; THINK.md: thinkmxcmu1y8
+
+PASS  idle think2: 10/10

@@ -1,0 +1,281 @@
+{
+  "suite": "door-a-keepalive",
+  "startedAt": "2026-12-07T02:01:04.371Z",
+  "durationMs": 1893778,
+  "result": "PASS",
+  "passed": 17,
+  "total": 17,
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "door-a-keepalive-20261207T020104Z",
+  "target": "raildev: a small fork of a door A home, in the real app's production fixture environment",
+  "rule": "docs/design/workspace.md, the core, 6: lifetime is decided from inside the sandbox and held through a session only a client outside can start; work in hand keeps it alive, an open host does not",
+  "label": "keepalive",
+  "commit": "3dfd418",
+  "tree": {
+    "commitAtUp": "721c49b",
+    "gitStatusAtUp": [
+      "M test/door-a/idle.ts",
+      " M test/door-a/runs/keepalive/door-base.after-open-again.txt",
+      " M test/door-a/runs/keepalive/door-base.host.txt",
+      " M test/door-a/runs/keepalive/door-base.json",
+      " M test/door-a/runs/keepalive/door-base.log",
+      " D test/door-a/runs/keepalive/door-base.out",
+      " M test/door-a/runs/keepalive/door-base.railway_open.again.txt",
+      " M test/door-a/runs/keepalive/door-base.railway_open.txt",
+      " M test/door-a/runs/keepalive/door-idle-1.after-open-again.txt",
+      " M test/door-a/runs/keepalive/door-idle-1.host.txt",
+      " M test/door-a/runs/keepalive/door-idle-1.json",
+      " M test/door-a/runs/keepalive/door-idle-1.log",
+      " D test/door-a/runs/keepalive/door-idle-1.out",
+      " M test/door-a/runs/keepalive/door-idle-1.railway_open.again.txt",
+      " M test/door-a/runs/keepalive/door-idle-1.railway_open.txt",
+      " M test/door-a/runs/keepalive/down.json",
+      " M test/door-a/runs/keepalive/idle-fork.out",
+      " D test/door-a/runs/keepalive/keepalive.json",
+      " M test/door-a/runs/keepalive/state.public.json",
+      " M test/door-a/runs/keepalive/think2.out",
+      " M test/door-a/runs/keepalive/up.out",
+      " M test/reports/strays.json",
+      "?? .claude/",
+      "?? test/door-a/runs/keepalive/down.out",
+      "?? test/door-a/runs/keepalive/idle-fork.second-attempt.out",
+      "?? test/door-a/runs/keepalive/idle-fork.third-attempt.out",
+      "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+      "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+    ],
+    "atEachStage": {
+      "fork": {
+        "commit": "721c49b",
+        "gitStatus": [
+          "M test/door-a/idle.ts",
+          " M test/door-a/runs/keepalive/door-base.after-open-again.txt",
+          " M test/door-a/runs/keepalive/door-base.host.txt",
+          " M test/door-a/runs/keepalive/door-base.json",
+          " M test/door-a/runs/keepalive/door-base.log",
+          " M test/door-a/runs/keepalive/door-base.out",
+          " M test/door-a/runs/keepalive/door-base.railway_open.again.txt",
+          " M test/door-a/runs/keepalive/door-base.railway_open.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.after-open-again.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.host.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.json",
+          " M test/door-a/runs/keepalive/door-idle-1.log",
+          " D test/door-a/runs/keepalive/door-idle-1.out",
+          " M test/door-a/runs/keepalive/door-idle-1.railway_open.again.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.railway_open.txt",
+          " M test/door-a/runs/keepalive/down.json",
+          " M test/door-a/runs/keepalive/idle-fork.out",
+          " D test/door-a/runs/keepalive/keepalive.json",
+          " M test/door-a/runs/keepalive/state.public.json",
+          " M test/door-a/runs/keepalive/think2.out",
+          " M test/door-a/runs/keepalive/up.out",
+          " M test/reports/strays.json",
+          "?? .claude/",
+          "?? test/door-a/runs/keepalive/down.out",
+          "?? test/door-a/runs/keepalive/idle-fork.second-attempt.out",
+          "?? test/door-a/runs/keepalive/idle-fork.third-attempt.out",
+          "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+          "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+        ]
+      },
+      "think2": {
+        "commit": "4e4c2e6",
+        "gitStatus": [
+          "M test/door-a/idle.ts",
+          " M test/door-a/runs/keepalive/door-base.after-open-again.txt",
+          " M test/door-a/runs/keepalive/door-base.host.txt",
+          " M test/door-a/runs/keepalive/door-base.json",
+          " M test/door-a/runs/keepalive/door-base.log",
+          " M test/door-a/runs/keepalive/door-base.out",
+          " M test/door-a/runs/keepalive/door-base.railway_open.again.txt",
+          " M test/door-a/runs/keepalive/door-base.railway_open.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.after-open-again.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.host.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.json",
+          " M test/door-a/runs/keepalive/door-idle-1.log",
+          " M test/door-a/runs/keepalive/door-idle-1.out",
+          " M test/door-a/runs/keepalive/door-idle-1.railway_open.again.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.railway_open.txt",
+          " M test/door-a/runs/keepalive/down.json",
+          " M test/door-a/runs/keepalive/idle-fork.out",
+          " M test/door-a/runs/keepalive/keepalive.json",
+          " M test/door-a/runs/keepalive/state.public.json",
+          " M test/door-a/runs/keepalive/think2.idle-1.before-door-killed.txt",
+          " M test/door-a/runs/keepalive/think2.out",
+          " M test/door-a/runs/keepalive/up.out",
+          " M test/reports/strays.json",
+          "?? .claude/",
+          "?? test/door-a/runs/keepalive/down.out",
+          "?? test/door-a/runs/keepalive/idle-fork.second-attempt.out",
+          "?? test/door-a/runs/keepalive/idle-fork.third-attempt.out",
+          "?? test/door-a/runs/keepalive/think2.idle-1.after-wait.txt",
+          "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+          "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+        ]
+      },
+      "idleout": {
+        "commit": "3dfd418",
+        "gitStatus": [
+          "M test/door-a/idle.ts",
+          " M test/door-a/runs/keepalive/door-base.after-open-again.txt",
+          " M test/door-a/runs/keepalive/door-base.host.txt",
+          " M test/door-a/runs/keepalive/door-base.json",
+          " M test/door-a/runs/keepalive/door-base.log",
+          " M test/door-a/runs/keepalive/door-base.out",
+          " M test/door-a/runs/keepalive/door-base.railway_open.again.txt",
+          " M test/door-a/runs/keepalive/door-base.railway_open.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.after-open-again.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.host.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.json",
+          " M test/door-a/runs/keepalive/door-idle-1.log",
+          " M test/door-a/runs/keepalive/door-idle-1.out",
+          " M test/door-a/runs/keepalive/door-idle-1.railway_open.again.txt",
+          " M test/door-a/runs/keepalive/door-idle-1.railway_open.txt",
+          " M test/door-a/runs/keepalive/down.json",
+          " M test/door-a/runs/keepalive/idle-fork.out",
+          " M test/door-a/runs/keepalive/keepalive.json",
+          " M test/door-a/runs/keepalive/state.public.json",
+          " M test/door-a/runs/keepalive/think2.idle-1.before-door-killed.txt",
+          " M test/door-a/runs/keepalive/think2.out",
+          " M test/door-a/runs/keepalive/up.out",
+          " M test/reports/strays.json",
+          "?? .claude/",
+          "?? test/door-a/runs/keepalive/down.out",
+          "?? test/door-a/runs/keepalive/idle-fork.second-attempt.out",
+          "?? test/door-a/runs/keepalive/idle-fork.third-attempt.out",
+          "?? test/door-a/runs/keepalive/idleout.out",
+          "?? test/door-a/runs/keepalive/think2.idle-1.after-wait.txt",
+          "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+          "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
+        ]
+      }
+    }
+  },
+  "home": {
+    "id": "32a40404-1292-476a-9aca-2dd1e2e23781",
+    "name": "launchpad-9fea",
+    "size": "medium"
+  },
+  "fork": {
+    "id": "69e1834c-8295-424c-b82e-e117da8759f9",
+    "name": "launchpad-9fea-idle-1",
+    "idleMinutes": 6,
+    "lingerMinutes": 3
+  },
+  "threads": 1,
+  "numbers": {
+    "stoppedSeconds": 596,
+    "listedWhileUntouched": [
+      "1m RUNNING",
+      "2m RUNNING",
+      "3m RUNNING",
+      "4m RUNNING",
+      "5m RUNNING",
+      "6m RUNNING",
+      "7m RUNNING",
+      "8m RUNNING",
+      "9m RUNNING"
+    ],
+    "goneSecondsAfterTheTurn": 739,
+    "measured": "the platform's list of live sandboxes, read once a minute during the wait and every 30 s after the turn (so the time to idle out is an upper bound); one run"
+  },
+  "limits": [],
+  "stages": {
+    "fork": {
+      "at": "2026-12-07T02:04:06.507Z"
+    },
+    "think2": {
+      "at": "2026-12-07T02:20:18.749Z"
+    },
+    "idleout": {
+      "at": "2026-12-07T02:32:38.149Z"
+    }
+  },
+  "checks": [
+    {
+      "name": "fork: a turn is in flight in the source when the fork is taken",
+      "result": "PASS",
+      "detail": "thread mcp:a1fe8ed2-1b07-4f41-afc1-723055752c27: running"
+    },
+    {
+      "name": "fork: a small fork with a 6-minute idle timeout is READY",
+      "result": "PASS",
+      "detail": "69e1834c-8295-424c-b82e-e117da8759f9 Your workspace is sandbox launchpad-9fea-idle-1 (fork idle-1): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | "
+    },
+    {
+      "name": "fork: the fork's own record of its idle timeout is the short one (what the daemon's linger is derived from)",
+      "result": "PASS",
+      "detail": "{\"kind\":\"rlocal.seed\",\"sandbox\":\"69e1834c-8295-424c-b82e-e117da8759f9\",\"name\":\"launchpad-9fea-idle-1\",\"branch\":\"launchpad-9fea-idle-1\",\"projectDir\":\"/work/launchpad\",\"idleTimeoutMinutes\":6,\"head\":\"88034e4a0bcbb91e8dc0085befcf77d8ec1555fd\",\"start\":\"88034e4a0bcbb91e8dc0085befcf77d8ec1555fd\",\"uncommitt"
+    },
+    {
+      "name": "think2: the fork's door is open (the product's relay attached; no keeper)",
+      "result": "PASS",
+      "detail": "pid 21901"
+    },
+    {
+      "name": "think2: left quiet with the door attached, the counted session ended by itself after one linger",
+      "result": "PASS",
+      "detail": "{\"at\":\"2026-12-07T02:09:34.232Z\",\"why\":\"no work in hand for 194 s (the linger is 180 s)\"}; waited 141 s (load 9.4 8.2 8.3)"
+    },
+    {
+      "name": "think2: a turn is started on the fork's own server",
+      "result": "PASS",
+      "detail": "{\"threadId\":\"mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de\",\"projectId\":\"81d7d686-b0d8-411f-88b9-8884f0ba614b\",\"runId\":\"run:thread:mcp%3A355fcb71-2a1f-4e5b-9b43-df73d66d10de:ordinal:1\"}\n"
+    },
+    {
+      "name": "think2: mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files",
+      "result": "PASS",
+      "detail": "6537 T at 02:10:07"
+    },
+    {
+      "name": "think2: with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it",
+      "result": "PASS",
+      "detail": "pid file: 6602; running: yes; {\"clients\":1,\"sessionAsks\":{\"asked\":1,\"lastAt\":\"2026-12-07T02:09:48.615Z\",\"clients\":1,\"answers\":[200]},\"alive\":{\"session\":{\"running\":true},\"work\":[\"a request is being answered\",\"an agent process under the host's server is working (/root/.local/bin/claude --output-format )\",\"a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02:09:46.104Z; counts as work until 2026-12-07T04:09:46.104Z)\"],\"idleMs\":0,\"lingerMs\":180000}}; 36 s after the turn began (load 12.6 9.3 8.8)"
+    },
+    {
+      "name": "think2: the laptop side is gone: the fork's door process has exited",
+      "result": "PASS",
+      "detail": "pid 21901; its log's last line: [02:09:53Z +346.8s] holding: forward pid 55236 (restarted 0×), 0 tool call(s) from inside answered"
+    },
+    {
+      "name": "think2: after 9 minutes untouched (idle timeout 6 min, linger 3 min), agent stopped mid-turn, no laptop, no keeper: the sandbox is still there",
+      "result": "PASS",
+      "detail": "1m RUNNING, 2m RUNNING, 3m RUNNING, 4m RUNNING, 5m RUNNING, 6m RUNNING, 7m RUNNING, 8m RUNNING, 9m RUNNING"
+    },
+    {
+      "name": "think2: what held it: the counted session still running, on the daemon's own count of a turn in flight (no hold, no keeper)",
+      "result": "PASS",
+      "detail": "pid file: 6602; running: yes; ended:; /alive {\"work\":[\"a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02:09:46.104Z; counts as work until 2026-12-07T04:09:46.104Z)\"],\"idleMs\":0,\"lingerMs\":180000}; keep.json \"\"; keeper processes 0"
+    },
+    {
+      "name": "think2: the daemon's own count of attached clients at the end of the wait is zero",
+      "result": "PASS",
+      "detail": "{\"carried\":{\"from\":\"32a40404-1292-476a-9aca-2dd1e2e23781\",\"cleared\":[\"the registered host\",\"the source's session pid file\",\"a turn in flight when the save was taken (t3 thread mcp:a1fe8ed2-1b07-4f41-afc1-723055752c27, since 2026-12-07T02:01:13.494Z): it ended on the source, not here\",\"the home's live-written state: checked, whole: .t3/userdata/statev2.sqlite, .t3/userdata/server-owner.sqlite, .claude.json, 1 .jsonl file\",\"t3: the source's server record (server-runtime.json)\",\"t3: its identity (e; idle timeout in force: 6 min; during the wait this harness read only the platform's list of sandboxes"
+    },
+    {
+      "name": "think2: continued, the turn completed and did its work",
+      "result": "PASS",
+      "detail": "status completed; THINK.md: thinkmxcmu1y8"
+    },
+    {
+      "name": "idleout: with the turn over and nothing asked of it, the sandbox idled out (idle timeout 6 min): the keeper's hold was let go",
+      "result": "PASS",
+      "detail": "45s RUNNING, 738s gone; 738 s after the turn settled (upper bound: polled every 30 s)"
+    },
+    {
+      "name": "idleout: it left its teardown capture",
+      "result": "PASS",
+      "detail": "[{\"key\":\"teardown.69e1834c-8295-424c-b82e-e117da8759f9\",\"createdAt\":\"2026-12-07T02:32:09.578Z\",\"expiresAt\":\"2026-12-14T02:32:09.577Z\",\"sourceSandboxId\":\"69e1834c-8295-424c-b82e-e117da8759f9\",\"sourceSandboxName\":\"launchpad-9fea-idle-1\",\"teardownPrepare\":\"ok\",\"volumeMountPaths\":[]}]"
+    },
+    {
+      "name": "door A: with a turn in flight and nothing else holding it (the agent stopped mid-turn, the laptop side gone, no client attached, no keeper, no hold), the sandbox was kept alive past its idle timeout: not reaped, and the turn completed when it went on",
+      "result": "PASS",
+      "detail": "idle timeout 6 min; the platform's list, minute by minute: 1m RUNNING, 2m RUNNING, 3m RUNNING, 4m RUNNING, 5m RUNNING, 6m RUNNING, 7m RUNNING, 8m RUNNING, 9m RUNNING; the daemon's account of work in hand at the end of the wait: pid file: 6602; running: yes; ended:; /alive {\"work\":[\"a turn is in flight in t3 (thread mcp:355fcb71-2a1f-4e5b-9b43-df73d66d10de, since 2026-12-07T02:09:46.104Z; counts as work until 2026-12-07T04:09:46.104Z)\"],\"idleMs\":0,\"lingerMs\":180000}; keep.json \"\"; keeper processes 0"
+    },
+    {
+      "name": "door A: quiet, it is not held: left quiet with its door attached the counted session ended by itself after one linger, and once the turn was over with nothing asked of it the sandbox idled out (the platform stopped listing it)",
+      "result": "PASS",
+      "detail": "the session's own record of its end: {\"at\":\"2026-12-07T02:09:34.232Z\",\"why\":\"no work in hand for 194 s (the linger is 180 s)\"}; waited 141 s (load 9.4 8.2 8.3); after the turn: 45s RUNNING, 738s gone; 738 s after the turn settled (upper bound: polled every 30 s)"
+    }
+  ]
+}

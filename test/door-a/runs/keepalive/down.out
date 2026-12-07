@@ -1,0 +1,13 @@
+{
+  "door base": "signalled",
+  "door idle-1": "already gone",
+  "sandboxes": {
+    "asked": [
+      "32a40404-1292-476a-9aca-2dd1e2e23781",
+      "69e1834c-8295-424c-b82e-e117da8759f9"
+    ],
+    "stillListed": [],
+    "capturesLeft": []
+  },
+  "sshKeyDeleted": true
+}
