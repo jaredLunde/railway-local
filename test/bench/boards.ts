@@ -10,7 +10,7 @@
 // handlers (mcp/server.ts `callTool`, as test/bench/speed.ts does) on a copy of launchpad/ against the real-app fixture
 // on raildev. Every step is timed and tagged with a pole (first bring-up, waiting for ready, edit→live, verification,
 // fork, sweep, save, template start, teardown, ship/apply, panel/preview load, local Docker) and with the job measures
-// it belongs to. A job measure is the board's own definition of speed (S1: save → verified; S9: ask → 12 verdicts →
+// it belongs to. A job measure is the board's own definition of speed (S1: save → verified; S9: ask → n verdicts →
 // winner kept; ...): the sum of its steps. Each step also carries a floor: the part of it that is the platform (VM
 // create and boot, the copy of a fork, a checkpoint, a platform deploy) or the real build or command itself, read
 // from the timestamps the product writes (RLOCAL_TIMING_FILE marks, the sandbox's events file, a command's own
@@ -68,6 +68,9 @@ interface BoardSpec {
   replayedFrom: string;
 }
 
+/** How many ways S9 tries: four is what a person does (the owner's ruling, 12-07); BENCH_FORKS=12 is every candidate. The winner is always among them. */
+const S9_FORKS = Math.min(12, Math.max(2, Number(process.env.BENCH_FORKS) || 4));
+const S9_WINNER = "07-rename-newer-id";
 const BOARDS: BoardSpec[] = [
   {
     id: "S1",
@@ -167,15 +170,15 @@ const BOARDS: BoardSpec[] = [
   },
   {
     id: "S9",
-    title: "Try it n ways (n = 12)",
-    job: "Twelve candidate migrations, each on its own fork of production; keep the one that works",
+    title: `Try it n ways (n = ${S9_FORKS})`,
+    job: `${S9_FORKS} candidate migrations, each on its own fork of production; keep the one that works`,
     replayedFrom: "docs/video/runs/parallel-t3.json (run 9, Haiku 4.5, 45/45)",
     measures: [
-      { key: "s9.story", label: "the whole story: ask → 12 forks → 12 verdicts → winner kept → one more edit on the survivor", floor: "VM create and boot, the build, twelve copies and boots, the slowest candidate's own run, the edit's rebuild" },
+      { key: "s9.story", label: `the whole story: ask → ${S9_FORKS} forks → ${S9_FORKS} verdicts → winner kept → one more edit on the survivor`, floor: "VM create and boot, the build, the forks' copies and boots, the slowest candidate's own run, the edit's rebuild" },
       { key: "s9.next", label: "after keeping the winner: an edit, live in the surviving fork (railway_up fork=<label>)", floor: "the api's rebuild and pre-deploy command in the fork" },
-      { key: "s9.job", label: "ask → 12 verdicts → winner kept", floor: "VM create and boot, the api's build, twelve copies of the sandbox (one at a time) and their boots, the slowest candidate's own run" },
-      { key: "s9.forks", label: "of which: 12 forks asked for → all 12 online", floor: "the platform's twelve copies and the forks' boots" },
-      { key: "s9.sweep", label: "of which: railway_sweep, 12 candidates → 12 verdicts", floor: "the slowest candidate's own run" },
+      { key: "s9.job", label: `ask → ${S9_FORKS} verdicts → winner kept`, floor: "VM create and boot, the api's build, the copies of the sandbox (one at a time) and their boots, the slowest candidate's own run" },
+      { key: "s9.forks", label: `of which: ${S9_FORKS} forks asked for → all ${S9_FORKS} online`, floor: "the platform's copies and the forks' boots" },
+      { key: "s9.sweep", label: `of which: railway_sweep, ${S9_FORKS} candidates → ${S9_FORKS} verdicts`, floor: "the slowest candidate's own run" },
     ],
   },
 ];
@@ -1711,7 +1714,11 @@ async function S7(): Promise<void> {
 
 async function S9(): Promise<void> {
   const pending = join(projectDir, "apps", "api", "migrations", "pending");
-  const candidates = readdirSync(pending).filter(file => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(file)).sort().map(file => file.replace(/\.sql$/, ""));
+  const every = readdirSync(pending).filter(file => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(file)).sort().map(file => file.replace(/\.sql$/, ""));
+  // Four ways is what a person tries (the owner's ruling, 12-07): the winner and the first others, in the candidates' own order. BENCH_FORKS=12 is all of them.
+  const candidates = every.filter(candidate => candidate === `sweep-${S9_WINNER}`).concat(every.filter(candidate => candidate !== `sweep-${S9_WINNER}`).slice(0, S9_FORKS - 1)).sort();
+  if (candidates.length !== S9_FORKS || !candidates.includes(`sweep-${S9_WINNER}`)) throw new Error(`S9 wants ${S9_FORKS} candidates with ${S9_WINNER} among them; found ${candidates.join(", ")}`);
+  facts.candidates = candidates;
   const labels = candidates.map(candidate => candidate.replace(/^sweep-/, ""));
   const { stackerFacts } = await import("../parallel/lib.ts");
   const capacity = await stackerFacts();
@@ -1733,7 +1740,7 @@ async function S9(): Promise<void> {
   swept.step.ok = rows.length === candidates.length && !swept.result.isError;
   facts.verdicts = rows.map(row => `${row.candidate.slice(6, 8)}:${row.verdict}`).join(" ");
   end("s9.sweep");
-  const winner = "07-rename-newer-id";
+  const winner = S9_WINNER;
   const saved = recordOf(projectDir)!;
   const others = (saved.forks ?? []).filter(fork => fork.label !== winner).map(fork => fork.id);
   await tool("railway_down", { ...SANDBOX, keep: winner }, "teardown", `railway_down keep=${winner} (deletes the other ${others.length} forks)`);
