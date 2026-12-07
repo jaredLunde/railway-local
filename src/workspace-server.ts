@@ -447,6 +447,12 @@ export interface CoreOptions {
   productionBuild?: (context: { signal: AbortSignal }) => Promise<{ ok: boolean; superseded?: boolean; built?: string[]; lines?: string[] }>;
   /** How long edits must have been quiet before the production image is built by itself; 0: never by itself, a check or a seal asks for it. And why, in words. */
   productionQuiet?: () => { ms: number; why: string };
+  /**
+   * `POST /images`: of what code each code service's running image is (src/build.ts `imageOfTree`, on what is applied
+   * now). Asked by the automatic save before it takes the disk: a template is never saved from a sandbox where a code
+   * service runs an image that is not built from the workspace, or where that cannot be told.
+   */
+  imagesOfTree?: () => Array<{ service: string; ok: boolean; image: string; detail: string }>;
   /** `POST /dev`: sets or clears a service's dev command, or forbids dev mode for it, in rlocal's own record; the service is then started that way. */
   setDev?: (asked: { service: string; command?: string; forbid?: boolean; clear?: boolean }) => Promise<Record<string, unknown>>;
   /** Told the generation that is live and the one pending (if any): for what the router says on public responses. */
@@ -2856,6 +2862,14 @@ export class WorkspaceCore {
       const taken = await this.takeHold({ ...(Number(body.waitSec) >= 0 && body.waitSec !== undefined ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}), ...(typeof body.by === "string" ? { by: body.by.slice(0, 80) } : {}) });
       return { status: taken.held ? 200 : 409, reply: { where: this.where(), ...taken } };
     }
+    if (route === "/images") {
+      if (!this.options.imagesOfTree) return { status: 200, reply: { where: this.where(), known: false } };
+      let rows: Array<{ service: string; ok: boolean; image: string; detail: string }> | undefined;
+      try {
+        rows = this.options.imagesOfTree();
+      } catch {}
+      return { status: 200, reply: { where: this.where(), known: Boolean(rows), ...(rows ? { images: rows } : {}) } };
+    }
     if (route === "/release") return { status: 200, reply: { where: this.where(), ...this.release() } };
     if (route === "/take-check") return { status: 200, reply: { where: this.where(), ...(await this.takeCheck(body)) } };
     if (route === "/seal") {
@@ -3186,7 +3200,11 @@ export class WorkspaceCore {
     // (found live: "api is rebuilt for it" of a service that ran the image its environment deployed).
     const modes = Object.fromEntries(Object.entries(said).flatMap(([name, each]) => (rebuilds.includes(each.key ?? name) ? [[name, /not built from this workspace/.test(each.chosen) ? NOT_REACHED : each.mode]] : [])));
     did("which services it rebuilds");
-    return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), steps } as EditResult & { generation: number; rebuilds: string[] };
+    // Under a hold nothing is started: the files are written, a dev server takes them from the mounted tree by itself,
+    // and the router holds clients that are not browsers on the public address until the hold ends. Said, so that
+    // the reply never reads as "building" (found live: 34 s behind an automatic save, with the dev server reloaded in one).
+    const hold = this.held && this.held.until > Date.now() ? { hold: { by: this.held.by, until: new Date(this.held.until).toISOString() } } : {};
+    return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), ...hold, steps } as EditResult & { generation: number; rebuilds: string[] };
   }
 
   private list(body: Record<string, unknown>): { entries: Array<{ path: string; type: "file" | "directory"; size?: number }>; truncated?: boolean } {

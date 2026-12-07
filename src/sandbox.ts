@@ -1269,7 +1269,7 @@ interface BringUpOptions {
   seed?: Promise<Seed> | undefined;
   /** Workspace path: this machine is a copy of a seeded one (a fork). Its workspace came with its disk; it is never seeded. */
   copy?: boolean;
-  /** This machine's disk is a template's (an automatic one, or a named save or capture): the records another bring-up left on it are settled before anything reads them (`templateRecordsShell`). */
+  /** This machine's disk is another sandbox's: an automatic template ("automatic"), or a named save, a capture or a fork's base ("named": the work is kept, the addresses and frame origins become this sandbox's). The records on it are settled before anything reads them (`templateRecordsShell`). */
   templateDisk?: "automatic" | "named";
   /** Workspace path: the idle timeout the sandbox was created with, written into its own seed record (the daemon's linger is half of it, at most ten minutes). */
   /** A resume: the id of the sandbox, now gone, that this copy carries on (written into the copy's own record as `continues`). */
@@ -2480,6 +2480,18 @@ const BOOT_STATE = `printf '\\036boot %s\\n' "$(\n${COPY_BOOT_SHELL}\n)"`;
 const templateSyncKey = (name: string, savedAt: string): string => `template:${name}@${savedAt}`;
 
 /**
+ * Whether an automatic template may be saved from a sandbox, given the daemon's answer to `/images` (undefined: it
+ * did not answer): only when it says, of every code service, that the image it runs is built from the workspace.
+ * A service on a foreign image (the one its environment deployed, one the slice names), a record that does not match,
+ * a daemon that cannot say: no template, and one line that says why. Pure.
+ */
+export function automaticSaveRefused(answer: { known?: boolean; images?: Array<{ service: string; ok: boolean; image: string; detail: string }> } | undefined): string | undefined {
+  if (!answer || answer.known !== true || !Array.isArray(answer.images)) return "it cannot be told whether each service's image is built from the code in the sandbox (the daemon there did not say)";
+  const bad = answer.images.filter(row => !row.ok);
+  return bad.length ? bad.map(row => row.detail).join("; ") : undefined;
+}
+
+/**
  * Saves the sandbox as the automatic template, in a process of its own (`rlocal sandbox save`, told it is this job).
  * Returns at once: nothing here is waited for, and its outcome is in `.railway/local/auto-template.log`.
  */
@@ -3260,6 +3272,8 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
+        // The fork's disk carries its base's records, with the base's addresses: its own are written in before its daemon starts.
+        templateDisk: "named",
         idleMinutes: flags.idleMinutes,
         ready: { kind: "fork" as const, branch: workBranch(record), data: dataAtStart({ path: "fork" }) },
         onSize: size => {
@@ -3734,6 +3748,15 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   if (!saved.upArgs) out(`${sym.warn} ${c.dim("nothing was brought up in this sandbox yet; the template will hold the machine as it is")}`);
   const mounts = saved.volumes && Object.keys(saved.volumes).length ? saved.volumes : undefined;
   if (automatic) {
+    // Of what code: a template is filed under this checkout's build inputs, so every image on it must be built from the
+    // code in the sandbox (found live: a disk on the image an environment deployed, saved under a commit's own name).
+    const images = await connectionTo(targetOf(box, loaded.plan.slug)).request<{ known?: boolean; images?: Array<{ service: string; ok: boolean; image: string; detail: string }> }>("/images", {}, { timeoutMs: 30_000 }).then(answer => (answer.status === 200 ? answer.reply : undefined), () => undefined);
+    const refused = automaticSaveRefused(images);
+    mark("save:images", { box: box.id, ok: !refused, services: images?.images?.length ?? 0 });
+    if (refused) {
+      out(`${sym.warn} No automatic template was saved from sandbox ${box.id}: ${refused}.`);
+      return 0;
+    }
     // Saved already (by another checkout with the same build inputs, or an earlier run of this job): nothing to do.
     if ((await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).some(entry => entry.name === name && entry.volumeMountPaths.length === 0)) {
       out(c.dim(`The automatic template ${name} is saved already.`));
