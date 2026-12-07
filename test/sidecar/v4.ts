@@ -449,11 +449,18 @@ async function main(): Promise<void> {
     const checked = await cli(project, ["sandbox", "exec", ...where, "check"], "d-check");
     run.check("D: the wiring check passes on the edited workspace", checked.status === 0, `check exit ${checked.status} in ${checked.seconds.toFixed(0)}s`);
     run.check("D: the copy on this machine is as it was committed: nothing of the edit was written here", git(project, "status", "--porcelain").trim() === "", git(project, "status", "--porcelain").trim() || "clean");
-    const reviewed = await review({ facts, project, sandbox: recordOf(project)!, files, profilePath: "/u/little_willow_2", expectText: "Was @Little_Willow", template: NAME }).catch(error => {
+    const reviewed = await review({ facts, project, sandbox: recordOf(project)!, files, profilePath: "/u/little_willow_2", expectText: "Was @Little_Willow", template: NAME, framingAllowed: true }).catch(error => {
       run.note("review harness crashed", String(error instanceof Error ? error.stack : error).slice(0, 600));
-      return { passed: 0, total: 1 };
+      return { passed: 0, total: 1, framed: false };
     });
-    run.check("D: the review story passes on this sandbox, its Preview frame the real app (test/reports/review.json)", reviewed.passed === reviewed.total && reviewed.total > 0, `${reviewed.passed}/${reviewed.total}`);
+    // This sandbox was started with framing allowed for the dashboard (the bring-up says so, checked above), so the
+    // review must have gone through its framed branch: a blank frame here is a failure, and the sandbox is kept for
+    // whoever reads it (ruling 2026-12-07, after a run whose review passed 9/9 on a blank frame).
+    run.check("D: every check of the review story passes on this sandbox, and the review saw the real app inside the Preview frame, not a blank frame (test/reports/review.json)", reviewed.passed === reviewed.total && reviewed.total > 0 && reviewed.framed, `${reviewed.passed}/${reviewed.total}; the Preview frame: ${reviewed.framed ? "the app" : "BLANK"}`);
+    if (!reviewed.framed && reviewed.total > 1) {
+      run.keep = true;
+      console.log(`KEPT  the Preview frame was blank with framing allowed: sandbox ${recordOf(project)?.id} is left running, with template ${NAME} and the working tree ${project}`);
+    }
   }
 }
 

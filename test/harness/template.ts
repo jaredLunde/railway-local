@@ -298,7 +298,7 @@ async function main(): Promise<void> {
   if (!process.argv.includes("--no-review")) {
     // The wiring check, run again on the code that is running now, is what the panel's checks show.
     await cli(author, ["sandbox", "exec", ...where, "check"], "9-check-after-edit");
-    await review({ facts, project: author, sandbox: a!, other: b!, files, profilePath: `/u/${RENAMED.was.toLowerCase()}_2`, expectText: `Was @${RENAMED.was}`, template: NAME }).catch(error => run.note("review harness crashed", String(error instanceof Error ? error.stack : error).slice(0, 600)));
+    await review({ facts, project: author, sandbox: a!, other: b!, files, profilePath: `/u/${RENAMED.was.toLowerCase()}_2`, expectText: `Was @${RENAMED.was}`, template: NAME, framingAllowed: true }).catch(error => run.note("review harness crashed", String(error instanceof Error ? error.stack : error).slice(0, 600)));
   }
 
   // ---- 10. the template can go; what was started from it stays --------------------------------------

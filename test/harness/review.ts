@@ -40,9 +40,12 @@ export interface ReviewInput {
   profilePath?: string;
   expectText?: string;
   template?: string;
+  /** The sandbox was started with framing allowed for the dashboard (the default): then a blank Preview frame is a failed check, not a filed defect. */
+  framingAllowed?: boolean;
 }
 
-export async function review(input: ReviewInput): Promise<{ passed: number; total: number }> {
+export async function review(input: ReviewInput): Promise<{ passed: number; total: number; framed: boolean }> {
+  let framedSeen = false;
   const startedAt = new Date();
   const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
   const observations: Record<string, unknown> = {};
@@ -97,6 +100,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
     let frame = await frameOf();
     const home = frame ? await frame.evaluate(() => ({ title: document.title, text: document.body?.innerText.replace(/\s+/g, " ").slice(0, 400) ?? "", posts: document.querySelectorAll("[data-post-id], article").length })).catch(() => undefined) : undefined;
     const framed = Boolean(frame && home && home.posts > 0);
+    framedSeen = framed;
     await page.waitForTimeout(1500);
     const refused = consoleErrors.find(text => /Refused to frame|frame-ancestors|X-Frame-Options/i.test(text));
     await shot("review-preview.png");
@@ -113,7 +117,19 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
       // The app forbids being framed (its own Content-Security-Policy), so the panel's frame stays blank. Not asserted as
       // passing: listed as a defect. What a reviewer can do from the panel is open the service's address, and that is checked.
       note("preview: the panel's frame is blank", refused ?? `no frame for ${web}`);
-      defects.push(`Preview: the web service answers with Content-Security-Policy "frame-ancestors 'none'" (the app's own header), the browser refuses to frame it, and the Preview tab shows an empty white frame with no word about why (docs/shots/review-preview.png). It should say the app does not allow framing and offer the open-in-new-tab link as the way in.`);
+      // Which of the two it is, a policy that forbids the frame or a frame that never arrived, is read at this moment:
+      // from the address itself, and in the sandbox (the router's rendered file, whether a production set a check
+      // started is up beside the dev servers, and which generation the daemon says is live).
+      const served = await fetch(`https://${web}/`, { signal: AbortSignal.timeout(15_000) }).then(got => `HTTP ${got.status}; content-security-policy: ${got.headers.get("content-security-policy") ?? "none"}; x-frame-options: ${got.headers.get("x-frame-options") ?? "none"}; ${[...got.headers.entries()].filter(([name]) => /^x-rlocal|^via$|^server$/i.test(name)).map(([name, value]) => `${name}: ${value}`).join("; ") || "no x-rlocal header"}`, error => `not read: ${String(error).slice(0, 80)}`);
+      const within = await inside(input.project, sandbox, facts).sh(`cd /work/${basename(input.project)} 2>/dev/null || cd /work/launchpad*; echo "== router file(s): frame lines"; for f in $(find .railway/local -maxdepth 5 -name Caddyfile 2>/dev/null); do echo "$f"; grep -n -i -E 'frame-ancestors|x-frame-options' "$f" | cut -c1-240; done; echo "== production set (-v) containers"; docker ps --format '{{.Names}} {{.Status}}' | grep -- '-v-' || echo none; echo "== all containers"; docker ps --format '{{.Names}} {{.Status}}'; echo "== web's public address, asked from the sandbox"; curl -s -m 10 -o /dev/null -D - https://${web}/ | grep -i -E '^HTTP|content-security-policy|x-frame-options|x-rlocal' | cut -c1-300; echo "== status"; NO_COLOR=1 /opt/rlocal/bin/rlocal status 2>&1 | head -30 | cut -c1-200`).catch(error => ({ status: 1, output: String(error) }));
+      const capture = { served, frames: page.frames().map((candidate: any) => candidate.url().slice(0, 100)), sandbox: sandbox.id, inTheSandbox: within.output.slice(0, 6000) };
+      observations["preview: the capture when the panel drew no frame"] = capture;
+      console.log(`INFO  review: preview: the capture when the panel drew no frame\n${JSON.stringify({ served: capture.served, frames: capture.frames }, null, 2)}\n${capture.inTheSandbox}`);
+      if (input.framingAllowed) {
+        console.log(`BLANK-FRAME sandbox ${sandbox.id}`);
+        check("preview: framing is allowed for the dashboard on this sandbox, and the panel's frame shows the real web app", false, `no frame with the app in it within 40 s; ${refused ?? `no frame for ${web}`}; ${served}`);
+      } else
+        defects.push(`Preview: the web service answers with Content-Security-Policy "frame-ancestors 'none'" (the app's own header), the browser refuses to frame it, and the Preview tab shows an empty white frame with no word about why (docs/shots/review-preview.png). It should say the app does not allow framing and offer the open-in-new-tab link as the way in.`);
       const address = await page.evaluate(() => (document.querySelector('[data-tab-pane="preview"] input') as HTMLInputElement | null)?.value ?? (document.querySelector('[data-tab-pane="preview"]') as HTMLElement | null)?.innerText.match(/[a-z0-9-]+\.up\.[a-z0-9.-]+/)?.[0] ?? "");
       const tab = await dashboard.context.newPage();
       await tab.setViewportSize({ width: 1280, height: 860 });
@@ -238,7 +254,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
     `${JSON.stringify({ suite: "review", commit: repoCommit(REPO), startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), result: failed === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed, total: checks.length, ...(crashed ? { crashed: one(crashed, 600) } : {}), target: "the dashboard's sidecar panel on raildev, for a sandbox in the real app's production fixture environment", loop: "S6 Review a teammate's change", sandbox: sandbox.id, ...(input.template ? { startedFromTemplate: input.template } : {}), checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: entry.detail })), observations, defects, screenshots }, null, 2)}\n`,
   );
   console.log(`      review: ${checks.length - failed}/${checks.length} checks passed (report: test/reports/review.json)`);
-  return { passed: checks.length - failed, total: checks.length };
+  return { passed: checks.length - failed, total: checks.length, framed: framedSeen };
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {

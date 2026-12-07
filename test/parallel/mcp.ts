@@ -22,7 +22,7 @@ if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { enterLive, repoCommit } from "../harness/live.ts";
+import { IMAGE_PROVENANCE, enterLive, provenanceOf, repoCommit } from "../harness/live.ts";
 import { SANDBOX_SIZES } from "../../src/sandbox.ts";
 import { head, prepareCopy } from "../loops/lib.ts";
 import { REPO, REPORTS, adopt, destroy, exec, fixture, liveBoxes, ready, stackerFacts, verifySourceUnchanged } from "./lib.ts";
@@ -156,6 +156,10 @@ async function main(): Promise<void> {
   const modes: Record<string, { mode?: string }> = based.result.structuredContent?.modes ?? {};
   check("the status says how the api takes an edit (dev server, restarts on edit or production image), under a heading that says it is not a check", ["dev server", "restarts on edit", "production image"].includes(String(modes.api?.mode)) && /How each service takes an edit \(this is not a check/.test(words(based.result)), Object.entries(modes).map(([name, row]) => `${name}: ${row.mode}`).join("; ") || "no modes in the result");
   observations.devModes = modes;
+  // Shake-out: was each service's running image built from this run's code? (Recorded, not asserted.)
+  const provenance = provenanceOf((await exec(base!.id, ENV, IMAGE_PROVENANCE, { timeoutSec: 120 }).catch(() => ({ stdout: "" }))).stdout ?? "", startedAt, (base as { template?: string }).template);
+  observations.imageProvenance = provenance;
+  console.log(`INFO  base: started from template: ${provenance.template}; images created before this run began: ${provenance.builtBeforeTheRun.join(", ") || "none"}; code differing from the workspace: ${provenance.differentCode.join(" | ") || "none"}\n${[...provenance.containers, ...provenance.code].map(line => `        ${line}`).join("\n")}`);
   const long = await call("railway_run", { service: "db", command: `psql -U postgres -d railway -X -Atc "select repeat('x', 1700) || 'END'"` });
   check("railway_run returns a 1.7 KB line whole, and begins with where it ran (the sandbox, its branch, the live generation)", /x{1700}END/.test(words(long)) && /^In sandbox [^\n]*, branch \S+, generation \d+ \(live\)\./.test(words(long)) && /^exit 0, on generation \d+/m.test(words(long)), words(long).split("\n").slice(0, 2).join(" | "));
 
@@ -196,6 +200,11 @@ async function main(): Promise<void> {
   timings.forksReadySeconds = Math.round((Date.now() - forkBegan) / 1000);
   track();
   const forks = record()?.forks ?? [];
+  // Shake-out: the same record of images and code on each fork (recorded, not asserted).
+  const forkProvenance: Record<string, ReturnType<typeof provenanceOf>> = {};
+  for (const fork of forks) forkProvenance[fork.label] = provenanceOf((await exec(fork.id, ENV, IMAGE_PROVENANCE, { timeoutSec: 120 }).catch(() => ({ stdout: "" }))).stdout ?? "", startedAt, (base as { template?: string }).template);
+  observations.imageProvenanceForks = forkProvenance;
+  for (const [label, each] of Object.entries(forkProvenance)) console.log(`INFO  fork ${label}: images created before this run began: ${each.builtBeforeTheRun.join(", ") || "none"}; code differing from the workspace: ${each.differentCode.join(" | ") || "none"}; ${each.containers.length} container(s), ${each.code.length} file(s) compared`);
   const listed: Array<{ label: string; state: string }> = settled.result.structuredContent?.forks ?? [];
   check(`all ${N + 1} forks are READY`, listed.length === N + 1 && listed.every(fork => fork.state === "ready"), `${timings.forksReadySeconds} s after the first fork call; ${listed.map(fork => `${fork.label}=${fork.state}`).join(" ")}`);
   const live = await liveBoxes(ENV);
@@ -257,7 +266,7 @@ async function main(): Promise<void> {
   check(`railway_sweep ran ${M} candidates, one per fork, never in the base`, !swept.isError && rows.length === M && new Set(rows.map(row => row.fork)).size === M && rows.every(row => row.fork !== "base"), rows.map(row => `${row.candidate.slice(6, 8)}@${row.fork}`).join(" "));
   // Before it, the unused forks were the n named try-…; late's code had moved (the write above), so it is not one.
   const forksSaid = words(swept).split("\n").filter(line => /^(Forks: |Not reused: )/.test(line)).join(" | ");
-  const reusedSaid = [...forksSaid.matchAll(/(\S+) reused\b/g)].map(match => match[1]!);
+  const reusedSaid = [...(forksSaid.split(" | ")[0] ?? "").matchAll(/(\S+) reused(?=[,.])/g)].map(match => match[1]!);
   const madeSaid = [...forksSaid.matchAll(/(\S+) made by this call/g)].map(match => match[1]!);
   check(`with one candidate more than the unused forks, the sweep says which forks it reused (the ${N} unused ones), makes exactly the 1 that was missing and says so, and names late as not reused, with why`, reusedSaid.length === N && reusedSaid.every(label => /^try-\d+$/.test(label)) && madeSaid.length === 1 && !madeSaid.includes("late") && /\b1 made: one per candidate that had no unused fork/.test(forksSaid) && /Not reused: late \(its code is at generation \d+, the base's at \d+: changed since the fork was made\)/.test(forksSaid) && rows.every(row => reusedSaid.includes(row.fork) || madeSaid.includes(row.fork)), forksSaid.slice(0, 420) || words(swept).slice(0, 200));
   check("every candidate got the verdict the API-level sweep measured (fail on the real rows / green but data changed or not acceptable / pass)", rows.length === M && rows.every(row => row.verdict === EXPECT[row.candidate.slice(6, 8)]), rows.map(row => `${row.candidate.slice(6, 8)}:${row.verdict}(${EXPECT[row.candidate.slice(6, 8)]})`).join(" "));
@@ -285,7 +294,7 @@ async function main(): Promise<void> {
   const keptBegan = Date.now();
   const kept = await call("railway_down", { keep: winner.fork });
   timings.keepCallSeconds = Math.round((Date.now() - keptBegan) / 1000);
-  check("railway_down keep=<fork> answers in one call without waiting for the platform", !kept.isError && new RegExp(`kept fork ${winner.fork}`).test(words(kept)) && timings.keepCallSeconds < 60, `${timings.keepCallSeconds} s: ${words(kept).slice(0, 220)}`);
+  check("railway_down keep=<fork> answers in one call without waiting for the platform", !kept.isError && new RegExp(`^Kept ${winner.fork} \\(it ran ${winner.candidate}\\)`, "m").test(words(kept)) && timings.keepCallSeconds < 60, `${timings.keepCallSeconds} s: ${words(kept).slice(0, 220)}`);
   const convergeBegan = Date.now();
   let liveNow = await liveBoxes(ENV);
   while (known.filter(fork => liveNow.some(box => box.id === fork.id)).length > 1 && Date.now() - convergeBegan < 12 * 60_000) {
