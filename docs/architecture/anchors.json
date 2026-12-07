@@ -332,7 +332,7 @@
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2950
+  2990
  ],
  [
   "mcp/server.ts",
@@ -342,12 +342,12 @@
  [
   "mcp/server.ts",
   "async function reach(input: Record<string, unknown>): Promise<{ facts:",
-  2424
+  2430
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  2127
+  2131
  ],
  [
   "mcp/server.ts",
@@ -367,12 +367,12 @@
  [
   "mcp/server.ts",
   "const after = checked?.git ? changesGiven({ ...checked.git, where: che",
-  2978
+  3018
  ],
  [
   "mcp/server.ts",
   "const answer = await fetcher(url, { redirect: \"manual\", signal: AbortS",
-  2464
+  2470
  ],
  [
   "mcp/server.ts",
@@ -382,17 +382,17 @@
  [
   "mcp/server.ts",
   "const edited = await fileTool(\"railway_edit\", { fork, edits: asked.edi",
-  2256
+  2260
  ],
  [
   "mcp/server.ts",
   "const internals = server as unknown as { _requestHandlers: Map<string,",
-  3592
+  3632
  ],
  [
   "mcp/server.ts",
   "const lookPath = (cwd: string): string => join(stateDirOf(cwd), \"mcp\",",
-  3096
+  3136
  ],
  [
   "mcp/server.ts",
@@ -402,7 +402,7 @@
  [
   "mcp/server.ts",
   "const site = remote.siteForChannel(options);",
-  2364
+  2370
  ],
  [
   "mcp/server.ts",
@@ -412,17 +412,17 @@
  [
   "mcp/server.ts",
   "const status = name === \"railway_status\" && args.view !== true && (awa",
-  3498
+  3538
  ],
  [
   "mcp/server.ts",
   "const verifiedPath = (cwd: string, sandbox: string): string => join(st",
-  3013
+  3053
  ],
  [
   "mcp/server.ts",
   "export async function daemonCheck",
-  2865
+  2905
  ],
  [
   "mcp/server.ts",
@@ -437,32 +437,32 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3573
+  3613
  ],
  [
   "mcp/server.ts",
   "export function lateListing(live: Parameters<typeof describeRows>[0] e",
-  2537
+  2543
  ],
  [
   "mcp/server.ts",
   "export function notShippable(record: VerifiedRecord | undefined, now: ",
-  3039
+  3079
  ],
  [
   "mcp/server.ts",
   "export function traceOf(name: string, input: unknown, ms: number, outp",
-  3356
+  3396
  ],
  [
   "mcp/server.ts",
   "for (const until = Date.now() + Math.min(15_000, asked?.timeoutMs ?? 1",
-  2382
+  2388
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3591
+  3631
  ],
  [
   "mcp/server.ts",
@@ -472,17 +472,17 @@
  [
   "mcp/server.ts",
   "function localNote(",
-  2776
+  2816
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  3362
+  3402
  ],
  [
   "mcp/server.ts",
   "if (error instanceof WhichTarget) throw error;",
-  2356
+  2362
  ],
  [
   "mcp/server.ts",
@@ -1252,12 +1252,12 @@
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4617
+  4641
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4541
+  4565
  ],
  [
   "src/sandbox.ts",
@@ -1312,7 +1312,7 @@
  [
   "src/sandbox.ts",
   "const destroyingName = (target: Target = backend.target): string => sa",
-  4578
+  4602
  ],
  [
   "src/sandbox.ts",
@@ -1322,7 +1322,7 @@
  [
   "src/sandbox.ts",
   "const exported = await exportOnce(farOf({ id: box.id, environment: sav",
-  4713
+  4737
  ],
  [
   "src/sandbox.ts",
@@ -1342,7 +1342,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4747
+  4771
  ],
  [
   "src/sandbox.ts",
@@ -1562,7 +1562,7 @@
  [
   "src/sandbox.ts",
   "function noteDestroying(loaded: Loaded, boxes: Array<Pick<Box, \"id\" | ",
-  4606
+  4630
  ],
  [
   "src/sandbox.ts",
@@ -1622,17 +1622,17 @@
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [fork], environment);",
-  4700
+  4724
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => b",
-  4734
+  4758
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, gone, environment);",
-  4686
+  4710
  ],
  [
   "src/sandbox.ts",
@@ -1647,12 +1647,12 @@
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4722
+  4746
  ],
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4722
+  4746
  ],
  [
   "src/sandbox.ts",
