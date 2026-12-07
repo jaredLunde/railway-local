@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { AUTO_TEMPLATE_SLICES, askedSizeWords, autoTemplateName, buildInputs, chooseStart, sliceStem, smallerSlices, supersededTemplates as evicted, touchWanted, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, automaticNamed, templateRecordsUnread, templateStartRequest } from "../src/sandbox.ts";
+import { AUTO_TEMPLATE_SLICES, automaticSave, askedSizeWords, autoTemplateName, buildInputs, chooseStart, sliceStem, smallerSlices, supersededTemplates as evicted, touchWanted, framePolicy, lacksCredentialNames, loadForSandbox, noRoomError, packParts, readSaved, recordCredentialNames, SANDBOX_SIZES, signalFilter, smallerAfterNoRoom, stageSync, supersededTemplates, templateDataShell, templateRecordsShell, TEMPLATE_RECORDS, automaticSaveRefused, automaticNamed, templateRecordsUnread, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
@@ -2557,6 +2557,30 @@ test("warm starts: a slice that contains a saved one starts from that one's disk
   // Never: a slice with a service this one has not, one with data, one past the age, or with the fallback off.
   for (const other of [at(`${stemOf("web,api,worker")}22222222`, 0), at(webApi, 0, ["/data/db"]), at(webApi, 15 * 24)]) assert.equal(choose([other]).path, "cold", other.name);
   assert.equal(choose([at(webApi, 2)], false).path, "cold");
+});
+
+test("the platform's listing decides whether a bring-up saves its automatic template: a record of one the platform no longer holds is dropped and the save is made", () => {
+  const name = "auto-launchpad-aaaaaaaa-11111111";
+  const cold = { path: "cold", reason: "nothing built for this slice is saved yet", saves: name } as const;
+  const there = [{ name, volumeMountPaths: [] as string[] }];
+  // Found live: the record named a template the platform had evicted; the start promised a save and made none.
+  assert.deepEqual(automaticSave({ automatic: name, began: cold, recorded: true, listed: [] }), { save: true, forget: true });
+  assert.deepEqual(automaticSave({ automatic: name, began: { path: "reused" }, recorded: true, listed: [{ name: "auto-launchpad-bbbbbbbb-11111111", volumeMountPaths: [] }] }), { save: true, forget: true });
+  // The promise on the cold line is kept whatever the record says, also when the listing could not be read (the save job reads it itself).
+  assert.deepEqual(automaticSave({ automatic: name, began: cold, recorded: true, listed: undefined }), { save: true, forget: false });
+  assert.deepEqual(automaticSave({ automatic: name, began: cold, recorded: false, listed: [] }), { save: true, forget: false });
+  // Listed: nothing to save, whatever the record says; a record is kept.
+  assert.deepEqual(automaticSave({ automatic: name, began: { path: "reused" }, recorded: false, listed: there }), { save: false, forget: false });
+  assert.deepEqual(automaticSave({ automatic: name, began: { path: "reused" }, recorded: true, listed: there }), { save: false, forget: false });
+  // One that carries data is not the automatic template of this name: saved (the save replaces it by name).
+  assert.deepEqual(automaticSave({ automatic: name, began: cold, recorded: true, listed: [{ name, volumeMountPaths: ["/data"] }] }), { save: true, forget: true });
+  // A reused sandbox whose listing could not be read: nothing was promised, and the record is not dropped on no evidence.
+  assert.deepEqual(automaticSave({ automatic: name, began: { path: "reused" }, recorded: true, listed: undefined }), { save: false, forget: false });
+  // Started from its own template (the touch is another rule), or no automatic template at all.
+  assert.deepEqual(automaticSave({ automatic: name, began: { path: "automatic-template", template: name, data: "none" }, recorded: true, listed: [] }), { save: false, forget: false });
+  assert.deepEqual(automaticSave({ automatic: undefined, began: cold, recorded: false, listed: [] }), { save: false, forget: false });
+  // Started from another slice's disk (or another build's): its own is saved.
+  assert.deepEqual(automaticSave({ automatic: name, began: { path: "automatic-template", template: "auto-launchpad-aaaaaaaa-22222222", data: "none", nearest: true }, recorded: false, listed: [{ name: "auto-launchpad-aaaaaaaa-22222222", volumeMountPaths: [] }] }), { save: true, forget: false });
 });
 
 test("warm starts: eight slices keep a template; the one evicted is the slice least recently used, because a template that is started from while at risk is saved again", () => {

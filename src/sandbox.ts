@@ -1960,6 +1960,21 @@ export const AUTO_TEMPLATE_SLICES = 8;
 export const AUTO_TEMPLATE_DAYS = 14;
 
 /**
+ * Whether a verified bring-up saves its automatic template, and whether this checkout's record of that name is
+ * dropped. Pure. The platform's listing decides, never the checkout's record (found live: a record of a template the
+ * platform had since evicted kept every later start of the slice cold, after a line that promised a save).
+ * `listed`: the environment's templates, undefined when they could not be read. Then a sandbox started here is saved
+ * (the save job reads the listing itself and ends when the name is there), and one that was only reused, with a
+ * record of the name, is left: nothing was promised.
+ */
+export function automaticSave(input: { automatic: string | undefined; began: Began; recorded: boolean; listed: Array<Pick<TemplateFacts, "name" | "volumeMountPaths">> | undefined }): { save: boolean; forget: boolean } {
+  if (!input.automatic || (input.began.path === "automatic-template" && input.began.template === input.automatic)) return { save: false, forget: false };
+  if (!input.listed) return { save: !(input.began.path === "reused" && input.recorded), forget: false };
+  const there = input.listed.some(entry => entry.name === input.automatic && entry.volumeMountPaths.length === 0);
+  return { save: !there, forget: input.recorded && !there };
+}
+
+/**
  * Whether a start from its own automatic template saves it again (a new date under the same name). The platform's
  * list has one date per template, the save's, and no record of use; what is evicted is the slice with the oldest
  * date. So a template that is USED is given a new date once it is at risk: when its slice is in the older half of
@@ -2746,7 +2761,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   /** How this sandbox began, said in the output and written beside the project for the state feed. */
   let began: Began = { path: "reused" };
   /** The environment's templates as listed when this sandbox was started: whether the one it started from is saved again (`touchWanted`). */
-  let listedAtStart: TemplateFacts[] = [];
+  let listedAtStart: TemplateFacts[] | undefined;
   /** Shell and parts for the first exec of a sandbox started from a template. */
   let before: BringUpOptions["before"];
   let environmentFacts: Promise<EnvironmentFacts> | undefined;
@@ -2770,14 +2785,15 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     if (backend.target === "raildev") {
       const environment = home.environment!;
       // At once: which volumes to fork, and whether the environment holds this bring-up's automatic template.
-      const [volumes, listed] = await Promise.all([
+      const [volumes, listing] = await Promise.all([
         named || fromCapture?.withData ? Promise.resolve([]) : resolveVolumes(loaded, environment, flags.volumes ?? {}),
-        automatic ? listTemplates(environment).catch(() => [] as TemplateFacts[]) : Promise.resolve([] as TemplateFacts[]),
+        automatic ? listTemplates(environment).catch(() => undefined) : Promise.resolve(undefined),
       ]);
+      const listed = listing ?? [];
       mark("volumes:resolved", { count: volumes.length });
       // The same-slice fallback is on unless switched off (decision fallback-default).
       const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: nearestWanted(), smaller: automatic ? smallerSlices(loaded.plan.slug, rlocalArgs, wantedForks) : [] });
-      listedAtStart = listed;
+      listedAtStart = listing;
       if (named) began = { path: "template", template: named };
       else if (fromCapture) began = { path: "capture", template: fromCapture.key, kind: fromCapture.kind };
       else began = choice;
@@ -3055,9 +3071,21 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   await reachable(record, flags.idleMinutes, probes);
   mark("preview:probed", { box: record.id });
   // Verified ready: what was built here is saved for the next first bring-up, by a process of its own that this one does not wait for.
-  if (automatic && !(began.path === "automatic-template" && began.template === automatic) && !readTemplates(loaded)[automatic]) saveAutomaticLater(loaded, automatic);
+  // The platform's listing decides (`automaticSave`), not this checkout's record: read now for a sandbox that was only
+  // reused (a sandbox started here read it before it was created).
+  const recorded = Boolean(automatic && readTemplates(loaded)[automatic]);
+  if (automatic && began.path === "reused" && record.environment) listedAtStart = await listTemplates(record.environment).catch(() => undefined);
+  const saving = automaticSave({ automatic, began, recorded, listed: listedAtStart });
+  if (automatic && saving.forget) {
+    // The record is of a template the platform no longer holds (evicted, or deleted elsewhere): dropped, with what was kept of its sync.
+    const { [automatic]: _stale, ...rest } = readTemplates(loaded);
+    writeTemplates(loaded, rest);
+    forgetSync(loaded, Object.keys(readSync(loaded)).filter(key => key.startsWith(`template:${automatic}@`)));
+    mark("auto-template:record-dropped", { name: automatic });
+  }
+  if (automatic && saving.save) saveAutomaticLater(loaded, automatic);
   // Started from its own template, which is at risk of being the one evicted: saved again, so that its date says it was used.
-  else if (automatic && began.path === "automatic-template" && began.template === automatic && began.data !== "template" && touchWanted(listedAtStart, loaded.plan.slug, automatic)) saveAutomaticLater(loaded, automatic, true);
+  else if (automatic && began.path === "automatic-template" && began.template === automatic && began.data !== "template" && touchWanted(listedAtStart ?? [], loaded.plan.slug, automatic)) saveAutomaticLater(loaded, automatic, true);
   return 0;
 }
 
@@ -3995,12 +4023,20 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
    */
   // The hold has a length (a minute at most) and the wait for a still disk comes out of it: it is counted anew at the moment the platform is asked.
   let renewHold: (() => Promise<void>) | undefined;
+  /** Lifts the hold, once: when the copy has been taken and checked (what follows is the platform's naming of it, which nothing in the sandbox has to wait for), and at the end of the round whatever happened. */
+  let liftHold: (() => Promise<void>) | undefined;
   const takeOnce = async (round: number, sealed?: SealTakeReply): Promise<boolean | "again"> => {
     if (!automatic) return takeHeld(round, sealed);
     const target = targetOf(box, loaded.plan.slug);
     const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
     mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
     renewHold = hold.how === "held" ? () => connectionTo(target).request<{ held?: boolean; renewed?: boolean; queued?: boolean }>("/hold", { waitSec: 0, forSec: 60, by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:hold-renewed", { box: box.id, held: answer.reply?.held === true || answer.reply?.renewed === true, ...(answer.reply?.queued ? { queued: true } : {}) }), () => mark("save:hold-renewed", { box: box.id, held: false })) : undefined;
+    let lifted = false;
+    liftHold = async () => {
+      if (hold.how !== "held" || lifted) return;
+      lifted = true;
+      await connectionTo(target).request("/release", { by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:released", { box: box.id, status: answer.status, ...(typeof (answer.reply as { heldMs?: number } | null)?.heldMs === "number" ? { heldMs: (answer.reply as { heldMs: number }).heldMs } : {}) }), () => mark("save:released", { box: box.id, status: 0 }));
+    };
     try {
       if (hold.how === "busy") {
         if (round < AUTO_ROUNDS) {
@@ -4013,7 +4049,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       }
       return await takeHeld(round);
     } finally {
-      if (hold.how === "held") await connectionTo(target).request("/release", { by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:released", { box: box.id, status: answer.status, ...(typeof (answer.reply as { heldMs?: number } | null)?.heldMs === "number" ? { heldMs: (answer.reply as { heldMs: number }).heldMs } : {}) }), () => mark("save:released", { box: box.id, status: 0 }));
+      await liftHold();
       disconnect(target);
     }
   };
@@ -4068,6 +4104,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       // A sealed save's check is asked of the daemon it is sealed by (`/take-check`); the shell through an exec only when that daemon cannot be asked.
       const checked = sealedSave ? await takeAfter(connectionTo(targetOf(box, loaded.plan.slug)), { kind: "named", token: saveToken(name), stores: vouched.stores }, afterByExec) : { moved: await afterByExec(), how: "exec" as const, ms: -1 };
       const moved = checked.moved;
+      // The disk was still from the sync to the platform's answer, or it was not: either way the hold has done its work.
+      await liftHold?.();
       mark("save:after", { box: box.id, ok: !moved, by: checked.how, ...(checked.ms >= 0 ? { ms: checked.ms } : {}), ...("fellBack" in checked && checked.fellBack ? { fellBack: checked.fellBack } : {}), ...(moved ? { why: moved } : {}) });
       const settled = afterTake({ moved, automatic, round, rounds: AUTO_ROUNDS });
       if (!settled.keep) {
