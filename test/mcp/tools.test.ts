@@ -2856,7 +2856,7 @@ test("the dev loop in words: status says each service's mode and how it was chos
   assert.equal(devFailure(undefined), undefined);
   const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 9, applied: 8 } as never;
   const notRun = describeRun({ where, buildFailed: broke } as never);
-  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\nSo there is no running code for generation 9\. This is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
+  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\. Generation 9 is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit \(the code it could not start on\) and run this again\.\nThis is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
   assert.doesNotMatch(notRun, /failed to build/);
   assert.match(describeRun({ where, buildFailed: { generation: 9, service: "api", lines: ["error TS2304"] } } as never), /NOT RUN: generation 9 failed to build \(api\)/);
   // The one argument: a command, "image", or "auto".
@@ -3158,4 +3158,89 @@ test("status shows what detection found per service (launch's answer, the declar
   assert.equal(first.content[0]!.text, "READY\nThe last edit (generation 7) was made live with no build in 410 ms: api: restarted.");
   assert.equal(withFreshLastLive(result as never, old), result);
   assert.equal(withFreshLastLive(result as never, undefined), result);
+});
+
+test("loop faults: a request to localhost that did not get there from a service's container is made again from the sandbox itself, in the three forms a small model tried; a refusal's own line carries the first line of why, whole, and what to do; a service the start says crashed never reads Queued", async () => {
+  const { describeRun, localRequestOf, requestFromWorkspace, runTool, daemonFailure, whyOf, RUN_PROPERTIES } = await import("../../mcp/workspace.ts");
+  const where = { sandbox: { id: "63ea9248-0000-4000-8000-000000000000", name: "launchpad-c616" }, branch: "launchpad-c616", head: "abc", generation: 1, applied: 1, building: false } as never;
+  // The three forms of the debug loop (test/reports/loop-debug.json): curl, node's fetch, node's http module.
+  const curl = 'curl -s "http://localhost:3000/u/quiet_fern"';
+  const fetched = `node -e "fetch('http://localhost:3000/u/quiet_fern').then(r => r.text()).then(console.log).catch(e => console.log(e.message))"`;
+  const viaHttp = `node -e "\nconst http = require('http');\nhttp.get({ hostname: 'localhost', port: 3000, path: '/u/quiet_fern' }, res => { res.on('data', d => process.stdout.write(d)); }).on('error', e => console.log(e.message));"`;
+  assert.deepEqual([curl, fetched, viaHttp].map(localRequestOf), [{ tool: "curl", path: "/u/quiet_fern", plain: true }, { tool: "node", path: "/u/quiet_fern", plain: true }, { tool: "node", path: "/u/quiet_fern", plain: true }]);
+  // Not one: a database client, a request somewhere else, a word in a string.
+  assert.deepEqual(["psql -U postgres -d railway -c 'select 1'", "curl -s https://example.com/x", "echo localhost", "node -e \"console.log('http://localhost:3000')\""].map(localRequestOf), [undefined, undefined, undefined, undefined]);
+  // A POST made with node is one, but not one curl can repeat as it stands.
+  assert.equal(localRequestOf(`node -e "fetch('http://127.0.0.1:3000/api/pins', { method: 'POST', body: '{}' })"`)!.plain, false);
+  const address = "http://api.localhost:8101";
+  // curl keeps everything it was given; the others become one curl GET.
+  assert.equal(requestFromWorkspace('curl -s -X POST -d \'{"a":1}\' "http://localhost:3000/api/pins"', address), 'curl -s -X POST -d \'{"a":1}\' "http://api.localhost:8101/api/pins"');
+  assert.deepEqual([curl, fetched, viaHttp].map(command => requestFromWorkspace(command, address)), ['curl -s "http://api.localhost:8101/u/quiet_fern"', 'curl -s -i "http://api.localhost:8101/u/quiet_fern"', 'curl -s -i "http://api.localhost:8101/u/quiet_fern"']);
+  // Through the tool: what each printed in the api container that day, then the same request made from the sandbox itself.
+  const printed: Record<string, string> = { [curl]: "sh: 1: curl: not found", [fetched]: "fetch failed", [viaHttp]: "connect ECONNREFUSED 127.0.0.1:3000" };
+  for (const command of [curl, fetched, viaHttp]) {
+    const asked: Array<Record<string, unknown>> = [];
+    const channel = { request: async (_route: string, body: Record<string, unknown>) => (asked.push(body), (body.in as { workspace?: boolean }).workspace ? { where, exitCode: 0, ranOn: 1, output: "HTTP/1.1 500 Internal Server Error\n\nSomething went wrong on our side." } : { where, exitCode: 0, ranOn: 1, output: printed[command] }) } as never;
+    let read = 0;
+    const answer = await runTool({ service: "api", command }, channel, new Map() as never, undefined, () => (read += 1, [{ service: "api", url: address }, { service: "web", url: "http://web.localhost:8101" }]));
+    const instead = requestFromWorkspace(command, address)!;
+    assert.deepEqual(asked.map(body => [body.command, body.in]), [[command, { service: "api" }], [instead, { workspace: true }]], command);
+    assert.equal(read, 1);
+    const lines = answer.text.split("\n");
+    assert.equal(lines[1], "exit 0, on generation 1.");
+    assert.equal(lines[2], printed[command]);
+    assert.equal(lines[3], `THAT REQUEST WAS MADE INSIDE api's CONTAINER AND DID NOT GET THERE (its image may have no curl, and nothing may answer on that port inside it). The same request was made from the sandbox itself, where curl is, at api's in-VM address (http://api.localhost:8101). To ask again: railway_run where="workspace" command=${JSON.stringify(instead)}`);
+    assert.deepEqual(lines.slice(4), ["exit 0.", "HTTP/1.1 500 Internal Server Error", "", "Something went wrong on our side."]);
+    assert.deepEqual((answer.structured as { requestInstead?: unknown }).requestInstead, { where: "workspace", command: instead, address, exitCode: 0 });
+    assert.equal(answer.isError, undefined);
+  }
+  // A request that got there is left alone, and the project is not read for it; so is one in a service the router does not route to, and one made from the workspace.
+  {
+    const asked: unknown[] = [];
+    let read = 0;
+    const channel = { request: async (_route: string, body: Record<string, unknown>) => (asked.push(body), { where, exitCode: 0, ranOn: 1, output: body.command === curl ? '{"handle":"quiet_fern"}' : "sh: 1: curl: not found" }) } as never;
+    const addresses = () => (read += 1, [{ service: "api", url: address }]);
+    assert.doesNotMatch((await runTool({ service: "api", command: curl }, channel, new Map() as never, undefined, addresses)).text, /THAT REQUEST/);
+    assert.equal(read, 0);
+    assert.doesNotMatch((await runTool({ service: "worker", command: 'curl -s "http://localhost:9000/x"' }, channel, new Map() as never, undefined, addresses)).text, /THAT REQUEST/);
+    assert.doesNotMatch((await runTool({ where: "workspace", command: 'curl -s "http://localhost:9000/x"' }, channel, new Map() as never, undefined, addresses)).text, /THAT REQUEST/);
+    assert.equal(asked.length, 3, "nothing was run a second time");
+    // One that curl cannot repeat as it stands is given, not run.
+    const post = `node -e "fetch('http://localhost:3000/api/pins', { method: 'POST', body: '{}' }).catch(e => console.log(e.message))"`;
+    const failing = { request: async (_route: string, body: Record<string, unknown>) => (asked.push(body), { where, exitCode: 0, ranOn: 1, output: "fetch failed" }) } as never;
+    const given = await runTool({ service: "api", command: post }, failing, new Map() as never, undefined, addresses);
+    assert.equal(asked.length, 4);
+    assert.match(given.text, /Make it from the sandbox itself, where curl is, at api's in-VM address \(http:\/\/api\.localhost:8101\): railway_run where="workspace" command="curl -s -i \\"http:\/\/api\.localhost:8101\/api\/pins\\"" \(add the method, headers and body your request had: -X, -H, -d\)$/);
+  }
+  assert.match(RUN_PROPERTIES.where.description, /a curl, wget or node fetch to localhost that does not get there from a service is made again for you from the sandbox itself, at the service's in-VM address, and the result gives that command\.$/);
+
+  // The refusal: the line that begins NOT RUN carries what failed, the first line of why (whole, however long) and what to do.
+  const long = `ERROR:  column "pinned_post_id" of relation "users" already exists ${"x".repeat(300)}`;
+  const predeploy = describeRun({ where, output: "", buildFailed: { generation: 2, service: "api", lines: ["api's pre-deploy command failed on this edit", "$ bun run src/migrate.ts", "applying 003_fix_duplicate_handles.sql", long, "error: script \"migrate\" exited with code 1"] } } as never).split("\n");
+  assert.equal(predeploy[1], `NOT RUN: api's pre-deploy command failed on this edit: ${long}. Generation 2 is not running, so no command runs, in any service, until it is fixed: fix it with railway_edit (the file it ran, or what it needs) and run this again.`);
+  assert.equal(predeploy[2], "This is the pre-deploy command failing, not your command:");
+  assert.equal(daemonFailure({ lines: ["api's pre-deploy command failed on this edit", "x"] }), "api's pre-deploy command failed on this edit");
+  assert.equal(daemonFailure({ lines: ["src/index.ts(2,1): error TS1128"] }), undefined);
+  const build = describeRun({ where, output: "", buildFailed: { generation: 4, service: "api", lines: ["#12 building", "src/index.ts(2,1): error TS1128: Declaration or statement expected.", "exit code: 2"] } } as never).split("\n");
+  assert.equal(build[1], "NOT RUN: generation 4 failed to build (api): src/index.ts(2,1): error TS1128: Declaration or statement expected. There is no running code for it, so no command runs, in any service, until it builds: fix the code with railway_edit and run this again.");
+  assert.equal(build.at(-1), "Fix it with railway_edit; the next run waits for the new build.");
+  assert.deepEqual([whyOf(["a", "b"]), whyOf([]), whyOf(["ok", "fatal: bad", "later"])], ["b", "", "fatal: bad"]);
+
+  // A file no running service loads (the daemon's seventh way, "not loaded"): its sentence as given, never "NOT CONFIRMED", and no status call asked for.
+  const { editOutcome } = await import("../../mcp/workspace.ts");
+  const notLoaded = { how: "not loaded", confirmed: false, said: "not loaded: no running service loads NOTES.md (not a file api's runtime imports, and no source file of api names it); nothing was waited for or restarted", ms: 3 };
+  const docs = editOutcome({ where, ok: true, generation: 5, lastLive: { generation: 5, kind: "sync", ms: 4, synced: { api: notLoaded } } } as never);
+  assert.deepEqual([docs.state, docs.how, docs.last], ["live", `Saved; nothing had to reload: api: ${notLoaded.said}.`, "No running service loads what this edit changed, so there is nothing to request and no railway_status call is needed."]);
+  const mixed = editOutcome({ where, ok: true, generation: 5, lastLive: { generation: 5, kind: "sync", ms: 300, synced: { api: notLoaded, web: { how: "reload seen", confirmed: true, ms: 280 } } } } as never);
+  assert.deepEqual([mixed.state, mixed.how], ["live", `Made live with no build: api: ${notLoaded.said}; web: live, reload seen in 280 ms.`]);
+  assert.doesNotMatch(docs.how + mixed.how, /NOT CONFIRMED/);
+
+  // The row: the start says api failed in deploy, and its container is up for a moment between two tries. Not "Queued".
+  const { buildCanvas } = await import("../../mcp/model.ts");
+  const { containersFor, demoPlan, job } = await import("./fixtures.ts");
+  const { plan, evaluated } = demoPlan();
+  const canvas = buildCanvas({ tool: "railway_up", plan, project: evaluated.project, cwd: plan.root, containers: containersFor(plan, { api: { health: "starting" } }), job: job("failed", { step: "failed", built: ["api"], started: ["db", "cache", "uploads"], predeploys: { api: { ok: true, detail: "bun run src/migrate.ts", ms: 900 } }, failedService: "api", failedStage: "deploy", error: "api: Exited 1" } as never) });
+  const api = canvas.nodes.find(node => node.name === "api")!;
+  assert.deepEqual([canvas.failure!.service, canvas.failure!.stage, canvas.failure!.title, canvas.failure!.reason], ["api", "deploy", "api crashed", "Exited 1"]);
+  assert.deepEqual([api.state, api.status], ["starting", { label: "Crashed", tone: "danger" }]);
 });
