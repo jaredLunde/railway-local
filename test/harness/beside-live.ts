@@ -145,6 +145,8 @@ function box(id: string, domains: Record<string, string> | undefined) {
         ...(reply.timedOut ? { timedOut: true } : {}),
         ...(reply.buildFailed ? { buildFailed: reply.buildFailed } : {}),
         ...(reply.refused ? { refused: reply.refused } : {}),
+        // Everything else the reply said (a hold it waited behind, what it is waiting for), as the daemon gave it.
+        said: Object.fromEntries(Object.entries(reply).filter(([key]) => !["where", "ok", "generation", "hashes", "after", "modes", "lastLive", "rebuilds", "refused", "seen"].includes(key)).map(([key, value]) => [key, JSON.stringify(value).slice(0, 400)])),
         // No word of how it went live: what the reply did hold, so that the reason can be read afterwards.
         ...(reply.ok && !reply.lastLive ? { replyKeys: Object.keys(reply), doing: (await ask("/state").then(state => ({ lock: state.lock, building: state.building, doing: state.doing, builds: state.builds, production: state.production }), () => null)) } : {}),
       };
@@ -243,34 +245,63 @@ try {
   const daemons = async (): Promise<number> => Number((await base.sh("ps -eo args | grep -c '[u]p --serve'")).output.trim().split("\n").pop());
   numbers.daemonsAtReady = await daemons();
   check("one daemon runs in the sandbox at ready", numbers.daemonsAtReady === 1, `${numbers.daemonsAtReady} by ps`);
-  // The automatic template's save follows a verified bring-up and seals the workspace: the first edit is asked once
-  // the lock is open again, and how long that took is said (an edit under a seal is held, which is not the edit's time).
-  const openBegan = Date.now();
-  let lockSeen = String((await base.state()).lock);
-  const locks = [lockSeen];
-  while (Date.now() - openBegan < 5 * 60_000) {
-    const now = await base.state();
-    lockSeen = String(now.lock);
-    if (locks.at(-1) !== lockSeen) locks.push(lockSeen);
-    // Open, and the save either done or not started within the first 20 s.
-    if (lockSeen === "open" && (locks.length > 1 || now.saved || Date.now() - openBegan > 20_000)) break;
-    await sleep(1000);
-  }
-  numbers.waitedForOpenMs = Date.now() - openBegan;
-  note("base: the lock between ready and the first edit", locks);
-  note("base: what the daemon says was saved", (await base.ask("/saved").catch(error => ({ error: String(error).slice(0, 200) }))) as Json);
+  // Memory through the whole sitting: MemAvailable once a second, kept in the sandbox, read at the end.
+  await base.sh("(setsid nohup sh -c 'while true; do awk \"/MemAvailable/ {print \\$2}\" /proc/meminfo >> /tmp/beside-mem.log; sleep 1; done' >/dev/null 2>&1 &) ; sleep 0.2; echo started");
+  // The automatic template's save follows a verified bring-up (a capture under a hold, or a seal). What /state says of
+  // it is watched from ready on, each change with its time: the first edit is asked DURING it when it is seen within
+  // 45 s, and the second AFTER it has ended, so that an edit held behind the save is told apart from a slow edit.
+  const readyAt = Date.now();
+  const timeline: Array<{ ms: number; lock: string; hold: string | null; sealing: boolean; saved: unknown }> = [];
+  let watching = true;
+  const saveOf = (state: Json): { lock: string; hold: string | null; sealing: boolean; saved: unknown } => ({ lock: String(state.lock), hold: state.hold ? String(state.hold.by ?? "held") : null, sealing: Boolean(state.sealing), saved: state.hold ? { until: state.hold.until } : null });
+  const inSave = (seen: { lock: string; hold: string | null; sealing: boolean }): boolean => seen.lock !== "open" || seen.hold !== null || seen.sealing;
+  const watcher = (async () => {
+    while (watching) {
+      const seen = await base.state().then(saveOf, () => undefined);
+      const last = timeline.at(-1);
+      if (seen && (!last || last.lock !== seen.lock || last.hold !== seen.hold || last.sealing !== seen.sealing)) timeline.push({ ms: Date.now() - readyAt, ...seen });
+      await sleep(400);
+    }
+  })();
+  while (Date.now() - readyAt < 45_000 && !timeline.some(inSave)) await sleep(200);
+  const saveSeenBeforeEdit = timeline.some(inSave);
   const stateOpen = await base.state();
-  note("base: modes after the automatic save", stateOpen.modes);
-  check("after the automatic template's save the services are on what they were on at ready (no mode changed)", modeOf(stateOpen.modes) === modeOf(state0.modes), modeOf(stateOpen.modes));
+  check("at the first edit the services are on what they were on at ready (no mode changed by the save)", modeOf(stateOpen.modes) === modeOf(state0.modes), modeOf(stateOpen.modes));
 
   // ---- 2. three source edits ------------------------------------------------------------------------------------------
   const edits: Json[] = [];
   for (const [what, value] of (ONLY ? [["api", "e1"], ["api", "e2"], ["api", "e3"]] : [["api", "e1"], ["web", "e2"], ["worker", "e3"]]) as Array<["api" | "web" | "worker", string]>) {
-    const done = await base.edit(what, value);
+    // The second and third are asked once the save is over (open, no hold, for 3 s), or 200 s after ready at the latest.
+    if (edits.length === 1) {
+      for (let quietSince = 0; Date.now() - readyAt < 200_000; ) {
+        const last = timeline.at(-1);
+        if (last && !inSave(last)) {
+          quietSince ||= Date.now();
+          if (Date.now() - quietSince > 3000 && (timeline.some(inSave) || Date.now() - readyAt > 100_000)) break;
+        } else quietSince = 0;
+        await sleep(300);
+      }
+    }
+    const askedAtMs = Date.now() - readyAt;
+    const done: Json = { ...(await base.edit(what, value)), askedAtMs, duringSave: Boolean(timeline.at(-1) && inSave(timeline.at(-1)!)) };
+    // An edit answered with no word of how it went live: the daemon's /wait for its generation says it, and how long it was held.
+    if (done.ok && !done.lastLive && done.generation) {
+      const began = Date.now();
+      const waited = await base.ask("/wait", { needs: done.generation, timeoutSec: 300 }, 330_000).catch(error => ({ error: String(error).slice(0, 200) }) as Json);
+      done.waited = { ms: Date.now() - began, heldMs: waited.heldMs ?? null, buildFailed: waited.buildFailed ?? null, timedOut: waited.timedOut ?? null, lastLive: waited.lastLive ?? null, error: waited.error ?? null };
+    }
     edits.push(done);
     check(`edit ${edits.length} (${what}) is applied and made live`, done.ok && !done.buildFailed && !done.timedOut && (what !== "api" || done.publicSeen === true), JSON.stringify(done));
   }
   numbers.edits = edits;
+  watching = false;
+  await watcher;
+  numbers.save = { seenBeforeTheFirstEdit: saveSeenBeforeEdit, timeline };
+  note("base: what /state said of the automatic save, from ready (ms)", timeline);
+  note("base: what the daemon says was saved", (await base.ask("/saved").catch(error => ({ error: String(error).slice(0, 200) }))) as Json);
+  // The client's own lines about the template, from the start job's log (no values are printed there by rlocal).
+  const jobLogs = join(copy.project, ".railway", "local", "mcp");
+  note("client: the start job's lines about the template", existsSync(jobLogs) ? readdirSync(jobLogs).filter(name => name.endsWith(".log")).flatMap(name => redact(readFileSync(join(jobLogs, name), "utf8")).split("\n").filter(line => /template|saved|capture|checkpoint/i.test(line)).map(line => line.trim().slice(0, 300))).slice(-12) : []);
   const rows1 = await base.containers();
   const dev1 = idsOf(rows1, DEV);
 
@@ -316,15 +347,18 @@ try {
   for (const value of ["r1", "r2"]) {
     await room.quiet();
     const checked = await base.check();
+    const again = await base.check();
     const edited = await base.edit("api", value);
-    rounds.push({ check: checked, firstEditAfter: edited });
+    rounds.push({ check: checked, askedAgain: { ms: again.ms, fromRecord: again.fromRecord === true, failed: again.failed }, firstEditAfter: edited });
+    check(`round ${rounds.length + 1}: the same check asked again is answered from the record`, again.fromRecord === true && again.failed === 0, `${again.ms} ms`);
     check(`round ${rounds.length + 1}: a check after an edit passes, and the first edit after it is made live by the dev server`, checked.promotion?.ok === true && checked.failed === 0 && edited.ok && edited.publicSeen === true && !edited.building, JSON.stringify({ checkMs: checked.ms, promotionMs: checked.promotion?.ms, edit: edited }).slice(0, 1500));
   }
   numbers.checkThenEditRounds = rounds;
-  const how = (done: Json): string => String(Object.values((done.lastLive?.synced ?? {}) as Record<string, { how?: string }>)[0]?.how ?? (done.building ? "a build" : "not said"));
-  numbers.firstEditsAfterBringUp = edits.map(each => ({ how: how(each), replyMs: each.replyMs, publicMs: each.publicMs, daemonMs: each.lastLive?.ms }));
+  const how = (done: Json): string => String(Object.values(((done.lastLive ?? done.waited?.lastLive)?.synced ?? {}) as Record<string, { how?: string }>)[0]?.how ?? (done.building ? "a build" : "not said"));
+  numbers.firstEditsAfterBringUp = edits.map(each => ({ how: how(each), askedAtMs: each.askedAtMs, duringSave: each.duringSave, replyMs: each.replyMs, publicMs: each.publicMs, daemonMs: (each.lastLive ?? each.waited?.lastLive)?.ms, heldMs: each.waited?.heldMs ?? undefined, said: each.said }));
   numbers.firstEditsAfterACheck = [after1, ...rounds.map(each => each.firstEditAfter)].map(each => ({ how: how(each), replyMs: each.replyMs, publicMs: each.publicMs, daemonMs: each.lastLive?.ms }));
-  check("the first edit after bring-up (the automatic template on) is a reload, not a build", how(edits[0]!) === "reload seen", JSON.stringify(numbers.firstEditsAfterBringUp));
+  check("the first edit after bring-up (the automatic template on) is a reload, not a build", how(edits[0]!) === "reload seen", JSON.stringify(numbers.firstEditsAfterBringUp).slice(0, 1800));
+  check("the first edit asked after the automatic save has ended is a reload answered in the edit's own reply", how(edits[1]!) === "reload seen" && Boolean(edits[1]!.lastLive), JSON.stringify((numbers.firstEditsAfterBringUp as Json[])[1]).slice(0, 900));
   check("each first edit after a check is a reload, not a build", (numbers.firstEditsAfterACheck as Json[]).every(each => each.how === "reload seen"), JSON.stringify(numbers.firstEditsAfterACheck));
 
   // ---- 5. a check asked while an edit lands --------------------------------------------------------------------------------
@@ -367,6 +401,10 @@ try {
   const setImages = rows7.filter(row => row.project === SET).map(row => `${row.name} ${row.image} ${row.state}`);
   check("after check 4 every container of the set runs, on an image that still exists", setImages.length > 0 && rows7.filter(row => row.project === SET).every(row => row.state === "running" || /predeploy|pre-deploy|trending/.test(row.name)), setImages.join("; "));
 
+  const memory = await base.sh("sort -n /tmp/beside-mem.log | head -1; wc -l < /tmp/beside-mem.log; awk '/MemTotal/ {print $2}' /proc/meminfo; (dmesg 2>/dev/null || journalctl -k --no-pager 2>/dev/null) | grep -ciE 'out of memory|oom-kill|killed process'; docker inspect --format '{{.Name}} {{.State.OOMKilled}}' $(docker ps -aq) 2>/dev/null | grep -c true");
+  const [lowKb, samples, totalKb, kernelOom, dockerOom] = memory.output.trim().split("\n").map(Number);
+  numbers.memory = { lowestAvailableMb: Math.round((lowKb ?? 0) / 1024), samples, totalMb: Math.round((totalKb ?? 0) / 1024), kernelOomLines: kernelOom, containersOomKilled: dockerOom };
+  check("nothing was killed for memory with the set up beside the dev servers", kernelOom === 0 && dockerOom === 0 && (samples ?? 0) > 30, JSON.stringify(numbers.memory));
   numbers.daemonsAtEnd = await daemons();
   check("one daemon runs in the sandbox after all of it", numbers.daemonsAtEnd === 1, `${numbers.daemonsAtEnd} by ps`);
 
