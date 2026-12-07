@@ -310,14 +310,14 @@ never do. "Runs" says where its processes execute.
     host-specific time in the host's entry. **A settle that fails fails the copy** (`dea8f64`): the copy is
     `failed`, and `/state` says so under `carried` (`failed`, and `claimed: false`). `carried` also names each
     host left unsettled and why (`unsettled[].why`) and, for each restore, whether the host's recovery or the
-    entry's bound ended its wait (`restored[].by`). The login files written by `railway_open` begin with the
-    line that runs the settle command (`settleShellLine`, 3.6; `5527531`). **Not claimed** (design 5.2):
+    entry's bound ended its wait (`restored[].by`). The login files written by `railway_open` begin with one marked block
+    whose first line after the marker runs the settle command (`settleShellLine`, 3.6; `5527531`). **Not claimed** (design 5.2):
     a host started through no login shell before any daemon started there; a host found already running on a
     copy when the step first runs (left unsettled, and said so in `/state`); a sandbox rlocal did not make; a
     host or version with no entry. "A copy that is preparing or failed runs nothing" is true of the daemon's own
     routes and services and does not bind a host's launcher. **Decided** (decisions long-think and long-think-2; design 4.6), **and built in part at `a0b30df`**: a turn in
     flight in a listed host whose server is found running is work in hand, read by the daemon from that host's own
-    state through the same list, for two hours from the turn's request and no longer (the bound is the host's
+    state through the same list, for two hours from the turn's request (or, where the host's state does not say when that was, from when this daemon process first saw it) and no longer (the bound is the host's
     entry's: `turnMaxMs` in `src/hosts.ts`, two hours since `dea8f64`; it was six at `a0b30df`); an open host with nothing in flight is not work, and a carried run on a copy is not. Only a durable
     exec started from outside is counted by the platform's reaper: the client that opens a sandbox for a host
     starts the counted session there (built for `railway_open`, 3.6); the daemon tells a client whose stream is open when there is work and no session (today that client is door
@@ -326,7 +326,7 @@ never do. "Runs" says where its processes execute.
     it stays true (`tellSession` in `src/workspace-server.ts`, `dea8f64`), and the connection answers it by
     starting the session (`src/connection.ts`, `04823ae`). `/state` says how many streams are open (`clients`)
     and what was asked and answered (`sessionAsks`). Every
-    reply to a request from outside says when no session runs (built, `a0b30df`), and for a client with no
+    reply that carries `where` says when no session runs (`where.session: false`; `/keep` and `/host` add a warning): that is every route's reply but `/alive`, the upward relay (`/up`, `/up/reply`) and an unknown route (built, `a0b30df`), and for a client with no
     open stream that reply is all there is. **An edit's refusal is the daemon's own sentence**: every refusal
     carries its whole wording in `refused.message` (`src/workspace.ts`, `dea8f64`), and `railway-dev` prints
     it as given (`5527531`); whether the hosted tools print it was not read. A turn started where the session has ended and no outside client is attached is not claimed. Started in a sandbox as `up --serve --durable`, the process a client starts is the
@@ -339,7 +339,7 @@ never do. "Runs" says where its processes execute.
     a check 121 s after it was answered in 786 ms. It follows the router's access log (`followLogs`, `src/docker.ts`; `routerLogName`,
     `src/compose.ts`) to say on `/wait` and `/run` which 5xx answers the router gave since the live generation
     (`seen`) and to count stale reads from the router's side. The daemon builds
-    each generation itself and `up` starts no follower. The follower is removed (`5c67da4`): nothing in `src/` starts or is one, `rlocal up --watch` is refused always (`src/cli.ts:521`); there is no switch back (`RLOCAL_WORKSPACE` is read nowhere, `738ec49`). What is left in `src/watch.ts` is the apply lock, the marks an apply prints, which services a path rebuilds, and the reading and stopping of a follower that older code left behind. For a sandbox there is no follower at all (3.4). On the default path the router holds a request to a local route on the daemon's answer
+    by itself (one build at a time, always of the latest generation) and `up` starts no follower. The follower is removed (`5c67da4`): nothing in `src/` starts or is one, `rlocal up --watch` is refused always (`src/cli.ts:521`); there is no switch back (`RLOCAL_WORKSPACE` is read nowhere, `738ec49`). What is left in `src/watch.ts` is the apply lock, the marks an apply prints, the exit code of a reapply that finds the project not running (`NotRunning`), which services a path rebuilds, the project's root (`projectRoot`), and the reading and stopping of a follower that older code left behind. For a sandbox there is no follower at all (3.4). On the default path the router holds a request to a local route on the daemon's answer
     (`src/compose.ts` `caddyfile`, `forward_auth` to the port in `.railway/local/hold-port`, where the daemon serves
     `GET /hold` only). **The daemon at HEAD, in its own words** (numbers and runs: `docs/speed/loop.md`
     section 13). *A carried container that is down is never trusted:* before an apply's first wave, a workload
@@ -351,26 +351,26 @@ never do. "Runs" says where its processes execute.
     check, its tool found once per container (`probeTest`, `src/compose.ts`: bash's `/dev/tcp`, then curl, wget,
     bun, node, python3), still an HTTP 2xx on the health path; Docker asks every 10 s once healthy and every
     500 ms, 1 s or 5 s while starting, by the machine's CPUs (four or more, two or three, one) (`healthStartIntervalMs`); the apply's wait paces its own
-    asking by what an asking cost (`nextProbeDelay`). *A seal survives the daemon's replacement:* the lock is on
-    disk (`lock.json`), a daemon from newer code reads it before it listens, and a daemon is never replaced while it
-    is `sealing`. *The freezing seal* is the default (`docs/decisions.md` "seal-freeze-3"; `RLOCAL_SEAL=stop` is the
+    asking by what an asking cost (`nextProbeDelay`). *A finished seal survives the daemon's replacement:* the lock is on
+    disk (`lock.json`) and a daemon from newer code reads it before it listens, so `sealed` and `closing` are kept. A daemon whose own source has changed does not start its replacement while it
+    is `sealing`; a seal whose daemon went while `sealing` is not completed: the next daemon comes up open, starts the services again and says so in `/state` (`interrupted`). *The freezing seal* is the default (`docs/decisions.md` "seal-freeze-3"; `RLOCAL_SEAL=stop` is the
     switch back, and one `/seal` may say its own `kind`): apps paused, each store's durable command, stores paused
     (`freezeWorkload`); if a store's command fails the whole workload is stopped cleanly instead and `/state` says so
     (`sealFellBack`). *A copy is made ready before anything is applied to it:* a seal writes the manifest with the
     sandbox's id, so a disk started elsewhere (a fork, a restore, a start from a named save) comes up `preparing`
-    and serves nothing until `/ready` has run; the client asks for it on each of those starts, and an `rlocal up`
+    and answers 503 to every route but `/state`, `/ready`, `/alive`, `/keep`, `/host` and the upward relay until `/ready` has run; the client asks for it on each of those starts, and an `rlocal up`
     that finds `preparing` at step 0 asks for it itself (`upOnLock`, `src/apply-client.ts`; `readyBeforeUp`,
     `src/cli.ts`), waits on a procedure in hand, and refuses a `failed`, `sealed` or `closing` workspace in one
-    line. An automatic template is not sealed, has no manifest, and comes up open. *A record on a copied disk names
+    line. An automatic template is not sealed, but its manifest names the sandbox it was saved from (the saver asks `/saved` before its last sync, and a daemon writes its own sandbox's id into a manifest that names none at its first start), so it too comes up `preparing` and the client asks for the ready procedure. *A record on a copied disk names
     another machine's process:* a daemon record is believed only when something answers on its socket as this
     daemon (`/identity`), and `alive.pid` names its sandbox. *In `ps`* the counted session is `rlocal-session …` and
     the daemon `rlocal-daemon …` (`serveTitle`, `src/alive.ts`). *`/state` also says:* `orphanedTurns` (a host's
     turn in flight with no server of that host running: nothing carries it out; never a turn that was in flight
     when the save this copy came from was taken: a seal and `/saved` record those in `turns-at-save.json`, and the
-    copy's settle says once that they ended on the source), `homeFit` (a machine under 3,000 MB with a host
-    registered, its size named from `/work/.rlocal/size.json` when that is there; `5243c5d`, unit only), `machine` while a build is in hand, and `loop.blocks` (each synchronous child process
+    copy's settle says once that they ended on the source), `homeFit` (in a sandbox, a machine under 3,000 MB with a host
+    registered, its size named from `/work/.rlocal/size.json` when that is there; `5243c5d`, unit only), `machine` while a build is in hand, and `loop.blocks` (the eight longest synchronous child processes of the last five minutes
     that held the daemon 100 ms or more). *At rest nothing of the daemon's starts a process on a short period:* the
-    process table is read from `/proc`, Docker is asked for the project once a minute, and the state feed asks
+    process table is read from `/proc`, a durable daemon (a sandbox's) asks Docker for the project once a minute once it has seen the project running (a daemon on the local target asks every 15 s), and the state feed asks
     Docker and the kernel every 30 s and turns every 10 s.
   - **How an edit goes live** (decisions edits-reach-a-dev-server and dev-command-is-found-not-asked;
     `src/dev-mode.ts`, `src/dev-command.ts`, `src/plan.ts:1079`). An edit does not build an image where it
@@ -378,26 +378,27 @@ never do. "Runs" says where its processes execute.
     command runs in its own container, from the image built once, with its source mounted read-only and its
     dependency and output directories kept from the image, `src/compose.ts:185`; it reloads by itself),
     `restarts on edit` (its production start command on the mounted source, restarted on an edit), or
-    `production image` (the image as built: an edit is a build). An apply is in dev mode unless it is told
-    otherwise, and a copy's first is too: a fork comes up on its dev servers (`src/beside.ts:23`). The dev command
+    `production image` (the image as built: an edit is a build). On the workspace path an apply is in dev mode unless
+    `RLOCAL_MODE` says otherwise, and a copy's first is too: a fork comes up on its dev servers (`src/beside.ts:23`). The one exception is the daemon's own start after a seal, which comes back as it was last applied; off the workspace path every service runs its image. The dev command
     is found from the source, not asked for (`src/dev-command.ts:146`): the platform's dev rules are the public program `launch`'s
     (decision detection-is-launch; `src/launch.ts`, run on each service's root by `src/dev-mode.ts:101`; its `dev` is taken as it
     is; built at `79eda73`, where the rules ported by hand were removed), and rlocal's own watch form of the
-    declared start command where launch gives none; a command that does not come up falls back to
+    declared start command where launch gives none or gives one that does not reload by itself (launch's is then the second candidate); a command that does not come up falls back to
     `restarts on edit` and the reason is kept (`recordRejected`); a person or an agent sets one by the
     daemon's `/dev` request (`railway_run` with `dev`), kept in `.railway/local/dev.json`. When launch
     is absent or fails there is no second rule set, and what was chosen says so. `/state` also gives, per
     service, launch's whole answer and every candidate with its rule (`modes[svc].found`) and, while an
     edit is being made live with no build, what is being done now and since when (`modes[svc].doing`, in
-    the words of `SYNC_STEP`, `src/dev-mode.ts:162`; `67c2ee1`). A change to a manifest or
-    lockfile, to the Dockerfile or what Railpack reads, or to `.dockerignore` forces a real build
-    (`forcesBuild`); the pre-deploy command runs on an edit only for a path under a migrations-like
+    the words of `SYNC_STEP`, `src/dev-mode.ts:162`; `67c2ee1`). A change to the Dockerfile or what Railpack reads, or to `.dockerignore`, forces a real build
+    (`forcesBuild`), and so does a change to a manifest or lockfile, except a dependency manifest or lockfile of a
+    kind an install can follow (`dependencyManifest`) in a service whose dev server has launch's install command:
+    that is installed in the dev container at once, unless the lockfile is another package manager's, which is a build; the pre-deploy command runs on an edit only for a path under a migrations-like
     directory or a file the command names (`preDeployDue`). The production image of the current generation
     is built by the daemon itself once edits have been quiet (10 s) on a machine with two CPUs or more, and
     on one CPU only when it is asked for (`productionQuiet`). A newer edit starts the quiet period again
     and stops a production build in flight, which is of a tree that is no longer the tree
-    (`supersedeProduction`, `src/workspace-server.ts:861`; `6d28fea`). Before a check the daemon starts that image of every service BESIDE the dev servers, as the
-    production set (`promote` in `src/workspace-server.ts`; 2, the production set): what is verified
+    (`supersedeProduction`, `src/workspace-server.ts:861`; `6d28fea`). Before a check, when a service is in dev mode and the set that is up is not of this generation, the daemon starts the production image of the services BESIDE the dev servers, as the
+    production set; the stores are not in it (the dev project's own store containers are joined to its network) and a cron job is created there and never run (`promote` in `src/workspace-server.ts`; 2, the production set): what is verified
     is the production image, never a dev server, and no dev server is stopped for it. A seal (a fork,
     a named save) builds and starts nothing: it takes the production set down, so that what is copied
     or saved holds the dev project alone. Unit-tested
@@ -407,12 +408,12 @@ never do. "Runs" says where its processes execute.
     contract a later daemon would serve unchanged.
 - **Never:** sends a mutation to an environment's API (`src/environment.ts` holds queries only);
   writes the Railway CLI's config (`src/link.ts` reads it); prints a secret value without
-  `--show-values`; starts a container on a Railway private network without the guard.
-- **Interface:** the CLI, `bin/rlocal` → `src/cli.ts`: `up`, `plan`, `status`, `check`, `env`,
+  `--show-values`; starts a container on a Railway private network without the guard, unless `RLOCAL_NETWORK_GUARD=off` says to, which it reports as `open`.
+- **Interface:** the CLI, `bin/rlocal` → `src/cli.ts` (`up --reapply` asks the project's daemon through `src/apply-client.ts` first): `up`, `plan`, `status`, `check`, `env`,
   `logs`, `run`, `down`, `link`, `unlink`, `drift`. Machine-readable forms: `--json` on plan,
   env, check, status, drift; `--events` (one JSON line per stage, `src/progress.ts`).
 - **Depends on:** Docker with Compose; the `railway` SDK package to evaluate the IaC file
-  (`src/evaluate.ts`); a Railway API for `--from-environment` only.
+  (`src/evaluate.ts`); a Railway API only where an environment is read: `--from-environment` or a linked directory with no IaC file, `rlocal link`, and `rlocal drift`.
 - **Runs:** wherever `rlocal up` is invoked: the user's machine (target local) **and inside the
   sandbox VM** (target sandbox). It is the same code; the sandbox gets a synced copy at
   `/opt/rlocal` (`src/sandbox.ts:59`).
