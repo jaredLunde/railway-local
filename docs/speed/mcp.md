@@ -996,3 +996,121 @@ From `test/reports/loop-debug.json`, `loop-build.json` and `loop-iterate.json` (
   (`modes[svc].doing`: "RIGHT NOW: … (since …)"). Not in the view: a view stops asking once the slice is ready, and an
   edit is made live after that, so there is no call of the view's to carry it. `plan` in `/state` is not shown.
 
+
+## A check and a status are one exchange with the daemon each (2026-12-07, branch `fewer-exchanges`)
+
+From `docs/speed/loop.md`, "Bring-up: where ask → running and checked goes" (rows 4a, 4c, 4d, 4e and item 5). Every
+claim below is **unit** or **read** unless it says live; the before/after on a large sandbox is not run yet.
+
+What the daemon's replies carry now (`src/workspace-server.ts`, the `/run` reply for a check and `/state`; nothing in
+`promote()`, seal or `applyMode` is touched):
+
+- `/run` with `check` and `look: "containers"`: after the verdict the daemon takes that look on its machine
+  (`lookNamed`, `runLook`: async, 10 s at most, never throws) and returns what it printed as `look`. The look is
+  asked for by NAME. The command is the daemon's own (`src/docker.ts` `LOOKS`), and the MCP server's exec asks the
+  same text, taken from there (`mcp/fanout.ts`), so the two pictures have one source. A name the daemon does not know
+  is refused in words and nothing is run (ruled by the coordinator, on the daemon owner's view: `/state` is a read,
+  served while sealed, and must not be a second `/run`).
+- `/run` with `check`: `git` (the repository's facts and the check's standing, as `/git` gives them, read after the
+  record is written), `unchangedMs` (for how long what runs had been what the check saw: since the generation went
+  live, the last promotion ended, or the daemon started), and `checkMs` (what the whole check took in the daemon when
+  the probes were run; beside `check`, not in it, so what is recorded is unchanged).
+- `/state` asked with `look: "containers"` and `git: true`: the same two beside the state.
+- `src/check.ts`: every row carries `ms`, when its answer was in, counted from the check's start. Rows of one batch
+  (the references share probe containers) end together, so the split it gives is by batch. Measurement only: nothing
+  about the probes is changed.
+
+What the tools do with it:
+
+| Tool | Before | Now |
+|---|---|---|
+| `railway_check`, this checkout's sandbox | `/wait`, `/run`, an exec (the look), `/git`, then the pages | `/run`; the pages beside it when that is safe, else after it |
+| `railway_check`, a sandbox by name or from inside the home | `/wait`, `/run`, then the pages | `/run`, then the pages |
+| `railway_status`, the agent's call | an exec (the look), `/git`, `/state`, `/state` | `/state` |
+
+- A failed generation is NOT CHECKED in the words `/wait`'s answer drew before (`notChecked`), now from the `/run`
+  reply's own `buildFailed`. The request's bound is the barrier's 15 minutes plus the check's ten.
+- A daemon from before this sends no `look` and no `git`: the exec and `/git` are made as before. A look that was cut
+  is not used. `structuredContent.lookedBy` says `daemon` or `exec` on a check and a status.
+- A status keeps the exec where the daemon cannot answer: a start is still running, the daemon is from before this, or
+  it did not answer in 4 s (`STATE_LOOK_MS`); in the last case the result says so in a line. A view never asks the
+  daemon this way.
+- Pages beside the check (written before `beside` merged; see the note after this item). Not always, by design: a check of a sandbox in dev mode restarts its services on their
+  production images, the router holds nothing during that, and a page asked into the restart would be counted by the
+  router as a failure nobody caused. So they go out early only when this server last saw that sandbox end a check on
+  production, no call that can change it has been made through this server since, and that was under 5 minutes ago
+  (`onProduction`). An early answer stands only by the daemon's word (`standingPages`): `unchangedMs` longer than the
+  whole wait, no promotion in the reply, every page answered below 500 by the checked generation (the router's
+  `X-Rlocal-Generation`). Anything else is asked again after the verdict, as before. `structuredContent.pagesAsked`
+  says which. So the pages' 1.5 s overlap the probes on a second check; on the check after an edit they cannot,
+  because the stack they must be asked of does not exist until the promotion ends.
+  After `beside` (main f97604d): a check no longer restarts anything. It starts a production set beside the dev
+  servers and changes no dev mode, and the public addresses are answered by what answered them before. The rule
+  above still reads the right fields and is still correct (`unchangedMs` counts the set's coming up as a change, and a
+  reply with a promotion has its pages asked again), but it is now stricter than it must be: pages could go out
+  beside every check, the one after an edit included. Not changed here; it needs its own live run.
+
+**Live** (`test/mcp/exchanges-live.ts`, report `test/reports/mcp-exchanges.json`, 38 of 38, 2026-12-07 07:17:53 to
+07:19:49Z): one large sandbox (4 vCPU / 7.7 GB, us-west1) brought up from this branch at `3dcae44`; main's server
+(`02d663a`) and this branch's ask it the same things turn about, each in a process of its own, four rounds, after a
+warm-up call each. The checks are `fresh: true` on a sandbox already on production (no promotion). The host was
+loaded by other runs; the exchange counts are what load cannot change.
+
+| Call | Exchanges with the daemon, and execs | Wall, four samples (ms) | Median |
+|---|---|---|---|
+| `railway_check`, before | `/wait`, `/run`, `/git` + 1 exec, every sample | 13700, 14582, 14183, 12729 | 14.2 s |
+| `railway_check`, after | `/run` + 0 exec, every sample | 8011, 9500, 8211, 8564 | 8.6 s |
+| `railway_status`, before | `/git`, `/state` twice + 1 exec, every sample | 4532, 4221, 4380, 4596 | 4.5 s |
+| `railway_status`, after | `/state` + 0 exec, every sample | 1926, 1413, 1558, 1444 | 1.6 s |
+
+- A repeat check lost about 5.6 s and a status about 3.0 s. All four checks after had their pages asked with the
+  check, standing by the daemon's word; all eight calls after were `lookedBy: daemon`.
+- Not measured: the check right after an edit (with a promotion), where the pages are asked after the verdict.
+- The two pictures are the same: the check's canvas by the daemon's look equals the exec's (eight containers and
+  their states, db on its fork, the guard `{ state: on, attached: [] }` on both), and the status's text is the same
+  word for word (28 lines, the guard's sentence included). The daemon's shell sees what an exec sees.
+- The probes, split by the daemon's stamps (23 rows, four checks; the whole check 6.6 to 8.2 s in the daemon): Health
+  ×4 in by 10 to 30 ms; Route ×4 by 47 to 140 ms; Reference ×13 by 2.3 to 5.7 s; Isolation ×2 by 5.7 to 6.8 s.
+  Isolation is last in every check and sets its length; the references are second. Nothing is optimised yet.
+- `/state` asked inside the sandbox with `look: "touch /tmp/ran-by-a-look"` answered `no look is named …: this
+  daemon takes containers. Nothing was run`, and the file was not there.
+- An earlier run the same morning (07:12 to 07:14Z) had a Backboard restart inside it; its round 2 is disturbed (a
+  check before made six execs, 18.5 s) and is not quoted. Its other samples agree with the table.
+- Found, and changed after the run (ruled by the coordinator; **unit**, not live): a server's FIRST status after it
+  starts fell back to the exec, because opening the connection takes longer than the 4 s bound, and the result said
+  the daemon had not answered, which read like a fault. The first answer from a sandbox's daemon now has 10 s
+  (`STATE_FIRST_MS`); every call after one answer keeps 4 s; the line is still said, with the bound that was used,
+  when it falls back all the same.
+
+### Next to remove: the isolation probes and the references set a check's length
+
+Measured live in the run above, by the daemon's own stamps (`check.results[].ms`, when each row's answer was in,
+from the check's start; `checkMs`, the whole check in the daemon). Not optimised on this branch (ruled).
+
+| Group | Rows | Answer in by (four checks) | What it is |
+|---|---|---|---|
+| Health | 4 | 10 to 30 ms | the daemon asks each service's health |
+| Route | 4 | 47 to 140 ms | a request through the router per public service |
+| Reference | 13 | 2.3 to 5.7 s (first to last row of a check: 2326 to 3368, 4603 to 5749, 3471 to 3887, 3372 to 4527) | a connection made from a probe container on the consumer's network |
+| Isolation | 2 | 5.7 to 6.8 s (5740, 6825, 6154, 6439) | that the sandbox cannot reach the environment |
+| the whole check (`checkMs`) | 23 | 6588, 8176, 7055, 7468 ms | loading the project, the container list, every probe |
+
+- Isolation is the last answer in every check: the check is as long as it is, and 0.6 to 1.4 s more (the load of the
+  project and the listing, before and after the probes).
+- The references are second: without isolation a check would end at 3.4 to 5.7 s.
+- Health and routes together are under 0.15 s: nothing to gain there.
+- So the order of work is isolation first (why two rows take about 6 s; whether they wait on a timeout by design, a
+  connection that must be refused or time out), then the references (thirteen rows, made from probe containers;
+  how their time divides between starting the containers and the connections is not split yet). Both are in `src/check.ts` and `src/isolation.ts`, the daemon's side.
+
+### railway_plan says when the sandbox's Railway file differs (decision `client-plans-from-the-checkouts-file`)
+
+No exchange is added. The plan already made one `/git` request (for the last check's standing); it is now asked with
+`diff` and the Railway file's path, so the reply holds the sandbox's diff of that file against the commit it was
+seeded from. This machine draws its own diff of the file against the same commit (`checkoutDiff`: local git, the
+algorithm and context fixed so the user's git configuration does not change it) and the two are compared from the
+first hunk on (`fileDiffers`). Two working trees that differ from one commit in the same way hold the same file. The
+line is said only when they differ; nothing is said when it cannot be told (no base, a base this checkout does not
+have, a diff that was cut, no answer in the plan's 4 s). **Unit** (two real repositories) and **live** (the same run:
+not said with the same file on both sides; said, after the plan's picture, once a comment was appended to the file in
+the sandbox only).

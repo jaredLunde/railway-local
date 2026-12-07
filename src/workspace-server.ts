@@ -6,6 +6,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
+import { LOOKS } from "./docker.ts";
 import { withPart } from "./apply-client.ts";
 import { mark } from "./timing.ts";
 import { refreshChangesSoon } from "./state-feed.ts";
@@ -322,7 +323,7 @@ export interface SealMarks {
 export type FreezeMs = { list: number; pauseApps?: number; durable?: number; pauseStores?: number };
 
 /** What a check answers: how many passed and failed, the failures as sentences, and each check's row. */
-export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }>; /** What was probed when it was the production set beside the dev servers: what it shared with them, what ran only for the check, where its router answers. */ production?: Record<string, unknown> };
+export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string; ms?: number }>; /** What was probed when it was the production set beside the dev servers: what it shared with them, what ran only for the check, where its router answers. */ production?: Record<string, unknown> };
 
 export interface RunRequest {
   command?: string;
@@ -337,6 +338,58 @@ export interface RunRequest {
   timeoutSec?: number;
   /** The least generation that must be applied before the command runs (the barrier's `needs`). */
   needs?: number;
+  /**
+   * The NAME of a look (src/docker.ts `LOOKS`) the caller wants taken on this machine once everything else in the
+   * request is done (after a check's verdict): what runs here and what it mounts, for the caller's picture. Its
+   * output comes back as `look`, so the caller needs no exchange of its own for it. The command is this daemon's own:
+   * a name it does not know is refused and nothing is run. Never taken when the request ran nothing (a failed
+   * generation, a refused edit).
+   */
+  look?: string;
+}
+
+/** The longest a caller's look (`RunRequest.look`, or `/state` with `look`) may take, and the most output it returns. */
+export const LOOK_MS = 10_000;
+const LOOK_BYTES = 512 * 1024;
+
+/**
+ * A look asked for by name: this daemon's own command for it is run, and a name it does not know is refused in words
+ * with nothing run. A caller never sends a command: `/state` is a read, served while sealed, and is not a second /run.
+ */
+export function lookNamed(name: unknown, cwd: string, limitMs = LOOK_MS): Promise<{ output: string; exitCode?: number; ms: number; error?: string }> {
+  const command = typeof name === "string" && Object.hasOwn(LOOKS, name) ? LOOKS[name] : undefined;
+  if (!command) return Promise.resolve({ output: "", ms: 0, error: `no look is named ${JSON.stringify(String(name).slice(0, 60))}: this daemon takes ${Object.keys(LOOKS).join(", ")}. Nothing was run` });
+  return runLook(command, cwd, limitMs);
+}
+
+/**
+ * Runs one of this daemon's looks on this machine and returns what it printed. Never blocks the loop, never throws: a look that
+ * could not be run or did not end in `LOOK_MS` says so in `error`, and the caller asks another way.
+ */
+export function runLook(command: string, cwd: string, limitMs = LOOK_MS): Promise<{ output: string; exitCode?: number; ms: number; error?: string }> {
+  const began = Date.now();
+  return new Promise(resolve => {
+    let output = "";
+    let done = false;
+    const end = (extra: { exitCode?: number; error?: string }): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ output, ms: Date.now() - began, ...extra });
+    };
+    const child = spawn("/bin/sh", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const take = (chunk: Buffer): void => {
+      if (output.length < LOOK_BYTES) output += chunk.toString("utf8").slice(0, LOOK_BYTES - output.length);
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      end({ error: `the look did not end in ${Math.round(limitMs / 1000)} s` });
+    }, limitMs);
+    child.on("error", error => end({ error: error.message }));
+    child.on("close", code => end(code === null ? { error: "the look was stopped" } : { exitCode: code }));
+  });
 }
 
 export interface CoreOptions {
@@ -2756,7 +2809,18 @@ export class WorkspaceCore {
     // The upward path is a relay, not an operation on this workspace: no lock state stops it.
     if (route === "/up") return this.up(String(body.route ?? ""), body.body, { ...(id ? { id } : {}), ...(Number(body.timeoutSec) > 0 ? { timeoutMs: Number(body.timeoutSec) * 1000 } : {}) });
     if (route === "/up/reply") return { status: 200, reply: { taken: this.upReply(String(body.up ?? ""), Number(body.status) || 0, body.reply) } };
-    if (route === "/state") return { status: 200, reply: { where: this.where(), ...this.state(), ...(await this.guardNow()), ...(await this.healthLag()) } };
+    if (route === "/state") {
+      // One exchange carries what a status needs. Asked for with `look`: what runs on this machine, by the NAME of one
+      // of this daemon's own looks (the caller needs no exec of its own; nothing it writes is run). Asked for with `git`: the repository's facts and the last check's
+      // standing, as `/git` gives them, when the workspace is in a state to be read.
+      const asked = body as { look?: unknown; git?: unknown };
+      const readable = this.lock !== "preparing" && this.lock !== "failed";
+      const [look, git] = await Promise.all([
+        asked.look !== undefined ? lookNamed(asked.look, this.options.root) : undefined,
+        asked.git === true && readable ? this.workspace.flush().then(() => ({ ...this.gitFacts(), ...this.verifiedState() })).catch(() => undefined) : undefined,
+      ]);
+      return { status: 200, reply: { where: this.where(), ...this.state(), ...(await this.guardNow()), ...(await this.healthLag()), ...(look ? { look } : {}), ...(git ? { git } : {}) } };
+    }
     if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore"; start?: boolean })) } };
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
@@ -3272,6 +3336,8 @@ export class WorkspaceCore {
     const after = await this.workspace.flush();
     let check: (CheckAnswer & { fromRecord?: true; verifiedAt?: string }) | undefined;
     let promotion: Promotion | undefined;
+    // Set only when the probes were run by this request (not on an answer from the record): the reply's `checkMs`.
+    let checkMs: number | undefined;
     if (request.check && this.options.check && !result?.running) {
       const at = await this.barrier(after);
       // A check runs on the production image of this generation, started as production starts it: the production
@@ -3287,7 +3353,10 @@ export class WorkspaceCore {
       } else {
         let ran: CheckAnswer;
         try {
+          // What the whole check took here (loading the project, the container list, every probe), beside each row's own `ms`.
+          const began = Date.now();
           ran = await this.options.check();
+          checkMs = Date.now() - began;
         } catch (error) {
           // A check that could not be run is the last check all the same: no earlier pass stands behind it.
           await this.recordCheck(at.generation, { passed: 0, failed: 1, failures: [`the check could not be run (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)})`] }, false);
@@ -3307,7 +3376,16 @@ export class WorkspaceCore {
       }
     }
     const seen = await this.seen();
-    return { where: this.where(), ...(beside ? { ranBesideFailure: beside } : {}), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
+    // With a check, the caller's picture comes in the same reply: its look at this machine (after the verdict, so it
+    // sees what the check left running), and the repository's facts with the last check's standing, as `/git` gives them.
+    const look = request.look !== undefined && request.check && !result?.running ? await lookNamed(request.look, this.options.root) : undefined;
+    const git = request.check && check ? { ...this.gitFacts(), ...this.verifiedState() } : undefined;
+    // For how long what runs has been what the check saw: since this generation went live, the last promotion ended
+    // (the production set beside the dev servers came up), or this daemon started, whichever is latest. A caller that asked something else of the sandbox while this request
+    // was in flight (its pages) knows by it whether that was answered by the stack that was checked: only when this is
+    // longer than its own wait. A duration, so no two clocks are compared.
+    const unchangedMs = request.check && check ? Date.now() - Math.max(this.appliedAt, Date.parse(this.lastPromotion?.at ?? "") || 0, Date.now() - Math.round(process.uptime() * 1000)) : undefined;
+    return { where: this.where(), ...(look ? { look } : {}), ...(git ? { git } : {}), ...(unchangedMs === undefined ? {} : { unchangedMs }), ...(checkMs === undefined ? {} : { checkMs }), ...(beside ? { ranBesideFailure: beside } : {}), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(promotion ? { promotion } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }

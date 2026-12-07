@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -52,15 +52,16 @@ import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
 import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, notInSandboxLine, pagesInSlice, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
-import { changesOf, codeAgainstBase, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
+import { PLAN_FILE_DIFFERS, changesGiven, changesOf, codeAgainstBase, fileDiffers, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
 import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, lookAt, lookedSaid, mayLook, productionOf, ship, userGh } from "./ship.ts";
 import type { Address, Looked } from "./ship.ts";
-import { describePages, pagesFor, requestPages, seenSaid } from "./pages.ts";
+import { describePages, pagesFor, requestPages, seenSaid, standingPages } from "./pages.ts";
+import type { PageResult } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, probeTiming, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, LastLive, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1124,6 +1125,18 @@ function sandboxPlanOf(site: remote.Site, slice: Slice | undefined) {
   return planInSandbox(site.evaluated.project, site.root, { ...(slice ? { slice } : {}) });
 }
 
+/**
+ * This checkout's diff of one file against a commit, working tree included, in the form a sandbox's daemon gives its
+ * own (`/git` with `diff`): the same algorithm and context whatever this machine's git is configured with. Undefined
+ * when the commit or the file in it is not here.
+ */
+export function checkoutDiff(root: string, base: string, path: string): { base: string; diff: string } | undefined {
+  const git = (args: string[]) => spawnSync("git", ["-C", root, "-c", "core.quotePath=false", "-c", "diff.algorithm=myers", "-c", "diff.context=3", "-c", "diff.interHunkContext=0", ...args], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+  if (!/^[0-9a-f]{7,64}$/.test(base) || !path || path.startsWith("..") || git(["cat-file", "-e", `${base}:${path}`]).status !== 0) return undefined;
+  const ran = git(["diff", "--no-ext-diff", "--no-textconv", "--no-color", base, "--", path]);
+  return ran.status === 0 ? { base, diff: ran.stdout ?? "" } : undefined;
+}
+
 async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const volumes = toVolumes(input.volumes);
@@ -1143,7 +1156,12 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
   if (edges.length) lines.push(`References: ${edges.join(", ")}.`);
   // Where the sandbox's last check stands, when its daemon says it failed or was its source's (the same words as status and ship). Bounded: a plan does not wait for a sandbox.
   const channel = saved?.id && !lost ? channelFor(input as Record<string, unknown>) : undefined;
-  const standing = channel ? lastCheckSaid(await Promise.race([changesOf(channel).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(resolve, 4000).unref())])) : "";
+  // The same request asks for the sandbox's diff of the Railway file against the commit it was seeded from: beside this
+  // checkout's own diff against that commit it says whether the two files differ, with no request of its own.
+  const railwayFile = relative(site.root, site.evaluated.file);
+  const inSandbox = channel ? await Promise.race([changesOf(channel, { diff: true, paths: [railwayFile], diffBytes: 400_000 }).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(resolve, 4000).unref())]) : undefined;
+  if (fileDiffers(inSandbox, inSandbox?.base ? checkoutDiff(site.root, inSandbox.base, railwayFile) : undefined)) lines.splice(1, 0, PLAN_FILE_DIFFERS);
+  const standing = lastCheckSaid(inSandbox);
   if (standing) lines.push(standing);
   lines.push('Start it with railway_up (same arguments, target="sandbox").');
   const shown = onScreen("railway_plan", canvas.mode);
@@ -1282,8 +1300,39 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   if (waitingOn && !reportedNames.has(waitingOn)) reportedNames.set(waitingOn, {});
   if (waitingOn && !quietTold.has(waitingOn)) quietTold.set(waitingOn, {});
   const settled: Awaited<ReturnType<typeof remote.settle>> = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0 } : await remote.settle(site, fork, deadline, { onProgress: message => progress(message), ...(waitingOn ? { reported: reportedNames.get(waitingOn)!, quiet: quietTold.get(waitingOn)! } : {}) });
-  // Then one look at the sandbox (one exec: containers, mounts, guard), which is what the answer states.
-  const look = () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
+  // Then one look at the sandbox (containers, mounts, guard), which is what the answer states. The agent's own call
+  // asks the sandbox's daemon: ONE exchange that carries the look, the repository's facts and the state everything
+  // below reads (docs/speed/loop.md, bring-up item 5: the same by an exec and three requests took 2.8 to 3.6 s). An
+  // exec is kept for where the daemon cannot answer: there is none yet (a start is running), it is from before this, or
+  // it did not answer in the bound; the result says which was used (`lookedBy`).
+  const byExec = () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
+  let daemonSaid: StateWithLook | undefined;
+  let lookedBy: "daemon" | "exec" = "exec";
+  let daemonSilent = false;
+  let silentAfterMs = STATE_LOOK_MS;
+  const look = async (): Promise<Canvas> => {
+    const box = input.view ? undefined : remote.boxOf(site, fork);
+    const channel = box && remote.readJob(site, fork)?.job.state !== "running" ? channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }) : undefined;
+    lookedBy = "exec";
+    if (!box || !channel?.sandboxId) return byExec();
+    const bound = stateBound(channel.sandboxId);
+    const said = await stateWithLook(channel, bound);
+    daemonSilent = !said;
+    silentAfterMs = bound;
+    if (said) stateAnswered.add(channel.sandboxId);
+    if (said) {
+      daemonSaid = said;
+      stateKept.set(channel.sandboxId, { at: Date.now(), state: said });
+      const changes = said.git ? changesGiven({ ...said.git, where: said.where }) : undefined;
+      if (changes) changesKept.set(channel.sandboxId, { at: Date.now(), changes });
+      const noted = lookOf(said) ? remote.noteLook(site, box, lookOf(said)!) : undefined;
+      if (noted?.rows && noted.mounted) {
+        lookedBy = "daemon";
+        return remote.snapshot({ tool: "railway_status", site, ...(fork ? { fork } : {}), withForks: true, kept: true });
+      }
+    }
+    return byExec();
+  };
   // The start has ended but a service has not passed its ready probe: that is still what the caller waits for, so it
   // is looked at again until it changes or the wait asked for is over (S5: such a wait came back unchanged, early).
   const looked = input.view ? { seen: await viewLook(look, () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, light: forksView, kept: true }), Boolean(remote.boxOf(site, fork) && remote.lookedAt(remote.boxOf(site, fork)!))), limit: false, looks: 0 } : await lookUntil(await look(), look, stillStarting, deadline, 3000, seen => progress(`waiting for ${seen.nodes.filter(node => !node.off && node.state === "starting").map(node => node.name).join(", ") || "the services"} to pass the ready probe`));
@@ -1329,7 +1378,8 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const described = remote.boxOf(site, fork);
     // What the sandbox's own daemon says of it as an agent's home (a turn nobody carries out, a machine too small): first, as given.
     const homeChannel = !gone && canvas.job?.state !== "running" ? channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }) : undefined;
-    const homeState = homeChannel ? await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined) : undefined;
+    // The look's own exchange carried it; asked for only when that was an exec.
+    const homeState = homeChannel ? (daemonSaid ?? (await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined))) : undefined;
     const homeSaid = homeChannel ? describeHome(homeStateOf(homeState), "status") : "";
     // The same answer says how each service takes an edit (the daemon's dev loop), after the state: never as a verdict.
     const dev = devOf(homeState);
@@ -1367,7 +1417,10 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const persists = !early && !input.view && jobId && canvas.job?.state === "running" && reportedNames.get(jobId)?.names && reportedFailing.has(jobId) ? `The failure reported earlier in this start (${reportedFailing.get(jobId)}) is still what the sandbox's feed shows, and the start is still retrying: this wait did not return for it again.` : "";
   // The start has gone quiet: said first among what follows the state, with the last lines, what is not up, and what to do.
   const wentQuiet = settled.quiet && canvas.job?.state === "running" ? quietWords(settled.quiet, canvas.nodes.filter(node => !node.off && !["healthy", "running", "scheduled", "completed"].includes(node.state)).map(node => ({ name: node.name, state: node.state, detail: node.detail })), canvas.sandbox?.size) : "";
-  const more = [wentQuiet, notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early && !wentQuiet ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  // Said only when the daemon was asked and did not answer: the exec that answered in its place is the slower way.
+  const byExecSaid = daemonSilent && lookedBy === "exec" && !input.view ? `What runs was read by an exec in the sandbox: its daemon did not answer in ${silentAfterMs / 1000} s.` : "";
+  if (!input.view && answer.structuredContent && canvas.sandbox?.id) answer.structuredContent.lookedBy = lookedBy;
+  const more = [wentQuiet, notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, byExecSaid, failedEarly, recovered, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early && !wentQuiet ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -1380,6 +1433,34 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   }
   return answer;
 }
+
+/** What a sandbox's daemon answers to `/state` asked with `look` and `git`: its state, and beside it what runs there and its repository's facts. */
+type StateWithLook = { where: Where; look?: { output?: string; error?: string }; git?: Record<string, unknown> } & Record<string, unknown>;
+
+/** The longest a status waits for the daemon's one answer before it asks the sandbox by an exec. */
+export const STATE_LOOK_MS = 4000;
+/**
+ * The same, for the first answer this server has from a sandbox's daemon: the connection to it is opened by that
+ * request, which takes longer than the bound of a call on an open one (found live: a server's first status fell back
+ * to the exec at 4 s and said the daemon had not answered, which read like a fault).
+ */
+export const STATE_FIRST_MS = 10_000;
+const stateAnswered = new Set<string>();
+/** How long a status waits for a sandbox's daemon: the first answer's bound until it has answered once, then the short one. */
+export const stateBound = (sandboxId: string): number => (stateAnswered.has(sandboxId) ? STATE_LOOK_MS : STATE_FIRST_MS);
+
+/** One exchange: the daemon's state, with the look in this server's own command and the repository's facts. Undefined when it did not answer in the bound. */
+export async function stateWithLook(channel: Channel, boundMs = STATE_LOOK_MS): Promise<StateWithLook | undefined> {
+  const said = (await within(channel.request("/state", { look: remote.LOOK_NAME, git: true }, { timeoutMs: boundMs }).catch(() => undefined), boundMs + 500, undefined)) as StateWithLook | undefined;
+  return said?.where ? said : undefined;
+}
+
+/** The output of a look that ran to its end, out of a daemon's answer; undefined otherwise (a daemon from before sends none). Pure. */
+export const lookOf = (said: { look?: { output?: string; error?: string } } | undefined): string | undefined => (said?.look && !said.look.error && typeof said.look.output === "string" ? said.look.output : undefined);
+
+/** A sandbox's state as its daemon just gave it to a status, kept for the moment the same call needs it again (`sayBuilding`). */
+const stateKept = new Map<string, { at: number; state: StateWithLook }>();
+export const STATE_KEPT_MS = 2000;
 
 async function sandboxShow(input: SliceInput, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
@@ -1394,7 +1475,7 @@ function requireSandbox(site: remote.Site, fork?: string) {
   return box;
 }
 
-async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Options, byDaemon?: { results: CheckResult[]; said: string }): Promise<ToolResult> {
+async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Options, byDaemon?: { results: CheckResult[]; said: string; look?: string }): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
   const box = requireSandbox(site, fork);
@@ -1406,7 +1487,12 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const ran = byDaemon ?? (await remote.checkIn(site, box));
   if (!ran.results) return sandboxResult(await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}) }), site, "Not checked: nothing is running in the sandbox.", true, fork);
   const results = ran.results;
-  const canvas = await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), checks: results });
+  // What runs and what is mounted came with the daemon's reply, read there after the verdict: the picture is drawn
+  // from it and nothing more is asked in the sandbox. Without it (a daemon from before, a look that was cut), one exec.
+  const looked = byDaemon?.look ? remote.noteLook(site, box, byDaemon.look) : undefined;
+  const canvas = await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), checks: results, ...(looked?.rows && looked.mounted ? { kept: true } : {}) });
+  // Which of the two answered, for whoever measures a check (docs/speed/mcp.md).
+  const lookedBy = looked?.rows && looked.mounted ? "daemon" : "exec";
   remote.writeCheck(site, fork, results.every(entry => entry.ok) && canvas.data ? { at: new Date().toISOString(), sandbox: box.id, wiring: remote.wiringOf(sandboxPlanOf(site, slice)), data: JSON.stringify([canvas.data.map(entry => [entry.service, entry.on]), canvas.guard ?? null]), results } : undefined);
   const lines = results.map(entry => `  ${entry.ok ? "ok  " : "FAIL"} ${entry.group.toLowerCase().padEnd(9)} ${entry.subject} ${entry.what} -> ${entry.target}  (${entry.detail})`);
   const shown = onScreen("railway_check", canvas.mode);
@@ -1415,7 +1501,7 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const caller = calls.getStore()?.caller;
   const fromInside = caller ? verifyInside(addressesInside(site), caller === box.id ? undefined : { name: `${box.name ?? box.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}`, naming: fork ? `fork="${fork}"` : `sandbox="${box.name ?? box.id.slice(0, 8)}"` }) : "";
   const exercise = canvas.checks?.failed === 0 && address ? (caller ? `This proves the wiring, not your change. If you changed a route, request it yourself now and read the answer before you report. ${fromInside}` : `This proves the wiring, not your change. If you changed a route, request it yourself now (for example curl ${address}/<the route>) and read the answer before you report.`) : fromInside;
-  return text([waited, describeCanvas(canvas), byDaemon ? byDaemon.said : "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+  return text([waited, describeCanvas(canvas), byDaemon ? byDaemon.said : "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>), ...(byDaemon ? { lookedBy } : {}) });
 }
 
 /**
@@ -2644,28 +2730,85 @@ export function namedCheckResult(given: { lead: string; body: string; pages: { t
   return { ...text(body, given.structured), ...(given.failed || given.pages.failed ? { isError: true } : {}) };
 }
 
+/** A check that was not run because the generation it would have checked failed: the dev server's own failure, or the build's, with its last lines. Pure. */
+export function notChecked(where: Where, failed: { generation: number; service?: string; lines?: string[] }): ToolResult {
+  if (devFailure(failed)) return { content: [{ type: "text", text: [whereLine(where), `NOT CHECKED: ${maskUrlPasswords(devFailure(failed)!)}`, `So there is no running code for generation ${failed.generation} to check. This is the dev server failing, not the wiring:`, ...(failed.lines ?? []).slice(1).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for it."].join("\n") }], isError: true };
+  return { content: [{ type: "text", text: [whereLine(where), `NOT CHECKED: generation ${failed.generation} failed to build${failed.service ? ` (${failed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(failed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
+}
+
+/** What a check led with: where it ran, and how that generation was made live when no build made it. Pure. */
+export function checkLead(where: Where, generation: number, lastLive: LastLive | undefined): string {
+  const live = liveSaid(lastLive, generation);
+  return `${whereLine(where)} The check below ran on generation ${generation}${live ? `, which was made live with no build (${live})` : ""}.`;
+}
+
+/**
+ * The sandboxes this server last saw end a check with nothing pending, and at which generation. Only of such a
+ * sandbox are the pages asked WHILE its next check is in flight. Written when a check restarted the services on their
+ * production images, and a page asked into that restart was counted by the sandbox's router as a failure nobody
+ * caused. A check no longer restarts anything (it starts a production set beside the dev servers, src/beside.ts), so
+ * the rule is now stricter than it must be; it is kept until asking early on every check is shown live. Forgotten at
+ * any call that can change what runs (`callTool`), and old after `ON_PRODUCTION_MS`. It decides only whether to ask
+ * early: whether an early answer STANDS is the daemon's word (`standingPages`).
+ */
+const onProduction = new Map<string, { generation: number; at: number }>();
+export const ON_PRODUCTION_MS = 5 * 60_000;
+
+/** The pages of this checkout's sandbox, asked now, beside a check that is being sent. Undefined when they are not to be asked early. */
+function pagesInFlight(sandboxId: string, input: Record<string, unknown>): { began: number; elapsedMs: number; asked: Promise<PageResult[]> } | undefined {
+  const known = onProduction.get(sandboxId);
+  if (!known || Date.now() - known.at > ON_PRODUCTION_MS) return undefined;
+  const began = Date.now();
+  const asked = (async (): Promise<PageResult[]> => {
+    const site = remote.siteFor(toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS));
+    const fork = typeof input.fork === "string" && input.fork.trim() ? input.fork.trim() : undefined;
+    // Nothing is read in the sandbox for this: the addresses are on this checkout's record.
+    const previews = (await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), planOnly: true })).sandbox?.previews ?? [];
+    return previews.length ? requestPages(pagesFor(previews, input.pages)) : [];
+  })().catch(() => []);
+  return { began, elapsedMs: 0, asked };
+}
+
 /**
  * One check asked of a sandbox's own daemon (`/run` with `check` and NO command): the only way a check becomes a
  * record. The daemon decides whether to run the probes: at a generation and commit it has already verified it answers
  * from its record (`fromRecord`, `verifiedAt`), unless `again` is sent, which is sent only when the caller asked for a
  * fresh run. A command in the same request would make it a run every time, so none is sent. `summary` is undefined
  * when the daemon gave no verdict (the build failed).
+ *
+ * It is the ONLY request a check makes of the daemon (docs/speed/loop.md, bring-up item 2): the request passes the
+ * barrier itself, so no `/wait` goes before it (`where`, `buildFailed`, `lastLive` and `on`, the generation checked,
+ * are this reply's); the reply carries the repository's facts with the check's standing (`git`), so no `/git` comes
+ * after it; and, asked with `look`, what runs in the sandbox read after the verdict in the command sent, so no exec
+ * comes after it either. A daemon from before this sends neither, and the caller asks for them as it did.
  */
-export async function daemonCheck(channel: Channel, again = false): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string; seen?: RunReply["seen"] }> {
-  const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), timeoutSec: 600 }, { timeoutMs: 630_000 })) as RunReply;
+export async function daemonCheck(channel: Channel, again = false, options: { look?: boolean } = {}): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string; seen?: RunReply["seen"]; where: Where; on: number; buildFailed?: RunReply["buildFailed"]; lastLive?: LastLive; look?: string; git?: Record<string, unknown>; unchangedMs?: number }> {
+  // The barrier may wait out a build (15 minutes at most) before the check's own ten.
+  const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), ...(options.look ? { look: remote.LOOK_NAME } : {}), timeoutSec: 600 }, { timeoutMs: 15 * 60_000 + 630_000 })) as RunReply;
+  const on = reply.changedTo ?? reply.ranOn ?? reply.where?.applied ?? 0;
+  const carried = {
+    where: reply.where,
+    on,
+    ...(reply.buildFailed ? { buildFailed: reply.buildFailed } : {}),
+    ...(reply.lastLive ? { lastLive: reply.lastLive } : {}),
+    // A look that did not run to its end says nothing: the caller asks the sandbox itself.
+    ...(reply.look && !reply.look.error && typeof reply.look.output === "string" ? { look: reply.look.output } : {}),
+    ...(reply.git ? { git: reply.git } : {}),
+    ...(typeof reply.unchangedMs === "number" ? { unchangedMs: reply.unchangedMs } : {}),
+  };
   // The check's own first step, when a service ran as a dev server: it is put on its production image. A promotion that
   // failed checked nothing: it is said in the daemon's sentence, never as a wiring failure.
   const unpromoted = promotionFailure(reply.promotion, reply.check);
   if (unpromoted) {
     const text = [whereLine(reply.where), maskUrlPasswords(unpromoted)].join("\n");
-    return { ran: { text, structured: { where: reply.where, ran: false, promotion: reply.promotion }, isError: true }, text, said: "" };
+    return { ran: { text, structured: { where: reply.where, ran: false, promotion: reply.promotion }, isError: true }, text, said: "", ...carried };
   }
   const summary = reply.check;
   const said = summary ? [describePromotion(reply.promotion), checkRanSaid(summary, reply.where?.applied, again)].filter(Boolean).join("\n") : "";
   const said_ = summary ? [whereLine(reply.where), checkVerdict(summary), said].join("\n") : describeRun(reply);
   const notRun = Boolean(reply.buildFailed || reply.unknown || !summary);
-  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }), ...(reply.promotion ? { promotion: reply.promotion } : {}) };
-  return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said, ...(reply.seen ? { seen: reply.seen } : {}) };
+  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }), ...(reply.promotion ? { promotion: reply.promotion } : {}), ...(probeTiming(summary, reply.checkMs) ? { timing: probeTiming(summary, reply.checkMs) } : {}) };
+  return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said, ...(reply.seen ? { seen: reply.seen } : {}), ...carried };
 }
 
 async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResult> {
@@ -2675,20 +2818,28 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   // What the sandbox's router counted: as the daemon gave it before the check, replaced by what it gives WITH the check
   // (that one is read after a pass is recorded, so a route that failed before this very pass is already marked as history).
   let routerSaw = seenSaid(undefined);
-  if (channel) {
-    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof seenSaid>[0]; lastLive?: Parameters<typeof liveSaid>[0] };
-    routerSaw = seenSaid(waited.seen);
-    if (waited.buildFailed && devFailure(waited.buildFailed)) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: ${maskUrlPasswords(devFailure(waited.buildFailed)!)}`, `So there is no running code for generation ${waited.buildFailed.generation} to check. This is the dev server failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(1).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for it."].join("\n") }], isError: true };
-    if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
-    const live = liveSaid(waited.lastLive, waited.where.applied);
-    lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}${live ? `, which was made live with no build (${live})` : ""}.`;
-    // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
-    // The same from INSIDE the home (door A, S4): the daemon beside this server runs the check and records what passed
-    // (generation, commit, tree), which is the one record railway_ship goes by from either door. Run the old way here
-    // (in this server's own process) a passing check was on nobody's record, and ship refused four times.
-    const insideHome = !named(input) && Boolean(selfOf()) && !(typeof input.fork === "string" && input.fork.trim());
-    if (named(input) || insideHome) {
-      const { ran, summary, said } = await daemonCheck(channel, input.fresh === true);
+  const remote_ = goesToSandbox(input);
+  // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
+  // The same from INSIDE the home (door A, S4): the daemon beside this server runs the check and records what passed
+  // (generation, commit, tree), which is the one record railway_ship goes by from either door. Run the old way here
+  // (in this server's own process) a passing check was on nobody's record, and ship refused four times.
+  const insideHome = !named(input) && Boolean(selfOf()) && !(typeof input.fork === "string" && input.fork.trim());
+  const direct = Boolean(channel) && (named(input) || insideHome);
+  // This checkout's own sandbox: its daemon runs the check too, and the result is drawn here as a canvas.
+  const own = Boolean(channel?.sandboxId) && remote_ && !direct;
+  let checked: Awaited<ReturnType<typeof daemonCheck>> | undefined;
+  let flight: ReturnType<typeof pagesInFlight>;
+  if (channel && (direct || own)) {
+    // ONE exchange with the daemon: it passes the barrier, runs the check, and its reply carries what was asked for
+    // before and after it until now (`daemonCheck`). The pages go out beside it when that is safe (`pagesInFlight`).
+    flight = own ? pagesInFlight(channel.sandboxId!, input) : undefined;
+    checked = await daemonCheck(channel, input.fresh === true, { look: own });
+    if (flight) flight.elapsedMs = Date.now() - flight.began;
+    routerSaw = seenSaid(checked.seen);
+    if (checked.buildFailed) return notChecked(checked.where, checked.buildFailed);
+    lead = checkLead(checked.where, checked.on, checked.lastLive);
+    if (direct) {
+      const { ran, summary, said } = checked;
       // The verdict in the same words as every other path of the check ("Wiring: all N checks passed."); when the daemon gave no verdict, what it did say.
       const body = summary ? checkVerdict(summary) : ran.text;
       // The pages a person would open, as on every other path of the check. This directory has no record of the sandbox,
@@ -2700,41 +2851,59 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       const inSlice = pagesInSlice(listed, feed);
       const previews = inSlice.previews;
       const requested = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages)), inSlice.known ? {} : { unjudged: "which services this sandbox runs could not be read from its state document, so a page that does not answer may belong to a service left out of its slice by design. Read railway_status for what runs there before calling it broken." }) : { text: "", failed: false };
-      const recorded = insideHome && summary && !failed ? `This check is on this sandbox's own daemon's record (generation ${waited.where.applied}, the commit and tree the repository is at now): railway_ship ships exactly that, from here or from the person's machine. Commit first if anything is uncommitted: only a commit can be shipped.` : "";
+      const recorded = insideHome && summary && !failed ? `This check is on this sandbox's own daemon's record (generation ${checked.on}, the commit and tree the repository is at now): railway_ship ships exactly that, from here or from the person's machine. Commit first if anything is uncommitted: only a commit can be shipped.` : "";
       const pages = { ...requested, text: [requested.text, notInSandboxLine(inSlice.out), recorded].filter(Boolean).join("\n") };
       return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, ranSaid: said, hadAddresses: previews.length > 0 });
     }
+  } else if (channel) {
+    // A local slice with a workspace beside it: the barrier is passed first, and the check is this server's own.
+    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof seenSaid>[0]; lastLive?: Parameters<typeof liveSaid>[0] };
+    routerSaw = seenSaid(waited.seen);
+    if (waited.buildFailed) return notChecked(waited.where, waited.buildFailed);
+    const live = liveSaid(waited.lastLive, waited.where.applied);
+    lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}${live ? `, which was made live with no build (${live})` : ""}.`;
   }
-  const remote_ = goesToSandbox(input);
   const { pages: _pages, ...checkInput } = input;
   // Against a sandbox the check is run by THAT SANDBOX'S DAEMON, whoever asks and from wherever: the authority for
   // "verified" must have run it, so nothing run by this server's own exec is ever a record (and no client tells the
   // daemon "this passed"). The per-probe view is drawn from what the daemon returns.
-  let byDaemon: { results: CheckResult[]; said: string } | undefined;
+  let byDaemon: { results: CheckResult[]; said: string; look?: string } | undefined;
   // What the check's own first step took (the bench reads structuredContent.promotion.ms).
   let promotion: unknown;
-  if (remote_ && channel?.sandboxId) {
-    const ran = await daemonCheck(channel, input.fresh === true);
-    if (!ran.summary) return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], structuredContent: ran.ran.structured, isError: true };
-    if (ran.seen) routerSaw = seenSaid(ran.seen);
+  if (own && checked) {
+    const ran = checked;
+    if (!ran.summary) {
+      onProduction.delete(channel!.sandboxId!);
+      return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], structuredContent: ran.ran.structured, isError: true };
+    }
     promotion = ran.ran.structured.promotion;
-    byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[], said: ran.said };
+    // A check that ended with nothing pending: the next one may ask its pages early.
+    if (ran.where.generation === ran.where.applied) onProduction.set(channel!.sandboxId!, { generation: ran.on, at: Date.now() });
+    else onProduction.delete(channel!.sandboxId!);
+    byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[], said: ran.said, ...(ran.look ? { look: ran.look } : {}) };
   }
   const answer = remote_ ? (byDaemon ? await sandboxCheck(checkInput as SliceInput, toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS), byDaemon) : await toolCheck(checkInput as SliceInput)) : await serial(() => toolCheck(checkInput as SliceInput));
   if (promotion && answer.structuredContent) answer.structuredContent.promotion = promotion;
+  // Where the check's time went in the daemon (the bench reads structuredContent.timing).
+  if (checked?.ran.structured.timing && answer.structuredContent) answer.structuredContent.timing = checked.ran.structured.timing;
   const note = remote_ ? localNote(cwd) : "";
   // What a passing check proved is a commit and a tree, on the daemon's record. This machine keeps a COPY of that
   // record, read only when the sandbox cannot be asked (and said as that); it is never written from anything else.
   // The copy follows the LAST check (decision verified-is-the-last-check): a check that did not pass withdraws it.
   if (channel?.sandboxId && byDaemon) {
-    const after = await changesOf(channel).catch(() => undefined);
+    // The daemon's record came with the check's reply; a daemon from before that is asked for it.
+    const after = checked?.git ? changesGiven({ ...checked.git, where: checked.where }) : await changesOf(channel).catch(() => undefined);
     const copy = verifiedForShip(after, channel.sandboxId, undefined);
     if (copy) writeVerified(cwd, copy);
     else if (after) dropVerified(cwd, channel.sandboxId);
   }
   // The pages a person would open: each public service's root and the paths the caller named (mcp/pages.ts).
   const previews = remote_ && !answer.isError ? ((answer.structuredContent as { sandbox?: { previews?: Array<{ name: string; url: string }> } } | undefined)?.sandbox?.previews ?? []) : [];
-  const pages = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages))) : { text: "", failed: false };
+  const wanted = previews.length ? pagesFor(previews, input.pages) : [];
+  // Asked beside the check, they are the check's own only by the daemon's word (`standingPages`); otherwise they are asked now.
+  const early = flight ? standingPages(await flight.asked, wanted, { generation: checked?.on, ...(checked?.unchangedMs === undefined ? {} : { unchangedMs: checked.unchangedMs }), elapsedMs: flight.elapsedMs, promoted: Boolean(promotion) }) : undefined;
+  const pages = wanted.length ? describePages(early ?? (await requestPages(wanted))) : { text: "", failed: false };
+  if (wanted.length && answer.structuredContent) answer.structuredContent.pagesAsked = early ? "with the check" : "after the check";
   if (answer.content[0] && (lead || note || pages.text || routerSaw.now || routerSaw.before)) {
     // A page that fails leads: it is the thing most likely to be missed under a passing check. What the router counted
     // before the last passing check is history: after the verdict, never before it.
@@ -3196,7 +3365,9 @@ export async function sayBuilding(name: string, args: Record<string, unknown>, o
   type Said = { where?: Where; services?: Record<string, number>; lastLive?: unknown };
   // Bounded here too, whatever the channel does with its own bound: the answer is already written, and this only adds a line to it.
   const ask = async (): Promise<Said> => ((await within(channel.request("/state", {}, { timeoutMs: BUILD_ASK_MS }).catch(() => undefined), BUILD_ASK_MS + 500, undefined)) as Said | undefined) ?? {};
-  let state = await ask();
+  // A status that has just read the daemon's state for its own answer does not ask it a second time.
+  const just = name === "railway_status" && channel.sandboxId ? stateKept.get(channel.sandboxId) : undefined;
+  let state = just && Date.now() - just.at < STATE_KEPT_MS ? (just.state as Said) : await ask();
   // An edit's own reply is the newer fact about where; the daemon's answer is used when it is at least as new.
   if (!where || (state.where && state.where.generation >= where.generation)) where = state.where ?? where;
   if (name === "railway_status" && args.wait_seconds !== 0 && buildingLine(where)) {
@@ -3215,6 +3386,8 @@ export async function sayBuilding(name: string, args: Record<string, unknown>, o
 }
 
 export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void, caller?: string): Promise<ToolResult> {
+  // Any call but a check or a status can change what runs in a sandbox: what this server knew of it is forgotten (`onProduction`).
+  if (name !== "railway_check" && name !== "railway_status") onProduction.clear();
   // Inside a sandbox (design 6.3): home stays here; a fork, another sandbox and the client's own work go to the attached client.
   const self = caller === undefined ? selfOf() : undefined;
   if (self) {

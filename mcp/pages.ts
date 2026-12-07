@@ -49,6 +49,21 @@ export async function requestPages(pages: Page[], options: { timeoutMs?: number;
   );
 }
 
+/**
+ * The pages asked WHILE a check was in flight, when they are the check's own; undefined when they must be asked again
+ * after it. They stand only when every one of these holds: the daemon says what runs had been unchanged for longer
+ * than the whole wait (`unchangedMs` against `elapsedMs`, two durations, no two clocks compared), so nothing was
+ * restarted or made live under them; the check put no service on its production image; every page wanted was asked;
+ * and each was answered, below 500, by the generation that was checked. A page that failed is always asked again:
+ * what leads a result is its answer after the verdict, as it was before pages were ever asked early. Pure.
+ */
+export function standingPages(early: PageResult[], wanted: Page[], facts: { generation?: number; unchangedMs?: number; elapsedMs: number; promoted: boolean }): PageResult[] | undefined {
+  if (facts.promoted || facts.generation === undefined || facts.unchangedMs === undefined || facts.unchangedMs <= facts.elapsedMs) return undefined;
+  const found = wanted.map(page => early.find(result => result.url === page.url));
+  if (wanted.length === 0 || found.some(result => !result || result.error !== undefined || (result.status ?? 0) >= 500 || result.generation !== String(facts.generation))) return undefined;
+  return found as PageResult[];
+}
+
 /** The pages in words. A 5xx (or no answer) on any page leads, loudly: the wiring passing does not make that page work. A 404 on a named path is said, not failed: the path may belong to another service. Pure. */
 export function describePages(results: PageResult[], options: { unjudged?: string } = {}): { text: string; failed: boolean } {
   if (results.length === 0) return { text: "", failed: false };

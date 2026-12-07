@@ -12,7 +12,7 @@
  [
   "mcp/fanout.ts",
   "export const MOUNTED_COMMAND",
-  41
+  44
  ],
  [
   "mcp/model.ts",
@@ -57,132 +57,132 @@
  [
   "mcp/remote.ts",
   "// ---- jobs: `rlocal sandbox up`, one per sandbox",
-  183
+  184
  ],
  [
   "mcp/remote.ts",
   "export async function containersIn",
-  496
+  499
  ],
  [
   "mcp/remote.ts",
   "export async function feedOf",
-  676
+  679
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1462
+  1465
  ],
  [
   "mcp/remote.ts",
   "export function sandboxStartedAs",
-  137
+  138
  ],
  [
   "mcp/remote.ts",
   "export function siteFor",
-  80
+  81
  ],
  [
   "mcp/remote.ts",
   "export function siteForChannel(",
-  95
+  96
  ],
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1328
+  1331
  ],
  [
   "mcp/remote.ts",
   "export function startUp",
-  299
+  300
  ],
  [
   "mcp/remote.ts",
   "export function writeTarget",
-  153
+  154
  ],
  [
   "mcp/remote.ts",
   "function spawnJob",
-  282
+  283
  ],
  [
   "mcp/remote.ts",
   "interface JobFile",
-  185
+  186
  ],
  [
   "mcp/remote.ts",
   "interface TargetFile",
-  110
+  111
  ],
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  625
+  626
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  531
+  532
  ],
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2710
+  2867
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1175
+  1193
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1972
+  2058
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  70
+  71
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  388
+  389
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  126
+  127
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  84
+  85
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1186
+  1204
  ],
  [
   "mcp/server.ts",
   "export const WORKSPACE_TOOLS",
-  302
+  303
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  3291
+  3464
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3309
+  3482
  ],
  [
   "mcp/server.ts",
@@ -192,27 +192,27 @@
  [
   "mcp/server.ts",
   "function localNote(",
-  2610
+  2696
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  3092
+  3261
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  407
+  408
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1709
+  1795
  ],
  [
   "mcp/server.ts",
   "to try several changes to the CODE in one call",
-  223
+  224
  ],
  [
   "mcp/skill/railway/SKILL.md",
@@ -222,22 +222,22 @@
  [
   "mcp/workspace.ts",
   "export async function settleEdit",
-  1394
+  1416
  ],
  [
   "mcp/workspace.ts",
   "export function buildingLine",
-  252
+  272
  ],
  [
   "mcp/workspace.ts",
   "export function requestFromWorkspace",
-  717
+  737
  ],
  [
   "mcp/workspace.ts",
   "export function whereLine",
-  240
+  260
  ],
  [
   "src/applied-plan.ts",
@@ -772,37 +772,37 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  2012
+  2065
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3279
+  3345
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1929
+  1982
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1929
+  1982
  ],
  [
   "src/workspace-server.ts",
   "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
-  3244
+  3308
  ],
  [
   "src/workspace-server.ts",
   "private supersedeProduction(): void",
-  808
+  861
  ],
  [
   "src/workspace-server.ts",
   "the production set beside the dev servers taken down",
-  1726
+  1779
  ],
  [
   "test/bench/boards.ts",

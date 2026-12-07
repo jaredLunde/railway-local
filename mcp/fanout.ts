@@ -3,6 +3,9 @@
 // in one fork becomes a verdict, and how n of them read as a table. Nothing
 // here talks to a sandbox; mcp/remote.ts and mcp/server.ts do, and call this.
 
+// The text of the look (what runs, what is mounted) is the daemon's (src/docker.ts `LOOKS`): one source for both.
+import { LOOK_MOUNTED, LOOK_PS } from "../src/docker.ts";
+
 // ---- what data a sandbox's services are really on ---------------------------------
 
 export interface Mounted {
@@ -36,9 +39,9 @@ export interface GuardTruth {
  */
 export const PS_ROW = '{"ID":{{json .ID}},"Names":{{json .Names}},"State":{{json .State}},"Status":{{json .Status}},"Labels":{{json .Labels}}}';
 /** One listing of every container, a row per line in `PS_ROW`. */
-export const PS_COMMAND = `docker ps -a --format '${PS_ROW}' 2>/dev/null`;
+export const PS_COMMAND = LOOK_PS;
 
-export const MOUNTED_COMMAND = `ids=$(docker ps -q 2>/dev/null); [ -n "$ids" ] && docker inspect --format '__ct|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{range .Mounts}}{{.Type}}>{{.Source}}>{{.Destination}};{{end}}' $ids 2>/dev/null; for d in /data/*; do mountpoint -q "$d" 2>/dev/null && echo "__mp|$d"; done; echo "__guard|$(grep -c 'railway\.internal' /etc/resolv.conf 2>/dev/null)|$(nft list table inet rlocal_guard 2>/dev/null | grep -c reject)|$(nft list table inet rlocal_guard 2>/dev/null | grep -o 'attached: [^"]*' | cut -c11- | sort -u | tr '\\n' ',')"; echo __mounted_done`;
+export const MOUNTED_COMMAND = LOOK_MOUNTED;
 
 /** Reads MOUNTED_COMMAND's output. Undefined when the command did not run to its end (the sandbox was not asked). */
 export function parseMounted(output: string, project: string): Mounted | undefined {

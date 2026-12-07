@@ -97,7 +97,7 @@ export interface CheckSummary {
   passed: number;
   failed: number;
   /** Every probe, when the daemon returns them (asked of the daemon owner): what the per-probe view is drawn from. */
-  results?: Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }>;
+  results?: Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string; ms?: number }>;
   /** The sandbox's daemon sends each failure as ONE STRING ("group: subject what -> target: detail", src/cli.ts); an object is taken too. */
   failures?: Array<string | { group?: string; subject?: string; what?: string; target?: string; detail?: string }>;
   /** The daemon answered from its record (the same generation and commit it had already verified): no probe was run for this call. */
@@ -124,6 +124,18 @@ export function checkRanSaid(summary: CheckSummary, generation: number | undefin
  * rows when it returns them; until it does, each failure as it named it and one row per probe that passed, which says
  * that the daemon gave a count and no detail. The counts are always the daemon's. Pure.
  */
+/**
+ * Where a check's time went in the daemon, for whoever measures it (docs/speed/loop.md, bring-up item 3): what the
+ * whole check took, and for each probe when its answer was in, counted from the check's start (probes run side by
+ * side and several share a container, so rows of one batch end together). Undefined when the probes were not run by
+ * this call (an answer from the record) or the daemon does not say. Pure.
+ */
+export function probeTiming(summary: CheckSummary | undefined, checkMs: number | undefined): { checkMs?: number; probes: Array<{ group: string; subject: string; what: string; ms: number }> } | undefined {
+  if (!summary || summary.fromRecord) return undefined;
+  const probes = (summary.results ?? []).filter(row => typeof row.ms === "number").map(row => ({ group: String(row.group ?? ""), subject: String(row.subject ?? ""), what: String(row.what ?? ""), ms: row.ms! }));
+  return checkMs === undefined && probes.length === 0 ? undefined : { ...(checkMs === undefined ? {} : { checkMs }), probes };
+}
+
 export function probesOf(summary: CheckSummary): Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }> {
   if (Array.isArray(summary.results) && summary.results.length) return summary.results.map(row => ({ group: String(row.group ?? ""), subject: String(row.subject ?? ""), what: String(row.what ?? ""), target: String(row.target ?? ""), ok: row.ok === true, detail: String(row.detail ?? "") }));
   const failed = (summary.failures ?? []).map(failure => {
@@ -193,7 +205,7 @@ export interface RunReply {
   buildFailed?: { generation: number; service: string; lines: string[] };
   /** The generation is failed and the command RAN, against what was running before the failed edit (`ranOn`). Never with `buildFailed`. */
   ranBesideFailure?: { generation: number; service?: string; lines?: string[]; said?: string };
-  /** With `buildFailed`: nothing ran because the service asked for is itself not running. The daemon's sentence, shown as given. */
+  /** Nothing ran because no container of the service asked for is running: beside `buildFailed` when a generation failed, alone when none did. The daemon's sentence, shown as given. */
   notRunning?: { service?: string; said?: string };
   check?: CheckSummary;
   /** What the sandbox's router answered on the generation that is live, when the daemon counts it (mcp/pages.ts `Seen`). */
@@ -202,6 +214,14 @@ export interface RunReply {
   lastLive?: LastLive;
   /** A check's own first step, when a service was in dev mode: it was put on its production image, and this is what that took. */
   promotion?: Promotion;
+  /** Asked for with `look` beside a check: what that command printed on the sandbox's machine, after the verdict. `error` when it did not run to its end. */
+  look?: { output?: string; exitCode?: number; ms?: number; error?: string };
+  /** With a check: the repository's facts and the check's standing, as `/git` gives them (mcp/changes.ts `changesFrom`). */
+  git?: Record<string, unknown>;
+  /** With a check: for how long, in ms, what runs had been what the check saw when the daemon answered (mcp/pages.ts `standingPages`). */
+  unchangedMs?: number;
+  /** With a check whose probes were run now: what the whole check took in the daemon, in ms. Each row of `check.results` has its own `ms`. */
+  checkMs?: number;
 }
 
 /** What putting the dev-mode services on their production images took (the daemon's `promotion`). */
@@ -1038,6 +1058,8 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
     const why = whyOf(reply.buildFailed.lines);
     return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service})${why ? `: ${why}` : ""}. ${reply.notRunning?.said ? `${reply.notRunning.said.trim()} Fix` : `There is no running code for it, so ${NOT_ON_IT}: fix`} the code with railway_edit and run this again.`, "This is the build failing, not your command:", ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
   }
+  // No failed generation on record, and still nothing ran: no container of the service is running. The daemon's own sentence says which, and what starts it.
+  if (reply.notRunning) return [...lines, `NOT RUN: ${reply.notRunning.service ?? "the service"} is not running. ${(reply.notRunning.said ?? "Nothing was run: none of its containers is running.").trim()}`].join("\n");
   if (reply.unknown) return [...lines, `NOT RUN: "${reply.unknown.name}" was started at ${reply.unknown.startedAt} and its outcome is not known (no session, no recorded result). It may have run in part. Look at what it changed before deciding; it runs again only with rerun="${reply.unknown.name}", and only when the person says so.`].join("\n");
   if (reply.running) return [...lines, `Still running as "${reply.running.name}" (since ${reply.running.since}); this call's time ran out, the command did not stop. Read it later: railway_run name="${reply.running.name}".`, tail(reply.output) || "(no output yet)"].join("\n");
   // The generation is failed and the command ran all the same, against what was running before it: the daemon's sentence first, with the first line of why.
@@ -1449,7 +1471,7 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   const settled = operations ? await settleEdit(operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
   const reply = settled?.whole ?? (await ask(undefined));
   if (reply.edit) noteEdit(seen, key, reply.edit);
-  const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
+  const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.notRunning || reply.unknown);
   const refusedEdit = reply.edit && !reply.edit.ok;
   // A request to the service's own loopback, made in its container, that did not get there (its image has no curl, or
   // nothing answers on that port there): the same request is made from the sandbox itself, at the service's in-VM
