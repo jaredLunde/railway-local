@@ -5,8 +5,10 @@
 // tested without it.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { detectDev, findDevCommand } from "./dev-command.ts";
-import { forcesBuild, planDev, preDeployDue } from "./plan.ts";
+import { detectDev, installInPlace } from "./dev-command.ts";
+import type { LaunchSaid } from "./dev-command.ts";
+import { LAUNCH_VERSION, discover, ensureLaunch, findLaunch, serviceAt } from "./launch.ts";
+import { dependencyManifest, forcesBuild, planDev, preDeployDue } from "./plan.ts";
 import type { DevFound, DevRejected, DevState, ImageFacts, LocalPlan, LocalService, ServiceMode } from "./plan.ts";
 
 const DEV_FILE = "dev.json";
@@ -67,9 +69,46 @@ export function sourceFiles(context: string): { exists(path: string): boolean; r
   };
 }
 
-/** Writes `dev`, `mode` and `modeChosen` on every service of the plan, from rlocal's record, the source and what is known of each image. */
-export function annotateDev(plan: LocalPlan, stateDir: string, mode: "dev" | "production", image: (service: LocalService) => ImageFacts | undefined): LocalPlan {
-  return planDev(plan, { mode, state: readDevState(stateDir), files: sourceFiles, find: findDevCommand, detect: detectDev, image, root: plan.root });
+let launchFetch: { at: number; failed?: string } | undefined;
+
+/**
+ * In a sandbox, on first use: the pinned launch binary is fetched into this user's cache, checksum verified, as
+ * src/bootstrap.ts fetches the Compose and buildx plugins (the sandbox's image is x86_64 glibc, which launch's Linux
+ * build runs on). Never throws: a failure is remembered and said in each service's `chosen`, and it is tried again
+ * after ten minutes. On a developer's own machine nothing is fetched: launch is used when it is already there
+ * (`RLOCAL_LAUNCH`, or the cache).
+ */
+export async function ensureLaunchHere(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (env.RLOCAL_LAUNCH?.trim() || findLaunch(env) || !env.RAILWAY_SANDBOX_ID || process.platform !== "linux") return;
+  if (launchFetch && Date.now() - launchFetch.at < 10 * 60_000) return;
+  launchFetch = { at: Date.now() };
+  try {
+    await ensureLaunch(undefined, { fetch: ((url: string | URL | Request, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) })) as typeof fetch });
+  } catch (error) {
+    launchFetch.failed = (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200);
+  }
+}
+
+const launchMemo = new Map<string, { at: number; said: LaunchSaid }>();
+
+/**
+ * launch run on one service's root (a few milliseconds; kept for two seconds, because one apply asks several
+ * times), or why there is no answer. No binary or a failure means no second rule set: the reason is one sentence.
+ */
+export function launchAt(context: string): LaunchSaid {
+  const known = launchMemo.get(context);
+  if (known && Date.now() - known.at < 2000) return known.said;
+  const ran = discover(context);
+  const said: LaunchSaid = ran.ok
+    ? { ok: true, service: serviceAt(ran.discovery, "."), ms: ran.ms }
+    : { ok: false, reason: ran.reason === "no-binary" ? `launch v${LAUNCH_VERSION} is not installed here${launchFetch?.failed ? ` (its download failed: ${launchFetch.failed})` : ""}, so only rlocal's own watch form was looked for` : `launch could not read this service's root (${ran.reason === "not-a-directory" ? "it is not a directory" : ran.detail.slice(0, 200)}), so only rlocal's own watch form was looked for` };
+  launchMemo.set(context, { at: Date.now(), said });
+  return said;
+}
+
+/** Writes `dev`, `mode`, `modeChosen` and `devFound` on every service of the plan, from rlocal's record, launch's answer for each service's root, the source and what is known of each image. */
+export function annotateDev(plan: LocalPlan, stateDir: string, mode: "dev" | "production", image: (service: LocalService) => ImageFacts | undefined, launch: (context: string) => LaunchSaid = launchAt): LocalPlan {
+  return planDev(plan, { mode, state: readDevState(stateDir), files: sourceFiles, detect: (context, files, start) => detectDev(launch(context), files, start), installInPlace, image, root: plan.root });
 }
 
 /**
@@ -103,10 +142,12 @@ export interface ModeSaid {
   /** The image its containers are made from: in dev mode the one its source is mounted over, else the image it runs as built. */
   image?: string;
   /**
-   * The detection's output, for choosing a command when the found one fails: what was read of the source
-   * (language, framework, packageManager, scripts, entryPoints, start), every candidate command with the rule that
-   * gave it (`by`: platform, ours, request), which one is `chosen`, and for each one tried and given up
-   * `rejected`: why (one sentence), the port it did not answer on, its exit code when it had exited, its last lines.
+   * The detection's output, for choosing a command when the found one fails: `launch`, launch's whole answer for
+   * the service's root (language, framework, packageManager, install, build, start, dev, runtimes, env names,
+   * detectedBy; or `launchSaid`, why there is none), `start` (the declared start command), and `candidates`:
+   * every command with the rule that gave it (`by`: launch, ours, request), which one is `chosen`, and for each
+   * one tried and given up `rejected`: why (one sentence), the port it did not answer on, its exit code when it
+   * had exited, its last lines.
    */
   found?: DevFound;
   /** When a reload of the dev command was last seen after an edit; absent until one is. */
@@ -164,6 +205,10 @@ export interface EditTarget {
   /** Run the pre-deploy command for this edit, and why it is or is not. */
   preDeploy: boolean;
   preDeploySaid?: string;
+  /** A manifest or a lockfile changed: this install is run in the service's dev containers, and they are restarted. */
+  install?: string;
+  /** Every changed path is one the pre-deploy command is run for (a migration, the command's own file): the first of them. No server loads such a file, so no reload is waited for. */
+  onlyPreDeploy?: string;
 }
 
 export interface EditClass {
@@ -203,12 +248,13 @@ export function classifyEdit(paths: string[], plan: Pick<LocalPlan, "root" | "se
       }
       // A directory that stays the image's own in the container: what is under it in the tree is not what runs.
       if (service.dev.keep.some(name => inside === name || inside.startsWith(`${name}/`))) continue;
-      if (forcesBuild(inside)) {
+      if (forcesBuild(inside) && !(service.dev.install && dependencyManifest(inside))) {
         build ??= `${path} changes what ${service.name}'s image is built from (a manifest, a lockfile or the builder's own input)`;
         continue;
       }
       const target = targets.get(service.key) ?? { key: service.key, name: service.name, paths: [], reload: service.dev.reload, ...(service.dev.command ? { command: service.dev.command } : {}), preDeploy: false };
       target.paths.push(inside);
+      if (forcesBuild(inside)) target.install = service.dev.install!;
       targets.set(service.key, target);
     }
   }
@@ -218,6 +264,7 @@ export function classifyEdit(paths: string[], plan: Pick<LocalPlan, "root" | "se
     if (!service.preDeploy.length || service.cron) continue;
     const due = target.paths.find(path => preDeployDue(path, service.preDeploy));
     target.preDeploy = due !== undefined;
+    if (due !== undefined && !target.install && target.paths.every(path => preDeployDue(path, service.preDeploy))) target.onlyPreDeploy = due;
     target.preDeploySaid = due !== undefined ? `run: ${due} changed` : `skipped: no migration path and not the command's own file changed (${target.paths.slice(0, 3).join(", ")}${target.paths.length > 3 ? ", ..." : ""})`;
   }
   return { kind: targets.size ? "sync" : "none", targets: [...targets.values()] };
@@ -243,6 +290,8 @@ export interface SyncDeps {
   /** Runs the service's pre-deploy command on the mounted tree, to its end. */
   preDeploy(key: string): Promise<{ ok: boolean; lines: string[] }>;
   lastLines(name: string): Promise<string[]>;
+  /** Runs an install in every container of the service, at the mounted source (its dependency directory is the container's own). */
+  install?(key: string, names: string[], command: string): Promise<{ ok: boolean; lines: string[] }>;
   /**
    * A broken save is known as fast as a good one: whether a container of `names` is not running, or has printed
    * what reads as an error since `sinceMs` (its lines). Asked while a reloaded service is not yet healthy.
@@ -254,7 +303,7 @@ export interface SyncDeps {
 
 export interface Synced {
   /** How the edit became live. */
-  how: "reload seen" | "restarted" | "served on request" | "not confirmed";
+  how: "reload seen" | "restarted" | "served on request" | "not confirmed" | "installed" | "pre-deploy run";
   /** False for "served on request" (the command's rule says the next request sees the files) and "not confirmed" (a watching server printed nothing after the write and is healthy): no reload was seen. */
   confirmed: boolean;
   /** In words, for a tool's result. */
@@ -275,6 +324,8 @@ export interface SyncOutcome {
   notSeen: string[];
   /** Services whose reload was seen, and when (the output's own time). */
   seen: Record<string, number>;
+  /** An install could not be run in a dev container: the edit is a real image build after all, and this says why. Nothing was restarted for it. */
+  buildInstead?: string;
 }
 
 export interface SyncOptions {
@@ -349,6 +400,23 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
       }
       const names = await deps.containers(target.key);
       if (names.length === 0) return fail(target.name, [`${target.name} has no running container to reach with this edit`]);
+      // Only migration-like paths changed: the pre-deploy command has run to its end on them, and that is the whole
+      // of it. No server loads such a file, so there is no reload to wait for (found on the S1 board: every new
+      // migration waited the 5 s out and was said "not confirmed").
+      if (target.onlyPreDeploy !== undefined) return done("pre-deploy run", true, `pre-deploy run: ${target.onlyPreDeploy}`);
+      if (target.install) {
+        // A manifest or a lockfile changed: the same install, in the dev containers' own dependency directory, then a
+        // restart (a watcher does not watch its dependencies). The production image is of the old manifest until it
+        // is built, which the gate does before a check, a fork or a save (and the quiet period, where it builds).
+        const installed = deps.install ? await deps.install(target.key, names, target.install) : { ok: false, lines: ["this daemon cannot run an install in a container"] };
+        if (!installed.ok) return void (outcome.buildInstead ??= `${target.name}: \`${target.install}\` did not succeed in its dev container (${installed.lines.slice(-1)[0] ?? "no output"}), so its image is built`);
+        const bounced = await deps.restart(names);
+        if (!bounced.ok) return fail(target.name, [`${target.name} could not be restarted after the install${bounced.detail ? `: ${bounced.detail}` : ""}`]);
+        const at = deps.now();
+        const up = await untilHealthy(target.key, names, options.startMs?.(target.key) ?? 60_000, at);
+        if (up !== true) return fail(target.name, up ? [`${target.name} failed after its dependencies were installed: ${up.why}`, ...up.lines.slice(-12)] : [`${target.name} did not come back healthy after its dependencies were installed`, ...(await deps.lastLines(names[0]!))]);
+        return done("installed", true, "dependencies installed in the dev container; the production image is rebuilt before a check");
+      }
       if (target.reload === "on-request") {
         if ((await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS)) !== true) return fail(target.name, [`${target.name} is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
         return done("served on request", false, "synced, reload not confirmed: its dev command serves the next request from the files as they are");
@@ -393,6 +461,28 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
   );
   if (!outcome.ok) delete outcome.superseded;
   return outcome;
+}
+
+/**
+ * How long a dev command that has never come up may run without answering before it is given up (it has not exited
+ * and printed nothing that reads as an error). A command that has come up once is no longer on trial and has the
+ * service's own start bound. `RLOCAL_DEV_TRIAL_MS` says otherwise.
+ */
+export const DEV_TRIAL_MS = Number(process.env.RLOCAL_DEV_TRIAL_MS) > 0 ? Number(process.env.RLOCAL_DEV_TRIAL_MS) : 30_000;
+/** How long output that reads as an error may stand, the service not answering, before the trial is over. */
+export const DEV_TRIAL_BROKEN_MS = 2000;
+
+/**
+ * A dev command on trial (it has not come up healthy before): why it is given up now, or undefined to go on
+ * waiting. It exited; or what it printed has read as an error for `DEV_TRIAL_BROKEN_MS` and it does not answer
+ * (a watcher that stays up on a broken entry point); or it has run `limitMs` without answering. The service is
+ * then started on its production start command at once, so a guess never leaves a service down for minutes. Pure.
+ */
+export function devTrialVerdict(seen: { crashed: number; exitCode?: number; runningMs: number; brokenMs?: number }, limitMs: number = DEV_TRIAL_MS): string | undefined {
+  if (seen.crashed >= 1) return `its dev command exited ${seen.exitCode ?? 1}`;
+  if (seen.brokenMs !== undefined && seen.brokenMs >= DEV_TRIAL_BROKEN_MS) return "its dev command printed an error and does not answer";
+  if (seen.runningMs >= limitMs) return `its dev command did not answer in ${Math.round(limitMs / 1000)} s`;
+  return undefined;
 }
 
 /**

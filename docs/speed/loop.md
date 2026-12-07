@@ -2264,15 +2264,34 @@ for the marker the edit put there, and all had it (the reload is not believed on
 | a lockfile-class change (`package.json`, one dependency added) | small | | 70.7 s | | a real image build |
 | a lockfile-class change, nothing added | small | | 53.0 s | | a real image build |
 | the same install run in the running container (measured only) | small | | 0.6 s (213 ms by bun's own count) | | not built |
-| a fork: the seal's promotion on the base | small | | 26.1 s | | images already built, switched in place |
+| a fork: the seal's promotion on the base | small | | 26.1 s | | images already built, switched in place **DISTURBED (see below)** |
 | the fork ready | medium | | 2 min 7 s after the request | | on the production images |
 | the first edit inside the fork | medium | | 29.4 s | | an apply: back to the dev server |
 | the second edit inside the fork | medium | | 645 ms | | reload seen |
-| a dev command that cannot start (`node --watch nope.js`, set by `/dev`) given up | small | | 382.8 s | | falls back to restarts on edit |
-| `/dev` clear: back to the found command | small | | 14.0 s | | dev server |
+| a dev command that cannot start (`node --watch nope.js`, set by `/dev`) given up | small | | 382.8 s | | falls back to restarts on edit **DISTURBED (see below)** |
+| `/dev` clear: back to the found command | small | | 14.0 s | | dev server **DISTURBED (see below)** |
 
 A sitting disturbed by another full test run on the host (02:06 to 02:12 UTC) was thrown away and run again; it is
 kept as `run6-busy-DISTURBED` in the scratch directory and is not in the table.
+
+### DISTURBED rows (marked 2026-12-07)
+
+From 02:21:24Z until 04:02Z a daemon I had started by hand in the base sandbox (with
+`RLOCAL_PRODUCTION_BUILD=background` and a 3 s quiet period, for the in-flight rows) was never stopped. It no longer
+held the socket and went on watching the workspace: after every edit it built a production image, on the one CPU
+every figure was being taken on. By the times of the result files and the process's own start time:
+
+- **Beside it (DISTURBED):** the seal's promotion on the base (26.1 s, 02:33Z), the dev command given up (382.8 s)
+  and `/dev` clear (14.0 s) (02:30Z), and everything in "Detection is launch's" below (03:04Z to 03:20Z). The
+  382.8 s is the start bound and is not a matter of load; the others are.
+- **In the fork, which is another machine with its own daemon (not beside it):** the fork ready, the first and
+  second edit inside the fork, and the medium rows.
+- **Before it was started (not beside it):** the quiet tables, the unloaded file, the broken save, the check
+  (91.6 s, 01:52Z), the first edit after a check (23.3 s), the lockfile-class rows (01:54Z to 01:56Z), and the
+  in-flight small rows (02:18Z, taken with the hand-started daemon that this one replaced, by design).
+- **Not known for any row:** whether a second daemon from the `sandbox up` itself was alive. The base was synced
+  nine times before those rows, and one such sync was later seen to leave two daemons watching (below). Nobody
+  looked at the time. Every small-sandbox row is therefore to be measured again with exactly one daemon.
 
 ### What the table says
 
@@ -2403,3 +2422,84 @@ rows are. An untimed trial before the AFTER round took 148 s for `railway_up` an
 of the tree's images; the timed runs' 38 to 41 s bring-ups had them cached. Not understood: after edit 1 the
 status carried no live record at all in the three timed runs (it carried a "build" record of 9.1 s in the trial).
 The floors the bench prints for edits (the sandbox's events file) do not describe the dev loop and are not quoted.
+
+### Detection is launch's; a failing dev command is given up at once (decision `detection-is-launch`)
+
+The platform's rules are no longer ported: `launch` (v0.3.2, the public program) is run on each service's root and
+its `dev` is taken as it is. rlocal adds the watch form of the declared start command and how each command reloads.
+The order: set by a request; launch's dev command when it reloads by itself; the watch form; launch's dev command
+that does not reload (restarted on an edit); the start command restarted on an edit. Everything found is in
+`/state` under `modes[svc].found` and in the `/dev` reply: launch's whole answer, every candidate with its rule and
+whose it is, the chosen one, and for each one tried why it was given up.
+
+Run live in one small sandbox (2 vCPU class "small", the fixture app's `web` and `api`); the host was shared with
+another agent's board for part of it, so the times are HOST SHARED and are orders of size, not figures to compare.
+
+| what | result |
+| --- | --- |
+| launch in the sandbox | fetched on first use into the daemon's cache (`launch-v0.3.2/linux-x64`); not in the image |
+| `web`, as the fixture is | launch: node, npm, start `npm run start`, no `dev`; chosen: rlocal's watch form `node --watch server.js` |
+| `web` after a `dev` script was added to its package.json | chosen: `launch's dev command (launch): npm run dev`; the watch form stays listed as the second candidate |
+| edits to `web` under launch's command | 8469 ms (the machine loaded), 1735 ms, 647 ms; each "reload seen" |
+| `/dev` with `bun --watch run src/nope.ts` (exits 1) | given up and running on "restarts on edit" in 25.5 s; `rejected` carries exit code 1 and `error: Module not found "src/nope.ts"` |
+| `/dev` with `node --watch nope.js` (stays up, prints an error) | 27.6 s; "printed an error and does not answer" |
+| `/dev` with `sleep 600` (never answers, never exits) | 48.8 s; "did not answer in 30 s" |
+| the same three before this change | the first at 382.8 s (the service's start bound) |
+| `/dev` cleared | back on the watch form in 23.6 s |
+
+What it costs and what did not work:
+
+1. Each of those times is an apply (the service's containers are made again with the new command) and then, when
+   the command is given up, a second one for the fall-back: about 12 s each on this machine. The verdict itself is
+   2 s after the error is printed, or the exit.
+2. The first live run of the trial answered `ok: false` after 76 s though the fall-back had come up: the exits of
+   the containers the trial removed were counted against the fall-back's own start ("keeps crashing"). The events
+   of removed containers are now dropped before the fall-back starts. Found live only; no unit test reaches it.
+3. Outside a sandbox launch is used only when it is already there (`RLOCAL_LAUNCH`, or the cache): nothing is
+   fetched onto a developer's machine by a daemon. Without it: the watch form, else restart on edit, and `chosen`
+   says once that launch was not there.
+4. How a command reloads is rlocal's guess from its words (`--watch`, `next dev`, a script called `dev`): launch
+   does not say. A wrong guess is said as "synced, reload not confirmed", never as live.
+
+### What the S1 board found, and an edit that confirms itself
+
+- A change of only migration-like paths waited the 5 s reload bound out and was said "not confirmed" (measured by
+  me before the change: 10.8 s for one new migration, of which the pre-deploy command about 5 s). It is now the
+  pre-deploy command and nothing more: `how: "pre-deploy run"`.
+- "READY with the record of the edit before" and "no record after the first edit" were read, not reproduced in the
+  daemon: during a sync `/state` says generation N pending on N-1 with the older record, and all three move
+  together when the sync ends (run by me). The status tool reads the record before it waits.
+- `/edit` asked with `confirm: true` answers when its own generation is live with no build, with that generation's
+  record (`lastLive`), or with `buildFailed` when a dev server broke on it; at once with `building: true` when a
+  build is what makes it live. Bounded at 30 s (`timedOut`). Run live below.
+
+### A dependency installed in the dev container, live (S6), and what disturbed the sitting
+
+One small sandbox (1 CPU as the guest counts it), the fixture's `web` (npm, one replica) and `api` (bun, two
+replicas); each edit through `/edit` with `confirm: true`, the time is the reply's. HOST SHARED: the Mac's load was
+11 to 58 through the sitting. One sample each.
+
+| edit | reply | time |
+| --- | --- | --- |
+| `web`: a dependency added to package.json | `lastLive` of its own generation, `how: "installed"` | 10.3 s |
+| `api`: a dependency added to package.json | the same, both replicas | 15.9 s |
+| the same edit before this change (stage 3) | a real image build | 53 to 71 s |
+
+It is not "live in about a second": the install itself was about 3 s a replica for bun, run one replica after the
+other, then the restart and the health check. What did not work, all found in this sitting:
+
+1. Four edits 30 s apart, the first of them `api`'s package.json, begun right after `web`'s install: none was
+   confirmed in its 30 s, and the last was made live 103 s after the first by a whole apply (27 s) instead of a
+   sync. Why the install was given up there is not known: the reason was not kept. It is now kept
+   (`lastLive.why`, and the record says `build`, not `sync`). Not reproduced alone (the 15.9 s row).
+2. A path already made live was synced again with the next edit when the tree had moved on meanwhile: an install
+   ran twice. Fixed (only the paths changed since the applied generation stay pending), with a unit test.
+3. Three daemons were alive in this sandbox for the first run of this table, each watching the workspace: one I had
+   started by hand an hour and a half earlier with `RLOCAL_PRODUCTION_BUILD=background` and never stopped (it built
+   a production image after every edit since, beside every figure of the launch table above, on one CPU), and two
+   from one `sandbox up` (one detached, started 3 s after the session; one the session's own child, 15 s later).
+   The two older ones did not leave when the record named another. With three, the two installs took 531 s and
+   581 s. I stopped the two extra by pid. Why two start from one up, and why a daemon that no longer holds the
+   record stays, is not found; both are in the daemon's start (src/cli.ts `serve`), and nothing here fixes them.
+4. npm's form is `--no-package-lock`, which resolves every dependency anew when there is a lockfile; the fixture's
+   `web` has none, so that cost was not measured. pnpm's and yarn's forms have not been run at all.

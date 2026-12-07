@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir, uptime, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -467,4 +467,99 @@ export async function startDecision(
   // Told to go first only if its process really is a daemon (or it said so itself).
   const signal = deps.alive(record.pid) && (itself || deps.isDaemon(record.pid)) ? record.pid : undefined;
   return { action: "take", why, ...(signal ? { signal } : {}) };
+}
+
+// ---- one daemon per workspace: a lock held for the daemon's life ----------------------------------------------------
+
+/** Beside the record, in rlocal's own state: who holds the workspace. */
+export const DAEMON_LOCK_FILE = "daemon.lock";
+
+/** What the lock's file says of its holder. */
+export interface DaemonLock {
+  pid: number;
+  stamp: string;
+  sandbox: string;
+  startedAt: string;
+}
+
+export function readDaemonLock(file: string): DaemonLock | undefined {
+  try {
+    const read = JSON.parse(readFileSync(file, "utf8")) as DaemonLock;
+    return typeof read.pid === "number" ? read : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Takes the workspace for this daemon, before it watches or serves anything; held until it exits (`dropDaemonLock`).
+ * (Found live: one `sandbox up` left two daemons, started 15 s apart on a loaded machine, each watching the
+ * workspace; the record alone could not stop it, because each read it before the other had written.)
+ *
+ * The lock is a file created exclusively (`wx`): of two daemons that start at the same moment exactly one creates
+ * it. Whoever finds it:
+ *  - held by a daemon that is alive here, from this code: does NOT take it, and is told who holds it (it exits);
+ *  - held by a daemon that is alive here, from other code: tells it to go, waits for it (ten seconds, then kills
+ *    it), and takes the lock;
+ *  - held by nobody (its process is gone or is not a daemon, or the file came with a copy of the disk or from before
+ *    this boot): takes it. The stale file is removed by a rename, which only one of several contenders can win.
+ * After creating it the taker looks once more, a moment later: a lock that names another by then is that one's.
+ * Bounded: never waits without an end.
+ */
+export async function takeDaemonLock(
+  file: string,
+  self: DaemonLock,
+  deps: { alive: (pid: number) => boolean; isDaemon: (pid: number) => boolean; stale?: (lock: DaemonLock) => string | undefined; kill?: (pid: number, signal: "SIGTERM" | "SIGKILL") => void; settleMs?: number; goMs?: number; said?: (waits: string) => void },
+): Promise<{ held: true } | { held: false; holder: DaemonLock; why: string }> {
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const stale = deps.stale ?? ((lock: DaemonLock) => recordStale({ pid: lock.pid, socket: "", stamp: lock.stamp, startedAt: lock.startedAt, args: [], instance: "", sandbox: lock.sandbox }, { sandbox: self.sandbox, bootMs: bootTimeMs() }));
+  const kill = deps.kill ?? ((pid, signal) => void process.kill(pid, signal));
+  const text = `${JSON.stringify(self)}\n`;
+  let unread = 0;
+  for (let tries = 0; tries < 200; tries += 1) {
+    try {
+      writeFileSync(file, text, { flag: "wx", mode: 0o600 });
+      await sleep(deps.settleMs ?? 150);
+      if (readDaemonLock(file)?.pid === self.pid) return { held: true };
+      continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    const holder = readDaemonLock(file);
+    // Being written this instant by another: looked at again, a few times, before it is taken for rubbish.
+    if (!holder && (unread += 1) <= 5) {
+      await sleep(50);
+      continue;
+    }
+    if (holder && holder.pid === self.pid) return { held: true };
+    const live = holder !== undefined && !stale(holder) && deps.alive(holder.pid) && deps.isDaemon(holder.pid);
+    if (live && holder.stamp === self.stamp) return { held: false, holder, why: `daemon ${holder.pid}, started ${holder.startedAt} from this code, holds this workspace` };
+    if (live) {
+      deps.said?.(`telling the daemon that holds the workspace (process ${holder.pid}, from other code) to go, for ten seconds at most`);
+      try {
+        kill(holder.pid, "SIGTERM");
+      } catch {}
+      for (let waited = 0; deps.alive(holder.pid) && waited < (deps.goMs ?? 10_000); waited += 50) await sleep(50);
+      if (deps.alive(holder.pid)) {
+        try {
+          kill(holder.pid, "SIGKILL");
+        } catch {}
+        await sleep(100);
+      }
+    }
+    // Nobody's: removed by a rename only one contender wins; the loser finds it gone and tries to create it again.
+    try {
+      const aside = `${file}.stale-${self.pid}`;
+      renameSync(file, aside);
+      rmSync(aside, { force: true });
+    } catch {}
+    unread = 0;
+  }
+  const holder = readDaemonLock(file) ?? self;
+  return { held: false, holder, why: "the workspace's lock could not be taken" };
+}
+
+/** Releases the lock if this process holds it. */
+export function dropDaemonLock(file: string, pid: number): void {
+  if (readDaemonLock(file)?.pid === pid) rmSync(file, { force: true });
 }

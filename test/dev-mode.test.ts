@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appliedModes, render } from "../src/compose.ts";
-import { detectDev, findDevCommand } from "../src/dev-command.ts";
-import { classifyEdit, modeRows, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import { detectDev, findDevCommand, installInPlace } from "../src/dev-command.ts";
+import type { LaunchSaid } from "../src/dev-command.ts";
+import { classifyEdit, devTrialVerdict, modeRows, modesOf, productionQuiet, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "../src/dev-mode.ts";
 import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
 import { OutputWatch, RELOAD_QUIET_MS, lineShape, logLineTime, outputSince, requestLine } from "../src/docker.ts";
 import { evaluate } from "../src/evaluate.ts";
-import { forcesBuild, keptDirectories, planDev, planLocal, preDeployDue } from "../src/plan.ts";
+import { dependencyManifest, forcesBuild, keptDirectories, planDev, planLocal, preDeployDue } from "../src/plan.ts";
 import type { DevInputs, DevState, LocalPlan, LocalService } from "../src/plan.ts";
 
 // Offline: no Docker, no network. Dev mode's rules (decisions edits-reach-a-dev-server, dev-command-is-found-not-asked):
@@ -50,12 +51,16 @@ const sources: Record<string, Record<string, string>> = {
   "/project/web": { "package.json": JSON.stringify({ scripts: { start: "node server.js" } }), "package-lock.json": "", "server.js": "" },
 };
 
+/** launch's answer per service root in these tests: as on the fixture app, a service with a start command and no dev command. */
+const quietLaunch = (name: string): LaunchSaid => ({ ok: true, service: { name, dir: ".", runtimes: [{ language: "javascript", name: "node", start: "npm run start" }], language: "javascript", packageManager: "npm", start: "npm run start", env: ["PORT"], detectedBy: ["package"] }, ms: 3 });
+const launches: Record<string, LaunchSaid> = {};
+
 function devInputs(state: DevState = {}, more: Partial<DevInputs> = {}): DevInputs {
   return {
     mode: "dev",
     state,
     files: context => ({ exists: path => path in (sources[context] ?? {}), read: path => sources[context]?.[path], entries: () => [...new Set(Object.keys(sources[context] ?? {}).map(name => name.split("/")[0]!))] }),
-    find: findDevCommand,
+    detect: (context, files, start) => detectDev(launches[context] ?? quietLaunch(context.split("/").pop()!), files, start),
     image: () => ({ dir: "/app", entries: ["node_modules/", "src/", "package.json", "dist/"] }),
     root: "/project",
     ...more,
@@ -65,7 +70,7 @@ function devInputs(state: DevState = {}, more: Partial<DevInputs> = {}): DevInpu
 const of = (made: LocalPlan, name: string) => made.services.find(service => service.name === name)!;
 
 test("dev mode: the mode of each service, in order: production asked, forbidden, a set command, a found one, the restart floor, the image", () => {
-  // Found: the watch form of the same start command (rlocal's rule on top of the platform's), mounted at the image's working directory.
+  // Found: the watch form of the same start command (rlocal's rule, where launch gives no dev command), mounted at the image's working directory.
   const found = planDev(plan(), devInputs());
   assert.deepEqual([of(found, "api").mode, of(found, "api").dev?.command, of(found, "api").dev?.reload, of(found, "api").dev?.mount], ["dev server", "bun --watch run src/index.ts", "watches", "/app"]);
   assert.match(of(found, "api").modeChosen!, /^found: .+ \(rlocal's rule\): bun --watch run src\/index\.ts$/);
@@ -176,6 +181,9 @@ test("dev mode: which edits need no build: a sync when every path is in a mounte
   assert.match(sync.targets[0]!.preDeploySaid!, /^skipped: no migration path and not the command's own file changed \(src\/index\.ts\)$/);
   const migration = classifyEdit(["api/migrations/0002.sql"], made, ".railway");
   assert.deepEqual([migration.kind, migration.targets[0]!.preDeploy, migration.targets[0]!.preDeploySaid], ["sync", true, "run: migrations/0002.sql changed"]);
+  // Only migration-like paths: said, so that no reload is waited for. With a source file beside it, the reload is.
+  assert.equal(migration.targets[0]!.onlyPreDeploy, "migrations/0002.sql");
+  assert.equal(classifyEdit(["api/migrations/0002.sql", "api/src/index.ts"], made, ".railway").targets[0]!.onlyPreDeploy, undefined);
   // A forced build: a manifest, a lockfile, the builder's inputs, .dockerignore.
   for (const path of ["api/package.json", "api/bun.lock", "web/.dockerignore", "api/railpack.json"]) {
     const forced = classifyEdit(["api/src/index.ts", path], made, ".railway");
@@ -294,6 +302,12 @@ test("dev mode: the pre-deploy command runs first when the edit calls for it, an
   const docker = fakeDocker({ reloadsAt: { api: 1400 } });
   const ran = await syncEdit([target("api", { preDeploy: true, preDeploySaid: "run: migrations/2.sql changed" })], docker.deps, { since: () => 1100 });
   assert.deepEqual([ran.ok, docker.did[0], ran.synced.api!.preDeploy], [true, "pre-deploy api", "run: migrations/2.sql changed"]);
+  // Only migration-like paths changed: the pre-deploy command is run and that is all: no reload is waited for (a
+  // silent server would have cost the whole reload bound), nothing is restarted.
+  const only = fakeDocker({ reloadsAt: { api: undefined } });
+  const migrated = await syncEdit([target("api", { paths: ["migrations/2.sql"], preDeploy: true, preDeploySaid: "run: migrations/2.sql changed", onlyPreDeploy: "migrations/2.sql" })], only.deps, { since: () => 1100, reloadMs: 5000 });
+  assert.deepEqual([migrated.ok, migrated.synced.api!.how, migrated.synced.api!.confirmed, migrated.synced.api!.said, only.did], [true, "pre-deploy run", true, "pre-deploy run: migrations/2.sql", ["pre-deploy api"]]);
+  assert.ok(migrated.synced.api!.ms < 1000, `no reload wait (${migrated.synced.api!.ms} ms)`);
   const failing = fakeDocker({ preDeployFails: true });
   const failed = await syncEdit([target("api", { preDeploy: true })], failing.deps, { since: () => 1100 });
   assert.deepEqual([failed.ok, failed.service, failed.lines, failing.did], [false, "api", ["api's pre-deploy command failed on this edit", "relation exists"], ["pre-deploy api"]]);
@@ -383,7 +397,7 @@ test("dev mode: rlocal's record of it is a file in its own state in the workspac
 
 // ---- the daemon's pump: a sync is run as the build in hand ----
 
-async function daemon(options: { syncMs?: number; classify: (paths: string[]) => "sync" | "build"; fail?: () => boolean }) {
+async function daemon(options: { syncMs?: number; classify: (paths: string[]) => "sync" | "build"; fail?: () => boolean; finishes?: boolean }) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-dev-core-")));
   const root = join(base, "repo");
@@ -405,7 +419,7 @@ async function daemon(options: { syncMs?: number; classify: (paths: string[]) =>
       did.push(`sync ${[...paths].sort().join(",")}`);
       return (async () => {
         await sleep(options.syncMs ?? 60);
-        if (context.signal.aborted) return { ok: false, superseded: true };
+        if (context.signal.aborted && !options.finishes) return { ok: false, superseded: true };
         if (options.fail?.()) return { ok: false, service: "api", lines: ["api's dev server failed after the edit: what it printed since the edit reads as an error", "SyntaxError: Unexpected token"] };
         core.serviceReady("api");
         return { ok: true, synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy", ms: options.syncMs ?? 60 } } };
@@ -474,10 +488,77 @@ test("dev mode in the daemon: a broken save answers the wait with what the dev s
   }
 });
 
+test("dev mode in the daemon: a sync that could not be abandoned (an install) is not done again with the edit that arrived meanwhile: the next sync is of the paths changed since", async () => {
+  const { root, core, did } = await daemon({ syncMs: 150, classify: () => "sync", finishes: true });
+  try {
+    await core.barrier();
+    await sleep(80);
+    const before = did.length;
+    writeFileSync(join(root, "api", "package.json"), '{"name":"z"}\n');
+    await core.workspace.flush();
+    await sleep(40);
+    writeFileSync(join(root, "api", "src", "other.ts"), "export const o = 1;\n");
+    const waited = await core.barrier();
+    assert.equal(waited.applied, core.workspace.generation);
+    assert.deepEqual(did.slice(before), ["sync api/package.json", "sync api/src/other.ts"]);
+  } finally {
+    core.close();
+  }
+});
+
+test("dev mode in the daemon: an /edit asked with `confirm` answers with how its own generation was made live; a broken save with what the dev server said; an edit that starts a build at once", async () => {
+  let broken = false;
+  const { core, did } = await daemon({ syncMs: 120, classify: paths => (paths.some(path => path.endsWith("package.json")) ? "build" : "sync"), fail: () => broken });
+  type Reply = { ok?: boolean; generation: number; where: { applied: number }; lastLive?: { generation: number; kind: string; synced: Record<string, { how: string }> }; buildFailed?: { service?: string; lines: string[] }; building?: boolean; timedOut?: boolean };
+  // Every change to a file that exists carries the hash its last write gave.
+  const hashes: Record<string, string> = {};
+  const edit = async (path: string, content: string, more: Record<string, unknown> = { confirm: true }) => {
+    const reply = (await core.handle("/edit", { operations: [{ op: "write", path, content, ...(hashes[path] ? { hash: hashes[path] } : {}) }], ...more })).reply as Reply & { hashes?: Record<string, string> };
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    Object.assign(hashes, reply.hashes ?? {});
+    return reply;
+  };
+  try {
+    await core.barrier();
+    // The build this daemon started with has ended: an edit made while a build is in hand is answered at once (below).
+    await sleep(80);
+    const builds = core.builds;
+    let began = Date.now();
+    const live = await edit("api/src/live.ts", "export const v = 1;\n");
+    assert.ok(Date.now() - began >= 100, "waited for the sync");
+    assert.deepEqual([live.ok, live.lastLive?.generation, live.lastLive?.kind, live.lastLive?.synced.api!.how, live.where.applied, live.buildFailed, core.builds], [true, live.generation, "sync", "reload seen", live.generation, undefined, builds], JSON.stringify(live));
+    // Not asked: at once, as before, with no record.
+    began = Date.now();
+    const quick = await edit("api/src/live.ts", "export const v = 2;\n", {});
+    assert.ok(quick.lastLive === undefined && quick.where.applied < quick.generation, JSON.stringify(quick));
+    await core.barrier();
+    // The bound: the sync still running is said, and nothing is claimed.
+    const bounded = await edit("api/src/live.ts", "export const v = 3;\n", { confirm: true, waitMs: 20 });
+    assert.deepEqual([bounded.timedOut, bounded.lastLive], [true, undefined]);
+    await core.barrier();
+    // A dev server that broke on the edit: its words, as /wait gives them, and no record of an older edit.
+    broken = true;
+    const failed = await edit("api/src/live.ts", "export const v = ;\n");
+    assert.deepEqual([failed.lastLive, failed.buildFailed?.service, failed.buildFailed?.lines[0]], [undefined, "api", "api's dev server failed after the edit: what it printed since the edit reads as an error"]);
+    broken = false;
+    assert.equal((await edit("api/src/live.ts", "export const v = 4;\n")).lastLive?.kind, "sync");
+    // An edit that starts a build: at once, with no record (the last one is of the edit before).
+    began = Date.now();
+    const built = await edit("api/pkg/package.json", '{"name":"y"}\n');
+    assert.deepEqual([built.building, built.lastLive, did.at(-1)], [true, undefined, "build"], JSON.stringify(built));
+    assert.ok(built.where.applied < built.generation);
+    await core.barrier();
+  } finally {
+    core.close();
+  }
+});
+
 test("dev mode in the daemon: a newer edit supersedes a sync that is still waiting for a reload, and the next one is of every path since", async () => {
   const { root, core, did } = await daemon({ syncMs: 150, classify: () => "sync" });
   try {
     await core.barrier();
+    // The build this daemon started with has ended (an edit made while it is in hand waits behind it).
+    await sleep(80);
     const before = did.length;
     writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 5;\n");
     await core.workspace.flush();
@@ -685,12 +766,47 @@ test("the production gate: which machines build the production image by themselv
   assert.equal(productionQuiet({ RLOCAL_PRODUCTION_BUILD: "check" }, 8).ms, 0);
 });
 
-test("dev mode: /state's modes carry what the detection found: the facts, every candidate with its rule, the chosen one, and for each one tried why it was given up", () => {
+test("dev mode: the order: set by a request, launch's dev command when it reloads by itself, rlocal's watch form of the declared start, launch's dev command that does not reload (restarted on an edit), the start command restarted on an edit; no launch, no second rule set", () => {
+  const withDev = (dev: string, framework?: string): LaunchSaid => ({ ok: true, service: { name: "api", dir: ".", runtimes: [], language: "javascript", ...(framework ? { framework } : {}), packageManager: "npm", start: "npm run start", dev, env: [], detectedBy: ["package"] } });
+  try {
+    // launch's dev command reloads by itself: it is first, and rlocal's watch form is the second candidate.
+    launches["/project/api"] = withDev("npm run dev", "next");
+    const next = planDev(plan(), devInputs());
+    assert.deepEqual([of(next, "api").mode, of(next, "api").dev?.command, of(next, "api").dev?.reload], ["dev server", "npm run dev", "on-request"]);
+    assert.equal(of(next, "api").modeChosen, "found: launch's dev command (framework next) (launch): npm run dev");
+    assert.deepEqual(of(next, "api").devFound!.candidates.map(each => [each.command, each.by, each.chosen]), [["npm run dev", "launch", true], ["bun --watch run src/index.ts", "ours", undefined]]);
+    // Set by a request: before both.
+    const set = planDev(plan(), devInputs({ set: { api: { command: "bun --hot src/index.ts" } } }));
+    assert.deepEqual(of(set, "api").devFound!.candidates.map(each => [each.command, each.by, each.chosen]), [["bun --hot src/index.ts", "request", true], ["npm run dev", "launch", undefined], ["bun --watch run src/index.ts", "ours", undefined]]);
+    // launch's dev command does not reload (it runs the entry point): rlocal's watch form is preferred to it.
+    launches["/project/api"] = withDev("python main.py");
+    const plain = planDev(plan(), devInputs());
+    assert.deepEqual(of(plain, "api").devFound!.candidates.map(each => [each.command, each.reload, each.chosen]), [["bun --watch run src/index.ts", "watches", true], ["python main.py", "none", undefined]]);
+    // No watch form (the start command is a script): launch's command runs on the mounted tree and is restarted on an edit.
+    const script = planDev(plan({ api: { build: { context: "/project/api", builder: "railpack", tag: "t", startCommand: "./run.sh" } as never } }), devInputs());
+    assert.deepEqual([of(script, "api").mode, of(script, "api").dev?.command, of(script, "api").dev?.reload], ["restarts on edit", "python main.py", "none"]);
+    assert.match(of(script, "api").modeChosen!, /^found: launch's dev command \(launch\): python main\.py; it does not reload by itself, so it is restarted on an edit$/);
+    // launch is not there, or failed: no second rule set. The watch form if there is one, else the start command restarted on an edit; the reason is said once.
+    launches["/project/api"] = { ok: false, reason: "launch v0.3.2 is not installed here, so only rlocal's own watch form was looked for" };
+    const absent = planDev(plan(), devInputs());
+    assert.deepEqual([of(absent, "api").mode, of(absent, "api").dev?.command, of(absent, "api").devFound!.launch, of(absent, "api").devFound!.launchSaid], ["dev server", "bun --watch run src/index.ts", undefined, "launch v0.3.2 is not installed here, so only rlocal's own watch form was looked for"]);
+    assert.match(of(absent, "api").modeChosen!, /^found: bun's own watch form .+: bun --watch run src\/index\.ts; launch v0\.3\.2 is not installed here, so only rlocal's own watch form was looked for$/);
+    const neither = planDev(plan({ api: { build: { context: "/project/api", builder: "railpack", tag: "t", startCommand: "./run.sh" } as never } }), devInputs());
+    assert.deepEqual([of(neither, "api").mode, of(neither, "api").dev?.command], ["restarts on edit", undefined]);
+    assert.match(of(neither, "api").modeChosen!, /^no dev command was found for it: .+; launch v0\.3\.2 is not installed here/);
+    assert.equal(of(absent, "web").devFound!.launchSaid, undefined, "the other service's answer is its own");
+  } finally {
+    delete launches["/project/api"];
+  }
+});
+
+test("dev mode: /state's modes carry what the detection found: launch's whole answer, every candidate with its rule, the chosen one, and for each one tried why it was given up", () => {
   const dir = mkdtempSync(join(tmpdir(), "rlocal-dev-found-"));
   try {
-    const inputs = (state: DevState) => devInputs(state, { detect: detectDev });
+    const inputs = (state: DevState) => devInputs(state);
     const fresh = modesOf(planDev(plan(), inputs({})), {});
-    assert.deepEqual([fresh.api!.found!.language, fresh.api!.found!.packageManager, fresh.api!.found!.scripts, fresh.api!.found!.entryPoints, fresh.api!.found!.start], ["node", "bun", { start: "bun run src/index.ts" }, ["src/index.ts"], "bun run src/index.ts"]);
+    // launch's whole answer for the service's root, the declared start command, and the candidates.
+    assert.deepEqual([fresh.api!.found!.launch, fresh.api!.found!.launchSaid, fresh.api!.found!.start], [(quietLaunch("api") as { service: unknown }).service, undefined, "bun run src/index.ts"]);
     assert.deepEqual(fresh.api!.found!.candidates, [{ command: "bun --watch run src/index.ts", reload: "watches", rule: "bun's own watch form of the start command (bun run src/index.ts)", by: "ours", chosen: true }]);
     assert.equal(fresh.db, undefined);
     // Tried and given up: recorded with the port, the exit code and its last lines; the mode's reason is the same sentence.
@@ -796,4 +912,68 @@ test("rlocal status says each service's mode: /state's own three terms and the s
   // The line `up` ends with still says where to look.
   assert.match(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8"), /rlocal status says which/);
   assert.match(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8"), /heading\("How an edit reaches each service"\)/);
+});
+
+test("dev mode: a dev command on trial is given up when it exits, when it has printed an error and does not answer, or after 30 s; never at the service's start bound", () => {
+  assert.equal(devTrialVerdict({ crashed: 1, exitCode: 127, runningMs: 0 }), "its dev command exited 127");
+  assert.equal(devTrialVerdict({ crashed: 0, runningMs: 4000, brokenMs: 2100 }), "its dev command printed an error and does not answer");
+  assert.equal(devTrialVerdict({ crashed: 0, runningMs: 4000, brokenMs: 900 }), undefined, "an error it may recover from (a warning, a retry) is given two seconds");
+  assert.equal(devTrialVerdict({ crashed: 0, runningMs: 29_000 }), undefined);
+  assert.equal(devTrialVerdict({ crashed: 0, runningMs: 30_000 }), "its dev command did not answer in 30 s");
+  assert.equal(devTrialVerdict({ crashed: 0, runningMs: 6000 }, 5000), "its dev command did not answer in 5 s");
+});
+
+test("dev mode: a manifest or lockfile change runs the service's install in its dev containers and restarts them; a Dockerfile or another build input is still a build; an install that fails is a build after all", async () => {
+  // The form that can run where the source is read-only: the lockfile is left unwritten; a service that runs on bun installs with bun.
+  assert.equal(installInPlace("npm install"), "npm install --no-package-lock --no-audit --no-fund");
+  assert.equal(installInPlace("npm ci", "node --watch server.js"), "npm install --no-package-lock --no-audit --no-fund");
+  assert.equal(installInPlace("npm install", "bun --watch run src/index.ts"), "bun install --no-save");
+  assert.equal(installInPlace("pnpm install --frozen-lockfile"), "pnpm install --no-lockfile");
+  assert.equal(installInPlace("bun install"), "bun install --no-save");
+  // pnpm's and yarn's forms are the command chosen and no more: neither has been run in a dev container.
+  assert.equal(installInPlace("pnpm i"), "pnpm install --no-lockfile");
+  assert.equal(installInPlace("yarn install --frozen-lockfile"), "yarn install --no-lockfile --non-interactive");
+  assert.equal(installInPlace("yarn"), "yarn install --no-lockfile --non-interactive");
+  assert.equal(installInPlace("poetry install"), undefined, "a form not known to work in place is a real build");
+  assert.equal(installInPlace("pip install -r requirements.txt"), "pip install -r requirements.txt");
+  for (const other of [undefined, "", "bundle install", "pip install -r requirements.txt && make", "go mod download"]) assert.equal(installInPlace(other), undefined, String(other));
+  for (const path of ["package.json", "bun.lock", "packages/a/package.json", "requirements-dev.txt"]) assert.equal(dependencyManifest(path), true, path);
+  for (const path of ["Dockerfile", "railpack.json", ".nvmrc", "pyproject.toml", "go.mod", "src/package.json.ts"]) assert.equal(dependencyManifest(path), false, path);
+
+  // The plan: launch's install, in that form, on the dev spec; never for a Dockerfile's service.
+  const withInstall = (context: string): LaunchSaid => ({ ok: true, service: { name: "x", dir: ".", runtimes: [], install: "npm install", start: "npm run start", env: [], detectedBy: [] } });
+  launches["/project/api"] = withInstall("api");
+  launches["/project/web"] = withInstall("web");
+  try {
+    const made = planDev(plan(), devInputs({}, { installInPlace }));
+    assert.deepEqual([of(made, "api").dev?.install, of(made, "web").dev?.install], ["bun install --no-save", "npm install --no-package-lock --no-audit --no-fund"]);
+    assert.equal(of(made, "api").devFound && "install" in of(made, "api").devFound!, false, "the found object keeps launch's own answer; the form is the dev spec's");
+    const docker = planDev(plan({ api: { build: { context: "/project/api", builder: "dockerfile", tag: "t", startCommand: "bun run src/index.ts" } as never } }), devInputs({}, { installInPlace }));
+    assert.equal(of(docker, "api").dev?.install, undefined);
+
+    // The edit's class: a manifest is a sync with the install; with a source file beside it, one target; a Dockerfile, or a manifest where no install is known, a build.
+    const manifest = classifyEdit(["api/package.json", "api/src/index.ts"], made, ".railway");
+    assert.deepEqual([manifest.kind, manifest.targets.map(target => [target.key, target.paths, target.install])], ["sync", [["api", ["package.json", "src/index.ts"], "bun install --no-save"]]]);
+    assert.equal(classifyEdit(["api/src/index.ts"], made, ".railway").targets[0]!.install, undefined);
+    assert.equal(classifyEdit(["api/package.json", "api/Dockerfile"], made, ".railway").kind, "build");
+    assert.equal(classifyEdit(["api/.nvmrc"], made, ".railway").kind, "build");
+    assert.equal(classifyEdit(["api/package.json"], docker, ".railway").kind, "build");
+  } finally {
+    delete launches["/project/api"];
+    delete launches["/project/web"];
+  }
+
+  // Making it live: the install in the service's containers, then a restart, then healthy; said as what it is.
+  const fake = fakeDocker({ healthyAfter: { api: 400 } });
+  const ran: string[] = [];
+  const live = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...fake.deps, install: async (key, names, command) => (ran.push(`${key} ${names.join(",")} ${command}`), { ok: true, lines: [] }) }, { since: () => 1100 });
+  assert.deepEqual([live.ok, live.synced.api!.how, live.synced.api!.confirmed, live.synced.api!.said, ran, fake.did], [true, "installed", true, "dependencies installed in the dev container; the production image is rebuilt before a check", ["api p-api-1 bun install --no-save"], ["restart p-api-1"]]);
+  // The install fails: nothing is restarted, and the edit is a build after all, with the reason.
+  const failing = fakeDocker();
+  const failed = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...failing.deps, install: async () => ({ ok: false, lines: ["it exited 1 in p-api-1"] }) }, { since: () => 1100 });
+  assert.deepEqual([failed.buildInstead, failed.synced, failing.did], ["api: `bun install --no-save` did not succeed in its dev container (it exited 1 in p-api-1), so its image is built", {}, []]);
+  // It installs and the service does not come back: the edit's failure, with its lines.
+  const broken = fakeDocker({ broken: { api: "what it printed since the edit reads as an error" } });
+  const down = await syncEdit([target("api", { paths: ["package.json"], install: "bun install --no-save" })], { ...broken.deps, install: async () => ({ ok: true, lines: [] }) }, { since: () => 1100 });
+  assert.deepEqual([down.ok, down.service, down.lines![0]], [false, "api", "api failed after its dependencies were installed: what it printed since the edit reads as an error"]);
 });

@@ -65,6 +65,8 @@ export interface BuildOutcome {
    * service name, how (its dev server's own reload seen, a restart, or served on the next request) and what it took.
    */
   synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; printedAfterMs?: number; preDeploy?: string }>;
+  /** A sync that could not be done as one (an install failed in a dev container) and was a build after all: why. */
+  builtInstead?: string;
 }
 
 export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
@@ -633,6 +635,9 @@ export interface Manifest {
 /** How long an edit or a run waits for a seal to be lifted before it is told "sealed". */
 export const SEALED_WAIT_MS = 20_000;
 
+/** The longest an /edit asked with `confirm` waits for its own generation to be made live with no build (a reload wait is 5 s, a late one 5 more, health 15). */
+export const EDIT_WAIT_MS = 30_000;
+
 /** The longest the router holds a request for a pending generation. */
 export const HOLD_BOUND_MS = 60_000;
 
@@ -690,6 +695,8 @@ export class WorkspaceCore {
   private failure: { generation: number; service?: string; lines: string[] } | undefined;
   private building: Promise<void> | undefined;
   private buildingGeneration = 0;
+  /** The work in hand makes its generation live with no build (a sync): what an /edit that waits may wait for. */
+  private buildingSync = false;
   private wanted = 0;
   private waiters: Array<() => void> = [];
   /** Builds started, for tests of coalescing. */
@@ -703,7 +710,7 @@ export class WorkspaceCore {
   /** When the first path now pending was counted. */
   private pendingSince = 0;
   /** How the last generation that was made live got there: a build, or a sync and what each service did. */
-  private lastLive: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"] } | undefined;
+  private lastLive: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"]; why?: string } | undefined;
   private abort: AbortController | undefined;
 
   // ---- the production gate: dev mode is live, never verified ----
@@ -817,6 +824,8 @@ export class WorkspaceCore {
   sealedWaitMs = SEALED_WAIT_MS;
   /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
   private readonly pendingPaths = new Set<string>();
+  /** For each pending path: the newest generation that changed it, and when that was counted. */
+  private readonly pendingAt = new Map<string, { generation: number; at: number }>();
 
   private lagTimer: ReturnType<typeof setInterval> | undefined;
   private readonly lags: Array<{ at: number; ms: number; building: boolean }> = [];
@@ -935,7 +944,10 @@ export class WorkspaceCore {
     this.relabel();
     this.options.publish?.(this.applied, generation > this.applied ? generation : undefined, Object.fromEntries(this.readyAt));
     if (changed.length && this.pendingPaths.size === 0) this.pendingSince = Date.now();
-    for (const path of changed) this.pendingPaths.add(path);
+    for (const path of changed) {
+      this.pendingPaths.add(path);
+      this.pendingAt.set(path, { generation, at: Date.now() });
+    }
     if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") {
       for (const path of changed) this.sinceSeal.add(path);
       if (changed.length) this.keepLock();
@@ -1158,6 +1170,7 @@ export class WorkspaceCore {
     // `syncEdit` decides from the same pending paths; never while down.
     const began = Date.now();
     const syncing = !this.down && this.pendingPaths.size > 0 ? this.options.syncEdit?.([...this.pendingPaths], { signal: this.abort.signal, at: this.pendingSince || began, generations: Math.max(1, generation - this.applied) }) : undefined;
+    this.buildingSync = Boolean(syncing);
     if (syncing) this.syncs += 1;
     else this.builds += 1;
     const healing = this.down && this.thawed && Boolean(this.options.healthBack);
@@ -1181,13 +1194,14 @@ export class WorkspaceCore {
           this.startFailed = undefined;
           this.startTries = 0;
         }
+        // Before the settle, which wakes whoever waits for this generation: they read how it was made live.
+        if (outcome.ok && !outcome.superseded) this.lastLive = { generation, kind: syncing && !outcome.builtInstead ? "sync" : "build", ms: Date.now() - began, at: new Date().toISOString(), ...(outcome.synced ? { synced: outcome.synced } : {}), ...(outcome.builtInstead ? { why: outcome.builtInstead } : {}) };
         if (outcome.superseded) this.superseded += 1;
         else this.settle(generation, outcome);
         if (outcome.ok && syncing) this.scheduleProduction();
         // The state feed's changes document is made again from the repository as it is now (an edit made live with no
         // build runs no `up`, which is what writes it otherwise): a moment after this, never on the edit's way.
         if (outcome.ok) refreshChangesSoon(dirname(this.options.stateDir));
-        if (outcome.ok) this.lastLive = { generation, kind: syncing ? "sync" : "build", ms: Date.now() - began, at: new Date().toISOString(), ...(outcome.synced ? { synced: outcome.synced } : {}) };
         // A start after a seal that failed: said in /state, and tried again by itself (a workspace an unseal opened
         // is not left down for a reason that passes; found live: a base stayed down after every fork). After the
         // last try it stays down with the reason, until something changes.
@@ -1243,7 +1257,19 @@ export class WorkspaceCore {
       }
       this.applied = Math.max(this.applied, generation);
       // What was pending is applied, unless the tree moved on while it was being built.
-      if (this.workspace.generation <= generation) this.pendingPaths.clear();
+      if (this.workspace.generation <= generation) {
+        this.pendingPaths.clear();
+        this.pendingAt.clear();
+      } else {
+        // The tree moved on: what this generation held is applied and is not done again with what came since (found
+        // live: an install run for one edit was run again for the next, which had touched another file).
+        for (const [path, raised] of this.pendingAt) {
+          if (raised.generation > generation) continue;
+          this.pendingAt.delete(path);
+          this.pendingPaths.delete(path);
+        }
+        if (this.pendingAt.size) this.pendingSince = Math.min(...[...this.pendingAt.values()].map(raised => raised.at));
+      }
       if (this.failure && this.failure.generation <= generation) this.failure = undefined;
     } else if (generation >= (this.failure?.generation ?? 0)) this.failure = { generation, ...(outcome.service ? { service: outcome.service } : {}), lines: (outcome.lines ?? []).slice(-40) };
     try {
@@ -2670,17 +2696,19 @@ export class WorkspaceCore {
       if (this.lock !== "open") return { status: 423, reply: { where: this.where(), ok: false, error: this.lock === "closing" ? "this sandbox is being destroyed: nothing can be edited or run in it any more" : "sealed for fork/save: nothing can be edited or run until it is lifted", lock: this.lock } };
       this.inFlight += 1;
       if (route === "/run") this.runsInFlight += 1;
+      let edited: Awaited<ReturnType<WorkspaceCore["edit"]>>;
       try {
-        if (route === "/edit") {
-          const result = await this.edit(Array.isArray(body.operations) ? (body.operations as EditOperation[]) : []);
-          return { status: 200, reply: { where: this.where(), ...result } };
-        }
-        return { status: 200, reply: await this.run(body as RunRequest) };
+        if (route === "/run") return { status: 200, reply: await this.run(body as RunRequest) };
+        edited = await this.edit(Array.isArray(body.operations) ? (body.operations as EditOperation[]) : []);
       } finally {
         this.inFlight -= 1;
         if (route === "/run") this.runsInFlight -= 1;
         for (const waiter of this.waiters.splice(0)) waiter();
       }
+      // `confirm` (or `wait`, the same): the reply is this edit's own confirmation, when it is made live with no build. Waited for after the
+      // edit itself has ended (it is no longer "an edit being written" to a seal or a hold).
+      const live = edited.ok && edited.generation !== undefined && (body.confirm === true || body.wait === true) ? await this.editLive(edited.generation, Number(body.waitMs) > 0 ? Number(body.waitMs) : EDIT_WAIT_MS) : {};
+      return { status: 200, reply: { where: this.where(), ...edited, ...live } };
     }
     if (route === "/read") {
       const files = readFiles(root, Array.isArray(body.files) ? (body.files as Array<{ path: string; from?: number; to?: number }>) : []);
@@ -2920,6 +2948,34 @@ export class WorkspaceCore {
     const modes = this.options.modes?.() ?? {};
     const images = Object.fromEntries(Object.entries(modes).flatMap(([name, each]) => (each.image ? [[name, each.image]] : [])));
     this.writeVerified({ ...base, check, ...(containers ? { containers } : {}), ...(Object.keys(images).length ? { images } : {}) });
+  }
+
+  /**
+   * For an /edit asked with `confirm`: how its generation was made live, when that takes no build. Resolves
+   *   - with `lastLive` (of this generation, or of a later one that an edit made since took it into) once the sync has
+   *     ended: the same record /state and /wait give;
+   *   - with `buildFailed` when a dev server broke on it (the sync's failure, as /wait gives it);
+   *   - at once with `building: true` when a build is what makes it live (no `lastLive`): /wait is how to wait for one;
+   *   - at once with nothing when nothing that runs is made from what changed, or when nothing is started now (a hold,
+   *     a seal, the services down): `where` says what is applied;
+   *   - with `timedOut: true` at the bound, the sync still running.
+   */
+  private async editLive(generation: number, boundMs: number): Promise<{ lastLive?: NonNullable<WorkspaceCore["lastLive"]>; buildFailed?: { generation: number; service?: string; lines: string[] }; building?: true; timedOut?: true }> {
+    const deadline = Date.now() + boundMs;
+    for (;;) {
+      if (this.failure && this.failure.generation >= generation && !this.building) return { buildFailed: this.failure };
+      if (this.applied >= generation && !this.down) return this.lastLive && this.lastLive.generation >= generation ? { lastLive: this.lastLive } : {};
+      if (!this.building) return {};
+      if (!this.buildingSync) return { building: true };
+      if (Date.now() >= deadline) return { timedOut: true };
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, Math.min(250, Math.max(1, deadline - Date.now())));
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
   }
 
   private async edit(operations: EditOperation[]): Promise<EditResult & { generation?: number; rebuilds?: string[] }> {

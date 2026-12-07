@@ -285,11 +285,6 @@
   562
  ],
  [
-  "src/cli.ts",
-  "watching.startFollowing({ root: loaded.evaluated.root, ...(instance",
-  324
- ],
- [
   "src/compose.ts",
   "? [...ISOLATED_RESOLVERS]",
   119

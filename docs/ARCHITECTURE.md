@@ -347,9 +347,9 @@ never do. "Runs" says where its processes execute.
     `restarts on edit` (its production start command on the mounted source, restarted on an edit), or
     `production image` (the image as built: an edit is a build). An apply is in dev mode unless it is told
     otherwise or is a copy's first: a fork comes up on the images as built (`src/cli.ts:1695`). The dev command
-    is found from the source, not asked for (`src/dev-command.ts:256`): **as built**, the platform's dev rules ported by
-    hand from express-agent's magicpack at the monorepo's `6f6c85bcf0`, and rlocal's own watch form of the
-    declared start command where those give none; a command that does not come up falls back to
+    is found from the source, not asked for (`src/dev-command.ts:141`): **as built**, the platform's dev rules are `launch`'s
+    (`src/launch.ts`, run on each service's root; its `dev` is taken as it is), and rlocal's own watch form of the
+    declared start command where launch gives none; a command that does not come up falls back to
     `restarts on edit` and the reason is kept (`recordRejected`); a person or an agent sets one by the
     daemon's `/dev` request (`railway_run` with `dev`), kept in `.railway/local/dev.json`. **Decided, not
     built in this tree** (decision detection-is-launch): the platform's half of the detection is to be the

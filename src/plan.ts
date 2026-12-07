@@ -110,6 +110,11 @@ export interface DevSpec {
   mount: string;
   /** Directories under `mount` that stay the image's own (dependencies and build output), by name. */
   keep: string[];
+  /**
+   * The install a change to a manifest or a lockfile runs in the dev container (src/dev-command.ts
+   * `installInPlace`); absent: such a change is a real image build.
+   */
+  install?: string;
 }
 
 export interface LocalBucket {
@@ -954,6 +959,8 @@ export interface DevState {
   set?: Record<string, { command?: string; forbid?: true; at?: string }>;
   /** A dev command (found, or set) that was tried and did not come up healthy: not tried again while it is the one wanted. */
   fellBack?: Record<string, { command: string; why: string; at: string }>;
+  /** The dev command of a service that has come up healthy once: it is not on trial at its next start (a trial is given up in seconds, not at the start bound). */
+  proven?: Record<string, string>;
   /** Every dev command that was tried for a service and given up, the latest last (six at most): what whoever sets one next reads. */
   rejected?: Record<string, DevRejected[]>;
   /** Not written any more (a reload not seen demotes nothing: there is no cheap evidence that a watcher is broken). Read by nothing. */
@@ -979,7 +986,7 @@ export interface DevRejected {
 export interface DevCandidate {
   command: string;
   rule: string;
-  /** Whose rule: the platform's, rlocal's own, or a request's. */
+  /** Whose: `launch`, `ours` (rlocal's watch form of the declared start command) or `request`. */
   by: string;
   reload: DevSpec["reload"];
   /** The one the service runs now. */
@@ -987,13 +994,33 @@ export interface DevCandidate {
   rejected?: Omit<DevRejected, "command">;
 }
 
-/** The detection's output, for whoever must choose a command when the found one fails (src/dev-command.ts `DevDetection`, with what was tried). */
-export interface DevFound {
+/** launch's answer for one service root, as src/launch.ts reads it (`LaunchService`): kept whole, so whoever chooses a command sees what the rules saw. */
+export interface DevLaunch {
+  name: string;
+  dir: string;
+  runtimes: Array<Record<string, unknown>>;
   language?: string;
   framework?: string;
   packageManager?: string;
-  scripts?: Record<string, string>;
-  entryPoints?: string[];
+  install?: string;
+  build?: string;
+  start?: string;
+  dev?: string;
+  dockerfile?: string;
+  image?: string;
+  healthcheck?: { path: string } | { command: string };
+  /** Names of the environment variables the source reads. Names only. */
+  env: string[];
+  detectedBy: string[];
+}
+
+/** The detection's output, for whoever must choose a command when the found one fails (src/dev-command.ts `DevDetection`, with what was tried). */
+export interface DevFound {
+  /** launch's whole answer for the service's root; absent when there is none. */
+  launch?: DevLaunch;
+  /** Why there is no answer of launch's (not installed, failed, no service at this root). */
+  launchSaid?: string;
+  /** The declared start command (the definition's): what rlocal's watch form is made from. */
   start?: string;
   candidates: DevCandidate[];
 }
@@ -1023,10 +1050,14 @@ export interface DevInputs {
   state: DevState;
   /** Reads a service's source directory (src/dev-command.ts `DevFiles`), and lists its top-level entries. */
   files: (context: string) => { exists(path: string): boolean; read(path: string): string | undefined; entries(): string[] };
-  /** The dev command the source gives, if any (src/dev-command.ts `findDevCommand`). */
-  find: (files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => { command: string; reload: DevSpec["reload"]; rule: string; by: string } | undefined;
-  /** Everything the rules see and give (src/dev-command.ts `detectDev`); its first candidate is what `find` returns. When given, `devFound` is written. */
-  detect?: (files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => Omit<DevFound, "candidates"> & { candidates: Array<{ command: string; reload: DevSpec["reload"]; rule: string; by: string }> };
+  /**
+   * What is found for the service whose source is at `context` and whose declared start command is `start`:
+   * launch's answer for that root and the candidates, the preferred first (src/dev-command.ts `detectDev`, with
+   * launch run by src/dev-mode.ts).
+   */
+  detect: (context: string, files: { exists(path: string): boolean; read(path: string): string | undefined }, start: string | undefined) => Omit<DevFound, "candidates"> & { candidates: Array<{ command: string; reload: DevSpec["reload"]; rule: string; by: string }>; install?: string };
+  /** The form of an install that can run in a dev container (src/dev-command.ts `installInPlace`): launch's install, and the command the service runs. */
+  installInPlace?: (install: string | undefined, runs: string | undefined) => string | undefined;
   /** What is known of the service's built image; undefined before its first build. */
   image: (service: LocalService) => ImageFacts | undefined;
   /** The project's root: only a service whose source is under it is mounted. */
@@ -1070,19 +1101,20 @@ export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
       continue;
     }
     const files = inputs.files(build.context);
-    const detection = inputs.detect?.(files, build.startCommand ?? service.start);
-    const found = set?.command ? undefined : detection ? detection.candidates[0] : inputs.find(files, build.startCommand ?? service.start);
+    const detection = inputs.detect(build.context, files, build.startCommand ?? service.start);
+    const found = set?.command ? undefined : detection.candidates[0];
     const fell = inputs.state.fellBack?.[service.name];
     const wanted = set?.command ?? found?.command;
     const tried = Boolean(wanted && fell && fell.command === wanted);
     const command = tried ? undefined : wanted;
-    if (detection) {
+    {
       const given: DevCandidate[] = [...(set?.command ? [{ command: set.command, rule: "set by a request", by: "request", reload: "watches" as const }] : []), ...detection.candidates.filter(each => each.command !== set?.command)];
       const rejected = inputs.state.rejected?.[service.name] ?? [];
       // A command tried before that no rule gives now (one a request set, since replaced): still said, with why it was given up.
       for (const each of rejected) if (!given.some(known => known.command === each.command)) given.push({ command: each.command, rule: "tried before", by: "request", reload: "watches" });
+      const { install: _install, ...said } = detection;
       service.devFound = {
-        ...detection,
+        ...said,
         candidates: given.map(each => {
           const { command: _command, ...why } = rejected.find(row => row.command === each.command) ?? ({} as DevRejected);
           return { ...each, ...(why.why ? { rejected: why } : {}) };
@@ -1109,20 +1141,35 @@ export function planDev(plan: LocalPlan, inputs: DevInputs): LocalPlan {
     // A reload not seen after an edit changes no mode: the service is left running when healthy and said "synced,
     // reload not confirmed"; whether its watcher is broken cannot be shown cheaply, so nothing is demoted on it.
     const unseen = false;
-    service.dev = { ...(command ? { command } : {}), reload: unseen ? "none" : reload, mount, keep: keptDirectories(facts, files.entries()) };
+    // A Dockerfile says how its dependencies are installed, and rlocal does not read it: there a manifest change is a build.
+    const install = build.builder === "dockerfile" ? undefined : inputs.installInPlace?.(detection.install, command ?? build.startCommand ?? service.start);
+    service.dev = { ...(command ? { command } : {}), reload: unseen ? "none" : reload, mount, keep: keptDirectories(facts, files.entries()), ...(install ? { install } : {}) };
     // Chosen: the one the service is started with (none when it runs its start command, or its image).
     for (const each of service.devFound?.candidates ?? []) if (each.command === command) each.chosen = true;
     service.mode = command && reload !== "none" && !unseen ? "dev server" : "restarts on edit";
     service.modeChosen = set?.command && command
       ? `set by a request: ${command}${unseen ? "; no reload was seen after an edit, so it is restarted on an edit" : ""}`
       : command
-        ? `found: ${found!.rule} (${found!.by === "ours" ? "rlocal's rule" : "the platform's rule"}): ${command}${unseen ? "; no reload was seen after an edit, so it is restarted on an edit" : reload === "none" ? "; it does not reload by itself, so it is restarted on an edit" : ""}`
+        ? `found: ${found!.rule} (${found!.by === "ours" ? "rlocal's rule" : "launch"}): ${command}${unseen ? "; no reload was seen after an edit, so it is restarted on an edit" : reload === "none" ? "; it does not reload by itself, so it is restarted on an edit" : ""}`
         : `${tried ? `${fell!.why}; ` : "no dev command was found for it: "}its start command runs on the mounted tree and it is restarted on an edit; ${DEV_HINT}`;
+    if (detection.launchSaid && !set?.command) service.modeChosen += `; ${detection.launchSaid}`;
   }
   return plan;
 }
 
 const FORCES_BUILD = /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|deno\.lock|deno\.jsonc?|requirements[^/]*\.txt|constraints[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(?:\.lock)?|setup\.(?:py|cfg)|Gemfile(?:\.lock)?|composer\.(?:json|lock)|go\.(?:mod|sum|work)|Cargo\.(?:toml|lock)|mix\.(?:exs|lock)|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradle\.properties|Dockerfile(?:\.[^/]*)?|[^/]*\.dockerfile|\.dockerignore|railpack\.json|nixpacks\.toml|Procfile|mise\.toml|\.mise\.toml|\.tool-versions|\.nvmrc|\.node-version|\.bun-version|\.python-version|\.ruby-version|runtime\.txt|\.npmrc|\.yarnrc(?:\.yml)?)$/;
+
+const DEPENDENCY_MANIFEST = /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|requirements[^/]*\.txt|constraints[^/]*\.txt)$/;
+
+/**
+ * Whether `path` (relative to a service's source directory) is a manifest or a lockfile of the dependencies, of
+ * the kinds an install in the dev container can follow: such a change is installed there at once and the
+ * production image is built before the next check, instead of a build on the save. Everything else that
+ * `forcesBuild` (a Dockerfile, the builder's inputs, a runtime's version file) is still a real build. Pure.
+ */
+export function dependencyManifest(path: string): boolean {
+  return DEPENDENCY_MANIFEST.test(path.split("/").pop() ?? "");
+}
 
 /**
  * Whether a change to `path` (relative to a service's source directory) forces a real build of its image even in

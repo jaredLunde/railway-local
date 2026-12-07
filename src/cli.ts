@@ -8,12 +8,12 @@ import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer, workspaceSwitch } from "./apply-client.ts";
+import { DAEMON_LOCK_FILE, EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, dropDaemonLock, readDaemonLock, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, takeDaemonLock, upOnLock, lockLine, waitForServer, workspaceSwitch } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts, builtImage, recordedImage } from "./build.ts";
-import { annotateDev, classifyEdit, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
+import { annotateDev, classifyEdit, devTrialVerdict, ensureLaunchHere, productionQuiet, makeKeptMountPoints, modeRows, modesApplied, modesOf, readDevState, readsAsBroken, recordRejected, syncEdit, updateDevState } from "./dev-mode.ts";
 import type { ModeSaid, SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
@@ -40,7 +40,7 @@ import * as stages from "./progress.ts";
 import * as feed from "./state-feed.ts";
 import { c, duration, heading, mask, out, pad, sym, table } from "./ui.ts";
 import * as watching from "./watch.ts";
-import { heldToken } from "./raildev.ts";
+
 
 const HELP = `rlocal: run a Railway IaC file on this machine
 
@@ -312,20 +312,10 @@ async function sandbox(argv: string[]): Promise<void> {
         }
       }
       mark("sandbox-up:end", { code: Number(process.exitCode ?? 0) });
-      // Leave the sandbox following the working tree (raildev; --no-watch for none).
-      // Not once it has forks: each fork then holds its own version, and an edit goes where `sandbox up --box` sends it.
-      // On the workspace path there is nothing to follow: the sandbox holds the workspace and its daemon watches it.
-      // No follower is started, and one an earlier start on the old path left for this sandbox is stopped.
+      // Nothing follows this machine's tree into a raildev sandbox: the sandbox holds the workspace and its daemon
+      // watches it. A follower that an earlier version left for this sandbox is stopped.
       if (workspacePath()) {
         if (process.exitCode === 0 && watching.stopFollowing(loaded.state.dir, { target: target as Target }, "the sandbox is the workspace: its daemon watches it")) mark("follower:stopped");
-      } else if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
-        const token = heldToken();
-        const instance = process.env.RLOCAL_INSTANCE;
-        const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(instance ? { instance } : {}), sandbox: { target } }, token ? { RLOCAL_RAILDEV_TOKEN: token } : {});
-        out(c.dim(`  ${started ? "Following" : "Still following"} the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it).`));
-        mark("follower:started", { started });
-        // The follower sends the changes document itself as it starts: nothing here waits for it.
-        if (started) return;
       }
       // After the sync, for a sandbox that did not exist before it; nothing is sent when it is what was sent before.
       await feed.shipChanges(loaded, own);
@@ -789,6 +779,9 @@ async function alive(flags: Flags): Promise<void> {
   done(why);
 }
 
+/** How long a daemon that has taken the workspace's lock may take to listen on its socket before it gives the workspace up. */
+const DAEMON_LISTEN_MS = 60_000;
+
 /** In a daemon: its guard record (src/isolation.ts `guardAtStart`), which an apply in this process also writes. */
 let daemonGuard: ReturnType<typeof guardAtStart> | undefined;
 
@@ -809,11 +802,15 @@ async function serve(flags: Flags): Promise<void> {
   // And only while the record still names this process: two daemons started at the same moment both listen (the
   // second removes the first's path to do it and takes the record), and the first, leaving, must not remove the path
   // that is by then the second's. (Found live: a resumed sandbox whose daemon was alive with no socket path, for good.)
+  // One daemon per workspace: the lock, taken below before anything is watched and held until this process exits.
+  const lockFile = join(stateDir, DAEMON_LOCK_FILE);
+  let locked = false;
   const leave = (code = 0): never => {
     if (mine()) {
       rmSync(recordFile, { force: true });
       if (listening) rmSync(socket, { force: true });
     }
+    if (locked) dropDaemonLock(lockFile, process.pid);
     process.exit(code);
   };
   process.on("SIGTERM", () => leave());
@@ -963,6 +960,17 @@ async function serve(flags: Flags): Promise<void> {
       return { ok: ran.status === 0, lines: stages.lastLines(row?.name ?? containerName(current.plan, oneShot), 12) };
     },
     lastLines: async name => stages.lastLines(name, 12),
+    // As root, at the mounted source: the dependency directory is the container's own volume, whoever the image runs as.
+    install: async (key, names, command) => {
+      const mount = current.plan.services.find(service => service.key === key)?.dev?.mount;
+      if (!mount) return { ok: false, lines: ["where the source is mounted is not known"] };
+      for (const name of names) {
+        const ran = await docker(["exec", "-u", "0", "-w", mount, name, "sh", "-c", command]);
+        // What it printed is not relayed (an installer may print a registry's address with what authorises it): its exit says enough to build instead.
+        if (ran.status !== 0) return { ok: false, lines: [`it exited ${ran.status} in ${name}`] };
+      }
+      return { ok: true, lines: [] };
+    },
     broken: async (names, sinceMs) => {
       const dead = (await runningFor(names)).find(row => !row.running);
       if (dead) return { why: "its container is not running", lines: stages.lastLines(dead.name, 12), exited: true };
@@ -1013,14 +1021,20 @@ async function serve(flags: Flags): Promise<void> {
         for (const name of Object.keys(outcome.synced)) devFailed.delete(name);
         if (!outcome.ok) forgetDevContainers?.(false);
         if (!outcome.ok && outcome.service) devFailed.set(outcome.service, { at: new Date().toISOString(), lines: (outcome.lines ?? []).slice(-12) });
-        mark("sync:end", { ok: outcome.ok, services: edit.targets.length, superseded: Boolean(outcome.superseded) });
+        mark("sync:end", { ok: outcome.ok, services: edit.targets.length, superseded: Boolean(outcome.superseded), ...(outcome.buildInstead ? { buildInstead: true } : {}) });
+        if (outcome.buildInstead) return { ok: false, buildInstead: outcome.buildInstead };
         return { ok: outcome.ok, ...(outcome.superseded ? { superseded: true } : {}), ...(outcome.service ? { service: outcome.service } : {}), ...(outcome.lines ? { lines: outcome.lines } : {}), synced: outcome.synced };
       } finally {
         busy -= 1;
       }
     });
     queue = done.then(() => undefined, () => undefined);
-    return done;
+    // An install that could not be run in the dev container: the edit is what it was before, a real build.
+    return done.then(async result => {
+      if (!("buildInstead" in result)) return result;
+      const instead = String(result.buildInstead);
+      return { ...(await building({ signal: context.signal }, { RLOCAL_MODE: "dev" })), builtInstead: instead };
+    });
   };
   /** The directory of the project's definition, relative to the root; undefined when everything is beside it (always affects). */
   const definitionDir = (): string | undefined => {
@@ -1381,6 +1395,58 @@ async function serve(flags: Flags): Promise<void> {
       });
     });
   });
+  // Another daemon has this project. One like this one (same code, same mode, same arguments): this one is not needed.
+  // One from other code or another mode is replaced: it is told to go and waited for BEFORE this one listens, because
+  // a daemon that leaves removes the socket's path, which would otherwise be this one's. (Found live: a re-up after
+  // rlocal's own code changed started the new daemon while the old one had not yet noticed; the new one left, the old
+  // one left 15 s later, and the sandbox had none.)
+  // A record is believed only if something ANSWERS on its socket as the daemon it names (`/identity`): a pid does not
+  // identify a process across a boot or a copy, and the socket's file is copied with the disk. (Found live: in a
+  // fork, the base's record named pid 201; on the fresh boot pid 201 was this sandbox's own counted session, whose
+  // command line is a daemon's; the copied socket file existed; every daemon started there took the record for a
+  // live daemon like itself and left, for ever.) A record of another sandbox or of before this boot is stale at
+  // once: nothing is asked or signalled, and it is replaced. Otherwise the daemon it names is asked, for a short
+  // bound if it may still be starting; one like this one that answers makes this one unneeded; anything else is
+  // replaced, and told to go first if its process really is a daemon. This start never waits without a bound.
+  const here = process.env.RAILWAY_SANDBOX_ID ?? "";
+  const startingFile = join(stateDir, "daemon.starting.json");
+  const say = (waits: string): void => {
+    try {
+      writeFileSync(startingFile, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), waits })}\n`);
+    } catch {}
+  };
+  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: serverMode(), args: reapplyArgs(flags), instance: flags.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
+  if (decided.action === "leave") {
+    rmSync(startingFile, { force: true });
+    leave();
+  }
+  if (decided.signal) {
+    say(`telling the daemon recorded as process ${decided.signal} to go (${decided.why}), for ten seconds at most`);
+    try {
+      process.kill(decided.signal, "SIGTERM");
+    } catch {}
+    for (let waited = 0; pidAlive(decided.signal) && waited < 10_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+    if (pidAlive(decided.signal)) {
+      try {
+        process.kill(decided.signal, "SIGKILL");
+      } catch {}
+    }
+  }
+  // Then the lock (src/apply-client.ts `takeDaemonLock`): this daemon watches the workspace and serves it only as its
+  // one holder. A daemon like this one that holds it already makes this one unneeded, whatever the record said.
+  const took = await takeDaemonLock(lockFile, { pid: process.pid, stamp, sandbox: here, startedAt: new Date().toISOString() }, { alive: pidAlive, isDaemon, said: say });
+  rmSync(startingFile, { force: true });
+  if (!took.held) {
+    process.stderr.write(`rlocal daemon ${process.pid}: not started: ${took.why}\n`);
+    process.exit(0);
+  }
+  locked = true;
+  // Whoever holds the workspace must come to listen: a holder that cannot be reached would keep every other daemon
+  // out for as long as it lived. (Found live: a daemon that never listened stayed a quarter of an hour.)
+  const mustListen = setTimeout(() => {
+    process.stderr.write(`rlocal daemon ${process.pid}: holds the workspace and did not come to listen in ${DAEMON_LISTEN_MS / 1000} s: leaving\n`);
+    leave(1);
+  }, DAEMON_LISTEN_MS);
   core.start();
   // In a sandbox, the platform runs /etc/sandbox/pre-teardown before it captures a disk it is about to delete: the
   // daemon is what has work to lose, so the daemon puts the file there (src/teardown.ts). A copy of the disk carries it.
@@ -1440,51 +1506,19 @@ async function serve(flags: Flags): Promise<void> {
     holder.on("error", () => {});
     holder.listen(port, "0.0.0.0");
   }
-  // Another daemon has this project. One like this one (same code, same mode, same arguments): this one is not needed.
-  // One from other code or another mode is replaced: it is told to go and waited for BEFORE this one listens, because
-  // a daemon that leaves removes the socket's path, which would otherwise be this one's. (Found live: a re-up after
-  // rlocal's own code changed started the new daemon while the old one had not yet noticed; the new one left, the old
-  // one left 15 s later, and the sandbox had none.)
-  // A record is believed only if something ANSWERS on its socket as the daemon it names (`/identity`): a pid does not
-  // identify a process across a boot or a copy, and the socket's file is copied with the disk. (Found live: in a
-  // fork, the base's record named pid 201; on the fresh boot pid 201 was this sandbox's own counted session, whose
-  // command line is a daemon's; the copied socket file existed; every daemon started there took the record for a
-  // live daemon like itself and left, for ever.) A record of another sandbox or of before this boot is stale at
-  // once: nothing is asked or signalled, and it is replaced. Otherwise the daemon it names is asked, for a short
-  // bound if it may still be starting; one like this one that answers makes this one unneeded; anything else is
-  // replaced, and told to go first if its process really is a daemon. This start never waits without a bound.
-  const here = process.env.RAILWAY_SANDBOX_ID ?? "";
-  const startingFile = join(stateDir, "daemon.starting.json");
-  const say = (waits: string): void => {
-    try {
-      writeFileSync(startingFile, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), waits })}\n`);
-    } catch {}
-  };
-  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: serverMode(), args: reapplyArgs(flags), instance: flags.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
-  if (decided.action === "leave") {
-    rmSync(startingFile, { force: true });
-    leave();
-  }
-  if (decided.signal) {
-    say(`telling the daemon recorded as process ${decided.signal} to go (${decided.why}), for ten seconds at most`);
-    try {
-      process.kill(decided.signal, "SIGTERM");
-    } catch {}
-    for (let waited = 0; pidAlive(decided.signal) && waited < 10_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
-    if (pidAlive(decided.signal)) {
-      try {
-        process.kill(decided.signal, "SIGKILL");
-      } catch {}
-    }
-  }
   // The path is unlinked whatever it was: a copied disk's file, or a daemon's that is gone.
   rmSync(socket, { force: true });
+  // A daemon that cannot listen is no daemon: it leaves, and never goes on watching the workspace unreachable.
+  // (Found live: one that did not listen stayed for a quarter of an hour, making every edit live a second time.)
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socket, resolve);
+  }).catch(error => {
+    process.stderr.write(`rlocal daemon ${process.pid}: could not listen on its socket (${error instanceof Error ? error.message : String(error)}): leaving\n`);
+    leave(1);
   });
   listening = true;
-  rmSync(startingFile, { force: true });
+  clearTimeout(mustListen);
   chmodSync(socket, 0o600);
   if (!flags.durable && first.compose.ps().length === 0) leave();
   const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt, args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}), sandbox: here };
@@ -1509,6 +1543,10 @@ async function serve(flags: Flags): Promise<void> {
   const bornAt = Date.now();
   setInterval(async () => {
     // Never in the middle of an apply: whoever asked is owed its answer.
+    // Another holds the workspace or is the one recorded: this one goes at this tick, and does not wait for an apply
+    // of its own to end (two daemons applying is the harm; whoever asked this one is answered by the exit).
+    const holder = readDaemonLock(lockFile);
+    if ((holder && holder.pid !== process.pid) || (existsSync(recordFile) && !mine())) leave();
     if (busy) return;
     if (!existsSync(stateDir) || !mine()) leave();
     // rlocal's own code changed: a daemon from the new code takes this one's place, started HERE, because on this
@@ -1734,6 +1772,12 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // is decided here, from rlocal's own record and the source, with what the last build recorded of each image.
   // Decided again after the builds, when every image's working directory is known.
   const devMode = applyMode(copyOf, state.state.applied);
+  // The platform's rules are launch's (decision detection-is-launch): in a sandbox its pinned binary is fetched on
+  // first use. Failing that there is no second rule set, and each service's `chosen` says why.
+  if (devMode === "dev") {
+    await ensureLaunchHere();
+    mark("up:launch-ready");
+  }
   annotateDev(plan, state.dir, devMode, service => imageFacts(service, state));
   // A sealed workspace has its services stopped on purpose (a fork or a save is being taken of the disk), and the
   // seal is on disk so that it outlives the daemon. An `up` from outside the daemon would start the workload under
@@ -1937,6 +1981,11 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   let created: Promise<unknown> | undefined;
   const servicesWave = waves[2]!.filter(key => !existing.some(row => row.service === key));
   const createEarly = process.env.RLOCAL_NO_EARLY_CREATE !== "1" && waves[0]!.length > 0 && servicesWave.length > 0;
+  /** The services whose dev command has not come up healthy before (rlocal's record says which have). */
+  const devTrial = (): Set<string> => {
+    const proven = readDevState(state.dir).proven ?? {};
+    return new Set(plan.services.filter(service => service.dev?.command && proven[service.name] !== service.dev.command).map(service => service.key));
+  };
   try {
     for (const [index, all] of waves.entries()) {
       const wave = index === 1 || settled.structural ? all : all.filter(key => !settled.keys.has(key));
@@ -1976,7 +2025,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
         // After the data wave's own `up` has returned (its containers exist and the network with them), while its health is waited for.
         created = up.then(() => (mark("up:create-early-start", { count: servicesWave.length }), compose.start(["create", "--quiet-pull", ...scaleOf, ...servicesWave]))).then(result => mark("up:create-early-end", { ok: result.status === 0 }), () => undefined);
       }
-      outcome = await follow(loaded, up, startedAt, line, before, wave, index === 1, events, flags.reapply ? 1 : 2);
+      outcome = await follow(loaded, up, startedAt, line, before, wave, index === 1, events, flags.reapply ? 1 : 2, index === 2 ? devTrial() : undefined);
       mark("up:wave-end", { wave: index, name, ok: outcome.ok });
       if (!outcome.ok) break;
     }
@@ -2000,13 +2049,22 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       line(sym.warn, service.name, c.red(why));
       mark("up:dev-fell-back", { service: service.name });
       if (mine.length) await docker(["rm", "-f", "-v", ...mine.map(row => row.id)]);
+      // What Docker said of the containers just removed (each exit of a command that kept exiting, and the removal's
+      // own) is not the next start's: found live, the start command was called "keeps crashing" on its
+      // predecessor's exits. They are read off here, and the removed containers are known as the last run's.
+      events.drain();
       const again = waves[2]!;
       const scale = again.flatMap(key => {
         const each = plan.services.find(candidate => candidate.key === key);
         return each && !each.cron ? ["--scale", `${key}=${each.replicas}`] : [];
       });
-      outcome = await follow(loaded, compose.start(["up", "-d", "--no-deps", "--quiet-pull", ...scale, ...again]), performance.now(), line, new Set(now.filter(row => row.service !== service.key).map(row => row.id)), again, false, events, 2);
+      outcome = await follow(loaded, compose.start(["up", "-d", "--no-deps", "--quiet-pull", ...scale, ...again]), performance.now(), line, new Set(now.map(row => row.id)), again, false, events, 2, devTrial());
       mark("up:wave-end", { wave: 2, name: "services", ok: outcome.ok, again: true });
+    }
+    // A dev command that came up healthy is proven: it is not on trial at its next start.
+    if (outcome.ok) {
+      const proven = plan.services.filter(service => service.dev?.command && readDevState(state.dir).proven?.[service.name] !== service.dev.command);
+      if (proven.length) updateDevState(state.dir, record => void proven.forEach(service => ((record.proven ??= {})[service.name] = service.dev!.command!)));
     }
   } finally {
     events.close();
@@ -2150,6 +2208,12 @@ async function follow(
   events: ContainerEvents,
   /** How many times a new container may exit non-zero before the wave is called failed. */
   crashLimit: number,
+  /**
+   * Services whose dev command is on trial (it has not come up healthy before): given up when its container exits,
+   * when what it printed reads as an error and it does not answer, or at `DEV_TRIAL_MS` without an answer; never at
+   * the service's whole start bound. The caller then falls back, so a guess does not leave a service down for minutes.
+   */
+  trial: Set<string> = new Set(),
 ): Promise<WatchResult> {
   const { plan, compose } = loaded;
   const byKey = new Map(plan.services.map(service => [service.key, service]));
@@ -2186,6 +2250,8 @@ async function follow(
     return lastStart.get(id)!;
   };
   let lastInspect = 0;
+  /** A dev command on trial: when its new containers were first seen running, and when its output first read as an error. */
+  const trials = new Map<string, { since: number; brokenAt?: number; readAt: number }>();
 
   const label = (key: string): string[] => {
     const service = byKey.get(key);
@@ -2283,6 +2349,26 @@ async function follow(
         // A service that keeps exiting is restarted by its restart policy and
         // would otherwise look "starting" until the timeout.
         const crashed = crashes.get(key) ?? 0;
+        if (trial.has(key)) {
+          const fresh = mine.filter(row => !before.has(row.id));
+          const anyHealthy = fresh.length > 0 && fresh.every(row => row.state === "running" && (row.health === "" ? false : healthy(row)));
+          const exitedNow = devTrialVerdict({ crashed, ...(lastExit.has(key) ? { exitCode: lastExit.get(key)! } : {}), runningMs: 0 });
+          if (exitedNow) return fail(key, fresh[0] ?? mine[0], exitedNow);
+          if (fresh.some(row => row.state === "running") && !anyHealthy) {
+            const state = trials.get(key) ?? { since: now, readAt: 0 };
+            trials.set(key, state);
+            // What it printed, read once a second from a moment after it started: an error it does not recover from in two seconds is the answer.
+            if (now - state.since >= 1000 && now - state.readAt >= 1000) {
+              state.readAt = now;
+              const broken = readsAsBroken(await linesSince(fresh.map(row => row.name), state.since - 2000).catch(() => []));
+              if (broken) state.brokenAt ??= now;
+              else delete state.brokenAt;
+            }
+            const verdict = devTrialVerdict({ crashed, runningMs: now - state.since, ...(state.brokenAt !== undefined ? { brokenMs: now - state.brokenAt } : {}) });
+            if (verdict) return fail(key, fresh[0], verdict);
+            soonest = Math.min(soonest, 1000);
+          }
+        }
         // A first bring-up lets a service that exits once try again under its restart policy; what was seen is said
         // at once, as what it is, and taken back in so many words if the service then comes up.
         if (crashed >= 1 && crashed < crashLimit && !said.has(key)) {

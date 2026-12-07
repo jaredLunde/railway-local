@@ -5735,3 +5735,119 @@ test("seen: a 5xx counted before the sandbox's last passing check says so (befor
     daemon.close();
   }
 });
+
+test("one daemon per workspace: the lock is taken by one of two; a holder from this code keeps it and is named; one from other code is told to go; a file whose holder is gone, or that came with a copy of the disk, is nobody's", async () => {
+  const { takeDaemonLock, dropDaemonLock, readDaemonLock, DAEMON_LOCK_FILE } = await import("../src/apply-client.ts");
+  const dir = scratchDir("rlocal-daemon-lock-");
+  const file = join(dir, DAEMON_LOCK_FILE);
+  const self = (pid: number, stamp = "s1") => ({ pid, stamp, sandbox: "box", startedAt: new Date().toISOString() });
+  const living = new Set([11, 12, 13]);
+  const told: string[] = [];
+  const deps = { alive: (pid: number) => living.has(pid), isDaemon: () => true, stale: (lock: { sandbox: string }) => (lock.sandbox !== "box" ? "another sandbox's" : undefined), kill: (pid: number, signal: string) => (told.push(`${signal} ${pid}`), void living.delete(pid)), settleMs: 5, goMs: 200 };
+  try {
+    // Two at the same moment: exactly one holds it, and the other is told who.
+    const [one, two] = await Promise.all([takeDaemonLock(file, self(11), deps), takeDaemonLock(file, self(12), deps)]);
+    assert.deepEqual([one.held, two.held].sort(), [false, true]);
+    const loser = one.held ? two : one;
+    const holder = one.held ? 11 : 12;
+    assert.ok(!loser.held && loser.holder.pid === holder && /holds this workspace/.test(loser.why));
+    assert.equal(readDaemonLock(file)?.pid, holder);
+    // Other code: the holder is told to go, and the lock is taken.
+    assert.deepEqual([(await takeDaemonLock(file, self(13, "s2"), deps)).held, told, readDaemonLock(file)?.pid], [true, [`SIGTERM ${holder}`], 13]);
+    // The holder's process is gone: nobody's.
+    living.delete(13);
+    living.add(14);
+    assert.deepEqual([(await takeDaemonLock(file, self(14, "s2"), deps)).held, readDaemonLock(file)?.pid], [true, 14]);
+    // A file that came with a copy of the disk (another sandbox's), though a process with that pid lives here: nobody's.
+    writeFileSync(file, JSON.stringify({ ...self(14, "s2"), sandbox: "source" }));
+    living.add(15);
+    assert.deepEqual([(await takeDaemonLock(file, self(15, "s2"), deps)).held, readDaemonLock(file)?.pid, told.length], [true, 15, 1]);
+    // Released only by its holder.
+    dropDaemonLock(file, 14);
+    assert.equal(readDaemonLock(file)?.pid, 15);
+    dropDaemonLock(file, 15);
+    assert.equal(existsSync(file), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the daemon starts: `up --serve --durable` run as a process comes to listen on its socket and answers /state (a fault in serve()'s own setup, which no other test runs, is a failure here); of two started at the same moment one lives; one whose record names another leaves at its next tick", async () => {
+  // Found live: a variable of serve() used before its declaration. The daemon died before it listened, in the sandbox
+  // only, and every unit test was green because none of them runs serve(). This one does, against a Docker that has
+  // nothing (every listing empty), in a copy of the demo project; nothing is built or started.
+  const { cpSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const { requestServer, SERVER_FILE } = await import("../src/apply-client.ts");
+  const repo = dirname(dirname(fileURLToPath(import.meta.url)));
+  const base = scratchDir("rlocal-serve-start-");
+  const project = join(base, "proj");
+  mkdirSync(join(base, "bin"), { recursive: true });
+  mkdirSync(join(base, "home"), { recursive: true });
+  cpSync(join(repo, "launchpad", ".railway"), join(project, ".railway"), { recursive: true });
+  cpSync(join(repo, "launchpad", "apps"), join(project, "apps"), { recursive: true });
+  rmSync(join(project, ".railway", "local"), { recursive: true, force: true });
+  // The definition imports the SDK: found beside it, as in a project that installed it.
+  symlinkSync(join(repo, "node_modules"), join(project, "node_modules"));
+  writeFileSync(join(base, "bin", "docker"), '#!/bin/sh\ncase "$1" in version) echo 27.0.0;; esac\nexit 0\n');
+  chmodSync(join(base, "bin", "docker"), 0o755);
+  const git = (...args: string[]) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "one");
+  const { RAILWAY_SANDBOX_ID: _sandbox, RLOCAL_INSTANCE: _instance, ...env } = process.env;
+  let output = "";
+  const start = () => spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", join(repo, "src", "cli.ts"), "up", "--serve", "--durable"], { cwd: project, env: { ...env, PATH: `${join(base, "bin")}:${env.PATH}`, HOME: join(base, "home"), RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON_DETACHED: "1", NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+  // Two at the same moment (found live: one `sandbox up` left two daemons, each watching the workspace and making
+  // every edit live). Exactly one takes the workspace's lock; the other says who holds it and exits.
+  const pair = [start(), start()].map(child => {
+    const each = { child, output: "", exited: undefined as number | null | undefined };
+    child.stdout.on("data", chunk => ((each.output += chunk), (output += chunk)));
+    child.stderr.on("data", chunk => ((each.output += chunk), (output += chunk)));
+    child.on("exit", code => (each.exited = code));
+    return each;
+  });
+  const stateDir = join(project, ".railway", "local");
+  const { DAEMON_LOCK_FILE, readDaemonLock, readServer } = await import("../src/apply-client.ts");
+  let daemon = pair[0]!.child;
+  let exited: number | null | undefined;
+  try {
+    const both = Date.now();
+    while (pair.every(each => each.exited === undefined) && Date.now() - both < 60_000) await new Promise(resolve => setTimeout(resolve, 100));
+    const left = pair.filter(each => each.exited !== undefined);
+    const lives = pair.filter(each => each.exited === undefined);
+    assert.deepEqual([left.length, lives.length], [1, 1], `of two daemons started together exactly one must live:\n${output.slice(-2000)}`);
+    assert.match(left[0]!.output, /not started: daemon \d+, started .* from this code, holds this workspace/);
+    daemon = lives[0]!.child;
+    daemon.on("exit", code => (exited = code));
+    const began = Date.now();
+    while (!existsSync(join(stateDir, SERVER_FILE)) && exited === undefined && Date.now() - began < 30_000) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(exited, undefined, `the daemon left before it listened (exit ${exited}):\n${output.slice(-2000)}`);
+    assert.ok(existsSync(join(stateDir, SERVER_FILE)), `the daemon did not come to listen in 30 s:\n${output.slice(-2000)}`);
+    const state = await requestServer(stateDir, "/state", {});
+    assert.equal(state?.status, 200);
+    const reply = state!.reply as { lock?: string; modes?: unknown; production?: { byItself?: boolean } };
+    assert.equal(reply.lock, "open");
+    // Dev mode's own state is set up in serve(): asked, it answers (no service runs, so no mode is said).
+    assert.equal(typeof reply.production?.byItself, "boolean");
+    const dev = await requestServer(stateDir, "/dev", {});
+    assert.equal(dev?.status, 200);
+    assert.equal(exited, undefined, `the daemon left while it was asked:\n${output.slice(-2000)}`);
+    // The lock and the record name the one that lives; a third started now is not needed and leaves.
+    assert.deepEqual([readDaemonLock(join(stateDir, DAEMON_LOCK_FILE))?.pid, readServer(stateDir)?.pid], [daemon.pid, daemon.pid]);
+    const third = start();
+    const thirdExit = await new Promise<number | null>(resolve => third.once("exit", code => resolve(code)));
+    assert.deepEqual([thirdExit, exited, readDaemonLock(join(stateDir, DAEMON_LOCK_FILE))?.pid], [0, undefined, daemon.pid]);
+    // The record names another process: this daemon leaves at its next tick (15 s), busy or not.
+    const record = readServer(stateDir)!;
+    writeFileSync(join(stateDir, SERVER_FILE), `${JSON.stringify({ ...record, pid: process.pid })}\n`);
+    const told = Date.now();
+    while (exited === undefined && Date.now() - told < 25_000) await new Promise(resolve => setTimeout(resolve, 200));
+    assert.notEqual(exited, undefined, "a daemon whose record names another process is still alive 25 s later");
+    assert.equal(existsSync(join(stateDir, DAEMON_LOCK_FILE)), false, "it left the lock behind");
+  } finally {
+    for (const each of pair) if (each.exited === undefined) each.child.kill("SIGTERM");
+    await Promise.all(pair.map(each => new Promise<void>(resolve => (each.exited !== undefined || each.child.exitCode !== null ? resolve() : each.child.once("exit", () => resolve())))));
+    rmSync(base, { recursive: true, force: true });
+  }
+});
