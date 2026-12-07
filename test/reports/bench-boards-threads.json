@@ -2292,6 +2292,98 @@
     }
    },
    "finishedAt": "2026-12-07T11:54:12.743Z"
+  },
+  {
+   "id": "t2612071239",
+   "door": "B",
+   "startedAt": "2026-12-07T12:39:42.976Z",
+   "note": "counted round: product code 8419664 (worktree d5c7156, test-only past it); Sonnet; slot 3; S2 runs apart on slot 1 or 2",
+   "boards": {
+    "S8": {
+     "board": "S8",
+     "story": "one turn: bring the api up from the linked environment, no IaC file",
+     "harness": "test/harness/no-iac-t3.ts",
+     "startedAt": "2026-12-07T12:39:43.450Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "d5c7156cef",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 0,
+     "result": "PASS",
+     "checks": "32/32",
+     "green": true,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 89,
+     "counts": {
+      "threads": 1,
+      "edits": 0,
+      "toolCalls": 6
+     },
+     "threadSeconds": {},
+     "threadWallSeconds": 0,
+     "toolSeconds": 29,
+     "modelAndOtherSeconds": 0,
+     "door": "B",
+     "room": "taken by this wrapper for it (a functional slot and the thread lock)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 6,
+      "railwayStatus": 1,
+      "workspace": 0,
+      "workspaceEdits": 0,
+      "shell": 2,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 2,
+       "seconds": 13.3
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 3.1
+      },
+      "railway_status": {
+       "calls": 1,
+       "seconds": 10.2
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 1.2
+      },
+      "railway_logs": {
+       "calls": 1,
+       "seconds": 1.1
+      }
+     },
+     "frameRefreshes": {
+      "calls": 6,
+      "seconds": 1.4,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 2,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [],
+     "report": "test/reports/bench-threads-S8-t2612071239.json",
+     "boardReport": "test/reports/no-iac-t3.json is this run",
+     "log": "./test/.tmp/bench/threads-t2612071239-S8/harness.log"
+    }
+   }
   }
  ]
 }

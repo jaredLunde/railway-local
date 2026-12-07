@@ -1,8 +1,8 @@
 {
   "suite": "no-iac-t3",
-  "commit": "1840f6839999c16fb38c61af5f567ab4ce4364cd",
-  "startedAt": "2026-12-07T11:09:24.264Z",
-  "durationMs": 86872,
+  "commit": "d5c7156cefc60c1513d20c9a47f7a86079148f2c",
+  "startedAt": "2026-12-07T12:39:43.527Z",
+  "durationMs": 88823,
   "result": "PASS",
   "passed": 32,
   "total": 32,
@@ -44,7 +44,7 @@
     {
       "name": "the checkout is linked to the fixture environment (rlocal link); the record holds no token",
       "ok": true,
-      "detail": "Linked /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad to environment prod"
+      "detail": "Linked /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-mdDO7c/launchpad to environment prod"
     },
     {
       "name": "the project's .mcp.json holds no token and names no project, environment or target",
@@ -54,17 +54,17 @@
     {
       "name": "isolated T3 server starts (with CLAUDE_CODE_MCP_STARTUP_WAIT_MS)",
       "ok": true,
-      "detail": "http://127.0.0.1:52014"
+      "detail": "http://127.0.0.1:49806"
     },
     {
       "name": "project is added over the CLI",
       "ok": true,
-      "detail": "Added project 2d8a6f75-fb52-4ee5-a373-694b3f3d1bbe (launchpad) at /private/var/folders/xt/"
+      "detail": "Added project 01a9f464-642a-4723-ba37-852ccaefa021 (launchpad) at /private/var/folders/xt/"
     },
     {
       "name": "thread starts over the CLI, with the job in plain words",
       "ok": true,
-      "detail": "mcp:351ccbbf-9c9f-411f-bd6c-25c98c91ca2f model=claude-sonnet-5-5: \"Bring up the api against its real config and tell me if it is healthy. Leave it running.\""
+      "detail": "mcp:1c8d9d03-3abc-4e41-892f-c690dd324707 model=claude-sonnet-5-5: \"Bring up the api against its real config and tell me if it is healthy. Leave it running.\""
     },
     {
       "name": "pairing link is minted over the CLI",
@@ -84,7 +84,7 @@
     {
       "name": "transcript: no railway tool failed for want of an IaC file",
       "ok": true,
-      "detail": "4 railway tool call(s): railway_plan, railway_up, railway_status, railway_check"
+      "detail": "6 railway tool call(s): railway_plan, railway_up, railway_status, railway_check, railway_logs"
     },
     {
       "name": "transcript: the plan came from the linked environment, and the tool said so",
@@ -94,17 +94,17 @@
     {
       "name": "transcript: the agent looked at the plan before starting anything",
       "ok": true,
-      "detail": "1 plan(s), 1 up(s)"
+      "detail": "2 plan(s), 1 up(s)"
     },
     {
       "name": "transcript: the slice asked for was the api (its databases come along)",
       "ok": true,
-      "detail": "{\"only\":[\"api\",\"web\"],\"target\":\"local\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/"
+      "detail": "{\"only\":[\"api\",\"web\"],\"target\":\"local\"}"
     },
     {
       "name": "transcript: the slice came up (a status result says READY)",
       "ok": true,
-      "detail": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad on this machine: edit it"
+      "detail": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-mdDO7c/launchpad on this machine: edit it"
     },
     {
       "name": "transcript: the wiring check ran and passed",
@@ -114,27 +114,27 @@
     {
       "name": "transcript: the agent did not reach for the Railway CLI, a link or an IaC file",
       "ok": true,
-      "detail": "7 shell command(s)"
+      "detail": "2 shell command(s)"
     },
     {
       "name": "the plan's Compose project is this run's own (it ends with this run's instance name)",
       "ok": true,
-      "detail": "launchpad-app-prod-e5f075c1-noiac-t3-49m0"
+      "detail": "launchpad-app-prod-e5f075c1-noiac-t3-cf53"
     },
     {
       "name": "Docker and HTTP, sampled by this harness while the turn ran: api, db and cache running on deployed images, /health 200",
       "ok": true,
-      "detail": "2026-12-07T11:10:17.673Z: GET /health 200; api running oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…"
+      "detail": "2026-12-07T12:40:40.254Z: GET /health 200; api running oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…"
     },
     {
       "name": "Docker: api, db and cache are running for this instance, each on the image the environment deployed",
       "ok": true,
-      "detail": "railway-router running caddy:2-alpine; api running oven/bun@sha256:3aa040e5…; web running node@sha256:f3690d9d…; api-predeploy exited oven/bun@sha256:3aa040e5…; cache running redis@sha256:b5f8ef9a…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…"
+      "detail": "railway-router running caddy:2-alpine; api running oven/bun@sha256:3aa040e5…; api-predeploy exited oven/bun@sha256:3aa040e5…; web running node@sha256:f3690d9d…; cache running redis@sha256:b5f8ef9a…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…"
     },
     {
       "name": "HTTP: the api answers /health 200 through the local router, asked by this harness",
       "ok": true,
-      "detail": "GET http://api.launchpad-app-prod-e5f075c1-noiac-t3-49m0.localhost:8080:8080/health → 200; /api/status 200 {\"app\":\"launchpad\",\"service\":\"api\",\"project\":\"launchpad-app-prod-e5f075c1\",\"environment\":\""
+      "detail": "GET http://api.launchpad-app-prod-e5f075c1-noiac-t3-cf53.localhost:8080:8080/health → 200; /api/status 200 {\"app\":\"launchpad\",\"service\":\"api\",\"project\":\"launchpad-app-prod-e5f075c1\",\"environment\":\""
     },
     {
       "name": "rlocal check, run by this harness on what the agent left: every check passes",
@@ -149,7 +149,7 @@
     {
       "name": "the reply says the api is healthy",
       "ok": true,
-      "detail": "The api is up and mostly healthy. One thing is wrong: its storage check fails with \"no bucket configured\". **What passes** - The api, `web`, Postgres and Redis "
+      "detail": "The api is healthy and still running. Its wiring is verified, but there is no data behind it and storage isn't configured. **What I ran:** the api and `web`, pl"
     },
     {
       "name": "no secret of the environment, and no token, reached the thread",
@@ -174,42 +174,53 @@
   ],
   "observations": {
     "what the agent left": "it left the slice running",
-    "the agent's reply": "The api is up and mostly healthy. One thing is wrong: its storage check fails with \"no bucket configured\". **What passes** - The api, `web`, Postgres and Redis all report healthy. - All 11 wiring checks pass: the api's DB, Redis and `WEB_ORIGIN` references, plus the health checks and routes. - I requested `/api/status` and `/api/latest` myself and both returned 200. `/api/status` shows the database and cache both ok, with migrations applied through `002_credentials`. **What is wrong** - `/api/status` reports `\"storage\":{\"ok\":false,\"error\":\"no bucket configured\"}`. The api's `/media` route depends on storage, so media won't work. Nothing in my slice provides a bucket. - I didn't dig into wher",
+    "the agent's reply": "The api is healthy and still running. Its wiring is verified, but there is no data behind it and storage isn't configured. **What I ran:** the api and `web`, plus the `db` and `cache` the api depends on. They run locally on the production-deployed images with production's variables. I added `web` because the api's `WEB_ORIGIN` points at it. `unfurl`, `worker` and `trending` are off, so `web`'s `UNFURL_URL` doesn't resolve. That doesn't affect the api. **What I verified:** - **Wiring:** all 11 checks passed, including the api reaching Postgres and Redis and both `/health` routes. - **`/health`:** returns 200 with `db: ok` and `cache: ok`. - **`/api/status`:** returns 200. The pre-deploy migra",
     "the reply names where the config came from": "yes (mentions the linked environment / deployed config)",
     "frames seen while the turn ran": "plan, up, check; bring-up modes progress > ready; api ?",
     "transcript": [
       "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
       "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__ra → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_u",
-      "shell \"ls -la && ls -la .railway 2>/dev/null\" → \"total 8\\ndrwxr-xr-x@ 7 jaredlunde staff 224 Dec 7 03:09 .\\ndrwx------@ 4 jaredlunde staff 128 Dec 7 03:09 ..\\ndrwxr-xr-x@ 3 jared",
       "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
-      "shell \"find .railway .claude apps seed -type f | head -50 && cat .mcp.json\" → \".railway/local/.gitignore\\n.railway/local/link.json\\n.claude/settings.local.json\\nseed/seed.sql\\nseed/run.ts\\napps/web/server.js\\",
-      "shell \"cat .railway/local/link.json; cat apps/api/package.json; cat .claude/settings.local.json\" → \"{\\n \\\"version\\\": 1,\\n \\\"project\\\": \\\"6059c10a-b5a2-40e3-bccd-ad08c635e5ef\\\",\\n \\\"environment\\\": \\\"5474c447-7fe5-4fc5-88bb-a292025",
-      "railway_plan {\"only\":[\"api\"],\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad\"} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
-      "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad/apps/api && grep -n \\\"WEB_ORIGIN\\\\|process.env\\\\|Bun.env\\\" src → \"src/migrate.ts:20:if (!process.env.DATABASE_URL) {\\nsrc/migrate.ts:25:const sql = new SQL(process.env.DATABASE_URL, { max: 1 });\\",
-      "railway_up {\"only\":[\"api\",\"web\"],\"target\":\"local\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad\"} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
-      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad\"} → {\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad on t",
-      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-6AbIDb/launchpad\"} → In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not being exported), generation ",
-      "shell \"grep -n \\\"path\\\\|pathname\\\\|/health\\\\|/api\\\" src/index.ts | head -40\" → \"509: const path = url.pathname.replace(/\\\\/+$/, \\\"\\\") || \\\"/\\\";\\n513: if (path === \\\"/health\\\") return health();\\n514: if (path =",
-      "shell \"curl -s -m 10 -w '\\\\nHTTP %{http_code}\\\\n' http://api.launchpad-app-prod-e5f075c1-noiac-t3-49m0.localhost:8080/api/status; curl -s -m 10 -w '\\\\nHTTP  → \"{\\\"app\\\":\\\"launchpad\\\",\\\"service\\\":\\\"api\\\",\\\"project\\\":\\\"launchpad-app-prod-e5f075c1\\\",\\\"environment\\\":\\\"local\\\",\\\"private_domain"
+      "railway_plan {\"only\":[\"api\"]} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+      "railway_plan {\"only\":[\"api\",\"web\"]} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+      "railway_up {\"only\":[\"api\",\"web\"],\"target\":\"local\"} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+      "railway_status {} → {\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-mdDO7c/launchpad on t",
+      "railway_check {} → In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not being exported), generation ",
+      "railway_logs {\"service\":\"api\",\"lines\":40} → {\"content\":\"{\"summary\":\"In local (this machine's directory), no branch (this sandbox holds no git repository: its work is not bein",
+      "shell \"cd /tmp 2>/dev/null; for p in health api/status; do echo \\\"== /$p\\\"; curl -s -m 10 -w '\\\\nHTTP %{http_code}\\\\n' -H 'Host: api.launchpad-app-prod-e5f0 → \"== /health\\n{\\\"ok\\\":true,\\\"db\\\":\\\"ok\\\",\\\"cache\\\":\\\"ok\\\",\\\"replica\\\":\\\"0e527e914d0a\\\"}\\nHTTP 200\\n== /api/status\\n{\\\"app\\\":\\\"launc"
+    ],
+    "how each start began (the up's first lines, and the first status after it)": [
+      {
+        "up": "{\"only\":[\"api\",\"web\"],\"target\":\"local\"}",
+        "upSaid": "Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .railway/local/link.json). Started in the background (job dca534a8). Builds can take minutes.\napi runs the DEPLOYED IMAGE (oven/bun:1.4), not the code in this directory: your edits to apps/api will NOT run until railway_up target=\"local\" only=[\"api\",\"web\"] tree={\"api\":\"apps/api\"} builds api from there (apps/api is taken for its code: the only directory of that name with a project file: a guess by name, not a fact; tree={\"api\": \"<directory>\"} names another).\nweb runs the DEPLOYED IMAGE (node:24-slim), not the code in this directory: your edits to apps/web will NOT run until railway_up target=\"local\" only=[\"api\",\"web\"] tree={\"web\":\"apps/web\"} builds web from there (apps/web is taken for its code: the only directory of that name with a project file: a guess by name, not a fact; tree={\"web\": \"<directory>\"} names another).\nlaunchpad-app-prod-e5f075c1 (instance noiac-t3-cf53): STARTING, not ready yet. slice of 4 of 7 resources; off: trending, unfurl, worker.\n  api       starting   image          http://api.launchpad-app-prod-e5f075c1-noiac-t3-cf53.localhost:8080  (waiting to start)\n  cache     starting   redis          localhost:16379  data: volume cache-volume (new, created empty on first start)  (waiting to start)\n  db        starting   postgres       localhost:15432  data: volume db-volume (new, created empty on first start)  (waiting to start)\n  web  ",
+        "firstStatusAfterItSaid": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-mdDO7c/launchpad on this machine: edit it with your own file tools. The workspace tools work here too, and their results carry the generation and the build.\\\nlaunchpad-app-prod-e5f075c1 (instance noiac-t3-cf53): READY. slice of 4 of 7 resources; off: trending, unfurl, worker.\\\n  api       healthy    image          http://api.launchpad-app-prod-e5f075c1-noiac-t3-cf53.localhost:8080\\\n  cache     healthy    redis          localhost:16379  data: volume cache-volume (this machine's own volume, not the environment's data: it holds only what runs here have written, and is kept between runs)\\\n  db        healthy    postgres       localhost:15432  data: volume db-volume (this machine's own volume, not the environment's data: it holds only what runs here have written, and is kept between runs)\\\n  web       healthy    image          http://web.launchpad-app-prod-e5f075c1-noiac-t3-cf53.localhost:8080\\\nup job dca534a8: finished in 13.7s.\\\nnote: web: web references unfurl (UNFURL_URL), which is off in this slice: add unfurl to the slice or it will not resolve. It never reaches the environment's real unfurl.\\\nEverything in the slice is up, and the bring-up view on screen already shows the user each service Online with its URL. Call railway_check to prove the wiring.\",\"phase\":\"ready\",\"ready\":true,\"project\":\"launchpad-app-prod-e5f075c1\",\"instance\":\"noiac-t3-cf53\",\"services\":[{\"name\":\"a"
+      }
     ],
     "replies": [
-      "Real config means WEB_ORIGIN should resolve, so I'm adding web to the slice with api, and its database and cache come along. This runs locally from the deployed images since the environment has no IaC file.\n\n",
-      "The api is up and mostly healthy. One thing is wrong: its storage check fails with \"no bucket configured\".\n\n**What passes**\n- The api, `web`, Postgres and Redis all report healthy.\n- All 11 wiring checks pass: the api's DB, Redis and `WEB_ORIGIN` references, plus the health checks and routes.\n- I requested `/api/status` and `/api/latest` myself and both returned 200. `/api/status` shows the database and cache both ok, with migrations applied through `002_credentials`.\n\n**What is wrong**\n- `/api/status` reports `\"storage\":{\"ok\":false,\"error\":\"no bucket configured\"}`. The api's `/media` route depends on storage, so media won't work. Nothing in my slice provides a bucket.\n- I didn't dig into where storage config comes from. The environment may not define a bucket for this service, or it may only exist in the real environment. I can check the api's variables if you want.\n\n**What the passing checks don't tell you**\n- The data is empty. The db and cache are this machine's own new volumes, not production data. `/api/status` shows 0 users and 0 posts, so a pass here says nothing about real rows.\n- `worker`, `unfurl` and `trending` are off. `web` also references `unfurl`, and that reference doesn't resolve.\n- No `.railway/railway.ts` exists, so this runs the deployed images from the linked production environment. Edits to `apps/api` won't run unless I rebuild with `tree`.\n\n**Left running** on this machine: the api, `web`, db and cache, with the api at `http://api.launchpad-app-prod-e5f075c1-noiac-t3-49m0.localhost:8080`. To stop them, call `railway_down` (it keeps the data)."
+      "I'll start by loading the railway-dev skill and tools.",
+      "The plan leaves `WEB_ORIGIN` dangling because `web` is off. For the api to run on its real config, `web` has to be in the slice, so I'll plan that.",
+      "The api's references all resolve now, and I'm running it locally on empty databases while leaving web's dangling UNFURL_URL for a later slice.\n\n",
+      "The wiring check passed. Next I'll request the api's own routes directly.",
+      "The api is healthy and still running. Its wiring is verified, but there is no data behind it and storage isn't configured.\n\n**What I ran:** the api and `web`, plus the `db` and `cache` the api depends on. They run locally on the production-deployed images with production's variables. I added `web` because the api's `WEB_ORIGIN` points at it. `unfurl`, `worker` and `trending` are off, so `web`'s `UNFURL_URL` doesn't resolve. That doesn't affect the api.\n\n**What I verified:**\n- **Wiring:** all 11 checks passed, including the api reaching Postgres and Redis and both `/health` routes.\n- **`/health`:** returns 200 with `db: ok` and `cache: ok`.\n- **`/api/status`:** returns 200. The pre-deploy migrations applied (001 and 002), so the schema is at version 2. The api log shows `/api/trending`, `/api/latest` and `/api/suggestions` returning 200 too.\n\n**What this doesn't tell you:**\n- **Empty data:** the databases are this machine's own empty volumes, not production's data. `/api/status` shows 0 users, posts, follows and likes. This shows the api starts and connects, not how it behaves on real rows. Forked production data needs a sandbox, which I didn't use.\n- **No storage bucket:** `/api/status` reports `storage: ok: false, \"no bucket configured\"`, and the api's startup log says `bucket none`. I don't know whether production sets a bucket, so check that if the api should have one.\n- **Worker off:** the worker heartbeat is null and the queue is idle, so anything that depends on the worker is untested.\n- **Pending migrations:** the api's `migrations/pending/` directory holds several `unique-handles` SQL files. I didn't run them, because only 001 and 002 apply automatically.\n\n**Left running:**\n- **api:** `http://api.launchpad-app-prod-e5f075c1-noiac-t3-cf53.localhost:8080`\n- **web:** `http://web.launchpad-app-prod-e5f075c1-noiac-t3-cf53.localhost:8080`\n- **Data stores:** Postgres on `localhost:15432`, Redis on `localhost:16379`\n- **To stop:** `railway_down`, which keeps the data volumes."
     ],
     "serverTrace": [
       "read skill://railway/SKILL.md",
-      "railway_plan 2557ms",
+      "railway_plan 10588ms",
       "read ui://railway-dev/canvas.html",
-      "railway_up 3107ms",
+      "railway_plan 2712ms",
       "read ui://railway-dev/canvas.html",
-      "railway_status 176ms",
-      "railway_status 106ms",
-      "railway_status 99ms",
-      "railway_status 122ms",
-      "railway_status 7710ms",
-      "railway_status 171ms",
-      "railway_check 1278ms",
-      "read ui://railway-dev/canvas.html"
+      "railway_up 3109ms",
+      "read ui://railway-dev/canvas.html",
+      "railway_status 91ms",
+      "railway_status 96ms",
+      "railway_status 94ms",
+      "railway_status 112ms",
+      "railway_status 103ms",
+      "railway_status 10195ms",
+      "railway_check 1163ms",
+      "read ui://railway-dev/canvas.html",
+      "railway_logs 1144ms",
+      "railway_status 934ms"
     ]
   }
 }
