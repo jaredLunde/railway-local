@@ -17,17 +17,17 @@
  [
   "mcp/model.ts",
   "export const FRAME_TOOLS",
-  563
+  556
  ],
  [
   "mcp/model.ts",
   "export function maskUrlPasswords",
-  1137
+  1129
  ],
  [
   "mcp/model.ts",
   "export function parseSandboxLog",
-  287
+  284
  ],
  [
   "mcp/model.ts",
@@ -37,12 +37,12 @@
  [
   "mcp/model.ts",
   "export function scrub",
-  1159
+  1151
  ],
  [
   "mcp/model.ts",
   "export function serviceState",
-  649
+  642
  ],
  [
   "mcp/model.ts",
@@ -57,112 +57,122 @@
  [
   "mcp/remote.ts",
   "export async function containersIn",
-  478
+  475
  ],
  [
   "mcp/remote.ts",
   "export async function feedOf",
-  697
+  684
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1494
+  1465
  ],
  [
   "mcp/remote.ts",
   "export function sandboxStartedAs",
-  118
+  115
  ],
  [
   "mcp/remote.ts",
   "export function siteFor",
-  81
+  78
  ],
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1365
+  1336
  ],
  [
   "mcp/remote.ts",
   "export function startUp",
-  281
+  278
  ],
  [
   "mcp/remote.ts",
   "export function writeTarget",
-  134
+  131
  ],
  [
   "mcp/remote.ts",
   "function spawnJob",
-  264
+  261
  ],
  [
   "mcp/remote.ts",
   "interface JobFile",
-  166
+  163
  ],
  [
   "mcp/remote.ts",
   "interface TargetFile",
-  91
+  88
  ],
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  630
+  625
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  536
+  531
+ ],
+ [
+  "mcp/server.ts",
+  "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
+  2723
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1171
+  1166
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1987
+  1982
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  72
+  70
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  390
+  388
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  128
+  126
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  86
+  84
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1182
+  1177
+ ],
+ [
+  "mcp/server.ts",
+  "export const WORKSPACE_TOOLS",
+  302
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  3249
+  3284
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3267
+  3302
  ],
  [
   "mcp/server.ts",
@@ -171,18 +181,48 @@
  ],
  [
   "mcp/server.ts",
+  "function localNote(",
+  2623
+ ],
+ [
+  "mcp/server.ts",
   "function trace(",
-  3070
+  3105
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  412
+  407
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1724
+  1719
+ ],
+ [
+  "mcp/server.ts",
+  "to try several changes to the CODE in one call",
+  223
+ ],
+ [
+  "mcp/skill/railway/SKILL.md",
+  "In a sandbox, the sandbox is the workspace",
+  15
+ ],
+ [
+  "mcp/workspace.ts",
+  "export async function settleEdit",
+  1208
+ ],
+ [
+  "mcp/workspace.ts",
+  "export function buildingLine",
+  240
+ ],
+ [
+  "mcp/workspace.ts",
+  "export function whereLine",
+  228
  ],
  [
   "src/apply-client.ts",
@@ -192,47 +232,62 @@
  [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  304
+  306
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  334
+  336
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  1607
+  1857
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1436
+  1671
  ],
  [
   "src/cli.ts",
   "async function sandbox(argv",
-  232
+  234
  ],
  [
   "src/cli.ts",
   "async function serve(flags",
-  790
+  795
+ ],
+ [
+  "src/cli.ts",
+  "const WATCH_REFUSED",
+  528
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1487
+  1727
+ ],
+ [
+  "src/cli.ts",
+  "function applyMode(",
+  1649
  ],
  [
   "src/cli.ts",
   "function parse(argv",
-  156
+  158
+ ],
+ [
+  "src/cli.ts",
+  "watching.startFollowing({ root: loaded.evaluated.root, ...(flags.file",
+  562
  ],
  [
   "src/cli.ts",
   "watching.startFollowing({ root: loaded.evaluated.root, ...(instance",
-  322
+  324
  ],
  [
   "src/compose.ts",
@@ -242,7 +297,22 @@
  [
   "src/compose.ts",
   "@feed path /_rlocal/*",
-  560
+  598
+ ],
+ [
+  "src/compose.ts",
+  "const mounted = dev ?",
+  185
+ ],
+ [
+  "src/dev-command.ts",
+  "export function findDevCommand",
+  256
+ ],
+ [
+  "src/dev-mode.ts",
+  "export function classifyEdit",
+  156
  ],
  [
   "src/environment.ts",
@@ -292,7 +362,12 @@
  [
   "src/plan.ts",
   "The words for a service a sandbox is attached to",
-  117
+  143
+ ],
+ [
+  "src/plan.ts",
+  "export function planDev",
+  1048
  ],
  [
   "src/preview-headers.ts",
@@ -376,13 +451,8 @@
  ],
  [
   "src/sandbox.ts",
-  "// Makes the remote directory match the local one",
-  932
- ],
- [
-  "src/sandbox.ts",
-  "Forked volumes need the sandbox API",
-  1094
+  "// The project is not synced",
+  1306
  ],
  [
   "src/sandbox.ts",
@@ -396,6 +466,16 @@
  ],
  [
   "src/sandbox.ts",
+  "async function closeDestroyed",
+  4255
+ ],
+ [
+  "src/sandbox.ts",
+  "async function destroyBox",
+  4179
+ ],
+ [
+  "src/sandbox.ts",
   "async function stillThere",
   1042
  ],
@@ -403,11 +483,6 @@
   "src/sandbox.ts",
   "be: a 1 vCPU / 2 GB fork costs",
   70
- ],
- [
-  "src/sandbox.ts",
-  "cat > ${TEMPLATE_FILE}.tmp",
-  3620
  ],
  [
   "src/sandbox.ts",
@@ -441,6 +516,11 @@
  ],
  [
   "src/sandbox.ts",
+  "const sealedSave = !automatic",
+  3615
+ ],
+ [
+  "src/sandbox.ts",
   "const syncFile =",
   884
  ],
@@ -461,8 +541,18 @@
  ],
  [
   "src/sandbox.ts",
-  "export const PROJECT_EXCLUDES",
-  984
+  "export const forkOrder",
+  2289
+ ],
+ [
+  "src/sandbox.ts",
+  "export const snapshotDirScript",
+  1114
+ ],
+ [
+  "src/sandbox.ts",
+  "export function chooseResume",
+  3941
  ],
  [
   "src/sandbox.ts",
@@ -491,8 +581,8 @@
  ],
  [
   "src/sandbox.ts",
-  "export function manifestOf",
-  846
+  "export function noWorkspaceRefusal",
+  612
  ],
  [
   "src/sandbox.ts",
@@ -511,6 +601,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export function workspaceOnStart",
+  1677
+ ],
+ [
+  "src/sandbox.ts",
   "export interface Saved extends Box",
   129
  ],
@@ -518,16 +613,6 @@
   "src/sandbox.ts",
   "export interface TemplateRecord",
   154
- ],
- [
-  "src/sandbox.ts",
-  "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  4339
- ],
- [
-  "src/sandbox.ts",
-  "function railway(args",
-  216
  ],
  [
   "src/sandbox.ts",
@@ -546,8 +631,13 @@
  ],
  [
   "src/sandbox.ts",
-  "mark(\"destroy:acknowledged\", { count: ids.length })",
-  4371
+  "function writeHanded",
+  1132
+ ],
+ [
+  "src/sandbox.ts",
+  "parts.push({ name: \"local.env\"",
+  1327
  ],
  [
   "src/sandbox.ts",
@@ -556,53 +646,48 @@
  ],
  [
   "src/sandbox.ts",
-  "umask 077 && gunzip",
-  1362
- ],
- [
-  "src/sandbox.ts",
   "was not saved from this checkout",
   2420
  ],
  [
-  "src/state-feed.ts",
-  "export async function shipChanges",
-  1570
+  "src/seed.ts",
+  "export const UNCOMMITTED_AT_SEED",
+  24
  ],
  [
   "src/state-feed.ts",
-  "export function changesInputs",
-  1061
+  "export async function shipChanges",
+  1573
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1550
+  1553
  ],
  [
   "src/state-feed.ts",
   "export function serialize",
-  668
+  671
  ],
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1464
+  1467
  ],
  [
   "src/state-feed.ts",
   "export function withRuntime",
-  459
+  462
  ],
  [
   "src/state-feed.ts",
   "export interface FeedDocument",
-  231
+  233
  ],
  [
-  "src/sync.ts",
-  "\"node_modules\", \".git\"",
-  27
+  "src/state-feed.ts",
+  "if (workspacePath()) return undefined;",
+  1576
  ],
  [
   "src/watch.ts",
@@ -635,9 +720,29 @@
   616
  ],
  [
-  "test/bench/speed.ts",
-  "writeFileSync(join(projectDir, file)",
-  503
+  "src/workspace-server.ts",
+  "async barrier(",
+  1886
+ ],
+ [
+  "src/workspace-server.ts",
+  "await this.promote(\"a check\")",
+  3096
+ ],
+ [
+  "src/workspace-server.ts",
+  "await this.promote(\"a seal\")",
+  1600
+ ],
+ [
+  "src/workspace-server.ts",
+  "create this fork's own branch at HEAD and switch to it",
+  1803
+ ],
+ [
+  "test/bench/boards.ts",
+  "await tool(\"railway_edit\"",
+  886
  ],
  [
   "test/loops/lib.ts",
