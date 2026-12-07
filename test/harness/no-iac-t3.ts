@@ -16,6 +16,8 @@
 // It bills agent turns to this machine's Claude Code login: one thread, and
 // one more fresh thread only if the first ends without touching a railway
 // tool. The count is in the report. Target: this machine's Docker.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
