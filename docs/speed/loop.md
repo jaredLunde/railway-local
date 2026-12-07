@@ -2588,6 +2588,66 @@ switch back from the production image.
 
 Paces at each sandbox's own first start: 21.2 / 20.9 / 21.4 ms (4 vCPU). No run marked; all judged late.
 
+### Where a call's time goes through door B, per call (`BENCH_CALLS`, rounds `r2612070518` and `r2612070555`)
+
+The nine later edits are about 2.4 s a turn while the daemon's own clock says a reload is 0.25 to 1.3 s. This is
+where the rest goes. One 4 vCPU sandbox a sitting (`BENCH_SIZE=large`), three rounds of ten turns; a turn is one
+`railway_edit` of the api's health line (the call holds the wait), one new-connection `curl` of the api's public
+`/health`, one `railway_run` in the database (`select count(*)` through `psql`) and one `railway_read`. Each tool
+call sends exactly one request up the held exec stream; `src/connection.ts` times that request (`stream:reply`),
+the edit's result carries the daemon's own time (`lastLive.ms`), and what is left of the call is the MCP server.
+Medians of 30 calls, ms; "before" is tree `6435482` (05:18Z, pace 21.6 ms), "after" is `7180883` with
+`siteForChannel` (05:55Z, pace 35 ms: the host was busier, and it shows nowhere below).
+
+| call | whole, before | whole, after | MCP server | request and reply on the held stream | the daemon's handling |
+| --- | --- | --- | --- | --- | --- |
+| `railway_edit`, holding the wait | 775 (428 to 1589) | 694 (348 to 1298) | 57 → 1 | 325 → 326 (319 to 348) | 396 → 354 (228 to 1144); the reload is printed 308 → 326 after the write |
+| `railway_read` | 375 (368 to 596) | 318 (314 to 333) | 57 → 1 | 317 → 318, the daemon's part too small to see | in the 318 |
+| `railway_run` (a query) | 680 (616 to 1124) | 582 (509 to 830) | 150 → 40 | 530 → 535, the `/run` round trip whole | in the 535: about 210 over a read's round trip |
+| `curl`, a new connection, api `/health` | 641 | 647 | none | TLS done at 313 → 316, first byte 324 → 324 after it | under 2 (below) |
+
+Per round, before: edit 1064 / 683 / 784, read 378 / 376 / 375, run 695 / 680 / 679, curl 649 / 645 / 637. After:
+edit 706 / 696 / 678, read 321 / 318 / 317, run 627 / 618 / 567, curl 654 / 647 / 647. In both sittings 29 of 30
+edits said "live, reload seen" in their own result; the first of each sitting found the api on its production
+image, said "building", and the public address did not answer the request that followed (8.7 s before; none in
+20 s after, where curl gave up). The bench marks that turn failed; it is the switch back from the production image
+that the S1 board already counts, not a new finding.
+
+**The MCP server's share was the Railway file, evaluated on every call.** A local CPU profile put about 54 ms of
+each call in `channelFor → siteFor → evaluate` (a child process that evaluates the Railway file), twice in a
+`railway_run`. `mcp/remote.ts` `siteForChannel` now keeps the evaluated site per checkout, file, environment and
+instance, and evaluates again only when the file's mtime or size changes (branch `mcp-site-cache`, `9c7d34d`).
+Live: 57 → 1 ms for an edit or a read, 150 → 40 ms for a run (what is left is the run's local note, two `git`
+calls). A turn of edit, run and read is 222 ms shorter by the medians.
+
+**The rest is the path, and the path is distance.** About 320 ms sits in every exchange, whatever it carries:
+
+| read | figure |
+| --- | --- |
+| where the raildev names resolve (the exec endpoint, Backboard, a sandbox's public host) | loopback: a local agent carries them into raildev, so a connect or a ping to the name measures nothing (0.1 to 0.2 ms) |
+| round trip to raildev's gateway on the private network | about 30 ms (TCP connect median 32, ping average 30) |
+| round trip to the host behind raildev's TCP proxy backends | 158 to 166 ms, average 162 (20 pings) |
+| one curl, the same URL twice: the first transfer, a new connection | TLS done at 321, first byte at 643 |
+| the second transfer, on the same connection (no new connection made) | first byte at 322 (315 to 352) |
+| the same GET inside the sandbox, to its own router on 127.0.0.1 | 1.9 (the router answered 404 to the Host given: the round trip to the router, not the service's answer) |
+| a `/read` up the held exec stream, daemon's part negligible | 318 |
+
+Every exchange from this machine is about 320 ms: the handshake, a request on a connection already open, a request
+up the exec stream already held. That is two round trips of about 160 ms, the figure to the far host, and inside
+the sandbox the same GET is 2 ms. Nothing of ours holds it: not the daemon's relay (the stream's 318 for a read is
+the same as curl's 322 on a kept connection, which touches neither the daemon nor the MCP), not the MCP's stream
+(1 ms now). Not shown: that both the sandbox's traffic and the exec stream cross that host, and why an exchange on
+an open connection costs two round trips rather than one. Both are the platform's path on raildev and outside what
+rlocal can change, so the measuring stops here. What it means for the comparison with a laptop: a save plus a curl
+there is under a second with no network in it; here a turn of edit, request and query carries at least five such
+exchanges (one for the edit, two for a new-connection request, one for the query, one for a read), about 1.6 s of
+its 2.4 s, on raildev from this machine. A sandbox nearer its user would be faster by that much with no change of
+ours.
+
+What is still ours in a later turn: the daemon's wait for the reload (354 ms median, 228 at best, the watcher's own
+print about 310 to 330 ms after the write), a query's 210 ms in the daemon (`docker exec` and `psql`), and the 40 ms
+of the run's local note.
+
 ### On the smallest sandbox (2 vCPU, 2.2 GB): where an edit's time goes, and the build beside it (2026-12-07 05:21Z to 05:26Z)
 
 One sandbox, `--size small` (`nproc` 2, MemTotal 2259 MB, swap 511 MB), web + api (two replicas), db forked. One
