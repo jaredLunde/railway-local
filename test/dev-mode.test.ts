@@ -462,7 +462,8 @@ async function daemon(options: { syncMs?: number; classify: (paths: string[]) =>
       if (options.classify(paths) !== "sync") return undefined;
       did.push(`sync ${[...paths].sort().join(",")}`);
       return (async () => {
-        await sleep(options.syncMs ?? 60);
+        // As the real one: a newer edit ends the wait at once (unless this sync is one that finishes whatever arrives).
+        await Promise.race([sleep(options.syncMs ?? 60), new Promise<void>(resolve => (options.finishes ? undefined : context.signal.aborted ? resolve() : context.signal.addEventListener("abort", () => resolve(), { once: true })))]);
         if (context.signal.aborted && !options.finishes) return { ok: false, superseded: true };
         if (options.fail?.()) return { ok: false, service: "api", lines: ["api's dev server failed after the edit: what it printed since the edit reads as an error", "SyntaxError: Unexpected token"] };
         core.serviceReady("api");
@@ -599,7 +600,10 @@ test("dev mode in the daemon: an /edit asked with `confirm` answers with how its
 });
 
 test("dev mode in the daemon: a newer edit supersedes a sync that is still waiting for a reload, and the next one is of every path since", async () => {
-  const { root, core, did } = await daemon({ syncMs: 150, classify: () => "sync" });
+  // No timing is assumed (this failed on a loaded machine with a 150 ms sync and a 40 ms sleep: the first sync had
+  // not begun when the second file was written, and one sync of both paths is what the daemon rightly made). The
+  // second write waits until the first sync has begun, and that sync lasts until it is superseded.
+  const { root, core, did } = await daemon({ syncMs: 30_000, classify: () => "sync" });
   try {
     await core.barrier();
     // The build this daemon started with has ended (an edit made while it is in hand waits behind it).
@@ -607,7 +611,7 @@ test("dev mode in the daemon: a newer edit supersedes a sync that is still waiti
     const before = did.length;
     writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 5;\n");
     await core.workspace.flush();
-    await sleep(40);
+    for (let tries = 0; did.length === before && tries < 1000; tries += 1) await sleep(10);
     writeFileSync(join(root, "api", "src", "other.ts"), "export const o = 1;\n");
     const waited = await core.barrier();
     assert.equal(waited.applied, core.workspace.generation);
