@@ -35,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
-import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried } from "./lib.ts";
+import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, head, httpsGet, httpsGetAsync, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, verifySourceRetried, startsOf, checkImagesOf } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
 const room = await enterLive("test/loops/iterate.ts: loop S1 Iterate, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for, 4 vCPU expected; db and cache forked from the fixture), no forks", { lock: "thread" });
@@ -295,6 +295,8 @@ async function main(): Promise<void> {
     for (const step of mine) console.log(`        ${stepLine(step)}`);
     (run.observations.transcript ??= {} as Record<string, string[]>);
     (run.observations.transcript as Record<string, string[]>)[label] = mine.map(stepLine);
+    if (checkImagesOf(mine).length) ((run.observations["of what code each check was (the check's image rows)"] ??= {}) as Record<string, unknown>)[label] = checkImagesOf(mine);
+    if (startsOf(mine).length) ((run.observations["how each start began (the up's first lines, and the first status after it)"] ??= {}) as Record<string, unknown>)[label] = startsOf(mine);
     return mine;
   };
   const prompts: string[] = [PROMPTS.build];

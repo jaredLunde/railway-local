@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { deleteTemplate, destroySandbox, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
 import { execIn } from "../../src/sandbox.ts";
 import { enterLive } from "../harness/live.ts";
-import { REPO, calledRailway, cleanup, dirty, domainOf, feedOf, head, httpsGet, inputText, inside, newRun, recordOf, sleep, stage } from "./lib.ts";
+import { REPO, calledRailway, cleanup, dirty, domainOf, feedOf, head, httpsGet, inputText, inside, newRun, recordOf, sleep, stage, startsOf } from "./lib.ts";
 import { openSession } from "./lib.ts";
 import type { FrameState, Session, Stage, Step } from "./lib.ts";
 
@@ -148,6 +148,7 @@ async function main(): Promise<void> {
     console.log(`\n      thread 1: ${steps1.length} steps`);
     for (const step of steps1) console.log(`        ${stepLine(step)}`);
     run.observations.transcript1 = steps1.map(stepLine);
+    run.observations["how each start began (the up's first lines, and the first status after it)"] = { thread1: startsOf(steps1) };
     run.observations.reply1 = run.redact(session.replies().at(-1) ?? "");
     const railway1 = steps1.filter(step => step.tool.startsWith("railway_"));
     const skillAt = steps1.findIndex(step => /ReadMcpResource/.test(step.tool) && inputText(step).includes("skill://railway/SKILL.md"));
@@ -238,6 +239,7 @@ async function main(): Promise<void> {
   console.log(`\n      thread 2: ${steps2.length} steps`);
   for (const step of steps2) console.log(`        ${stepLine(step)}`);
   run.observations.transcript2 = steps2.map(stepLine);
+  run.observations["how each start began (the up's first lines, and the first status after it)"] = { ...((run.observations["how each start began (the up's first lines, and the first status after it)"] as Record<string, unknown> | undefined) ?? {}), thread2: startsOf(steps2) };
   run.observations.reply2 = run.redact(session.replies().at(-1) ?? "");
   run.note("frames while thread 2 ran", frames2);
   const railway2 = steps2.filter(step => step.tool.startsWith("railway_"));

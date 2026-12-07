@@ -602,6 +602,35 @@ export async function openSession(run: Run, copy: Copy): Promise<Session | undef
 }
 
 /**
+ * How each start began, in the product's own first words: every railway_up of these steps with the first 1,500
+ * characters of what it said and of the first railway_status after it (which says whether the start was from an automatic
+ * template, a named one, or from nothing). Kept so a slow ask → Ready can be told apart: a cold start because another
+ * harness's save evicted this slice's automatic template (three slices are kept on the shared project) is not a
+ * product time.
+ */
+export function startsOf(steps: Step[]): Array<{ up: string; upSaid: string; firstStatusAfterItSaid: string }> {
+  const out: Array<{ up: string; upSaid: string; firstStatusAfterItSaid: string }> = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    if (steps[index]!.tool !== "railway_up") continue;
+    const next = steps.slice(index + 1).find(step => step.tool === "railway_status");
+    out.push({ up: inputText(steps[index]!).slice(0, 300), upSaid: steps[index]!.output.slice(0, 1500), firstStatusAfterItSaid: (next?.output ?? "").slice(0, 1500) });
+  }
+  return out;
+}
+
+/**
+ * Of what code each check was: every railway_check of these steps with its "image" rows, the lines of its result that
+ * say whether each code service's image is the one built from the workspace as it is (src/cli.ts, the rows with
+ * what: "image"). This is the answer to "was the checked set built from the edited code", in the product's own words.
+ */
+export function checkImagesOf(steps: Step[]): Array<{ check: string; firstWords: string; imageRows: string[] }> {
+  return steps.filter(step => step.tool === "railway_check").map(step => {
+    const text = step.output.replace(/\\+n/g, "\n").replace(/\\+"/g, '"');
+    return { check: inputText(step).slice(0, 300), firstWords: text.slice(0, 300), imageRows: text.split("\n").filter(line => /\bimage\b/i.test(line)).slice(0, 16).map(line => line.trim().slice(0, 400)) };
+  });
+}
+
+/**
  * A railway_check whose result is an error or says a page failed, kept whole, with the same pages asked from this Mac at
  * that moment (curl, 20 s each, one after the other): what the report needs to tell a page that was down from one that
  * was only slow or unreachable to the asker. Undefined for any other step. (Seen 2026-12-07, S5: "A PAGE A PERSON WOULD

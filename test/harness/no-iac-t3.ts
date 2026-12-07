@@ -429,6 +429,8 @@ async function main(): Promise<void> {
   const after = await deployments();
   check("fixture: every service's latest deployment is the one it was before the thread", JSON.stringify(after) === JSON.stringify(before), Object.entries(after).map(([name, text]) => `${name} ${text.slice(0, 8)}`).join(", "));
   observations.transcript = steps.map(stepLine);
+  // How each start began, in the product's own first words (the up, and the first status after it): tells a start from an automatic template from a cold one.
+  observations["how each start began (the up's first lines, and the first status after it)"] = ((steps: any[]) => { const out: unknown[] = []; for (let i = 0; i < steps.length; i += 1) { if (steps[i].tool !== "railway_up") continue; const next = steps.slice(i + 1).find((step: any) => step.tool === "railway_status"); out.push({ up: JSON.stringify(steps[i].input ?? {}).slice(0, 300), upSaid: String(steps[i].output ?? "").slice(0, 1500), firstStatusAfterItSaid: String(next?.output ?? "").slice(0, 1500) }); } return out; })(steps);
   observations.replies = replies().map(text => redact(text));
   observations.serverTrace = existsSync(trace) ? readFileSync(trace, "utf8").trim().split("\n").filter(Boolean).map(line => { try { const entry = JSON.parse(line); return entry.tool ? `${entry.tool} ${entry.ms}ms${entry.isError ? " ERROR" : ""}` : `read ${entry.resource}`; } catch { return ""; } }).filter(Boolean) : [];
 }

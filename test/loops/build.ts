@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
-import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, git, head, httpsGet, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage } from "./lib.ts";
+import { calledRailway, checkFailureOf, cleanup, domainOf, feedOf, git, head, httpsGet, inputText, inside, newRun, openDashboard, openSession, recordOf, shotPath, sleep, stage, startsOf, checkImagesOf } from "./lib.ts";
 import type { Dashboard, FrameState, Session, Stage, Step } from "./lib.ts";
 
 const room = await enterLive("test/loops/build.ts: loop S3 Build, one real T3 thread (two at most) and the one sandbox it starts (the size the agent asks for; no data volume asked for by the story, the agent may fork one), no forks", { lock: "thread" });
@@ -328,6 +328,8 @@ async function main(): Promise<void> {
   console.log(`\n      ${steps.length} steps`);
   for (const step of steps) console.log(`        ${stepLine(step)}`);
   run.observations.transcript = steps.map(stepLine);
+  run.observations["of what code each check was (the check's image rows)"] = checkImagesOf(steps);
+  run.observations["how each start began (the up's first lines, and the first status after it)"] = startsOf(steps);
   run.observations.replies = session.replies().map(text => run.redact(text));
   const railway = steps.filter(step => step.tool.startsWith("railway_"));
   const skillAt = steps.findIndex(step => /ReadMcpResource/.test(step.tool) && inputText(step).includes("skill://railway/SKILL.md"));
