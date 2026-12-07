@@ -1156,7 +1156,10 @@ export function leanStatus(canvas: Canvas): Record<string, unknown> {
     off: canvas.slice.off,
     target: canvas.target,
     ...(canvas.sandbox ? { sandbox: { id: canvas.sandbox.id, state: canvas.sandbox.state, ...(canvas.sandbox.size ? { size: canvas.sandbox.size } : {}), ...(canvas.sandbox.region ? { region: canvas.sandbox.region } : {}), previews: canvas.sandbox.previews, ...(canvas.sandbox.panelUrl ? { panel: canvas.sandbox.panelUrl } : {}) } } : {}),
-    ...(canvas.forkTree?.forks.length ? { forks: canvas.forkTree.forks.map(fork => ({ label: fork.label, id: fork.id, state: fork.state, ...(fork.url ? { url: fork.url } : {}), ...(fork.kept ? { kept: true } : {}), ...(fork.result ? { ran: fork.result.candidate, verdict: fork.result.verdict, result: fork.result.label, ...(fork.result.note ? { note: fork.result.note } : {}) } : {}) })) } : {}),
+    // What sets each fork apart (its code against the base's, from the sandboxes' own repositories; its data) goes with
+    // the row, as the words say it, and with when the tree was read: a status that draws no frame said it in words only.
+    ...(canvas.forkTree?.forks.length ? { forksReadAt: canvas.capturedAt } : {}),
+    ...(canvas.forkTree?.forks.length ? { forks: canvas.forkTree.forks.map(fork => ({ label: fork.label, id: fork.id, state: fork.state, ...(fork.url ? { url: fork.url } : {}), ...(fork.kept ? { kept: true } : {}), ...(fork.differs.length ? { differs: fork.differs } : {}), ...(fork.result ? { ran: fork.result.candidate, verdict: fork.result.verdict, result: fork.result.label, ...(fork.result.note ? { note: fork.result.note } : {}) } : {}) })) } : {}),
     ...(canvas.job ? { job: { id: canvas.job.id, state: canvas.job.state, seconds: Math.round(canvas.job.elapsedMs / 1000), ...(canvas.job.progress.error ? { error: canvas.job.progress.error } : {}) } } : {}),
     ...(canvas.failure ? { failure: { service: canvas.failure.service, stage: canvas.failure.stage, reason: canvas.failure.reason } } : {}),
   };

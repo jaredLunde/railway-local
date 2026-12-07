@@ -550,6 +550,12 @@ test("the fork tool draws the tree and tells the model so; status lists each for
   assert.match(words, /try-index-1 {2}READY {2}https:\/\/api-0c41be77a2d91f03\.up\.railway-develop\.app/);
   assert.match(words, /try-index-3 {2}FORKING/);
   assert.deepEqual((leanStatus(forking) as any).forks.map((fork: any) => fork.state), ["ready", "starting", "forking"]);
+  // A status that draws no frame carries what sets each fork apart with its row (the code line read from the sandboxes' own repositories), and when the tree was read.
+  const told = { ...scene("forks-forking"), forkTree: forkTreeFixture(["ready", "ready"]) };
+  const leanForks = leanStatus(told) as any;
+  assert.equal(leanForks.forks[1].differs[0], "code differs from base: launchpad-try-2 at 4c1d9e2, base at 9a0b7f3; 2 uncommitted files here");
+  assert.equal(leanForks.forksReadAt, told.capturedAt);
+  assert.equal((leanStatus(scene("status-ready")) as any).forksReadAt, undefined);
   assert.equal(forkTreeFixture(["ready", "ready"]).forks[1]!.differs[0], "code differs from base: launchpad-try-2 at 4c1d9e2, base at 9a0b7f3; 2 uncommitted files here");
 });
 
