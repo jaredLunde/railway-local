@@ -1444,6 +1444,144 @@
      "report": "test/reports/bench-threads-S8-t2612071059.json",
      "boardReport": "test/reports/no-iac-t3.json is this run",
      "log": "./test/.tmp/bench/threads-t2612071059-S8/harness.log"
+    },
+    "S3": {
+     "board": "S3",
+     "story": "one turn: does the branch build and boot; fix it",
+     "harness": "test/loops/build.ts",
+     "startedAt": "2026-12-07T11:10:51.672Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "1840f68399",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "30/39",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 513,
+     "counts": {
+      "threads": 1,
+      "turns": 3,
+      "edits": 1,
+      "toolCalls": 30
+     },
+     "threadSeconds": {
+      "turn1Seconds": 332,
+      "turn2Seconds": 77,
+      "turn3Seconds": 29
+     },
+     "threadWallSeconds": 438,
+     "toolSeconds": 183,
+     "modelAndOtherSeconds": 255,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 30,
+      "railwayStatus": 4,
+      "workspace": 2,
+      "workspaceEdits": 1,
+      "shell": 4,
+      "fileChanges": 2,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 1.2
+      },
+      "railway_up": {
+       "calls": 4,
+       "seconds": 1.7
+      },
+      "railway_status": {
+       "calls": 4,
+       "seconds": 89.4
+      },
+      "railway_logs": {
+       "calls": 2,
+       "seconds": 6.4
+      },
+      "railway_run": {
+       "calls": 16,
+       "seconds": 76
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.3
+      },
+      "railway_edit": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 7.7
+      }
+     },
+     "frameRefreshes": {
+      "calls": 25,
+      "seconds": 19.5,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 2,
+     "wrongFirstMoves": [],
+     "localTouches": 6,
+     "film": null,
+     "numbers": {
+      "askToBuildFailureSeconds": null,
+      "askToCrashSeconds": 437,
+      "askToGreenSeconds": 442,
+      "lastFixSavedAtSeconds": 171,
+      "lastFixToGreenSeconds": 271,
+      "firstEditAtSeconds": 171,
+      "workspaceEdits": [
+       {
+        "atSeconds": 171,
+        "generation": 3,
+        "files": [
+         "apps/api/src/server.ts",
+         ".railway/railway.ts"
+        ],
+        "said": "That is generation 3. api is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.\\"
+       }
+      ],
+      "failuresShown": [
+       " run at 437s"
+      ],
+      "filesTheAgentChanged": [
+       ".railway/railway.ts",
+       "apps/api/src/server.ts"
+      ],
+      "threadSeconds": 438,
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second; fix time is when the last workspace edit before green was first seen in the transcript (read every 1.5 s, so up to 1.5 s late)"
+     },
+     "failedChecks": [
+      "transcript: after the fixes railway_status reached READY",
+      "transcript: it ended with a wiring check that passed, run inside the sandbox",
+      "this machine: the copy the sandbox was seeded from is unchanged (every project file identical before and after, HEAD still the branch's commit), and the transcr",
+      "frame: the bring-up view showed a FAILED state at the build stage, naming api, with the build log's own lines",
+      "frame: after the first fix it showed a second FAILED state, the api crashing on start, with the service's own log line",
+      "sandbox: its own feed said the api's build failed, then that the api crashed, then ready",
+      "sandbox: the running api was the new entrypoint (its log has the bundle's self-test line and the listen line)",
+      "sidecar: the dashboard's panel for this sandbox showed the api failed while it was (picture taken then)",
+      "sidecar: and showed it Online once it was, without a reload"
+     ],
+     "report": "test/reports/bench-threads-S3-t2612071059.json",
+     "boardReport": "test/reports/loop-build.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612071059-S3/harness.log"
     }
    }
   }
