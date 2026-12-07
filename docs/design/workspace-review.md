@@ -5548,3 +5548,179 @@ design's own word, not run by its writer; j1's two figures are the only report t
 them ran.
 
 **2026-12-07 verdict on v29 (`docs/design/workspace.md` at commit `6903b186d6a0555f5cd79cfebe8d0234e4345fec`): passes; 0 open blocker, 0 open major, 4 open minor.**
+
+## Review of v30 (round 25)
+
+By the reviewer of rounds 22 to 24. 2026-12-07.
+
+**Reviewed**: `docs/design/workspace.md` at commit
+`1ed2a11beb68bdad0fbbb23c494b624476ca0fba` (v30, branch `design-v30`), against the code
+at `8419664`. Between the two commits only the design differs (read: `git diff --stat`).
+
+**Read whole**: every line the design gained or changed since `6903b18` (233 lines added:
+the status line, 0.2's lockfile cell, 0.3's two bullets, 0.6's bullet, 0.13's bullet and
+its two unknowns, 0.16's S2 paragraph, all of 0.17, 5.3's note, section 10's paragraph,
+section 15's line); the whole diff of `src/` and `mcp/` over `fb849eb..8419664` (11
+files, 455 lines added); the decision `router-file-id`; the three watch logs the
+coordinator named (`framing-watch-1.log` to `-3.log`, in the session's scratch directory,
+not in this repository). **Searched, not read whole**: sections 4 to 16, for sentences
+the fourth round made stale (the words searched are in k4). **Run**:
+`node --test test/architecture.test.ts`, 23 of 23 pass. Nothing else: no other test, no
+sandbox, no Docker.
+
+**Verdict: passes.** Round 24's four minors are closed. What v30 says of the fourth code
+round is in the code where it says. Five places are surer, narrower or staler than what
+stands behind them; none misleads a reader about what a person or an agent does.
+
+### Round 24's findings, each opened
+
+| | Closed? | The sentence now | Behind it (read) |
+|---|---|---|---|
+| j1 | **Closed** | 0.3: "Reported by the fix's builder and on no record ... Neither figure is in a file, so neither is given as a figure here" | the figures are gone from the sentence; but see k1, where the same kind of figure comes back |
+| j2 | **Closed** | 0.3: "Every `up` that applies hands its plan to the daemon ... Nothing compares the two ... the first check after any `up` is a real run" | as round 24 read it; section 10's line has the wide wording too |
+| j3 | **Closed** | 0.16: where the time is, by the file's steps; "Why is not known" | the figures are the file's (round 24) |
+| j4 | **Closed** | 0.13: the exception, the frame's verdict; 0.17: the hand-over note | `recordPages`, `handoverNote` (round 24) |
+
+### What v30 added, against the code at `8419664`
+
+All as the design says unless a finding says otherwise.
+
+| Claim | Where | Found |
+|---|---|---|
+| the lockfile sentence says where | 0.2 | `lockfileWhere`, `lockfileLeft`, `editOutcome`, `mcp/workspace.ts`: both strings as quoted |
+| a full check adds an "image" row in Health for each code service; the four cases; none for a check of one group | 0.3 | `imageOfTree`, `src/build.ts`; the daemon's `check`, `src/cli.ts` (`!asked?.groups`; with a set, `set.built` and `set.images`; without, the applied image and the record as it is). The sentences quoted are the code's. Test found in `test/workspace.test.ts` |
+| the router's file has an id at `/_rlocal/router-file`; an apply waits up to 15 s and says so past it; the feed asks only under that file, at once after another, after 20 s all the same; answers dropped when the routes move, and one that came back meanwhile not written | 0.6 | `ROUTER_FILE_PATH`, `routerFileId`, `caddyfile`, `src/compose.ts`; `routerTookUp` (15,000 ms), `probeTurn`, `ROUTER_FILE_WAIT_MS` (20,000), `publish`, `refresh`, `src/state-feed.ts`; `apply`, `src/cli.ts`. The decision says the same |
+| the "Preview:" line is asked with the feed's User-Agent, once more at ready, and says "could not be read just now" | 0.6 | `headersOf`, `previewProbes`, `previewLine`, `src/sandbox.ts`. One limit the design does not give: an address this `up`'s output did not name gets no line (its 502 is the router's). That is a service outside the slice, so "never left out silently" holds for the slice's own |
+| a start from an automatic template drops the other bring-up's records; a named save, a capture and a fork keep them and take this sandbox's addresses and frame origins, in the state and the handed plan; never fails the start | 0.17, 5.3, 0.13 | `TEMPLATE_RECORDS`, `templateRecordsShell`, `bringUp`'s `templateDisk`, `sandboxUpHeld`, `sandboxForkHeld`, `src/sandbox.ts`; the script ends `|| true`; the "could not be settled" line is there. See k5 |
+| no automatic template from a sandbox that runs an image it did not build, or cannot say, in 30 s | 0.17, 5.3 | `automaticSaveRefused`, `sandboxSaveHeld` (`timeoutMs: 30_000`); route `/images`, `src/workspace-server.ts`; `imagesOfTree`, `src/cli.ts`, which passes `dev`, so a dev server's image passes on `devCurrent` |
+| "this edit does not reach it"; "Written, not building" | 0.17 | `NOT_REACHED` and the edit's `hold`, `src/workspace-server.ts`; `describeModes` (it prints any other mode as "<service>: <mode>") and `describeEdit`, `mcp/workspace.ts`. Both tests found. The 34 s is the code's comment |
+| a fork has a row from when it is asked for; the frame asks again for two minutes; the trace counts fork rows | 0.17 | `startFork`, `askedNotSeen`, `forkTree`, `mcp/remote.ts`; `forksAsked`, `mcp/app/canvas.html`; `traceOf`, `mcp/server.ts`. See k3 |
+| where the work is; idle and capture; named saves lead; captures apart, the latest three | 0.17 | `workIsThere`, `behindAfterEdit`, `behindInStatus`, `localChangeNote`, `idledOut`, `idleAsked`, `CAPTURE_KEPT`, `mcp/workspace.ts`; `isTeardownCapture`, `ownSaveLead`, `describeSaves`, `mcp/remote.ts`; `passedBySaves`, `mcp/server.ts`. No reply in `mcp/` or `src/` still says "two idle hours" or a multiple of the timeout (searched) |
+| the four items marked unit-tested only | 0.6, 0.13, 0.17, 15 | each is marked where it stands and again in section 15: the hold sentence, a fork's addresses, the fork frame's guard, the "could not be read" line |
+
+### Findings
+
+**Blocker**: none. **Major**: none.
+
+**Minor**
+
+**k1. 0.17, "A start from a template": two figures in no file.** "Measured by the daemon's
+owner ... as reported to the coordinator and found in no file by the writer: a commit
+that cannot build, started from a template, now fails at Build in 58 s. Before, the same
+start said 'Ready in 20.6s', on the wrong image." Honestly marked, and nothing rests on
+the figures. But it is j1 again, in the revision that answered j1 by taking such figures
+out. It is the only report that the rule was run. *Fix*: put the run on record
+(`test/reports/` or `docs/speed/`) and cite it; *or the corrected sentence*: "Reported by
+the daemon's owner and on no record: a commit that cannot build, started from a template,
+now fails at its build, in about a minute; before, the same start came up ready, in about
+20 s, on the wrong image."
+
+**k2. 0.17, "The router's file and the feed": the count is in files, and the files do not
+say quite what the sentence says.** "Measured by the same builder, as reported to the
+coordinator and found in no file by the writer: states in which the feed and the router
+contradicted each other, 13 on `63c5871` and 0 on `e37f1c7`, over five rounds per mode."
+The logs exist, outside the repository; none names its commit (the coordinator's word:
+the first is of `63c5871`, the second and third of `e37f1c7`). Read:
+- `framing-watch-1.log`: **two** rounds per mode, not five (four switches, which is the
+  decision's "four switches"). 29 states watched. The feed's answer contradicts the
+  header the router served in 7; the routes on record contradict it in 6. 7 and 6 make
+  13, if that is the count; no line of the log gives a total.
+- `framing-watch-2.log`: five rounds per mode, 60 states. The feed's answer contradicts
+  the served header in 3, each an answer about 2 s old.
+- `framing-watch-3.log`: five rounds per mode, 56 states. The feed's answer contradicts
+  the served header in 0. The routes on record still run ahead of the served header in
+  18, which is what the fix expects (the routes are published before the file is
+  written; the feed now waits for the file).
+So "0" holds for the last run, by the feed's answer only; "five rounds per mode" holds
+for the fix's runs and not for the run before it; and the two counts are not of the same
+thing. *Fix*: file the three logs in the repository and cite them. *Corrected sentence*:
+"By the builder's watch logs (three; not in this repository): on `63c5871`, over two
+rounds per mode, the feed's answer contradicted the header the router served in 7 of 29
+states watched; on the fix, over five rounds per mode, in 3 of 60 in one run, each an
+answer about 2 s old, and in 0 of 56 in the last."
+Not a finding: the second log prints the "could not be read just now" line ten times (a
+service whose address answered 502), and the third prints none. So the line was seen
+live on an earlier build of the fix and not on the last; "unit-tested only" stands for
+the code as merged, as far as these logs show.
+
+**k3. 0.17, "A fork has a row from the moment it is asked for": the paragraph reads as
+the answer to the fault it opens with, and nothing shows it is.** "Seen in a real thread:
+the fork tree was drawn with the base alone while the forks came up, and a frame handed a
+tree with no fork row asked no more", then the three changes. The design does not say
+"fixed". It also does not say what the coordinator reports: the fault was not reproduced
+at the server, so its cause is not known. The repository agrees as far as it goes: the
+two commits after the change (`e4bb954`, `0995841`) add a record of the frame's looks and
+a count of fork rows to the trace, and assert nothing on them; and the guard's test
+matches the page's source text, it runs no page. *Sentence to add*: "Why the frame in
+that thread held no fork row is not known: it was not reproduced at the server. The row
+and the guard close two ways it could happen. Neither has been seen to end it; the count
+in the trace is there to show the next one."
+
+**k4. Sentences the fourth round made stale, outside 0.17.** Searched in sections 0 and
+4 to 16 for: two idle hours, idle out, 2.5, hold with edit or building, rebuilt for it,
+newest own save, automatic template, frame, front page, Preview, fork tree, the old and
+new words of the local-change and old-copy notes. Found:
+- **6, "The base after keep"**: "gone in about the time 4.6 gives (about 2.5 times its
+  idle timeout; not yet a measured bound) ... The result of `keep` says so". It did
+  (`describeKeep` gave `idleMinutes * 2.5`); it no longer does. *Corrected*: "The result
+  of `keep` says the base was not destroyed and removes itself when idle, with the idle
+  minutes this server asks for ((v30) it no longer gives a time; 0.17), and gives the one
+  call that removes it now."
+- **5.3, "(v27) What a hold does in the dev loop"**: "so the edit's reply says nothing
+  of how it went live". *Corrected*: "... ((v30) the reply now carries the hold, and the
+  tool says 'Written, not building'; 0.17)".
+- **0.2**: 0.17's table sends the reader to "below; 0.2" for the edit's two new replies,
+  and 0.2 has neither. Its sentence "If a build is what makes the edit live, the reply
+  says `building` at once" is no longer the whole of it. *Fix*: one line in 0.2 ("(v30)
+  Under a save's hold the reply says 'Written, not building'; of a service whose image is
+  not built here, 'this edit does not reach it'; 0.17"), or take 0.2 out of the table's
+  row.
+- Older than this round, and now beside its built form: **4.6, "What the user sees after
+  an idle-out"** quotes a message with the time it idled out, a date the capture is kept
+  until and a generation. The built sentence (`idledOut`, which 0.17 now describes) has
+  none of the three: it says "kept for a limited time (7 days by rlocal's reading)". The
+  paragraph carries no mark that it is the design's wording and not the tool's.
+No standing sentence quotes "two idle hours"; 4.6's own "about 2.5 times" is the
+design's reading of the platform, marked as not a bound, and is not made stale by a
+reply ceasing to repeat it.
+
+**k5. 0.17, "An automatic template", the list of what is dropped is two short.**
+"Dropped from its disk: the plan the daemon was last handed; the link to an environment
+and its snapshot; the dev commands another tree proved; the feed's record of routes and
+probes; the record of what was verified there; the production set's files."
+`TEMPLATE_RECORDS.dropped` (`src/sandbox.ts`) has nine names; the sentence accounts for
+seven and leaves out `changes-inputs.json` and `compose.early.json`. And "kept for its
+built images and nothing else" beside "Only the addresses and the frame origins are
+replaced" (said of a named save) leaves unsaid that an automatic template's state gets
+this sandbox's addresses and frame origins too (`settle("state.json")` runs for both
+kinds). *Corrected*: add "; and two more of that bring-up's records
+(`changes-inputs.json`, `compose.early.json`)", and to the first bullet: "Its state takes
+this sandbox's addresses and frame origins, as a named save's does."
+
+### Not checked
+
+- The lines of the design that did not change, beyond the search of k4. Sections 4 to 16
+  were searched by those words, not read whole; a stale sentence that uses none of them
+  is not found.
+- Anything live. No figure was measured again.
+- The commits of the three watch logs: taken from the coordinator; the logs do not say.
+- That a fork's own addresses are in place before its daemon starts. The script is
+  staged before the session starts (`bringUp`); whether a daemon carried in a forked
+  machine's memory is already running then was not traced. The design marks it
+  unit-tested only and leaves the question open, which is right.
+- Whether a full check can run with no set while a dev server's image is behind the tree
+  (the check does not pass `dev`, so such a row would fail). By reading, a full check in
+  the dev loop always has a set or is the isolation-only one; not run.
+- The tests the design names, beyond finding each by name; only the architecture file
+  was run.
+- `test/reports/` of this round (the thread boards and shake-out reports): v30 cites
+  none of them.
+- The platform's monorepo.
+
+### What stands open after a pass
+
+As round 24 listed. Added by this round: the fourth round is read and unit-tested, and
+of its two live reports one is in no file (k1) and the other in files outside the
+repository (k2); the fork frame's fault is unexplained (k3).
+
+**2026-12-07 verdict on v30 (`docs/design/workspace.md` at commit `1ed2a11beb68bdad0fbbb23c494b624476ca0fba`): passes; 0 open blocker, 0 open major, 5 open minor.**
