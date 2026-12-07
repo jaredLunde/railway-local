@@ -8,7 +8,7 @@ import type { CheckResult } from "./check.ts";
 import { guardState } from "./isolation.ts";
 import type { Container } from "./docker.ts";
 import type { Resource } from "./graph.ts";
-import { FULL_FEED_DIR, FULL_FEED_PREFIX, feedToken } from "./compose.ts";
+import { FULL_FEED_DIR, FULL_FEED_PREFIX, ROUTER_FILE_PATH, feedToken, routerFileId } from "./compose.ts";
 import { ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE } from "./preview-headers.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
@@ -1096,6 +1096,8 @@ interface Private {
   upPid?: number;
   /** Each public service's route through the router, for the refresher to ask its front page. */
   routes?: Array<{ key: string; host: string; port: number; framed?: string[] }>;
+  /** The router's file as it was on disk when the routes were published (its id, and the port the router says its own on): a front page is asked once the router serves that file. */
+  router?: { file: string; port: number };
 }
 
 /** The filesystem a directory lives on, when the machine can say (Linux) and it is not the root. */
@@ -1161,6 +1163,8 @@ export interface FeedSource {
   evaluated: { project: { resources: Resource[] } };
   state: { dir: string; state: { secrets: Record<string, string>; slice?: { only?: string[]; without?: string[] } } };
   compose: { ps(): Container[] };
+  /** The render the routes belong to, when the caller has one: its router file's id goes into the feed's record with them. */
+  rendered?: { caddyfile?: string };
 }
 
 const PRIVATE_FILE = "feed.json";
@@ -1374,7 +1378,17 @@ export function publish(source: FeedSource, options: { phase?: FeedPhase; checks
     const upPid = startingOver ? process.pid : options.phase ? undefined : sameStack ? previous?.upPid : undefined;
     const nameOfKey = new Set(plan.services.filter(service => service.publicUrl).map(service => service.key));
     const routes = plan.router.routes.filter(route => nameOfKey.has(route.upstream)).map(route => ({ key: route.upstream, host: route.host, port: route.listen, ...(route.external && plan.router.frameOrigins?.length ? { framed: plan.router.frameOrigins } : {}) }));
-    const saved: Private = { doc, phase, facts: factsOf(plan), secrets: secretsOf(plan, state.state.secrets), ...(upPid ? { upPid } : {}), ...(routes.length ? { routes } : {}) };
+    // The file these routes belong to: the caller's own render of this plan (the routes are published before an
+    // apply writes the file: seen live, about a second apart), else the file on disk.
+    const routerFile = (source.rendered?.caddyfile ? routerFileId(source.rendered.caddyfile) : undefined) ?? routerFileOnDisk(state.dir);
+    const saved: Private = { doc, phase, facts: factsOf(plan), secrets: secretsOf(plan, state.state.secrets), ...(upPid ? { upPid } : {}), ...(routes.length ? { routes } : {}), ...(routerFile ? { router: { file: routerFile, port: plan.router.port } } : {}) };
+    // Another router file than the one the answers on record were asked under: they are of the routes before (their
+    // frame headers may be the other mode's), so nothing is known of a front page until it is asked under this one.
+    if (routerFile && previous?.router && previous.router.file !== routerFile) {
+      try {
+        writeAtomic(join(state.dir, PROBES_FILE), "{}\n", 0o600);
+      } catch {}
+    }
     writeAtomic(join(state.dir, PRIVATE_FILE), `${JSON.stringify(saved)}\n`, 0o600);
     render(saved, containers, phase, state.dir);
   } catch {}
@@ -1914,6 +1928,63 @@ export function framedAnswer(served: FeedHttp, own: FeedHttp | undefined, origin
   };
 }
 
+/** The id of the router's file on disk (src/compose.ts `routerFileId`), when it has one. */
+function routerFileOnDisk(stateDir: string): string | undefined {
+  try {
+    return routerFileId(readFileSync(join(stateDir, "router", "Caddyfile"), "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The id of the file the router is serving, asked of the router on its own port; undefined when it does not say (it is starting, or its file has none). Never rejects. */
+export function routerServing(port: number, timeoutMs = 1500, address = "127.0.0.1"): Promise<string | undefined> {
+  return new Promise(resolve => {
+    const request = httpRequest({ host: address, port, path: ROUTER_FILE_PATH, method: "GET", headers: { host: `127.0.0.1:${port}`, "user-agent": "rlocal-feed" }, timeout: timeoutMs }, response => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (text.length < 64 ? (text += chunk) : undefined));
+      response.on("end", () => resolve(response.statusCode === 200 && /^[0-9a-f]{12}$/.test(text.trim()) ? text.trim() : undefined));
+      response.on("error", () => resolve(undefined));
+    });
+    request.on("timeout", () => request.destroy(new Error("timed out")));
+    request.on("error", () => resolve(undefined));
+    request.end();
+  });
+}
+
+/**
+ * Waits until the router serves the file with this id: what an apply does after it has written the router's file and
+ * before it says anything is ready or live. A router whose file did not change answers at once. Never rejects; after
+ * `timeoutMs` it says what the router last said instead.
+ */
+export async function routerTookUp(port: number, file: string, timeoutMs = 15_000, ask: (port: number) => Promise<string | undefined> = routerServing): Promise<{ ok: boolean; ms: number; serving?: string }> {
+  const began = Date.now();
+  for (;;) {
+    const serving = await ask(port);
+    const ms = Date.now() - began;
+    if (serving === file) return { ok: true, ms };
+    if (ms >= timeoutMs) return { ok: false, ms, ...(serving ? { serving } : {}) };
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+}
+
+/** For how long the feed holds its probes back for a router that does not serve the file the routes were published with; after it, what is served is asked all the same (the answer is then of the router as it is). */
+export const ROUTER_FILE_WAIT_MS = 20_000;
+
+/**
+ * Whether the front pages are asked this turn, and whether at once. The routes say what the router's file does to
+ * the frame headers (`framed`), so an answer is judged rightly only when the router serves that file: asked before
+ * the router has taken it up, a page reads as the mode before (found live: after --preview-headers app the feed said
+ * "not frameable" with the dashboard as the only ancestor). `wanted` is the file the routes were published with,
+ * `serving` what the router says, `probedUnder` the file the answers on record were taken under. Pure.
+ */
+export function probeTurn(input: { wanted?: string; serving?: string; probedUnder?: string; waitedMs: number; sinceAskedMs: number; unknown: boolean }): { ask: boolean; again: boolean } {
+  const inStep = !input.wanted || input.serving === input.wanted || input.waitedMs >= ROUTER_FILE_WAIT_MS;
+  if (!inStep) return { ask: false, again: true };
+  return { ask: input.sinceAskedMs >= PROBE_EVERY_MS || input.unknown || (input.wanted !== undefined && input.probedUnder !== input.wanted), again: false };
+}
+
 /** One route's front page as the feed reports it: asked as a browser would, and, where the router relaxes the frame headers, once more for the app's own. */
 async function askRoute(route: { host: string; port: number; framed?: string[] }): Promise<FeedHttp> {
   if (!route.framed?.length) return askFrontPage(route);
@@ -1991,6 +2062,10 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
   };
   let empty = 0;
   let asked = 0;
+  // The router's file the answers on record were asked under, and since when the one now wanted has been waited for.
+  let probedUnder: string | undefined;
+  let waitingFor: string | undefined;
+  let waitingSince = Date.now();
   let last = 0;
   let crashed: Record<string, Said> = {};
   const crashLines: Record<string, string[]> = {};
@@ -2062,11 +2137,25 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     const routes = (saved.routes ?? []).filter(route => running.has(route.key));
     const known = readJson<Record<string, FeedHttp>>(join(stateDir, PROBES_FILE)) ?? {};
     // ...and on every look while one has yet to give a real answer (it is still starting): a reader waits on that word.
-    if (routes.length && (Date.now() - asked >= PROBE_EVERY_MS || routes.some(route => known[route.key]?.frameable === undefined))) {
+    // ...and only of a router that serves the file these routes were published with (`probeTurn`).
+    const wantedFile = saved.router?.file;
+    const due = Date.now() - asked >= PROBE_EVERY_MS || routes.some(route => known[route.key]?.frameable === undefined) || (wantedFile !== undefined && probedUnder !== wantedFile);
+    const serving = routes.length && due && saved.router ? await routerServing(saved.router.port) : undefined;
+    if (wantedFile !== waitingFor) [waitingFor, waitingSince] = [wantedFile, Date.now()];
+    const turn = probeTurn({ ...(wantedFile ? { wanted: wantedFile } : {}), ...(serving ? { serving } : {}), ...(probedUnder ? { probedUnder } : {}), waitedMs: Date.now() - waitingSince, sinceAskedMs: Date.now() - asked, unknown: routes.some(route => known[route.key]?.frameable === undefined) });
+    if (routes.length && due && turn.again) dirty = true;
+    if (routes.length && due && turn.ask) {
       asked = Date.now();
+      probedUnder = wantedFile;
       try {
         const answers = await Promise.all(routes.map(async route => [route.key, rememberFrame(await askRoute(route), known[route.key])] as const));
-        writeAtomic(join(stateDir, PROBES_FILE), `${JSON.stringify(Object.fromEntries(answers))}\n`, 0o600);
+        // The routes moved to another file while the pages were asked (an apply published meanwhile, and dropped the
+        // answers on record): these are of the routes before, and are not written over that (seen live: one such
+        // answer stood for two seconds). The next turn asks under the new file.
+        if (readJson<Private>(join(stateDir, PRIVATE_FILE))?.router?.file !== wantedFile) {
+          probedUnder = undefined;
+          dirty = true;
+        } else writeAtomic(join(stateDir, PROBES_FILE), `${JSON.stringify(Object.fromEntries(answers))}\n`, 0o600);
       } catch {}
     } else if (!routes.length && Object.keys(known).length) {
       try {
