@@ -84,6 +84,19 @@ export async function changesOf(channel: Channel, options: { diff?: boolean; dif
   return { where: reply.where, branch: reply.branch ?? "", head: reply.head, tree: reply.tree ?? "", ...(reply.base ? { base: reply.base } : {}), ...(reply.seededUncommitted ? { seededUncommitted: true } : {}), commits: reply.commits ?? [], uncommitted: reply.uncommitted ?? [], stat: reply.stat ?? "", ...(reply.diff === undefined ? {} : { diff: reply.diff, ...(reply.diffCut ? { diffCut: true } : {}) }), ...(reply.verified ? { verified: reply.verified } : !reply.verified && reply.lastCheckFailed ? { lastCheckFailed: reply.lastCheckFailed } : !reply.verified && reply.verifiedInSource ? { verifiedInSource: reply.verifiedInSource } : {}) };
 }
 
+/**
+ * How a fork's code stands against the base's, from each one's own repository as its daemon reads it (never from a
+ * record on this machine): "same code as base" only when both are at the same tree with nothing uncommitted. Undefined
+ * when either one did not answer: nothing is said, not a guess. Pure.
+ */
+export function codeAgainstBase(base: Pick<Changes, "head" | "tree" | "uncommitted"> | undefined, fork: Pick<Changes, "branch" | "head" | "tree" | "uncommitted"> | undefined): string | undefined {
+  if (!base?.head || !fork?.head || !base.tree || !fork.tree) return undefined;
+  const dirty = (count: number, where: string): string => (count ? `${count} uncommitted file${count === 1 ? "" : "s"} ${where}` : "");
+  const loose = [dirty(fork.uncommitted.length, "here"), dirty(base.uncommitted.length, "in base")].filter(Boolean).join(", ");
+  if (fork.tree === base.tree) return loose ? `same commit as base (${fork.head.slice(0, 7)}); ${loose}` : "same code as base";
+  return `code differs from base: ${fork.branch ? `${fork.branch} at ` : ""}${fork.head.slice(0, 7)}, base at ${base.head.slice(0, 7)}${loose ? `; ${loose}` : ""}`;
+}
+
 /** Two or three lines for a status result: branch and commit, what is committed since the base, what is not. Pure. */
 export function describeChanges(changes: Changes & CheckStanding): string {
   const real = changes.seededUncommitted ? changes.commits.slice(0, -1) : changes.commits;

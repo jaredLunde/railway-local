@@ -138,7 +138,8 @@ test("the app's sandbox strip shows what changed from the sandbox's own git (bra
   const { join } = await import("node:path");
   const app = appDocument();
   assert.match(app, /data-changes="\$\{esc\(ch\.branch\)\}"/);
-  assert.match(app, /changes \|\| synced/, "in workspace mode it takes the place of what was synced from a checkout");
+  assert.match(app, /volumes \+ changes \+/, "it is the one line about the code: nothing is said of a checkout synced in");
+  assert.doesNotMatch(app, /data-synced|data-following|sandbox\.synced|sandbox\.following/);
   const design = readFileSync(join(import.meta.dirname, "..", "..", "mcp", "app", "DESIGN.md"), "utf8");
   assert.match(design, /read from the sandbox's own git through its daemon \(`mcp\/changes\.ts`/);
   assert.match(design, /never from a checkout on this machine/);
@@ -1448,7 +1449,7 @@ test("what the daemon says of a sandbox as an agent's home leads railway_open an
   // railway_open asks after the host is registered (the size is judged only then); status puts it before the home line; the by-name status too.
   const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   assert.ok(server.indexOf("const registered = await registerHost(") < server.indexOf("const asHome: HomeState = channel ? homeStateOf("));
-  assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text\]\.filter\(Boolean\)\.join\("\\n"\);/);
+  assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text, devSaid\]\.filter\(Boolean\)\.join\("\\n"\);/);
   assert.match(server, /homeSaid = describeHome\(homeStateOf\(state\), "status", ours \? undefined : nameOf\(facts\)\);/);
   // Before a home exists, where the size is chosen: one clause, said as seen once.
   assert.match(HOME_NEEDS, /^A sandbox that an agent runs inside \(opened with railway_open\) needs medium or more: seen once, 1 vCPU \/ 2\.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU/);
@@ -2696,4 +2697,243 @@ test("this server's sandboxes on the production platform have no workspace path:
     }
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the fork tree's line about code is each repository's own word: same code only at one tree with nothing uncommitted, and nothing when either did not answer", async () => {
+  const { codeAgainstBase } = await import("../../mcp/changes.ts");
+  const at = (head: string, tree: string, uncommitted: string[] = [], branch = "launchpad-a") => ({ branch, head, tree, uncommitted: uncommitted.map(path => ({ code: " M", path })) });
+  const base = at("9a0b7f3aaaaaaaa", "t1");
+  assert.equal(codeAgainstBase(base, at("9a0b7f3aaaaaaaa", "t1")), "same code as base");
+  assert.equal(codeAgainstBase(base, at("9a0b7f3aaaaaaaa", "t1", ["a.ts", "b.ts"])), "same commit as base (9a0b7f3); 2 uncommitted files here");
+  assert.equal(codeAgainstBase(at("9a0b7f3aaaaaaaa", "t1", ["c.ts"]), at("9a0b7f3aaaaaaaa", "t1")), "same commit as base (9a0b7f3); 1 uncommitted file in base");
+  assert.equal(codeAgainstBase(base, at("4c1d9e2bbbbbbbb", "t2", ["a.ts"])), "code differs from base: launchpad-a at 4c1d9e2, base at 9a0b7f3; 1 uncommitted file here");
+  // Two commits that hold the same tree are the same code.
+  assert.equal(codeAgainstBase(base, at("4c1d9e2bbbbbbbb", "t1")), "same code as base");
+  // Not asked, or not answered in time: no line, never "same".
+  assert.equal(codeAgainstBase(undefined, at("4c1d9e2bbbbbbbb", "t2")), undefined);
+  assert.equal(codeAgainstBase(base, undefined), undefined);
+  assert.equal(codeAgainstBase(base, at("4c1d9e2bbbbbbbb", "")), undefined);
+  // Nothing in mcp/ reads the sync manifests any more.
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = join(import.meta.dirname, "..", "..", "mcp");
+  for (const name of readdirSync(root).filter(file => file.endsWith(".ts"))) assert.doesNotMatch(readFileSync(join(root, name), "utf8"), /treeDifference/, name);
+});
+
+test("an edit's result passes the daemon's per-service modes through and says where the edit goes: a dev server, a restart or a build; never that it is live or verified", async () => {
+  const { describeEdit, describeModes } = await import("../../mcp/workspace.ts");
+  assert.equal(describeModes(undefined), "");
+  assert.equal(describeModes({}), "");
+  const said = describeModes({ api: "dev server", worker: "restarts on edit", web: "production image" });
+  assert.equal(said, "api takes it in its dev server, which reloads by itself (no build); worker is restarted on it (no build); web is rebuilt for it (it runs its production image). railway_run and railway_check wait for that, so verify next.");
+  assert.doesNotMatch(said, /verified|is live|now live/i);
+  // A mode this server does not know is said as the daemon gave it.
+  assert.match(describeModes({ api: "something new" }), /^api: something new\./);
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 2, applied: 1 } as never;
+  const operations = [{ op: "replace" as const, path: "a.ts", old: "x", new: "y" }];
+  // With modes, they are the sentence; "Rebuilding" is not also said. Without them, the words are as they were.
+  const withModes = describeEdit({ where, ok: true, generation: 2, rebuilds: [], modes: { api: "dev server" } }, operations);
+  assert.match(withModes, /That is generation 2\. api takes it in its dev server/);
+  assert.doesNotMatch(withModes, /Rebuilding|nothing is rebuilt/);
+  assert.match(describeEdit({ where, ok: true, generation: 2, rebuilds: ["api"] }, operations), /Rebuilding api for it/);
+  // Through the tool: structuredContent.modes is the daemon's object, as given.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-modes-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const daemon = new StandInDaemon({ "svc/a.ts": "one\ntwo\n" });
+  const modes = { api: "dev server", web: "production image" };
+  const channel = {
+    request: async (route: string, body: Record<string, unknown>) => {
+      const reply = (await daemon.request(route, body)) as Record<string, unknown>;
+      return route === "/edit" && reply.ok ? { ...reply, modes } : reply;
+    },
+  };
+  const before = process.env.RAILWAY_MCP_WORKSPACE;
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  try {
+    const edited = await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/a.ts", old: "two", new: "TWO", hash: hashOf(daemon.files.get("svc/a.ts")!) }] });
+    assert.deepEqual((edited.structuredContent as { modes?: unknown }).modes, modes);
+    assert.match(edited.content[0]!.text, /api takes it in its dev server, which reloads by itself \(no build\); web is rebuilt for it/);
+    // A daemon that sends none (today's): no field, the earlier words.
+    server.setWorkspaceChannels(() => daemon as never);
+    const plain = await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/a.ts", old: "one", new: "ONE", hash: hashOf(daemon.files.get("svc/a.ts")!) }] });
+    assert.equal("modes" in (plain.structuredContent as object), false);
+  } finally {
+    if (before !== undefined) process.env.RAILWAY_MCP_WORKSPACE = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the dev loop in words: status says each service's mode and how it was chosen, a failed dev server leads a failure, live is never said as verified, and railway_run dev= sets a dev command with one request", async () => {
+  const { describeDev, describeDevSet, describeRun, devFailure, devOf, devRequest, RUN_PROPERTIES } = await import("../../mcp/workspace.ts");
+  // /state as the daemon gives it (the names are the daemon's).
+  const state = {
+    where: {},
+    modes: {
+      api: { mode: "dev server", chosen: "Its package.json has a dev script, so it runs as a dev server.", command: "bun --hot src/index.ts", reloadSeenAt: "2026-12-06T23:40:01.000Z" },
+      web: { mode: "production image", chosen: "No dev command was found for it, so an edit rebuilds its image. A dev command can be given." },
+      worker: { mode: "restarts on edit", chosen: "It was restarted on the edit. A dev command can be given.", failed: { at: "2026-12-06T23:41:07.000Z", lines: ["error: Cannot find module './queue'", "  at worker.ts:3"] } },
+      broken: { nothing: true },
+    },
+    lastLive: { generation: 7, kind: "sync", ms: 412, at: "2026-12-06T23:40:01.000Z", synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy", ms: 380 } } },
+  };
+  const dev = devOf(state);
+  assert.deepEqual(Object.keys(dev.modes!), ["api", "web", "worker"], "a row without a mode is not a mode");
+  const said = describeDev(dev);
+  assert.equal(
+    said,
+    [
+      "How each service takes an edit (this is not a check: only railway_check verifies):",
+      "  api: dev server (bun --hot src/index.ts). Its package.json has a dev script, so it runs as a dev server.",
+      "  web: production image. No dev command was found for it, so an edit rebuilds its image. A dev command can be given.",
+      "  worker: restarts on edit. It was restarted on the edit. A dev command can be given.",
+      "  worker's DEV SERVER FAILED at 23:41:07 UTC:",
+      "    error: Cannot find module './queue'",
+      "      at worker.ts:3",
+      "The last edit (generation 7) was made live with no build in 412 ms: api: the dev server's own reload was seen in its output after the write, and it is healthy.",
+    ].join("\n"),
+  );
+  // Live is not verified: the word appears once, to say what this is not.
+  assert.equal(said.split(/verif/i).length - 1, 1);
+  // A build made the last edit live: nothing is said of a sync. No modes (a daemon without the dev loop): nothing at all.
+  assert.doesNotMatch(describeDev({ modes: dev.modes, lastLive: { generation: 8, kind: "build", ms: 9000 } }), /made live/);
+  assert.equal(describeDev(devOf({ where: {} })), "");
+  assert.equal(describeDev(devOf(undefined)), "");
+  // A dev server that broke arrives as buildFailed; its first line is the daemon's sentence and leads.
+  const broke = { generation: 9, service: "api", lines: ["api's dev server failed after the edit: it exited 1", "SyntaxError: Unexpected token", "  at src/index.ts:12"] };
+  assert.equal(devFailure(broke), "api's dev server failed after the edit: it exited 1");
+  assert.equal(devFailure({ lines: ["api's dev server failed after it was restarted on the edit: not healthy in 30 s"] }), "api's dev server failed after it was restarted on the edit: not healthy in 30 s");
+  assert.equal(devFailure({ lines: ["error TS2304: Cannot find name 'x'"] }), undefined);
+  assert.equal(devFailure(undefined), undefined);
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 9, applied: 8 } as never;
+  const notRun = describeRun({ where, buildFailed: broke } as never);
+  assert.match(notRun, /NOT RUN: api's dev server failed after the edit: it exited 1\nSo there is no running code for generation 9\. This is the dev server failing, not your command:\n  SyntaxError: Unexpected token/);
+  assert.doesNotMatch(notRun, /failed to build/);
+  assert.match(describeRun({ where, buildFailed: { generation: 9, service: "api", lines: ["error TS2304"] } } as never), /NOT RUN: generation 9 failed to build \(api\)/);
+  // The one argument: a command, "image", or "auto".
+  assert.deepEqual(devRequest("api", " bun --hot src/index.ts "), { service: "api", command: "bun --hot src/index.ts" });
+  assert.deepEqual(devRequest("api", "image"), { service: "api", forbid: true });
+  assert.deepEqual(devRequest("api", "auto"), { service: "api", clear: true });
+  assert.match(RUN_PROPERTIES.dev.description, /No file is written/);
+  const fell = describeDevSet("api", devRequest("api", "bun dev"), { ok: true, service: "api", fellBack: "bun dev did not come up healthy in 30 s, so api restarts on edit.", lines: ["error: script not found"], modes: { api: { mode: "restarts on edit", chosen: "The command given did not come up. A dev command can be given." } } });
+  assert.equal(fell, "THE COMMAND DID NOT COME UP HEALTHY. bun dev did not come up healthy in 30 s, so api restarts on edit.\n  error: script not found\napi is now: restarts on edit. The command given did not come up. A dev command can be given.");
+  assert.match(describeDevSet("api", devRequest("api", "image"), { ok: true, service: "api", modes: { api: { mode: "production image" } } }), /^api runs its image as built: no dev command\.\napi is now: production image\.$/);
+  // Through the tool: ONE /dev request, nothing run, and the reply's modes in the structured result.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-dev-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const asked: Array<{ route: string; body: unknown }> = [];
+  const channel = { request: async (route: string, body: unknown) => (asked.push({ route, body }), route === "/dev" ? { ok: true, service: "api", modes: { api: { mode: "dev server", command: "bun --hot src/index.ts", chosen: "A dev command was given." } } } : {}) };
+  const before = process.env.RAILWAY_MCP_WORKSPACE;
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  try {
+    const set = await server.callTool("railway_run", { cwd: root, target: "sandbox", service: "api", dev: "bun --hot src/index.ts" });
+    assert.deepEqual(asked.filter(each => each.route === "/dev" || each.route === "/run"), [{ route: "/dev", body: { service: "api", command: "bun --hot src/index.ts" } }]);
+    assert.match(set.content[0]!.text, /api's dev command is set: bun --hot src\/index\.ts\napi is now: dev server \(bun --hot src\/index\.ts\)\. A dev command was given\./);
+    assert.deepEqual((set.structuredContent as { modes?: unknown }).modes, { api: { mode: "dev server", command: "bun --hot src/index.ts", chosen: "A dev command was given." } });
+    const both = await server.callTool("railway_run", { cwd: root, target: "sandbox", service: "api", dev: "x", command: "ls" });
+    assert.equal(both.isError, true);
+    assert.match(both.content[0]!.text, /Give dev or command, not both/);
+    const none = await server.callTool("railway_run", { cwd: root, target: "sandbox", dev: "x" });
+    assert.match(none.content[0]!.text, /dev needs service/);
+    assert.equal(asked.filter(each => each.route === "/dev").length, 1);
+    // The argument is listed on the tool.
+    const handlers = (server.createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
+    const run = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.find((tool: any) => tool.name === "railway_run");
+    assert.equal(typeof run.inputSchema.properties.dev.description, "string");
+  } finally {
+    if (before !== undefined) process.env.RAILWAY_MCP_WORKSPACE = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a run on a generation made live with no build says what the dev loop said of it, and only when lastLive is about the generation the run was on", async () => {
+  const { describeRun, liveSaid } = await import("../../mcp/workspace.ts");
+  const lastLive = { generation: 7, kind: "sync", ms: 412, synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy" }, web: { how: "not confirmed", confirmed: false, said: "synced, reload not confirmed" } } };
+  assert.equal(liveSaid(lastLive, 7), "api: the dev server's own reload was seen in its output after the write, and it is healthy; web: synced, reload not confirmed");
+  assert.equal(liveSaid(lastLive, 8), "", "the last generation made live is not this one");
+  assert.equal(liveSaid({ ...lastLive, kind: "build" }, 7), "");
+  assert.equal(liveSaid(undefined, 7), "");
+  assert.equal(liveSaid(lastLive, undefined), "");
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 7, applied: 7 } as never;
+  const edit = { where, ok: true, generation: 7 };
+  const live = describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, edit, lastLive } as never);
+  assert.match(live, /exit 0, on generation 7 \(your edit made it; it was made live with no build: api: the dev server's own reload was seen/);
+  assert.doesNotMatch(live, /the build was waited for|verified/);
+  // Another generation's, or none: the words as they were.
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, edit, lastLive: { ...lastLive, generation: 6 } } as never), /\(your edit made it; the build was waited for\)/);
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, edit } as never), /\(your edit made it; the build was waited for\)/);
+  // A run with no edit of its own, on a generation an earlier edit made live.
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, lastLive } as never), /exit 0, on generation 7 \(made live with no build: api: /);
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7 } as never), /exit 0, on generation 7\.\n/);
+});
+
+test("the production gate in words: a check says the promotion as its own step and names the images, a failed promotion is NOT CHECKED in the daemon's sentence, status says where the production image stands, and the wait path says a no-build sync", async () => {
+  const { describeProductionGate, describePromotion, describeRun, devRefusal, logsLead, productionGateOf, promotionFailure } = await import("../../mcp/workspace.ts");
+  const promotion = { ok: true, ms: 8421, services: { api: { image: "rlocal-launchpad-api:g7", built: true }, web: { image: "rlocal-launchpad-web:g6", built: false } } };
+  const said = describePromotion(promotion);
+  assert.equal(said, "Before the probes, as the check's own step (8421 ms): api was put on its production image rlocal-launchpad-api:g7 (built now); web was put on its production image rlocal-launchpad-web:g6 (already built, reused). What passed is verified on those images, not on a dev server.");
+  assert.equal(describePromotion(undefined), "", "nothing was in dev mode: no step to say");
+  assert.equal(describePromotion({ ok: true, ms: 3, services: {} }), "");
+  assert.equal(promotionFailure(promotion, { failures: [] }), undefined);
+  // A promotion that failed: the daemon's sentence, its lines, and never "Wiring: 1 of 1 checks FAILED".
+  const failedPromotion = { ok: false, ms: 5120, services: {}, service: "api", lines: ["error TS2304"] };
+  const check = { passed: 0, failed: 1, failures: ["the production image of this generation could not be built or started (api): nothing was checked", "error TS2304: Cannot find name 'x'"] };
+  const notChecked = promotionFailure(failedPromotion, check)!;
+  assert.match(notChecked, /^NOT CHECKED: the production image of this generation could not be built or started \(api\): nothing was checked\nThat was the check's first step \(5120 ms\): a check runs on the production image, never on a dev server\./);
+  assert.match(notChecked, /\n  error TS2304: Cannot find name 'x'\nFix it; the next check builds the production image again\.$/);
+  assert.match(promotionFailure(failedPromotion, undefined)!, /NOT CHECKED: the production image of this generation could not be built or started \(api\): nothing was checked[\s\S]*\n  error TS2304\n/);
+  // Through the daemon's check: the step leads what ran, structured carries it, and a failure is no verdict.
+  const { daemonCheck } = await import("../../mcp/server.ts");
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 7, applied: 7 };
+  const passing = await daemonCheck({ request: async () => ({ where, output: "", exitCode: 0, ranOn: 7, check: { passed: 3, failed: 0 }, promotion }) } as never);
+  assert.match(passing.said, /^Before the probes, as the check's own step \(8421 ms\)[^\n]*\nEvery probe was RUN NOW/);
+  assert.deepEqual((passing.ran.structured as { promotion?: unknown }).promotion, promotion);
+  assert.equal(passing.summary?.passed, 3);
+  const failing = await daemonCheck({ request: async () => ({ where, output: "", check, promotion: failedPromotion }) } as never);
+  assert.equal(failing.summary, undefined, "nothing was checked: there is no verdict to draw");
+  assert.equal(failing.ran.isError, true);
+  assert.match(failing.text, /NOT CHECKED: the production image of this generation could not be built or started \(api\)/);
+  assert.doesNotMatch(failing.text, /Wiring: 1 of 1/);
+  assert.equal(((failing.ran.structured as { promotion?: { ms?: number } }).promotion ?? {}).ms, 5120);
+  // No promotion in the reply (today's daemon, or nothing in dev mode): the words as they were.
+  const plain = await daemonCheck({ request: async () => ({ where, output: "", exitCode: 0, ranOn: 7, check: { passed: 3, failed: 0 } }) } as never);
+  assert.match(plain.said, /^Every probe was RUN NOW/);
+  assert.equal("promotion" in plain.ran.structured, false);
+  // railway_run check=true says the same.
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 7, check: { passed: 3, failed: 0 }, promotion } as never), /Before the probes, as the check's own step \(8421 ms\)[^\n]*\nCheck: all 3 passed/);
+  assert.match(describeRun({ where, output: "", check, promotion: failedPromotion } as never), /NOT CHECKED: the production image/);
+  // Status: where the production image stands. Never a verdict.
+  const gate = (production: object) => describeProductionGate(productionGateOf({ production }));
+  assert.equal(gate({ generation: 7, live: 7, byItself: true, quietMs: 20000, why: "This machine has 4 CPUs, so it builds beside the dev servers.", builds: 2, superseded: 1 }), "Production image: built for generation 7, the one that is live. Built is not checked: railway_check runs on it.");
+  assert.equal(gate({ generation: 5, live: 7, building: 7, byItself: true, quietMs: 20000, builds: 3, superseded: 1 }), "Production image: a build of generation 7 is in flight (the last one built is generation 5's); generation 7 is live.");
+  assert.equal(gate({ generation: 5, live: 7, byItself: true, quietMs: 20000, why: "This machine has 4 CPUs, so it builds beside the dev servers.", builds: 3, superseded: 1 }), "Production image: not yet built for generation 7, which is live (the last one built is generation 5's). It is built by itself once edits have been quiet for 20 s. This machine has 4 CPUs, so it builds beside the dev servers.");
+  // The 1-CPU rule: no build by itself; it waits for a check, and the daemon's sentence says why.
+  assert.equal(gate({ live: 7, byItself: false, quietMs: 0, why: "This machine has 1 CPU, so a production build would starve the dev server: it is built when a check asks.", builds: 0, superseded: 0 }), "Production image: not built for generation 7, which is live. It waits for a check: railway_check builds it as its first step. This machine has 1 CPU, so a production build would starve the dev server: it is built when a check asks.");
+  assert.match(gate({ generation: 5, live: 7, byItself: true, quietMs: 20000, builds: 3, superseded: 0, failed: { generation: 6, lines: ["error TS2304"] } }), /\nTHE PRODUCTION IMAGE OF GENERATION 6 FAILED TO BUILD[^\n]*\n  error TS2304$/);
+  for (const each of [gate({ generation: 7, live: 7, byItself: true }), gate({ live: 7, byItself: false })]) assert.doesNotMatch(each, /verified/i);
+  assert.equal(describeProductionGate(productionGateOf({ where: {} })), "", "a daemon without the gate says nothing");
+  // The wait path: logs say a no-build sync as run does, only for the generation that is live.
+  const lastLive = { generation: 7, kind: "sync", ms: 412, synced: { api: { said: "the dev server's own reload was seen in its output after the write, and it is healthy" } } };
+  assert.match(logsLead({ where, lastLive } as never), /Every edit saved before this call is live: generation 7 was made live with no build \(api: the dev server's own reload was seen/);
+  assert.match(logsLead({ where, lastLive: { ...lastLive, generation: 6 } } as never), /Every edit saved before this call was built and started first/);
+  assert.match(logsLead({ where } as never), /Every edit saved before this call was built and started first/);
+  // /dev not served: what to do next, in one sentence each.
+  assert.match(devRefusal("The workspace daemon refused /dev (404): no such route"), /^The dev command was not set: this sandbox's daemon has no dev mode[^\n]*Start the slice again with railway_up[^\n]*$/);
+  const locked = devRefusal("The workspace daemon for this directory answers, but it is sealed: it did not serve /dev, and nothing was read, changed or run. It is sealed for a fork or a save, and whoever sealed it lifts it when that ends: call again shortly.");
+  assert.match(locked, /^The dev command was not set: the workspace is not open right now\. Call railway_status \(it waits and says when it is open\), then send the same railway_run dev= call again\.\nThe workspace daemon/);
+  assert.equal(devRefusal("something else broke"), "something else broke");
 });

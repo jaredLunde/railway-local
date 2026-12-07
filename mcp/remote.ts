@@ -1,8 +1,8 @@
 // The sandbox target of the MCP server: the same tools, with the slice running
 // in a Railway sandbox instead of on this machine.
 //
-// The agent stays outside. Its working tree is synced in on every railway_up
-// (`rlocal sandbox up`, which sends only what changed); everything else here
+// The sandbox is the workspace: the code is put in it once, when it is created
+// (`rlocal sandbox up`), and is edited there. Everything else here
 // asks the sandbox what is true: the containers there, rlocal's own check,
 // logs and variables as the rlocal inside reports them (secrets masked there,
 // before they leave the machine).
@@ -24,17 +24,14 @@ import { projectSlug } from "../src/graph.ts";
 import type { Loaded, Options } from "../src/load.ts";
 import type { LocalPlan, Slice } from "../src/plan.ts";
 import { heldToken, listCaptures, listTemplates, liveSandboxes, mintToken, panelUrl } from "../src/raildev.ts";
-import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, treeDifference, useTarget } from "../src/sandbox.ts";
+import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, useTarget } from "../src/sandbox.ts";
 import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
 import { MOUNTED_COMMAND, PS_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
 import { StateDir } from "../src/state.ts";
 import { FEED_PATH, FULL_FEED_FILE } from "../src/state-feed.ts";
 import type { FeedDocument } from "../src/state-feed.ts";
-import { editInFlight, following, followingLines, stopFollowing } from "../src/watch.ts";
 
-/** Stops the follower of a sandbox (the base, or a fork): after this nothing is sent there until the next railway_up. */
-export const stopFollower = (site: Site, fork?: string): boolean => (sandboxBackend() === "raildev" ? stopFollowing(site.stateDir, { target: "raildev", ...(fork ? { box: fork } : {}) }, "railway_down") : false);
 import { buildCanvas, forkState, maskUrlPasswords, parseSandboxLog, parseUpLog, toSandboxUpArgs } from "./model.ts";
 import type { Canvas, ForkTree, ForkView, JobProgress, JobView, SandboxView, StageStep, TargetName } from "./model.ts";
 
@@ -569,8 +566,6 @@ export function truthOf(site: Site, plan: LocalPlan, saved: Saved | undefined, m
   return dataTruth(stateful, Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { mountPath: volume.mountPath }])), of, mounted).map(entry => (entry.on === "fork" ? { ...entry, ...origin[entry.service] } : entry));
 }
 
-/** Set while an edit saved in the working tree is not yet what runs in the sandbox (see editInFlight in src/watch.ts). Empty otherwise. */
-export const staleCodeNote = (site: Site, fork?: string): string => (sandboxBackend() === "raildev" ? editInFlight(following(site.stateDir, { target: "raildev", ...(fork && fork !== "base" ? { box: fork } : {}) }), "railway_up") : "");
 
 /** Runs rlocal inside the sandbox and returns what it printed. */
 export async function rlocalIn(site: Site, box: Box, args: string[], timeoutMs = 120_000): Promise<{ status: number; output: string }> {
@@ -614,8 +609,6 @@ export interface CheckRecord {
   sandbox: string;
   /** A digest of everything a wiring check reads from the Railway file: variables, references, routes, healthchecks, volumes, the slice. */
   wiring: string;
-  /** How many applies the follower had made when it ran. */
-  applies: number;
   /** What each stateful service was on, and the guard, as read in that exec. */
   data: string;
   results: CheckResult[];
@@ -661,21 +654,15 @@ export function wiringOf(plan: LocalPlan): string {
 /**
  * Why the last check still stands, or undefined when it must be run again. It stands only when it passed, in this
  * sandbox, less than an hour ago, and nothing it reads has changed: the Railway file evaluates to the same wiring, no
- * railway_up has run since, and every edit applied since was applied cleanly (same wiring: so code only).
+ * railway_up has run since.
  */
-export function checkStands(site: Site, fork: string | undefined, box: Box, plan: LocalPlan, now = Date.now()): { record: CheckRecord; edits: number; last?: string } | undefined {
+export function checkStands(site: Site, fork: string | undefined, box: Box, plan: LocalPlan, now = Date.now()): { record: CheckRecord } | undefined {
   const record = readCheck(site, fork);
   if (!record || record.sandbox !== box.id || record.results.some(entry => !entry.ok) || record.results.length === 0) return undefined;
   if (now - Date.parse(record.at) > 60 * 60_000 || record.wiring !== wiringOf(plan)) return undefined;
   const job = readJob(site, fork)?.job;
   if (job && (job.state !== "succeeded" || Date.parse(job.startedAt) + job.elapsedMs > Date.parse(record.at))) return undefined;
-  const { applying, status } = applyOf(site, fork);
-  if (applying || (status?.last && !status.last.ok)) return undefined;
-  const edits = Math.max(0, (status?.applies ?? record.applies) - record.applies);
-  const applied = status?.last?.applied;
-  // An apply that added, removed or restarted a service changed more than code, whatever the file says now.
-  if (edits && applied && (applied.added.length || applied.removed.length || applied.kind === "structure" || applied.kind === "variables" || applied.kind === "settings")) return undefined;
-  return { record, edits, ...(edits && applied?.rebuilt.length ? { last: `${applied.rebuilt.join(", ")} rebuilt` } : {}) };
+  return { record };
 }
 
 /** A service's variables as the rlocal inside resolves them. It masks secrets before they leave the sandbox. */
@@ -753,7 +740,7 @@ export function withLines(seen: FeedFailure[], whole: FeedFailure[]): FeedFailur
 
 /** What a result would be premature without. */
 export interface Pending {
-  kind: "up" | "forks" | "apply" | "sweep";
+  kind: "up" | "forks" | "sweep";
   what: string;
 }
 
@@ -766,18 +753,6 @@ export function noteSweep<T>(site: Site, work: Promise<T>): Promise<T> {
   return work;
 }
 
-/**
- * The follower of a sandbox, as src/watch.ts records it, and whether an edit is on its way in.
- * SEAM(follower, per-edit acknowledgement): today "on its way" is the follower's own `state: "applying"`, which begins
- * about 0.3 s after the save (its debounce). When the follower records the edit it has noticed and the edit that is
- * live (docs/speed/loop.md), this is the one place that reads it.
- */
-export function applyOf(site: Site, fork?: string): { applying: boolean; status: ReturnType<typeof following> } {
-  const status = sandboxBackend() === "raildev" ? following(site.stateDir, { target: "raildev", ...(fork && fork !== "base" ? { box: fork } : {}) }) : undefined;
-  const noticed = (status as { pendingSince?: string } | undefined)?.pendingSince;
-  return { applying: Boolean(status?.alive && (status.state === "applying" || noticed)), status };
-}
-
 /** What is still in flight for a sandbox (or one fork of it). Reads only this machine's records. */
 export function pendingOf(site: Site, fork?: string, options: { forks?: boolean } = {}): Pending[] {
   const pending: Pending[] = [];
@@ -787,7 +762,6 @@ export function pendingOf(site: Site, fork?: string, options: { forks?: boolean 
     if (flying.length) pending.push({ kind: "forks", what: `${flying.length} fork${flying.length === 1 ? "" : "s"} coming up` });
     if (sweeping.has(site.stateDir)) pending.push({ kind: "sweep", what: "the sweep" });
   }
-  if (applyOf(site, fork).applying) pending.push({ kind: "apply", what: "the edit being applied" });
   return pending;
 }
 
@@ -798,7 +772,7 @@ export function progressLine(site: Site, fork: string | undefined, pending: Pend
     if (entry.kind === "up") {
       const job = readJob(site, fork)?.job;
       const inside = job?.sandbox?.inside;
-      parts.push(`${entry.what}: ${!job ? "starting" : !inside ? (job.sandbox?.step === "create" ? "reaching the sandbox" : "syncing") : `${job.progress.step}${job.progress.built.length ? `, built ${job.progress.built.join(", ")}` : ""}${job.progress.started.length ? `, up ${job.progress.started.join(", ")}` : ""}`}`);
+      parts.push(`${entry.what}: ${!job ? "starting" : !inside ? (job.sandbox?.step === "create" ? "reaching the sandbox" : "preparing the sandbox") : `${job.progress.step}${job.progress.built.length ? `, built ${job.progress.built.join(", ")}` : ""}${job.progress.started.length ? `, up ${job.progress.started.join(", ")}` : ""}`}`);
     } else if (entry.kind === "forks") {
       const all = forkProgress(site);
       parts.push(`forks: ${all.filter(fork => fork.step === "ready").length} ready, ${all.filter(fork => fork.step === "failed").length} failed, ${forksInFlight(site).length} coming up`);
@@ -1227,16 +1201,17 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
   const running = job?.state === "running";
   const failed = job?.state === "failed";
   const created = Boolean(box?.id) && (!running || Boolean(progress?.id));
-  const synced = !running || Boolean(progress?.synced);
+  // Between its creation and the start inside it: rlocal itself is sent, and on a new sandbox the code is put in, once.
+  const prepared = !running || Boolean(progress?.inside);
   const step = (id: StageStep["id"], labelText: string, done: boolean, active: boolean, note?: string): StageStep => ({ id, label: labelText, state: done ? "done" : failed && active ? "failed" : active ? "active" : "todo", ...(note ? { note } : {}) });
   const steps: StageStep[] = job
     ? [
         step("build", progress?.reused || (box?.id && !progress?.createdIn) ? "Reach sandbox" : "Create sandbox", created, !created, progress?.createdIn ? `ready in ${progress.createdIn}` : undefined),
-        step("predeploy", "Sync working tree", created && synced, created && !synced, progress?.synced),
-        step("deploy", "Start slice", job.state === "succeeded", created && synced, undefined),
+        step("predeploy", "Prepare sandbox", created && prepared, created && !prepared, undefined),
+        step("deploy", "Start slice", job.state === "succeeded", created && prepared, undefined),
       ]
     : [];
-  const state: SandboxView["state"] = !box?.id ? (running ? "creating" : "gone") : running ? (!created ? "creating" : !synced ? "syncing" : "starting") : "running";
+  const state: SandboxView["state"] = !box?.id ? (running ? "creating" : "gone") : running ? (!created ? "creating" : !prepared ? "preparing" : "starting") : "running";
   const volumes = label === "base" || !saved ? Object.entries(saved?.volumes ?? {}) : Object.entries(saved.volumes ?? {});
   return {
     ...(workspaceMode() ? { workspace: true } : {}),
@@ -1251,8 +1226,6 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
     ...(box?.id && (box.project ?? saved?.project) && (box.environment ?? saved?.environment) && sandboxBackend() === "raildev" ? { panelUrl: panelUrl((box.project ?? saved!.project)!, (box.environment ?? saved!.environment)!, box.id) } : {}),
     volumes: volumes.map(([name, fork]) => ({ name, mountPath: fork.mountPath, credentials: fork.credentials ?? [] })),
     ...(saved?.template ?? progress?.template ? { template: saved?.template ?? progress?.template } : {}),
-    ...(progress?.synced ? { synced: progress.synced } : {}),
-    ...(box?.id && !running && sandboxBackend() === "raildev" ? (lines => (lines.length ? { following: lines } : {}))(followingLines(following(site.stateDir, { target: "raildev", ...(label !== "base" ? { box: label } : {}) }))) : {}),
     idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120,
     ...(progress?.sizeFallback ? { note: `A ${progress.sizeFallback} sandbox was not available; this one has the default size.` } : {}),
   };
@@ -1288,7 +1261,6 @@ export async function isGone(site: Site, waitMs = 20_000): Promise<boolean> {
 /** The base sandbox and its forks, each with its state, its address and what sets it apart. */
 export async function forkTree(site: Site, plan: LocalPlan, saved: Saved): Promise<ForkTree> {
   const live = await liveIds(saved.environment);
-  const lite = { state: { path: (...parts: string[]) => join(site.stateDir, ...parts), dir: site.stateDir }, plan: { slug: site.slug }, evaluated: site.evaluated } as unknown as Loaded;
   const firstUrl = (box: Box): string | undefined => previewsOf(plan, box)[0]?.url;
   const panel = (id: string): string | undefined => (saved.project && saved.environment && sandboxBackend() === "raildev" ? panelUrl(saved.project, saved.environment, id) : undefined);
   const baseJob = readJob(site);
@@ -1319,11 +1291,10 @@ export async function forkTree(site: Site, plan: LocalPlan, saved: Saved): Promi
         ? // Made by `rlocal sandbox fork` outside this server: nothing here followed its bring-up, so only its existence is known.
           { state: "ready" as const, detail: "running" }
         : found.job.state === "running" && !found.job.sandbox?.inside
-          ? { state: "starting" as const, detail: created ? "syncing your working tree" : "booting from the copy" }
+          ? { state: "starting" as const, detail: created ? "preparing the fork" : "booting from the copy" }
           : (read => (found.job.state === "failed" && found.job.progress.error ? { ...read, state: "failed" as const, detail: found.job.progress.error } : read))(forkState({ created: true, log: readTail(found.file.log), ...(found.job.state === "running" ? {} : { exitCode: found.job.exitCode ?? (found.job.state === "failed" ? 1 : 0) }) }));
-    const changed = treeDifference(lite, saved.id, fork.id);
+    // How its code stands against the base's is each one's own repository's to say: the server adds that line (codeAgainstBase).
     const differs = [
-      ...(changed === undefined ? [] : changed.length === 0 ? ["same code as base"] : [`${changed.length} file${changed.length === 1 ? "" : "s"} differ from base: ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", …" : ""}`]),
       ...Object.keys(saved.volumes ?? {}).map(name => `${name}: its own fork of base's data, diverging since the fork`),
     ];
     const result = ran.get(fork.id)?.result;

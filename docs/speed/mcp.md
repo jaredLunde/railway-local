@@ -844,3 +844,49 @@ Cost removed: an edit is one request again (no read inside the call). Cost added
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
 local target of a project with no Railway file, an edit's result loads the plan once more to say what runs.
 
+## The old path's share in `mcp/` is deleted (2026-12-06, branch `cutover/delete-tools`)
+
+Decision workspace-is-the-only-path, stage 3. Everything above that speaks of a follower, of `applyOf`, of the
+"your working tree is synced in" line or of a "Sync working tree" stage describes code that is gone: `mcp/` no
+longer imports `src/watch.ts`, the old words file and the old skill are deleted, and the stage between a
+sandbox's creation and the start inside it is "Prepare sandbox". The `0` escape (`workspaceMode()`) is still
+read, until the client's and the daemon's shares are deleted. **Unit** only; no live run on this branch.
+
+## The dev loop's fields, said by the tools (2026-12-06, branch `cutover/delete-tools`)
+
+Built to the names the daemon owner fixed for stage 1 (`/state` `modes` and `lastLive`, `/edit` `modes`, `POST /dev`);
+the daemon side is on its own branch, so every claim here is **unit**, against stand-in replies.
+
+- `railway_edit` / `railway_write`: `structuredContent.modes` is the daemon's object as given, and the result says
+  per touched service whether the edit goes to a dev server, a restart or a build. Without `modes` the words are as
+  they were.
+- `railway_status`: after the state, one block "How each service takes an edit" with each service's mode, its
+  command, the daemon's `chosen` sentence, a failed dev server with its lines, and what the last edit made live
+  with no build said of itself. `structuredContent.modes` and `.lastLive` carry the objects. It costs no request:
+  it is read from the `/state` reply the status already asks for. A reload seen is "live"; the block says it is not
+  a check.
+- A `buildFailed` whose first line is the daemon's "…'s dev server failed after …" leads with that line in run,
+  check, logs and a sweep's row, in place of "failed to build".
+- `railway_run service=<name> dev=<command | "image" | "auto">` sets, forbids or clears a dev command: one `/dev`
+  request, nothing run, no file written; a fall-back is said whole with the lines given.
+- A run on a generation made live with no build says what the dev loop said of it (`lastLive.synced[name].said`,
+  from the `/run` reply itself, no added request), and only when `lastLive.generation` is the generation the run
+  was on. Not done: the check's and the logs' wait (`/wait`) does not say it. Stage 2's `promotion` is not built on.
+
+## The production gate, said by the tools (2026-12-06, same branch; stage 2 names)
+
+Against the daemon owner's built names (`promotion`, `/state` `production`, `lastLive` on `/wait`); **unit** only,
+with stand-in replies.
+
+- `railway_check` (and `railway_run check=true`): when the reply carries `promotion`, it is said before the probes
+  as the check's own step, with its time and, per service, the production image and whether it was built now or
+  reused; what passed is said to be verified on those images. `structuredContent.promotion` is the daemon's object.
+- A promotion that failed is `NOT CHECKED`, in the daemon's sentence with its lines, never "Wiring: 1 of 1 checks
+  FAILED": no verdict is drawn and the result is an error.
+- `railway_status`: one line on where the production image stands against the live generation (built, a build in
+  flight, built by itself after the quiet period, or waiting for a check), with the daemon's `why` (the 1-CPU rule)
+  and a failed production build with its lines. From the `/state` the status already asks for.
+- The `/wait` path: a check's lead and the logs' first line say a no-build sync as a run does, only when
+  `lastLive.generation` is the applied generation.
+- `/dev` not served: a 404 (a daemon with no dev mode) and a 423 (the workspace not open) each say what to do next.
+- Not built: `verified.images` is not yet said outside a check's own result (status and ship name no images).

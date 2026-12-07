@@ -41,7 +41,6 @@ import { sandboxRoom } from "../src/raildev.ts";
 import { assign, forksMadeSaid, forksShortSaid, measureTried, ranNothing, sweepForks, sweepForksSaid, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
-import { describeApplied } from "../src/watch.ts";
 import { appDocument } from "./app/document.ts";
 import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
@@ -53,7 +52,7 @@ import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
 import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, notInSandboxLine, pagesInSlice, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
-import { changesOf, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
+import { changesOf, codeAgainstBase, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
 import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, lookAt, lookedSaid, mayLook, productionOf, ship, userGh } from "./ship.ts";
@@ -61,8 +60,7 @@ import type { Address, Looked } from "./ship.ts";
 import { describePages, pagesFor, requestPages, seenSaid } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
-import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -241,7 +239,7 @@ const TOOLS = [
     name: "railway_save",
     title: "Save the sandbox as a template",
     description:
-      "Saves the running sandbox under a name, as a template to start from later: its disk as it is now (the synced code, the images built there) together with a copy-on-write fork of every data volume it has, including everything written to them so far (a migration you applied, rows you added). The sandbox keeps running and is not changed. Later, in this conversation or another, by this person or a teammate, railway_up target=\"sandbox\" template=\"<name>\" starts a new sandbox from it in about a minute with nothing to build, each on its own fork of that data; it can be started from any number of times. Use it when the person wants to come back to this state, hand it to someone, or keep a set-up they would not want to redo. Only for a project running with target=\"sandbox\", once railway_status says READY. Takes from ten seconds to a minute or two (the call waits for it). A template stays until it is deleted (railway_down template=\"<name>\"), also after the sandbox is gone; saving under a name that exists replaces that template. Text only.",
+      "Saves the running sandbox under a name, as a template to start from later: its disk as it is now (the code, the images built there) together with a copy-on-write fork of every data volume it has, including everything written to them so far (a migration you applied, rows you added). The sandbox keeps running and is not changed. Later, in this conversation or another, by this person or a teammate, railway_up target=\"sandbox\" template=\"<name>\" starts a new sandbox from it in about a minute with nothing to build, each on its own fork of that data; it can be started from any number of times. Use it when the person wants to come back to this state, hand it to someone, or keep a set-up they would not want to redo. Only for a project running with target=\"sandbox\", once railway_status says READY. Takes from ten seconds to a minute or two (the call waits for it). A template stays until it is deleted (railway_down template=\"<name>\"), also after the sandbox is gone; saving under a name that exists replaces that template. Text only.",
     inputSchema: {
       type: "object",
       properties: { ...cwdProperty, name: { type: "string", description: 'What to call the template: letters, digits, dashes, dots and underscores, e.g. "pinned-posts". Pick a name the person will recognise; tell them the name.' }, ...instanceProperty, ...forkProperty },
@@ -396,16 +394,13 @@ const INSTRUCTIONS =
   "To try something on production's data, use these tools: they make the copies. Never ask for a connection string or credentials. " +
   "When a result says something is on screen, the user already sees it: say what it means and what you do next; don't restate it.";
 
-/** Which words this server speaks: the workspace model's (above and below), or, while the old path still exists, the ones it was built with. */
-const WORDS = () =>
-  workspaceMode()
-    ? {
-        instructions: INSTRUCTIONS,
-        upReused: (name: string) => `: starting the slice in sandbox ${name}, on the code that is in the sandbox. Builds can take minutes.`,
-        upTemplate: (name: string) => `: creating a sandbox from the saved template "${name}" (its disk with the code and the images already built, and its own fork of the data it was saved with). Nothing is rebuilt unless the code is changed; expect READY in about a minute.`,
-        upNew: ": creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes.",
-      }
-    : LOCAL_EDIT_WORDS;
+/** The words this server speaks about a start. */
+const WORDS = () => ({
+  instructions: INSTRUCTIONS,
+  upReused: (name: string) => `: starting the slice in sandbox ${name}, on the code that is in the sandbox. Builds can take minutes.`,
+  upTemplate: (name: string) => `: creating a sandbox from the saved template "${name}" (its disk with the code and the images already built, and its own fork of the data it was saved with). Nothing is rebuilt unless the code is changed; expect READY in about a minute.`,
+  upNew: ": creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes.",
+});
 
 // ---- jobs: one background `rlocal up` per project copy -------------------
 
@@ -1082,7 +1077,7 @@ function sandboxNext(canvas: Canvas, site: remote.Site, fork?: string): string {
       if (found?.job.sandbox && !found.job.sandbox.inside) return `The last railway_up failed before anything ran in a sandbox: the platform could not create or reach one. Tail of its output:\n${tail}\nNothing of yours is wrong and there is nothing to stop or delete. Call railway_up again with the same arguments (the same target, slice and volumes); if it fails the same way twice, tell the person the sandbox platform is not answering. Do NOT switch to target="local" or drop volumes to get something running: a local or new database is empty, and a result on empty data is not an answer to a question about the environment's data.`;
       const wantedData = [...new Set([...Object.entries(remote.readTarget(site.stateDir, site.instance)?.volumes ?? {}).filter(([, how]) => how === "fork").map(([name]) => name), ...Object.keys(remote.record(site)?.volumes ?? {})])];
       if (wantedData.length) return `THE BRING-UP ON FORKED DATA FAILED (${wantedData.join(", ")}). Tail of its output:\n${tail}\nFix the cause, then call railway_up again with the same arguments. Do NOT fall back to target="local" or to a slice without volumes: those databases are empty, and nothing verified on them holds for the environment's data. If it cannot be made to work, say so; do not report a result.`;
-      return `The last railway_up failed. Tail of its output:\n${tail}\nFix the cause (railway_logs shows a service's own log), then call railway_up again: the sandbox is kept and only what changed is synced and rebuilt.`;
+      return `The last railway_up failed. Tail of its output:\n${tail}\nFix the cause (railway_logs shows a service's own log), then call railway_up again: the sandbox is kept and only what changed is rebuilt.`;
     }
     case "stopped":
       return canvas.sandbox?.id ? "Nothing is running in the sandbox. Start it with railway_up." : 'There is no sandbox for this project yet. Start one with railway_up target="sandbox".';
@@ -1268,7 +1263,8 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const notReady = input.view ? "" : notReadyWords(canvas.job?.state, canvas.nodes, { seconds: Math.round((Date.now() - began) / 1000), limit: looked.limit && looked.looks > 0 });
   // Seen failing while `up` still retries: the first line stays STARTING (it has not ended), and what was seen leads the rest.
   // Workspace mode: what changed, from the sandbox's own git (never from this machine's checkout).
-  const changed = workspaceMode() && canvas.sandbox?.id && (canvas.phase === "ready" || canvas.phase === "degraded") ? await sandboxChanges({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }, input.view === true) : undefined;
+  // Beside it, the fork tree's line about code: each ready fork against the base, from their own repositories.
+  const [changed] = await Promise.all([workspaceMode() && canvas.sandbox?.id && (canvas.phase === "ready" || canvas.phase === "degraded") ? sandboxChanges({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }, input.view === true) : undefined, forkCode(canvas, input, input.view === true)]);
   if (changed && canvas.sandbox) canvas.sandbox.changes = { branch: changed.branch, head: changed.head, ...(changed.base ? { base: changed.base } : {}), commits: changed.seededUncommitted ? changed.commits.length - 1 : changed.commits.length, uncommitted: changed.uncommitted.length, files: changed.uncommitted.map(entry => entry.path) };
   const early = settled.failed?.length && canvas.phase === "starting" ? settled.failed : undefined;
   const jobId = canvas.job?.id ?? "";
@@ -1298,9 +1294,6 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   ].filter(Boolean).join("\n");
   const failedEarly = early ? failingNow(early, settled.seenAt, maskUrlPasswords) : "";
   const forkNews = settled.forkFailed?.length && settled.pending.length ? `Returned early: fork${settled.forkFailed.length === 1 ? "" : "s"} ${settled.forkFailed.join(", ")} failed while the others are still coming up.` : "";
-  // The last edit: applied, or not. An edit that failed to apply leads, with why: READY below it is the version before the edit.
-  const last = input.view || fork ? undefined : remote.applyOf(site).status;
-  const editFailed = last?.alive && last.last && !last.last.ok ? `EDIT NOT APPLIED: ${last.last.what}: ${(last.last.error ?? "").split("\n").slice(0, 12).join("\n")}\nWhat runs is the last good version. Fix the file and save; it is applied by itself, and railway_status waits for it.` : "";
   // The first line stays the state of the slice; what the forks are doing, and what there is to come back to, follow it.
   const answer = sandboxResult(canvas, site, "", input.view === true, fork, Boolean(early));
   // Workspace mode: every status begins with the one instruction about the agent's home, and carries the local-change note.
@@ -1308,7 +1301,12 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const described = remote.boxOf(site, fork);
     // What the sandbox's own daemon says of it as an agent's home (a turn nobody carries out, a machine too small): first, as given.
     const homeChannel = !gone && canvas.job?.state !== "running" ? channelFor({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }) : undefined;
-    const homeSaid = homeChannel ? describeHome(homeStateOf(await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined)), "status") : "";
+    const homeState = homeChannel ? await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined) : undefined;
+    const homeSaid = homeChannel ? describeHome(homeStateOf(homeState), "status") : "";
+    // The same answer says how each service takes an edit (the daemon's dev loop), after the state: never as a verdict.
+    const dev = devOf(homeState);
+    const gate = productionGateOf(homeState);
+    const devSaid = [describeDev(dev), describeProductionGate(gate)].filter(Boolean).join("\n");
     // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
     if (!gone && described) attachRelay(site, described);
     // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
@@ -1319,8 +1317,13 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const otherName = described ? `${described.name ?? described.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` : "";
     const otherNaming = fork ? `fork="${fork}"` : `sandbox="${described?.name ?? described?.id.slice(0, 8) ?? ""}"`;
     const lead = inside ? [homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }), verifyInside(addressesInside(site))].join("\n") : caller && described ? [homeLine({ kind: "sandbox-inside-other", name: callerBox?.name ?? caller.slice(0, 8), other: otherName, naming: otherNaming, ...(fork && remote.readTarget(site.stateDir, site.instance)?.home === fork ? { kept: true } : {}) }), verifyInside(addressesInside(site), { name: otherName, naming: otherNaming })].join("\n") : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
-    answer.content[0].text = [homeSaid, lead, answer.content[0].text].filter(Boolean).join("\n");
-    if (answer.structuredContent) answer.structuredContent.summary = [homeSaid, lead, String(answer.structuredContent.summary ?? "")].filter(Boolean).join("\n");
+    answer.content[0].text = [homeSaid, lead, answer.content[0].text, devSaid].filter(Boolean).join("\n");
+    if (answer.structuredContent) {
+      answer.structuredContent.summary = [homeSaid, lead, String(answer.structuredContent.summary ?? "")].filter(Boolean).join("\n");
+      if (dev.modes) answer.structuredContent.modes = dev.modes;
+      if (dev.lastLive) answer.structuredContent.lastLive = dev.lastLive;
+      if (gate) answer.structuredContent.production = gate;
+    }
   }
   // The copy on this machine against the sandbox: asked from this machine about its home, the files that are now old here are named.
   // (When the person's uncommitted work was carried in at the seed, the difference from the base includes files that are the same here: only what is uncommitted in the sandbox, and what this server edited, is counted then.)
@@ -1336,7 +1339,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const persists = !early && !input.view && jobId && canvas.job?.state === "running" && reportedNames.get(jobId)?.names && reportedFailing.has(jobId) ? `The failure reported earlier in this start (${reportedFailing.get(jobId)}) is still what the sandbox's feed shows, and the start is still retrying: this wait did not return for it again.` : "";
   // The start has gone quiet: said first among what follows the state, with the last lines, what is not up, and what to do.
   const wentQuiet = settled.quiet && canvas.job?.state === "running" ? quietWords(settled.quiet, canvas.nodes.filter(node => !node.off && !["healthy", "running", "scheduled", "completed"].includes(node.state)).map(node => ({ name: node.name, state: node.state, detail: node.detail })), canvas.sandbox?.size) : "";
-  const more = [wentQuiet, notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early && !wentQuiet ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  const more = [wentQuiet, notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early && !wentQuiet ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -1367,7 +1370,7 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
   const box = requireSandbox(site, fork);
-  // A check asked for while the slice is coming up, or an edit is going in, proves what was asked about: it waits for that.
+  // A check asked for while the slice is coming up proves what was asked about: it waits for that.
   const [waited] = await Promise.all([liveCode(site, fork, 600), remote.connect()]);
   if (remote.readJob(site, fork)?.job.state === "failed") return sandboxResult(await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), strict: true }), site, "Not checked: the last railway_up failed.", true, fork);
   const slice = remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(remote.record(site)?.upArgs);
@@ -1392,7 +1395,7 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
         const lines = [
           waited,
           describeCanvas(canvas).replace(/^Wiring: all (\d+) checks passed\.$/m, `Wiring: ${fresh.length} isolation probe${fresh.length === 1 ? "" : "s"} RUN NOW and passed; ${carried.length} other probes UNCHANGED SINCE VERIFIED at ${at} UTC (${ago} min ago), not run again.`),
-          `Why those ${carried.length} still hold: the Railway file evaluates to the same variables, references, routes, healthchecks and volumes as then; there was no railway_up since; ${stands.edits ? `the ${stands.edits} edit${stands.edits === 1 ? "" : "s"} applied since changed code only${stands.last ? ` (last: ${stands.last})` : ""}` : "no edit was applied since"}.`,
+          `Why those ${carried.length} still hold: the Railway file evaluates to the same variables, references, routes, healthchecks and volumes as then; there was no railway_up since.`,
           "Read in the sandbox just now, in the same exec: every service of the slice is up, and the data and guard below.",
           "NOT done just now: connecting and logging in along each reference, the route requests, the healthcheck reads (each row below says when it was verified). railway_check fresh=true runs them again.",
           sandboxData(canvas),
@@ -1408,7 +1411,7 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   if (!ran.results) return sandboxResult(await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}) }), site, "Not checked: nothing is running in the sandbox.", true, fork);
   const results = ran.results;
   const canvas = await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), checks: results });
-  remote.writeCheck(site, fork, results.every(entry => entry.ok) && canvas.data ? { at: new Date().toISOString(), sandbox: box.id, wiring: remote.wiringOf(sandboxPlanOf(site, slice)), applies: remote.applyOf(site, fork).status?.applies ?? 0, data: JSON.stringify([canvas.data.map(entry => [entry.service, entry.on]), canvas.guard ?? null]), results } : undefined);
+  remote.writeCheck(site, fork, results.every(entry => entry.ok) && canvas.data ? { at: new Date().toISOString(), sandbox: box.id, wiring: remote.wiringOf(sandboxPlanOf(site, slice)), data: JSON.stringify([canvas.data.map(entry => [entry.service, entry.on]), canvas.guard ?? null]), results } : undefined);
   const lines = results.map(entry => `  ${entry.ok ? "ok  " : "FAIL"} ${entry.group.toLowerCase().padEnd(9)} ${entry.subject} ${entry.what} -> ${entry.target}  (${entry.detail})`);
   const shown = onScreen("railway_check", canvas.mode);
   const address = canvas.sandbox?.previews[0]?.url;
@@ -1416,7 +1419,7 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const caller = calls.getStore()?.caller;
   const fromInside = caller ? verifyInside(addressesInside(site), caller === box.id ? undefined : { name: `${box.name ?? box.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}`, naming: fork ? `fork="${fork}"` : `sandbox="${box.name ?? box.id.slice(0, 8)}"` }) : "";
   const exercise = canvas.checks?.failed === 0 && address ? (caller ? `This proves the wiring, not your change. If you changed a route, request it yourself now and read the answer before you report. ${fromInside}` : `This proves the wiring, not your change. If you changed a route, request it yourself now (for example curl ${address}/<the route>) and read the answer before you report.`) : fromInside;
-  return text([remote.staleCodeNote(site, fork), waited, describeCanvas(canvas), byDaemon ? byDaemon.said : "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+  return text([waited, describeCanvas(canvas), byDaemon ? byDaemon.said : "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
 }
 
 /**
@@ -1491,14 +1494,12 @@ async function sandboxLogs(input: SliceInput & { service?: string; lines?: numbe
   const service = plan.services.find(candidate => candidate.name === input.service || candidate.key === input.service);
   if (!service) throw new Error(`No running service named "${String(input.service ?? "")}". Services in the slice: ${plan.services.map(candidate => candidate.name).join(", ")}.`);
   const count = Math.max(1, Math.min(400, Math.round(typeof input.lines === "number" && Number.isFinite(input.lines) ? input.lines : 60)));
-  // An edit being applied is waited for (the log asked for is the new code's); a bring-up is not: its log is what is wanted while it fails.
-  // With a workspace daemon the wait is its flush barrier, and the result names the generation the lines belong to.
+  // The wait is the daemon's flush barrier (the log asked for is the new code's), and the result names the generation the lines belong to.
   const channel = workspaceMode() ? channelFor(input as Record<string, unknown>) : undefined;
   // A bring-up still running is not waited for: its log is what is wanted while it comes up or fails.
   const barrier = channel && remote.readJob(site, fork)?.job.state !== "running" ? await passedBarrier(channel) : undefined;
-  const applying = !barrier && remote.applyOf(site, fork).applying;
-  const [waitedOld] = await Promise.all([applying ? liveCode(site, fork, 120).catch(() => "") : "", remote.connect()]);
-  const waited = barrier ? logsLead(barrier) : waitedOld;
+  await remote.connect();
+  const waited = barrier ? logsLead(barrier) : "";
   const body = await logsIn(site, box, site.remoteProject, `/work/${site.slug}`, service.key, count);
   if (body.startsWith("__nocontainer")) {
     const found = remote.readJob(site, fork);
@@ -1506,9 +1507,8 @@ async function sandboxLogs(input: SliceInput & { service?: string; lines?: numbe
     const tail = body.slice("__nocontainer".length).trim();
     return text([`${service.name} has no container in the sandbox yet.`, tail ? `End of its build log:\n${tail}` : "", up ? `Tail of the last railway_up:\n${up}` : "Nothing has been started; call railway_up."].filter(Boolean).join("\n"), { service: service.name, containers: [] });
   }
-  const stale = barrier ? "" : remote.staleCodeNote(site, fork);
   const containers = [...body.matchAll(/^--- (\S+) \(([^)]*)\) ---$/gm)].map(match => ({ container: match[1]!, state: match[2]! }));
-  return text(`${[stale, waited].filter(Boolean).map(line => `${line}\n`).join("")}${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: service.name, containers, ...(barrier ? { generation: barrier.where.applied, ...(barrier.buildFailed ? { buildFailed: barrier.buildFailed.generation } : {}), ...(barrier.timedOut ? { building: barrier.where.generation } : {}) } : {}) });
+  return text(`${waited ? `${waited}\n` : ""}${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: service.name, containers, ...(barrier ? { generation: barrier.where.applied, ...(barrier.buildFailed ? { buildFailed: barrier.buildFailed.generation } : {}), ...(barrier.timedOut ? { building: barrier.where.generation } : {}) } : {}) });
 }
 
 async function sandboxEnv(input: SliceInput & { service?: string }, options: Options): Promise<ToolResult> {
@@ -1605,13 +1605,11 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     return text(`${where(site)}: sandbox ${saved.id} deleted${outcome ? " (the platform no longer lists it; the client was still finishing when this tool stopped waiting)" : ""}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.${left ? `\n${left}` : ""}`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
   }
   const volumes = input.volumes === true;
-  // Nothing follows a stopped slice: an edit saved later must not bring it back up by itself.
-  const unfollowed = remote.stopFollower(site);
   const ran = await remote.rlocalIn(site, saved, ["down", ...(volumes ? ["--volumes"] : [])], 120_000);
   if (ran.status !== 0) throw new Error(`rlocal down in the sandbox failed: ${maskUrlPasswords(ran.output.trim()).slice(-600)}`);
   remote.forgetContainers();
   return text(
-    `${where(site)}: stopped in sandbox ${saved.id}${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "The data volumes inside were deleted." : "Data kept; railway_up finds it again."} ${unfollowed ? "Your working tree is no longer followed into it. " : ""}The sandbox itself is kept (it removes itself after two idle hours); railway_down destroy=true deletes it.`,
+    `${where(site)}: stopped in sandbox ${saved.id}${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "The data volumes inside were deleted." : "Data kept; railway_up finds it again."} The sandbox itself is kept (it removes itself after two idle hours); railway_down destroy=true deletes it.`,
     { project: site.evaluated.project.name, target: "sandbox", sandbox: saved.id, stopped: true, volumesDeleted: volumes, cancelledJob: cancelled, destroyed: false },
   );
 }
@@ -1682,7 +1680,7 @@ async function runInSandbox(site: remote.Site, box: Parameters<typeof remote.con
 }
 
 /**
- * Waits for what a result on running code would be premature without: a bring-up still going, an edit being applied.
+ * Waits for what a result on running code would be premature without: a bring-up still going.
  * Returns what it waited for, in words for the result, or "" when nothing was in flight. Never longer than `seconds`.
  */
 async function liveCode(site: remote.Site, fork: string | undefined, seconds: number): Promise<string> {
@@ -1691,8 +1689,7 @@ async function liveCode(site: remote.Site, fork: string | undefined, seconds: nu
   const settled = await remote.settle(site, fork, Date.now() + seconds * 1000, { forks: false, failFast: false, quiet: {} });
   if (settled.quiet) throw new Error(`Nothing was run or checked: a start is still running in the sandbox and has gone quiet, so there is no finished version to answer from.\n${quietWords(settled.quiet, [], undefined)}`);
   if (settled.pending.length) throw new Error(`${settled.pending.map(entry => entry.what).join(" and ")} did not finish in ${seconds} s, so nothing was run: the answer would have come from the version before it. Call railway_status (it waits and says how it ended), then ask again.`);
-  const last = remote.applyOf(site, fork).status?.last;
-  return `Waited ${(settled.waitedMs / 1000).toFixed(1)} s for ${before.map(entry => entry.what).join(" and ")}${before.some(entry => entry.kind === "apply") && last?.ok ? `: applied (${describeApplied(last.applied)})` : ""}; what follows is from after it.`;
+  return `Waited ${(settled.waitedMs / 1000).toFixed(1)} s for ${before.map(entry => entry.what).join(" and ")}; what follows is from after it.`;
 }
 
 /** One command inside a service's container, wherever the slice runs. */
@@ -1706,13 +1703,11 @@ async function toolRun(input: SliceInput & { service?: string; command?: string;
     const fork = input.fork?.trim() || undefined;
     const box = requireSandbox(site, fork);
     const plan = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(remote.record(site)?.upArgs));
-    // A command sent right after an edit (or while the slice is still coming up) runs on what was saved: it waits, it does not answer from the old code.
+    // A command sent while the slice is still coming up waits for it: it does not answer from what ran before.
     const [waited] = await Promise.all([liveCode(site, fork, Math.max(seconds, 120)), remote.connect()]);
     const ran = await runInSandbox(site, box, plan, String(input.service ?? ""), command, seconds, { ...(fork ? { fork } : {}) });
     const head = `${input.service} in sandbox ${box.id}${fork ? ` (fork ${fork})` : ""}: ${ran.exitCode === undefined ? `NO RESULT: ${ran.problem}` : `exit ${ran.exitCode}`}. ${dataTruthShort(ran.data)}.`;
-    // An agent that asks the route seconds after saving a fix reads the old code's answer; say so, or it starts the slice again.
-    const stale = remote.staleCodeNote(site, fork);
-    return { ...text(`${[stale, waited].filter(Boolean).map(line => `${line}\n`).join("")}${head}\n${tailOf(ran.output) || "(no output)"}`, { service: input.service, container: ran.container, ...(ran.exitCode === undefined ? {} : { exitCode: ran.exitCode }), target: "sandbox", data: ran.data, ...(fork ? { fork } : {}) }), ...(ran.exitCode === undefined ? { isError: true } : {}) };
+    return { ...text(`${waited ? `${waited}\n` : ""}${head}\n${tailOf(ran.output) || "(no output)"}`, { service: input.service, container: ran.container, ...(ran.exitCode === undefined ? {} : { exitCode: ran.exitCode }), target: "sandbox", data: ran.data, ...(fork ? { fork } : {}) }), ...(ran.exitCode === undefined ? { isError: true } : {}) };
   }
   refuseSandboxOnly(input);
   requireDocker();
@@ -1831,7 +1826,7 @@ async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResu
   const took = /saved from sandbox \S+ in ([^:]+):/.exec(ran.output)?.[1];
   const body = [
     `${where(site, fork)}: sandbox ${box.id} saved as template "${name}"${took ? ` in ${took}` : ""}.`,
-    `It holds the disk as it is now (your synced code, the images built there) and ${data.length ? `its own copy-on-write fork of the data (${data.join(", ")}), with everything written to it so far` : "no data volumes (this sandbox has none)"}.`,
+    `It holds the disk as it is now (the code, the images built there) and ${data.length ? `its own copy-on-write fork of the data (${data.join(", ")}), with everything written to it so far` : "no data volumes (this sandbox has none)"}.`,
     "The sandbox keeps running and was not changed; what it writes from now on is not in the template.",
     `To come back to this state: railway_up target="sandbox" template="${name}" starts a new sandbox from it, with nothing to build and its own fork of that data. It can be started from any number of times, by anyone working on this environment, also after this sandbox is gone. It stays until deleted (railway_down template="${name}").`,
     `It is on this checkout's record as its own (saved from THIS checkout's sandbox ${box.name ?? box.id.slice(0, 8)}): railway_status and railway_plan list it first, apart from the saves of other checkouts in this environment.`,
@@ -1993,7 +1988,6 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   const template = typeof input.command === "string" ? input.command.trim() : "";
   const question = typeof input.question === "string" ? input.question.replace(/\s+/g, " ").trim().slice(0, 160) : "";
   const candidates = sweepCandidates(input.candidates, template);
-  if (candidates.some(candidate => candidate.edits) && !workspaceMode()) throw new Error("A candidate with edits needs the workspace tools (the code in the sandbox); this server was started without them. Give each candidate a command only.");
   const seconds = Math.max(1, Math.min(600, Math.round(typeof input.timeout_seconds === "number" && Number.isFinite(input.timeout_seconds) ? input.timeout_seconds : 300)));
   const plan = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(saved.upArgs));
   const serviceName = String(input.service ?? "");
@@ -2111,7 +2105,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
         }
         if (channel) {
           const waited = await channel.request("/wait", { needs, timeoutSec: 900 }, { timeoutMs: (900 + 30) * 1000 }).then(reply => reply as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; timedOut?: boolean }, () => undefined);
-          if (waited?.buildFailed) return stopped("Build failed", `generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""} in this fork, so the command was not run: ${(waited.buildFailed.lines ?? []).slice(-3).join(" | ")}`);
+          if (waited?.buildFailed) return stopped(devFailure(waited.buildFailed) ? "Dev server failed" : "Build failed", `${devFailure(waited.buildFailed) ?? `generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}`} in this fork, so the command was not run: ${(waited.buildFailed.lines ?? []).slice(-3).join(" | ")}`);
           if (waited?.timedOut) return stopped("Not run", `this fork was still building generation ${waited.where.generation} after ${900} s, so the command was not run on it`);
           if (waited) under.generation = waited.where.applied;
         }
@@ -2157,6 +2151,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   };
   remote.writeSweep(site, sweep);
   const canvas = await remote.snapshot({ tool: "railway_sweep", site, withForks: true });
+  await forkCode(canvas, input, false);
   const shown = onScreen("railway_sweep", canvas.mode);
   const truth = canvas.data ? dataTruthLine(canvas.data).split(" A question about")[0]! : "";
   const notRun = measure && rows.every(row => row.result.label === "Not run") ? `The measurement did not run, so no candidate was run and every fork is still unused: the next sweep reuses them and makes none. Fix the measure command (try it with railway_run service="${measureService}"), then sweep again.` : "";
@@ -2474,16 +2469,43 @@ async function listEnvironment(options: Options): Promise<string> {
  * bounded while, and says nothing about changes when the daemon cannot answer about git.
  */
 const changesKept = new Map<string, { at: number; changes: Awaited<ReturnType<typeof changesOf>> }>();
+const changesAsking = new Map<string, Promise<Awaited<ReturnType<typeof changesOf>> | undefined>>();
 async function sandboxChanges(input: Record<string, unknown>, view: boolean): Promise<Awaited<ReturnType<typeof changesOf>> | undefined> {
   const channel = handed ? undefined : channelFor(input);
   if (!channel?.sandboxId) return undefined;
   const kept = changesKept.get(channel.sandboxId);
   if (kept && Date.now() - kept.at < (view ? 15_000 : 2000)) return kept.changes;
-  const asking = changesOf(channel).then(
-    changes => (changesKept.set(channel.sandboxId!, { at: Date.now(), changes }), changes),
-    () => undefined,
-  );
+  // One request per sandbox at a time: a call that asks while another's is in flight (the fork tree's line beside the status's own) joins it.
+  const id = channel.sandboxId;
+  const asking =
+    changesAsking.get(id) ??
+    (flight => (changesAsking.set(id, flight), flight))(
+      changesOf(channel)
+        .then(
+          changes => (changesKept.set(id, { at: Date.now(), changes }), changes),
+          () => undefined,
+        )
+        .finally(() => changesAsking.delete(id)),
+    );
   return view ? kept?.changes : Promise.race([asking, sleep(20_000).then(() => kept?.changes)]);
+}
+
+/**
+ * The fork tree's line about code: each ready fork against the base, both read from their own repositories through
+ * their daemons (one /git each, all at once, kept as sandboxChanges keeps them). A view never waits; the agent's call
+ * waits at most FORK_CODE_MS for the lot, and a sandbox that has not answered by then gets no line.
+ */
+const FORK_CODE_MS = 2500;
+async function forkCode(canvas: Canvas, input: { cwd?: unknown; instance?: unknown }, view: boolean): Promise<void> {
+  const tree = canvas.forkTree;
+  const ready = tree?.forks.filter(fork => fork.state === "ready" && fork.id) ?? [];
+  if (!tree || ready.length === 0 || !workspaceMode()) return;
+  const ask = (fork?: string) => Promise.race([sandboxChanges({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }, view).catch(() => undefined), sleep(FORK_CODE_MS).then(() => undefined)]);
+  const [base, ...theirs] = await Promise.all([ask(), ...ready.map(fork => ask(fork.label))]);
+  ready.forEach((fork, at) => {
+    const line = codeAgainstBase(base, theirs[at]);
+    if (line) fork.differs = [line, ...fork.differs];
+  });
 }
 
 /** The phase a status answer reports, read back from what it hands the model. */
@@ -2644,11 +2666,18 @@ export function namedCheckResult(given: { lead: string; body: string; pages: { t
  */
 export async function daemonCheck(channel: Channel, again = false): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string; seen?: RunReply["seen"] }> {
   const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), timeoutSec: 600 }, { timeoutMs: 630_000 })) as RunReply;
+  // The check's own first step, when a service ran as a dev server: it is put on its production image. A promotion that
+  // failed checked nothing: it is said in the daemon's sentence, never as a wiring failure.
+  const unpromoted = promotionFailure(reply.promotion, reply.check);
+  if (unpromoted) {
+    const text = [whereLine(reply.where), maskUrlPasswords(unpromoted)].join("\n");
+    return { ran: { text, structured: { where: reply.where, ran: false, promotion: reply.promotion }, isError: true }, text, said: "" };
+  }
   const summary = reply.check;
-  const said = summary ? checkRanSaid(summary, reply.where?.applied, again) : "";
+  const said = summary ? [describePromotion(reply.promotion), checkRanSaid(summary, reply.where?.applied, again)].filter(Boolean).join("\n") : "";
   const said_ = summary ? [whereLine(reply.where), checkVerdict(summary), said].join("\n") : describeRun(reply);
   const notRun = Boolean(reply.buildFailed || reply.unknown || !summary);
-  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }) };
+  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }), ...(reply.promotion ? { promotion: reply.promotion } : {}) };
   return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said, ...(reply.seen ? { seen: reply.seen } : {}) };
 }
 
@@ -2660,10 +2689,12 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   // (that one is read after a pass is recorded, so a route that failed before this very pass is already marked as history).
   let routerSaw = seenSaid(undefined);
   if (channel) {
-    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof seenSaid>[0] };
+    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; seen?: Parameters<typeof seenSaid>[0]; lastLive?: Parameters<typeof liveSaid>[0] };
     routerSaw = seenSaid(waited.seen);
+    if (waited.buildFailed && devFailure(waited.buildFailed)) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: ${maskUrlPasswords(devFailure(waited.buildFailed)!)}`, `So there is no running code for generation ${waited.buildFailed.generation} to check. This is the dev server failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(1).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for it."].join("\n") }], isError: true };
     if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
-    lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}.`;
+    const live = liveSaid(waited.lastLive, waited.where.applied);
+    lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}${live ? `, which was made live with no build (${live})` : ""}.`;
     // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
     // The same from INSIDE the home (door A, S4): the daemon beside this server runs the check and records what passed
     // (generation, commit, tree), which is the one record railway_ship goes by from either door. Run the old way here
@@ -2693,13 +2724,17 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   // "verified" must have run it, so nothing run by this server's own exec is ever a record (and no client tells the
   // daemon "this passed"). The per-probe view is drawn from what the daemon returns.
   let byDaemon: { results: CheckResult[]; said: string } | undefined;
+  // What the check's own first step took (the bench reads structuredContent.promotion.ms).
+  let promotion: unknown;
   if (remote_ && channel?.sandboxId) {
     const ran = await daemonCheck(channel, input.fresh === true);
-    if (!ran.summary) return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], isError: true };
+    if (!ran.summary) return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], structuredContent: ran.ran.structured, isError: true };
     if (ran.seen) routerSaw = seenSaid(ran.seen);
+    promotion = ran.ran.structured.promotion;
     byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[], said: ran.said };
   }
   const answer = remote_ ? (byDaemon ? await sandboxCheck(checkInput as SliceInput, toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS), byDaemon) : await toolCheck(checkInput as SliceInput)) : await serial(() => toolCheck(checkInput as SliceInput));
+  if (promotion && answer.structuredContent) answer.structuredContent.promotion = promotion;
   const note = remote_ ? localNote(cwd) : "";
   // What a passing check proved is a commit and a tree, on the daemon's record. This machine keeps a COPY of that
   // record, read only when the sandbox cannot be asked (and said as that); it is never written from anything else.
@@ -3249,7 +3284,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
 export function createServer(): Server {
   const server = new Server({ name: "railway-dev", title: "Railway", version: "0.2.0" }, { capabilities: { tools: {}, resources: {} }, instructions: WORDS().instructions });
   // In workspace mode the six tools are listed, and railway_run gains where, edits, check, once, rerun and name.
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: !workspaceMode() ? localEditTools(TOOLS) : workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES, sandbox: workspaceTarget.sandbox }, required: [] } } : tool.name === "railway_status" || tool.name === "railway_check" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, sandbox: workspaceTarget.sandbox, ...(tool.name === "railway_check" ? { pages: { type: "array", items: { type: "string" }, description: 'The pages a person would open to see your change, as paths: ["/u/ada"], or ["web:/u/ada"] to name the service. Each is requested as a browser would, with every public service\'s root; a page that answers 5xx fails the check even when the wiring passes. Verify the page, not only the API behind it.' } } : {}) } } } : READS_ANY.has(tool.name) || ACTS_ON_OWN.has(tool.name) ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, sandbox: { type: "string", description: READS_ANY.has(tool.name) ? workspaceTarget.sandbox.description : "Your sandbox or one of its forks, by its name or id instead of a fork label. A sandbox that was not started from this directory is refused, with how to point this directory at it." } } } } : tool.name === "railway_up" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, resume: { type: "string", description: 'Sandbox only: carry on in a sandbox by its name or id instead of starting a new one. Still running: this directory points at it. Gone: a new sandbox from the disk the platform captured, on a fresh fork of the data. Only its exported branches left: a new sandbox seeded from them. railway_status lists what there is.' } } } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES, sandbox: workspaceTarget.sandbox }, required: [] } } : tool.name === "railway_status" || tool.name === "railway_check" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, sandbox: workspaceTarget.sandbox, ...(tool.name === "railway_check" ? { pages: { type: "array", items: { type: "string" }, description: 'The pages a person would open to see your change, as paths: ["/u/ada"], or ["web:/u/ada"] to name the service. Each is requested as a browser would, with every public service\'s root; a page that answers 5xx fails the check even when the wiring passes. Verify the page, not only the API behind it.' } } : {}) } } } : READS_ANY.has(tool.name) || ACTS_ON_OWN.has(tool.name) ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, sandbox: { type: "string", description: READS_ANY.has(tool.name) ? workspaceTarget.sandbox.description : "Your sandbox or one of its forks, by its name or id instead of a fork label. A sandbox that was not started from this directory is refused, with how to point this directory at it." } } } } : tool.name === "railway_up" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, resume: { type: "string", description: 'Sandbox only: carry on in a sandbox by its name or id instead of starting a new one. Still running: this directory points at it. Gone: a new sandbox from the disk the platform captured, on a fresh fork of the data. Only its exported branches left: a new sandbox seeded from them. railway_status lists what there is.' } } } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const token = request.params._meta?.progressToken;
     const notify = token === undefined ? undefined : (message: string, done = 0, total?: number) => void extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: done, ...(total === undefined ? {} : { total }), message } }).catch(() => {});
@@ -3263,7 +3298,7 @@ export function createServer(): Server {
   // The skill travels with the server: a pointer in the instructions and the
   // files as skill:// resources (and the MCP skills extension, for hosts that
   // ask for it). RAILWAY_MCP_SKILL=0 leaves it out, for a control run.
-  if (process.env.RAILWAY_MCP_SKILL !== "0") registerSkills(server, { dir: join(HERE, workspaceMode() ? "skill" : "skill-local-edit"), ...(workspaceMode() && selfOf() ? { rewrite: insideRewrite } : {}) });
+  if (process.env.RAILWAY_MCP_SKILL !== "0") registerSkills(server, { dir: join(HERE, "skill"), ...(workspaceMode() && selfOf() ? { rewrite: insideRewrite } : {}) });
   // Which resources a host or agent read, for the harness: the skill counts only if it was asked for.
   const internals = server as unknown as { _requestHandlers: Map<string, (request: any, extra: any) => Promise<any>> };
   const read = internals._requestHandlers.get("resources/read");

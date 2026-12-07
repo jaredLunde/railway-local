@@ -76,11 +76,6 @@
  ],
  [
   "mcp/remote.ts",
-  "\"Sync working tree\"",
-  1235
- ],
- [
-  "mcp/remote.ts",
   "export async function containersIn",
   478
  ],
@@ -88,11 +83,6 @@
   "mcp/remote.ts",
   "export async function feedOf",
   697
- ],
- [
-  "mcp/remote.ts",
-  "export const staleCodeNote",
-  573
  ],
  [
   "mcp/remote.ts",
@@ -213,36 +203,6 @@
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
   1724
- ],
- [
-  "mcp/skill-local-edit/railway/SKILL.md",
-  "**Change, then let it land.**",
-  130
- ],
- [
-  "mcp/skill-local-edit/railway/SKILL.md",
-  "You work outside the environment",
-  8
- ],
- [
-  "mcp/skill-local-edit/railway/SKILL.md",
-  "either way you edit here",
-  12
- ],
- [
-  "mcp/skill-local-edit/railway/SKILL.md",
-  "working tree: to put different code in a fork",
-  91
- ],
- [
-  "mcp/skill-local-edit/railway/references/templates.md",
-  "working tree differs from what was saved",
-  35
- ],
- [
-  "mcp/words-local-edit.ts",
-  "syncing your working tree into sandbox",
-  27
  ],
  [
   "src/apply-client.ts",
