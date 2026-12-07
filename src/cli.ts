@@ -27,7 +27,7 @@ import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, co
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from "./isolation.ts";
-import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
+import { DIRECT_GIVE_UP_MS, directProbe, failingSince } from "./probe.ts";
 import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
 import { DaemonPlan, handOver, planOptions, readAppliedPlan, writeAppliedPlan } from "./applied-plan.ts";
@@ -1787,7 +1787,7 @@ const composeSaid = (output: string): string => output.trim().split("\n").filter
 
 let fitWarning: string | undefined;
 
-/** How long a production set waits to be healthy when its plan holds a reference that does not resolve (a service off in this slice). */
+/** How long a production set waits to be healthy when its plan holds a reference that does not resolve (a service off in this slice); and for how long a bring-up lets such a service answer its health request with a failure before the start is called failed. */
 const DEAD_REFERENCE_START_MS = 30_000;
 
 /** What an apply ends with when it was abandoned, during its builds, for a newer generation: nothing was replaced. */
@@ -2094,7 +2094,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       // same answer (found live: 857 s, two waits of the health check's whole budget). Said, and not tried twice.
       const dead = deadReferences(plan, service.name);
       if (dead.length && /healthcheck failed/.test(outcome.reason ?? "")) {
-        line(sym.warn, service.name, c.red(`not healthy, and the likely cause is a reference that does not resolve here: ${dead.join("; ")}. Its dev command was not given up for it`));
+        if (!/does not resolve here/.test(outcome.reason ?? "")) line(sym.warn, service.name, c.red(`not healthy, and the likely cause is a reference that does not resolve here: ${dead.join("; ")}. Its dev command was not given up for it`));
         break;
       }
       const why = `dev command \`${command}\` did not answer${service.port ? ` on port ${service.port}` : ""} (${outcome.reason ?? "it did not come up"}); restarting on edit instead`;
@@ -2312,7 +2312,7 @@ async function follow(
     nudge();
   });
   // Our own asking of a new container's healthcheck: id -> where it stands.
-  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number; since?: number; execAt?: number; noDirect?: boolean }>();
+  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number; since?: number; execAt?: number; noDirect?: boolean; failing?: number }>();
   // Asked from this process where the container's address can be reached (Linux, where Docker's networks are this
   // machine's own): a connection, not a `docker exec` (src/probe.ts). RLOCAL_PROBE=exec is the old asking.
   const direct = process.platform === "linux" && process.env.RLOCAL_PROBE !== "exec";
@@ -2475,6 +2475,19 @@ async function follow(
             const probe = probes.get(row.id) ?? { passed: false, asking: false, nextAt: now, delay: PROBE_FIRST_MS, asked: 0 };
             probes.set(row.id, probe);
             if (probe.passed) continue;
+            // A service whose plan holds a reference that does not resolve here (a service off in this slice), and
+            // whose health request has been answered, and not with success, for 30 s without a break: the start
+            // has failed, and the reference is the likely cause. Decided by the coordinator, 2026-12-07
+            // (docs/decisions.md, set-follows-the-slice). Which case applies: (a) a health PATH asked from this
+            // process at the container's address (Linux) tells "answered and failed" from "nothing answers", and
+            // only that is cut short; a service that has not answered at all keeps its whole budget. (b) Any other
+            // check (no path, a store's, a container whose address is not reached from here, RLOCAL_PROBE=exec) is
+            // run in the container, exits 1 for both and says nothing: it keeps the ordinary budget, and the
+            // reference is said as the likely cause when Docker calls it unhealthy.
+            if (probe.failing !== undefined && now - probe.failing >= DEAD_REFERENCE_START_MS) {
+              const dead = deadReferences(plan, service!.name);
+              if (dead.length) return fail(key, row, `healthcheck failed: it answered, and not with success, for ${Math.round(DEAD_REFERENCE_START_MS / 1000)} s; the likely cause is a reference that does not resolve here: ${dead.join("; ")}`);
+            }
             if (!probe.asking && now >= probe.nextAt) {
               probe.since ??= now;
               // The container's address, asked of Docker once for every new container that has none yet.
@@ -2490,7 +2503,8 @@ async function follow(
                 }
                 continue;
               }
-              const ask = direct && !probe.noDirect ? directProbe({ host: addresses.get(row.id) ?? "", ...(service!.engine ? { engine: service!.engine } : {}), env: Object.fromEntries(Object.entries(service!.env).map(([name, entry]) => [name, entry.value])), ...(service!.healthcheck!.path ? { path: service!.healthcheck!.path } : {}) }) : undefined;
+              let answered = false;
+              const ask = direct && !probe.noDirect ? directProbe({ host: addresses.get(row.id) ?? "", ...(service!.engine ? { engine: service!.engine } : {}), env: Object.fromEntries(Object.entries(service!.env).map(([name, entry]) => [name, entry.value])), ...(service!.healthcheck!.path ? { path: service!.healthcheck!.path } : {}) }, () => { answered = true; }) : undefined;
               // The check in the container: where there is no asking of our own; and once every few seconds beside
               // it, for a service that answers its own check and not this one (it listens on 127.0.0.1 only).
               const inside = !ask || (now - probe.since >= DIRECT_GIVE_UP_MS && now - (probe.execAt ?? probe.since) >= DIRECT_GIVE_UP_MS);
@@ -2500,6 +2514,9 @@ async function follow(
               void (inside ? execOk(row.name, ["/bin/sh", "-c", test]).then(ok => (ok ? "healthy" : "not-yet") as ProbeAnswer) : ask!()).then(answer => {
                 probe.asking = false;
                 if (answer === "unreachable") probe.noDirect = true;
+                const failing = failingSince(probe.failing, { direct: !inside, answer, answered }, Date.now());
+                if (failing === undefined) delete probe.failing;
+                else probe.failing = failing;
                 const ok = answer === "healthy";
                 probe.passed = ok;
                 if (ok) mark("up:probe-passed", { service: key, how: inside ? "exec" : "direct" });

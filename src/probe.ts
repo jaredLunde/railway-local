@@ -62,12 +62,17 @@ function converse(host: string, port: number, send: Buffer | string, done: (read
 }
 
 /** `GET <path>` as the container's own check sends it; healthy on a 2xx status line. No redirect is followed. */
-export function httpProbe(host: string, port: number, path: string, timeoutMs = 4000): Promise<ProbeAnswer> {
+export function httpProbe(host: string, port: number, path: string, timeoutMs = 4000, answered?: () => void): Promise<ProbeAnswer> {
   const request = `GET ${path.startsWith("/") ? path : `/${path}`} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n`;
   return converse(host, port, request, read => {
     const end = read.indexOf("\n");
     if (end < 0) return undefined;
-    return /^HTTP\/\d(\.\d)? 2\d\d/.test(read.subarray(0, end).toString("latin1")) ? "healthy" : "not-yet";
+    const status = read.subarray(0, end).toString("latin1");
+    if (/^HTTP\/\d(\.\d)? 2\d\d/.test(status)) return "healthy";
+    // A status line that is not a success: the server is there and said no (`answered`), which a refused connection
+    // or a listener that says nothing is not.
+    if (/^HTTP\/\d(\.\d)? \d\d\d/.test(status)) answered?.();
+    return "not-yet";
   }, timeoutMs);
 }
 
@@ -117,7 +122,7 @@ export function redisProbe(host: string, port: number, password: string | undefi
  * The asking for one container, or undefined when its check has no asking of this kind (the caller runs the check in
  * the container). Pure in what it chooses; the returned function does the asking.
  */
-export function directProbe(target: ProbeTarget): (() => Promise<ProbeAnswer>) | undefined {
+export function directProbe(target: ProbeTarget, answered?: () => void): (() => Promise<ProbeAnswer>) | undefined {
   if (!target.host) return undefined;
   if (target.engine === "postgres") {
     const user = target.env.POSTGRES_USER;
@@ -130,7 +135,19 @@ export function directProbe(target: ProbeTarget): (() => Promise<ProbeAnswer>) |
   // The same paths the container's own check asks by its shell; any other is left to that check.
   if (!target.path || !Number.isInteger(port) || port <= 0 || !/^[A-Za-z0-9/_.~?&=%:@,+-]+$/.test(target.path)) return undefined;
   const path = target.path;
-  return () => httpProbe(target.host, port, path);
+  return () => httpProbe(target.host, port, path, undefined, answered);
+}
+
+/**
+ * Since when a container's health request has been ANSWERED and failed without a break: the server replied with a
+ * status that is not a success. A success, a refused connection, no listener or no reply ends the run (undefined).
+ * Only an HTTP asking from this process can tell the two apart: the check run in the container exits 1 for both
+ * and says nothing, so an answer of that kind (`direct` false) leaves the run as it was. Pure.
+ */
+export function failingSince(before: number | undefined, asked: { direct: boolean; answer: ProbeAnswer; answered: boolean }, now: number): number | undefined {
+  if (asked.answer === "healthy") return undefined;
+  if (!asked.direct) return before;
+  return asked.answered ? before ?? now : undefined;
 }
 
 /** For how long an address that does not answer as healthy is asked before the check is run in the container instead: a service that listens on 127.0.0.1 only would otherwise wait for Docker's own check. */

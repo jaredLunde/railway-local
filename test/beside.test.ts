@@ -397,3 +397,46 @@ test("beside, in the CLI's own text: a start that fails says the plan's warnings
   assert.match(cli, /const DEAD_REFERENCE_START_MS = 30_000;/);
   assert.match(promote, /besideNow = up\.ok \|\| \(up\.notHealthy && !up\.superseded\) \?/, "a set with a service that is not healthy is kept for the check");
 });
+
+test("a dead reference cuts a start short only once the health request has ANSWERED and failed for 30 s: a refusal, a silence or the check run in the container does not start the clock", async () => {
+  const { httpProbe, directProbe, failingSince } = await import("../src/probe.ts");
+  const { createServer } = await import("node:http");
+  const { createServer: createTcp } = await import("node:net");
+  const failing = createServer((_request, response) => { response.statusCode = 500; response.end("no db"); });
+  const fine = createServer((_request, response) => response.end("ok"));
+  const silent = createTcp(() => undefined);
+  const listen = (server: { listen(port: number, host: string, done: () => void): unknown; address(): unknown }) => new Promise<number>(resolve => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+  const [failingPort, finePort, silentPort] = await Promise.all([listen(failing), listen(fine), listen(silent)]);
+  try {
+    const asked = async (port: number, timeoutMs?: number) => {
+      let answered = false;
+      const answer = await httpProbe("127.0.0.1", port, "/health", timeoutMs, () => { answered = true; });
+      return { answer, answered };
+    };
+    assert.deepEqual(await asked(failingPort), { answer: "not-yet", answered: true }, "a 500 is an answer, and not a success");
+    assert.deepEqual(await asked(finePort), { answer: "healthy", answered: false });
+    assert.deepEqual(await asked(silentPort, 200), { answer: "not-yet", answered: false }, "a listener that says nothing has not answered");
+    silent.close();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    let viaDirect = false;
+    assert.equal(await directProbe({ host: "127.0.0.1", env: { PORT: String(failingPort) }, path: "/health" }, () => { viaDirect = true; })!(), "not-yet");
+    assert.equal(viaDirect, true, "the follower's own asking carries the same word");
+  } finally {
+    failing.close();
+    fine.close();
+    silent.close();
+  }
+  // The clock: starts at the first answered failure, runs while they go on, and is ended by a refusal or a success.
+  assert.equal(failingSince(undefined, { direct: true, answer: "not-yet", answered: true }, 1000), 1000);
+  assert.equal(failingSince(1000, { direct: true, answer: "not-yet", answered: true }, 9000), 1000);
+  assert.equal(failingSince(1000, { direct: true, answer: "not-yet", answered: false }, 9000), undefined, "nothing answered: a slow starter is not failed early");
+  assert.equal(failingSince(1000, { direct: true, answer: "unreachable", answered: false }, 9000), undefined);
+  assert.equal(failingSince(1000, { direct: true, answer: "healthy", answered: false }, 9000), undefined);
+  // The check run in the container cannot tell the two apart: it neither starts the clock nor ends it.
+  assert.equal(failingSince(undefined, { direct: false, answer: "not-yet", answered: false }, 9000), undefined);
+  assert.equal(failingSince(1000, { direct: false, answer: "not-yet", answered: false }, 9000), 1000);
+  assert.equal(failingSince(1000, { direct: false, answer: "healthy", answered: false }, 9000), undefined);
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.match(cli, /if \(probe\.failing !== undefined && now - probe\.failing >= DEAD_REFERENCE_START_MS\) \{\s*const dead = deadReferences\(plan, service!\.name\);\s*if \(dead\.length\) return fail\(key, row, `healthcheck failed: it answered, and not with success, for [^`]*the likely cause is a reference that does not resolve here: \$\{dead\.join\("; "\)\}`\);/, "the wait fails such a service by the plan's own sentence");
+  assert.match(cli, /const failing = failingSince\(probe\.failing, \{ direct: !inside, answer, answered \}, Date\.now\(\)\);/);
+});
