@@ -780,6 +780,8 @@ export function eventsProgress(text: string): { run?: string; services: Record<s
       continue;
     }
     if (typeof event.stage !== "string" || typeof event.run !== "string") continue;
+    // An edit made live with no build is the daemon's line after an `up`, not a step of one: it starts no run.
+    if (event.stage === "edit-live") continue;
     if (event.stage === "up-start" || event.run !== run) {
       run = event.run;
       services = {};

@@ -1132,6 +1132,10 @@ async function serve(flags: Flags): Promise<void> {
     restartServices: () => building({ signal: new AbortController().signal }, { RLOCAL_SAME_DATA: "sealed and unsealed" }),
     build: options => building(options).then(outcome => (outcome.ok && devFailed.clear(), outcome)),
     syncEdit: syncing,
+    // An edit made live with no build runs no `up`: its line in the events file is written here.
+    onLive: live => {
+      if (live.kind === "sync") stages.emitEditLive(join(stateDir, feed.EVENTS_FILE), live);
+    },
     modes: () => {
       const plan = devPlan();
       const said = modesOf(plan, readDevState(stateDir));

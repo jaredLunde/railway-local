@@ -441,7 +441,7 @@ test("dev mode: a file the program reads and does not import is not followed by 
   assert.deepEqual([superseded.superseded, newer.did], [true, ["wait p-web-1 since 1100 settle 0"]]);
 });
 
-async function daemon(options: { syncMs?: number; classify: (paths: string[]) => "sync" | "build"; fail?: () => boolean; finishes?: boolean }) {
+async function daemon(options: { syncMs?: number; classify: (paths: string[]) => "sync" | "build"; fail?: () => boolean; finishes?: boolean; onLive?: (live: { generation: number; kind: string; ms: number; synced?: unknown }) => void }) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-dev-core-")));
   const root = join(base, "repo");
@@ -469,6 +469,7 @@ async function daemon(options: { syncMs?: number; classify: (paths: string[]) =>
         return { ok: true, synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy", ms: options.syncMs ?? 60 } } };
       })();
     },
+    ...(options.onLive ? { onLive: options.onLive } : {}),
     rebuilds: paths => (paths.some(path => path.startsWith("api/")) ? ["api"] : []),
     services: () => ["api"],
     modes: () => ({ api: { mode: "dev server", chosen: "found: the watch form of its start command (rlocal's rule): bun --watch run src/index.ts", command: "bun --watch run src/index.ts" } }),
@@ -1048,4 +1049,38 @@ test("dev mode: the file rendered in the modes it was applied in differs in noth
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+test("the events file has a line for an edit made live with no build: sync, its generation, the services, how each was confirmed, how long; the feed's reader takes it for no step of an up", async () => {
+  const { editLiveEvent } = await import("../src/progress.ts");
+  const { eventsProgress } = await import("../src/state-feed.ts");
+  // The daemon tells of each generation made live: a sync with what was synced, a build as a build.
+  const lives: Array<{ generation: number; kind: string; ms: number; synced?: unknown }> = [];
+  const { root, core } = await daemon({ classify: paths => (paths.some(path => path.endsWith("package.json")) ? "build" : "sync"), onLive: live => lives.push(live) });
+  try {
+    await core.barrier();
+    lives.length = 0;
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 7;\n");
+    await core.barrier();
+    const synced = lives.filter(live => live.kind === "sync");
+    assert.deepEqual(synced.map(live => live.generation), [core.workspace.generation]);
+    const event = editLiveEvent(synced[0] as never);
+    assert.deepEqual([event.stage, event.kind, event.generation, event.services, event.synced, event.confirmed], ["edit-live", "sync", core.workspace.generation, ["api"], { api: { how: "reload seen", confirmed: true, ms: 60 } }, true]);
+    assert.ok(event.ms >= 50 && event.ms < 30_000);
+    writeFileSync(join(root, "api", "package.json"), '{"name":"y"}\n');
+    await core.barrier();
+    assert.deepEqual([lives.at(-1)!.kind, lives.at(-1)!.generation, lives.filter(live => live.kind === "sync").length], ["build", core.workspace.generation, 1]);
+  } finally {
+    core.close();
+  }
+  // One service restarted and one not confirmed: the event says each, and that not all of it was confirmed.
+  const mixed = editLiveEvent({ generation: 9, ms: 1812.4, synced: { web: { how: "restarted", confirmed: true, ms: 1800.2 }, api: { how: "not confirmed", confirmed: false, ms: 1500 } } });
+  assert.deepEqual([mixed.services, mixed.confirmed, mixed.ms, mixed.synced.web], [["web", "api"], false, 1812, { how: "restarted", confirmed: true, ms: 1800 }]);
+  // After the lines of an up, whatever run id the daemon writes it under, it changes nothing of what the up said.
+  const line = (event: object) => JSON.stringify({ v: 1, ts: "2026-01-01T00:00:00.000Z", project: "p", ...event });
+  const up = [line({ run: "a", seq: 1, stage: "up-start" }), line({ run: "a", seq: 2, stage: "ready", service: "api", ms: 5 }), line({ run: "a", seq: 3, stage: "up-end", ok: true })].join("\n");
+  const before = eventsProgress(up);
+  const after = eventsProgress(`${up}\n${line({ run: "", seq: 4, ...mixed })}\n`);
+  assert.deepEqual(after, before);
+  assert.equal(after.services.api?.stage, "ready");
 });
