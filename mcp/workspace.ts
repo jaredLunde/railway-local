@@ -202,6 +202,12 @@ export interface RunReply {
   lastLive?: LastLive;
   /** A check's own first step, when a service was in dev mode: it was put on its production image, and this is what that took. */
   promotion?: Promotion;
+  /** Asked for with `look` beside a check: what that command printed on the sandbox's machine, after the verdict. `error` when it did not run to its end. */
+  look?: { output?: string; exitCode?: number; ms?: number; error?: string };
+  /** With a check: the repository's facts and the check's standing, as `/git` gives them (mcp/changes.ts `changesFrom`). */
+  git?: Record<string, unknown>;
+  /** With a check: for how long, in ms, what runs had been what the check saw when the daemon answered (mcp/pages.ts `standingPages`). */
+  unchangedMs?: number;
 }
 
 /** What putting the dev-mode services on their production images took (the daemon's `promotion`). */

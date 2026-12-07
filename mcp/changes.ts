@@ -79,9 +79,27 @@ export class NoChanges extends Error {}
 
 /** Branch, commit, base, commits since, uncommitted changes and (asked for) the diff of one workspace: ONE request to its daemon. */
 export async function changesOf(channel: Channel, options: { diff?: boolean; diffBytes?: number; paths?: string[] } = {}): Promise<Changes & CheckStanding> {
-  const reply = (await channel.request("/git", { ...(options.diff ? { diff: true } : {}), ...(options.paths?.length ? { paths: options.paths } : {}), ...(options.diffBytes ? { diffBytes: options.diffBytes } : {}) }, { timeoutMs: 30_000 })) as Partial<Changes> & { where: Where; error?: string } & CheckStanding;
+  return changesFrom(await channel.request("/git", { ...(options.diff ? { diff: true } : {}), ...(options.paths?.length ? { paths: options.paths } : {}), ...(options.diffBytes ? { diffBytes: options.diffBytes } : {}) }, { timeoutMs: 30_000 }));
+}
+
+/**
+ * The same, out of what a daemon said of its repository: the reply of `/git`, or the `git` a check's reply and a
+ * `/state` asked with `git` carry beside their own answer (with `where` put in), so those need no request of their
+ * own for it. Throws `NoChanges` as `changesOf` does. Pure.
+ */
+export function changesFrom(said: unknown): Changes & CheckStanding {
+  const reply = said as Partial<Changes> & { where: Where; error?: string } & CheckStanding;
   if (reply.error || !reply.head) throw new NoChanges(reply.error ? `${reply.error} (it was brought up before the workspace path), so it has no branch, commits or diff to show.` : "the workspace's repository has no commit yet.");
   return { where: reply.where, branch: reply.branch ?? "", head: reply.head, tree: reply.tree ?? "", ...(reply.base ? { base: reply.base } : {}), ...(reply.seededUncommitted ? { seededUncommitted: true } : {}), commits: reply.commits ?? [], uncommitted: reply.uncommitted ?? [], stat: reply.stat ?? "", ...(reply.diff === undefined ? {} : { diff: reply.diff, ...(reply.diffCut ? { diffCut: true } : {}) }), ...(reply.verified ? { verified: reply.verified } : !reply.verified && reply.lastCheckFailed ? { lastCheckFailed: reply.lastCheckFailed } : !reply.verified && reply.verifiedInSource ? { verifiedInSource: reply.verifiedInSource } : {}) };
+}
+
+/** `changesFrom`, or undefined where it would throw (a repository with no commit, a daemon with none). Pure. */
+export function changesGiven(said: unknown): (Changes & CheckStanding) | undefined {
+  try {
+    return changesFrom(said);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

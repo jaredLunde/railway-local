@@ -1256,7 +1256,8 @@ test("S6 follow-ups: railway_fork with sandbox= refuses in words; a check by nam
     // The by-name check asks the platform's listing for the addresses and requests the pages there.
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
     assert.match(source, /previewsOfDomains\(\(await reach\(input\)\.catch\(\(\) => undefined\)\)\?\.facts\.domains\)/);
-    assert.match(source, /describePages\(await requestPages\(pagesFor\(previews, input\.pages\)\)\)/);
+    assert.match(source, /const wanted = previews\.length \? pagesFor\(previews, input\.pages\) : \[\];/);
+    assert.match(source, /describePages\(early \?\? \(await requestPages\(wanted\)\)\)/);
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
     if (before !== undefined) process.env.RLOCAL_SANDBOX_TARGET = before;
@@ -2176,8 +2177,10 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
     // this machine's file only as a copy of the daemon's record, and runs every check against a sandbox through the daemon.
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
     assert.doesNotMatch(source, /VERIFIED_ROUTE|"\/verified"|writeVerified\(cwd, verifiedOf\(|newestVerified/);
-    assert.match(source, /const after = await changesOf\(channel\)\.catch\(\(\) => undefined\);\n    const copy = verifiedForShip\(after, channel\.sandboxId, undefined\);\n    if \(copy\) writeVerified\(cwd, copy\);/);
-    assert.match(source, /if \(remote_ && channel\?\.sandboxId\) \{\n    const ran = await daemonCheck\(channel, input\.fresh === true\);/);
+    // The copy is of the daemon's record and of nothing else: as the check's own reply carried it, or (a daemon from before that) as /git gives it.
+    assert.match(source, /const after = checked\?\.git \? changesGiven\(\{ \.\.\.checked\.git, where: checked\.where \}\) : await changesOf\(channel\)\.catch\(\(\) => undefined\);\n    const copy = verifiedForShip\(after, channel\.sandboxId, undefined\);\n    if \(copy\) writeVerified\(cwd, copy\);/);
+    assert.match(source, /const own = Boolean\(channel\?\.sandboxId\) && remote_ && !direct;/);
+    assert.match(source, /if \(channel && \(direct \|\| own\)\) \{[\s\S]{0,600}checked = await daemonCheck\(channel, input\.fresh === true, \{ look: own \}\);/);
     // Asked again at the same generation and commit, the DAEMON answers from its record and the result says which it
     // was; `again` is sent only when the caller asked for a fresh run; no command ever rides with a check (it would force a run).
     const second = await server.daemonCheck(channel as never);
@@ -2634,7 +2637,7 @@ test("a status feeds the fork that follows it: the count is asked as the status 
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   // In the status: asked before the wait and the look at the sandbox, by every call that is not a view's refresh, whichever sandbox or fork it names.
   const warm = source.indexOf("if (!input.view) warmRoom(remote.record(site)?.environment, remote.record(site)?.project);");
-  assert.ok(warm > 0 && warm < source.indexOf("await remote.settle(site, fork, deadline, { onProgress:") && warm < source.indexOf("const look = () => remote.snapshot({ tool: forksView"));
+  assert.ok(warm > 0 && warm < source.indexOf("await remote.settle(site, fork, deadline, { onProgress:") && warm < source.indexOf("const byExec = () => remote.snapshot({ tool: forksView"));
   assert.equal(source.split("warmRoom(remote.record(site)").length, 2, "asked in one place");
   // The room question itself goes through askOnce, keyed by the environment.
   assert.match(source, /const askRoom = \(environment: string, project\?: string\): Promise<Room> =>\n  askOnce\(roomAsking, environment, \(\) =>/);
@@ -2666,9 +2669,9 @@ test("a route the router last saw failing BEFORE the last passing check is histo
   assert.ok(ran.indexOf("Check: all 12 passed") > 0 && ran.indexOf("Check: all 12 passed") < ran.indexOf("History, not a failure now"));
   // railway_check: the daemon's count read WITH the check replaces the one read before it; history goes after the verdict.
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-  assert.match(source, /if \(ran\.seen\) routerSaw = seenSaid\(ran\.seen\);/);
+  assert.match(source, /routerSaw = seenSaid\(checked\.seen\);/);
   assert.match(source, /const body = \[pages\.failed \? pages\.text : "", routerSaw\.now, lead, answer\.content\[0\]\.text, pages\.failed \? "" : pages\.text, routerSaw\.before, note\]/);
-  assert.match(source, /text: said_, said, \.\.\.\(reply\.seen \? \{ seen: reply\.seen \} : \{\}\) \};/);
+  assert.match(source, /text: said_, said, \.\.\.\(reply\.seen \? \{ seen: reply\.seen \} : \{\}\), \.\.\.carried \};/);
 });
 
 test("this server never reaches the production platform: a start there is refused in words before anything is recorded or started, every way to the platform refuses the same on every path, and nothing in mcp/ can spawn the production CLI's sandbox commands", async () => {
@@ -3301,3 +3304,168 @@ test("a view's look at a busy sandbox is bounded and answered from the last look
   assert.match(said, /  api: dev server \(bun --hot src\/index\.ts\)\.\n    RIGHT NOW: installing dependencies in the dev container \(since 06:01:09 UTC\)\. An edit is being made live here: railway_run and railway_check wait for it\.\n  web: restarts on edit\.$/);
 });
 
+
+// ---- one exchange, carrying everything (docs/speed/loop.md, bring-up items 2, 3 and 5) ----
+
+test("the daemon's reply to a check carries the caller's look (run after the verdict), the repository's facts with the check's standing, how long what runs had been unchanged, and what the check took; /state gives the look and the facts when asked, and nothing more when not", async () => {
+  const { WorkspaceCore, runLook } = await import("../../src/workspace-server.ts");
+  const { scratchDir } = await import("../temp.ts");
+  const { execFileSync } = await import("node:child_process");
+  const { writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = scratchDir("rlocal-root-");
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
+  writeFileSync(join(root, "a.txt"), "one\n");
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "one");
+  const order: string[] = [];
+  const core = new WorkspaceCore({ root, stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), check: async () => (order.push("check"), writeFileSync(join(root, ".checked"), ""), { passed: 2, failed: 0, results: [{ group: "Health", ok: true, subject: "api", what: "answers", target: "http://api:3000/health", detail: "200", ms: 41 }] }) }).start();
+  try {
+    type Reply = { look?: { output: string; exitCode?: number; ms: number; error?: string }; git?: { head?: string; tree?: string; branch?: string; uncommitted?: unknown[]; verified?: unknown; lastCheckFailed?: unknown }; unchangedMs?: number; check?: { passed: number; ms?: number; results?: Array<{ ms?: number }> } };
+    // The look is the caller's own command, run in the workspace after the check ended (it sees what the check left).
+    const reply = (await core.handle("/run", { check: true, look: "ls -a | grep -c checked; echo __ps_done; pwd; echo __mounted_done" })).reply as Reply;
+    assert.deepEqual([reply.check?.passed, reply.look?.exitCode, reply.look?.error], [2, 0, undefined]);
+    assert.match(reply.look!.output, /^1\n__ps_done\n.*\n__mounted_done\n$/);
+    assert.ok(reply.look!.output.includes(root.split("/").pop()!), "it runs in the workspace's directory");
+    // The repository's facts, as /git gives them, in the same reply.
+    const facts = (await core.handle("/git", {})).reply as NonNullable<Reply["git"]>;
+    assert.ok(reply.git?.head && reply.git.head === facts.head && reply.git.tree === facts.tree && reply.git.branch === "main");
+    assert.deepEqual(Object.keys(reply.git!).filter(key => key === "verified" || key === "lastCheckFailed"), Object.keys(facts).filter(key => key === "verified" || key === "lastCheckFailed"), "with the check's standing, the same as /git says after it");
+    // A duration, and the check's own time; a row's ms is passed through.
+    assert.ok(typeof reply.unchangedMs === "number" && reply.unchangedMs >= 0);
+    assert.ok(typeof reply.check?.ms === "number" && reply.check.ms >= 0);
+    assert.equal(reply.check?.results?.[0]?.ms, 41);
+    // Not asked for, not sent; a command without a check carries neither.
+    const plain = (await core.handle("/run", { check: true, again: true })).reply as Reply;
+    assert.equal(plain.look, undefined);
+    assert.ok(plain.git?.head);
+    const command = (await core.handle("/run", { command: "true", look: "echo __ps_done" })).reply as Reply;
+    assert.deepEqual([command.look, command.git, command.unchangedMs], [undefined, undefined, undefined]);
+    // /state: the same two, only when asked.
+    const state = (await core.handle("/state", { look: "echo __ps_done; echo __mounted_done", git: true })).reply as Reply & { where?: unknown };
+    assert.ok(state.where);
+    assert.equal(state.look?.output, "__ps_done\n__mounted_done\n");
+    assert.equal(state.git?.head, facts.head);
+    const bare = (await core.handle("/state", {})).reply as Reply;
+    assert.deepEqual([bare.look, bare.git], [undefined, undefined]);
+  } finally {
+    core.close();
+  }
+  // A look never throws and never outlives its bound: it says so, and the caller asks another way.
+  const slow = await runLook("echo begun; sleep 5", root, 150);
+  assert.match(slow.error ?? "", /did not end/);
+  assert.ok(slow.ms < 3000);
+  assert.equal((await runLook("exit 3", root)).exitCode, 3);
+  const source = readFileSync(new URL("../../src/workspace-server.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source.slice(source.indexOf("export function runLook"), source.indexOf("export function runLook") + 1600), /spawnSync/, "the daemon's loop is never held for a look");
+});
+
+test("a check stamps each probe's row with when its answer was in (ms from the check's start), and the daemon's rows keep it: the probes' time can be split before anything is optimised", async () => {
+  const { checkRows } = await import("../../src/check.ts");
+  const row = { group: "Reference", ok: true, subject: "api", what: "DATABASE_URL", target: "postgres:5432", detail: "connects" };
+  assert.deepEqual(checkRows([{ ...row, ms: 1840 }, row])[0], { ...row, ms: 1840 });
+  assert.equal("ms" in checkRows([row])[0]!, false);
+  const source = readFileSync(new URL("../../src/check.ts", import.meta.url), "utf8");
+  assert.match(source, /const stamped = jobs\.map\(job => job\.then\(answer => \{\n    const ms = Math\.round\(performance\.now\(\) - began\);/);
+  assert.match(source, /const results = \(await Promise\.all\(stamped\)\)\.flat\(\) as CheckResult\[\];/);
+});
+
+test("a check is ONE exchange with the daemon: no /wait before it, the look and the record in its reply; a failed generation is NOT CHECKED in the same words as before; a daemon from before this is asked as before", async () => {
+  const server = await import("../../mcp/server.ts");
+  const { LOOK_COMMAND } = await import("../../mcp/remote.ts");
+  const { changesFrom, changesGiven } = await import("../../mcp/changes.ts");
+  const where = { sandbox: { id: "4aa004c5-b4df-44a2-8b7a-9afeac89ec7d", name: "pinned-posts" }, branch: "pinned-posts", generation: 7, applied: 7 };
+  const sent: Array<{ route: string; body: Record<string, unknown>; timeoutMs?: number }> = [];
+  const git = { branch: "pinned-posts", head: "a".repeat(40), tree: "b".repeat(40), commits: [], uncommitted: [], verified: { at: "2026-12-06T10:11:12.000Z", generation: 7, head: "a".repeat(40), tree: "b".repeat(40) } };
+  const channel = (reply: Record<string, unknown>) => ({ request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => (sent.push({ route, body, ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) }), reply) });
+  const full = await server.daemonCheck(channel({ where, output: "", ranOn: 7, check: { passed: 3, failed: 0 }, look: { output: "x\n__ps_done\n__mounted_done\n", exitCode: 0, ms: 80 }, git, unchangedMs: 60_000, lastLive: { generation: 7, kind: "sync", synced: { api: { said: "hot reload" } } } }) as never, false, { look: true });
+  assert.deepEqual(sent.map(each => each.route), ["/run"]);
+  assert.equal(sent[0]!.body.look, LOOK_COMMAND);
+  assert.ok(sent[0]!.timeoutMs! >= 15 * 60_000 + 600_000, "the request waits out a build itself, as /wait did before it");
+  assert.deepEqual([full.on, full.look, full.unchangedMs, full.buildFailed], [7, "x\n__ps_done\n__mounted_done\n", 60_000, undefined]);
+  assert.equal(changesFrom({ ...full.git, where: full.where }).head, "a".repeat(40));
+  assert.match(server.checkLead(full.where, full.on, full.lastLive), /^In sandbox pinned-posts .* The check below ran on generation 7, which was made live with no build \(api: hot reload\)\.$/);
+  assert.match(server.checkLead(full.where, full.on, undefined), / The check below ran on generation 7\.$/);
+  // Not asked for a look (a sandbox this checkout has no picture of): none is sent for.
+  sent.length = 0;
+  await server.daemonCheck(channel({ where, output: "", check: { passed: 3, failed: 0 } }) as never);
+  assert.equal("look" in sent[0]!.body, false);
+  // A daemon from before this, and a look that was cut: nothing is taken from it, and the caller asks the sandbox itself.
+  const old = await server.daemonCheck(channel({ where, output: "", ranOn: 7, check: { passed: 3, failed: 0 } }) as never, false, { look: true });
+  assert.deepEqual([old.look, old.git, old.unchangedMs], [undefined, undefined, undefined]);
+  const cut = await server.daemonCheck(channel({ where, output: "", ranOn: 7, check: { passed: 3, failed: 0 }, look: { output: "x\n", error: "the look did not end in 10 s", ms: 10_000 } }) as never, false, { look: true });
+  assert.equal(cut.look, undefined);
+  assert.equal(changesGiven({ error: "not a git repository", where }), undefined);
+  assert.equal(changesGiven({ where }), undefined);
+  // The generation failed: the check's own reply says so, and the words are the ones /wait's answer drew.
+  const failed = await server.daemonCheck(channel({ where: { ...where, generation: 8 }, output: "", buildFailed: { generation: 8, service: "api", lines: ["a", "src/index.ts(2,1): error TS1128"] } }) as never);
+  const built = server.notChecked(failed.where, failed.buildFailed!);
+  assert.equal(built.isError, true);
+  assert.match(built.content[0]!.text, /\nNOT CHECKED: generation 8 failed to build \(api\), so there is no running code for it to check\. This is the build failing, not the wiring:\n {2}a\n {2}src\/index\.ts\(2,1\): error TS1128\nFix it; the next check waits for the new build\.$/);
+  const dev = server.notChecked(where, { generation: 8, service: "api", lines: ["api's dev server failed after 3 s (exit 1).", "SyntaxError: x"] });
+  assert.match(dev.content[0]!.text, /\nNOT CHECKED: api's dev server failed after 3 s \(exit 1\)\.\nSo there is no running code for generation 8 to check\. This is the dev server failing, not the wiring:\n {2}SyntaxError: x\nFix it; the next check waits for it\.$/);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const tool = source.slice(source.indexOf("async function workspaceCheck("), source.indexOf("async function workspaceCheck(") + 9000);
+  const asked = tool.slice(tool.indexOf("if (channel && (direct || own)) {"), tool.indexOf("} else if (channel) {"));
+  assert.ok(asked.length > 200 && !asked.includes('"/wait"') && !asked.includes("changesOf("), "nothing but /run is asked of the daemon on the way to the verdict");
+  assert.match(tool, /\} else if \(channel\) \{\n    \/\/ A local slice with a workspace beside it: the barrier is passed first, and the check is this server's own\.\n    const waited = \(await channel\.request\("\/wait"/);
+  // The picture is drawn from the look the reply carried: no exec is made for it.
+  assert.match(source, /const looked = byDaemon\?\.look \? remote\.noteLook\(site, box, byDaemon\.look\) : undefined;\n  const canvas = await remote\.snapshot\(\{ tool: "railway_check", site, \.\.\.\(fork \? \{ fork \} : \{\}\), checks: results, \.\.\.\(looked\?\.rows && looked\.mounted \? \{ kept: true \} : \{\}\) \}\);/);
+});
+
+test("pages asked while a check is in flight are the check's own only by the daemon's word; anything else is asked again after the verdict; they are asked early only of a sandbox this server last saw on production", async () => {
+  const { standingPages } = await import("../../mcp/pages.ts");
+  const wanted = [{ service: "web", url: "https://web.example/" }, { service: "web", url: "https://web.example/u/ada" }];
+  const early = [{ ...wanted[0]!, status: 200, generation: "7", ms: 300 }, { ...wanted[1]!, status: 404, generation: "7", ms: 310 }];
+  const facts = { generation: 7, unchangedMs: 60_000, elapsedMs: 6500, promoted: false };
+  assert.deepEqual(standingPages(early, wanted, facts), early);
+  // The stack changed under them (or may have): made live, promoted or restarted within the wait.
+  assert.equal(standingPages(early, wanted, { ...facts, unchangedMs: 6000 }), undefined);
+  assert.equal(standingPages(early, wanted, { ...facts, unchangedMs: 6500 }), undefined);
+  assert.equal(standingPages(early, wanted, { ...facts, promoted: true }), undefined);
+  // A daemon that does not say (from before this): asked after, as before.
+  assert.equal(standingPages(early, wanted, { generation: 7, elapsedMs: 6500, promoted: false }), undefined);
+  // Answered by another generation, or the router did not say which.
+  assert.equal(standingPages([{ ...early[0]!, generation: "6" }, early[1]!], wanted, facts), undefined);
+  assert.equal(standingPages([{ ...wanted[0]!, status: 200, ms: 3 }, early[1]!], wanted, facts), undefined);
+  // A page that failed early is asked again: what leads a result is its answer after the verdict.
+  assert.equal(standingPages([{ ...early[0]!, status: 502 }, early[1]!], wanted, facts), undefined);
+  assert.equal(standingPages([{ ...wanted[0]!, ms: 20_000, error: "timeout" }, early[1]!], wanted, facts), undefined);
+  // A page that was not asked early (the previews differ), and no page at all.
+  assert.equal(standingPages([early[0]!], wanted, facts), undefined);
+  assert.equal(standingPages([], [], facts), undefined);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /const known = onProduction\.get\(sandboxId\);\n  if \(!known \|\| Date\.now\(\) - known\.at > ON_PRODUCTION_MS\) return undefined;/);
+  assert.match(source, /if \(name !== "railway_check" && name !== "railway_status"\) onProduction\.clear\(\);/);
+  assert.match(source, /if \(ran\.where\.generation === ran\.where\.applied\) onProduction\.set\(channel!\.sandboxId!, \{ generation: ran\.on, at: Date\.now\(\) \}\);\n    else onProduction\.delete\(channel!\.sandboxId!\);/);
+  assert.match(source, /const early = flight \? standingPages\(await flight\.asked, wanted, \{ generation: checked\?\.on, [^\n]*elapsedMs: flight\.elapsedMs, promoted: Boolean\(promotion\) \}\) : undefined;/);
+});
+
+test("a status asks the sandbox's daemon ONCE for its state, the look and the repository's facts; an exec only where the daemon cannot answer, and the result says which", async () => {
+  const server = await import("../../mcp/server.ts");
+  const { LOOK_COMMAND } = await import("../../mcp/remote.ts");
+  const where = { sandbox: { id: "4aa004c5-b4df-44a2-8b7a-9afeac89ec7d", name: "pinned-posts" }, branch: "pinned-posts", generation: 7, applied: 7 };
+  const sent: Array<{ route: string; body: Record<string, unknown>; timeoutMs?: number }> = [];
+  const said = await server.stateWithLook({ request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => (sent.push({ route, body, ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) }), { where, modes: {}, look: { output: "__ps_done\n__mounted_done\n", exitCode: 0, ms: 90 }, git: { head: "a".repeat(40) } }) } as never);
+  assert.deepEqual(sent, [{ route: "/state", body: { look: LOOK_COMMAND, git: true }, timeoutMs: server.STATE_LOOK_MS }]);
+  assert.equal(server.lookOf(said), "__ps_done\n__mounted_done\n");
+  // No answer, an answer that is not the daemon's, a daemon from before this, a look that was cut: no look, so an exec.
+  assert.equal(await server.stateWithLook({ request: async () => { throw new Error("closed"); } } as never), undefined);
+  assert.equal(await server.stateWithLook({ request: async () => ({ error: "no route" }) } as never), undefined);
+  assert.equal(server.lookOf({}), undefined);
+  assert.equal(server.lookOf({ look: { output: "x", error: "the look did not end in 10 s" } }), undefined);
+  assert.equal(server.lookOf(undefined), undefined);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const status = source.slice(source.indexOf("async function sandboxStatus("), source.indexOf("async function sandboxShow("));
+  // The one answer is used for everything the status read the daemon for: the picture, the changes, the home's state, and the building line.
+  assert.match(status, /if \(noted\?\.rows && noted\.mounted\) \{\n        lookedBy = "daemon";\n        return remote\.snapshot\(\{ tool: "railway_status", site, \.\.\.\(fork \? \{ fork \} : \{\}\), withForks: true, kept: true \}\);/);
+  assert.match(status, /if \(changes\) changesKept\.set\(channel\.sandboxId, \{ at: Date\.now\(\), changes \}\);/);
+  assert.match(status, /const homeState = homeChannel \? \(daemonSaid \?\? \(await within\(homeChannel\.request\("\/state", \{\}, \{ timeoutMs: 5000 \}\)/);
+  assert.match(source, /const just = name === "railway_status" && channel\.sandboxId \? stateKept\.get\(channel\.sandboxId\) : undefined;\n  let state = just && Date\.now\(\) - just\.at < STATE_KEPT_MS \? \(just\.state as Said\) : await ask\(\);/);
+  // Which was used is on the result, and said in words when the daemon was asked and did not answer.
+  assert.match(status, /answer\.structuredContent\.lookedBy = lookedBy;/);
+  assert.match(status, /What runs was read by an exec in the sandbox: its daemon did not answer in \$\{STATE_LOOK_MS \/ 1000\} s\./);
+  // A view, and a start that is still running, are never the daemon's to answer this way.
+  assert.match(status, /const box = input\.view \? undefined : remote\.boxOf\(site, fork\);\n    const channel = box && remote\.readJob\(site, fork\)\?\.job\.state !== "running" \? channelFor/);
+});

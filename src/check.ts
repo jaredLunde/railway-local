@@ -22,11 +22,16 @@ export interface CheckResult {
   what: string;
   target: string;
   detail: string;
+  /**
+   * When this row's answer was in, in ms from the check's start. A measure, not a duration of its own: probes run side
+   * by side and several share one container, so rows of one batch end together and the largest `ms` is the probes' span.
+   */
+  ms?: number;
 }
 
 /** A check's results for a `/run` answer: every row, each text bounded (400 rows, 400 characters a detail). */
 export function checkRows(results: CheckResult[]): CheckResult[] {
-  return results.slice(0, 400).map(row => ({ group: row.group, ok: row.ok, subject: row.subject, what: row.what, target: row.target, detail: String(row.detail ?? "").slice(0, 400) }));
+  return results.slice(0, 400).map(row => ({ group: row.group, ok: row.ok, subject: row.subject, what: row.what, target: row.target, detail: String(row.detail ?? "").slice(0, 400), ...(typeof row.ms === "number" ? { ms: row.ms } : {}) }));
 }
 
 /** Every group a check has, in the order they are shown. */
@@ -161,7 +166,13 @@ export async function check(loaded: Loaded, options: { groups?: Array<CheckResul
     jobs.push(isolation(plan, inside ? `container:${inside.name}` : `${plan.slug}_default`));
   }
 
-  const results = (await Promise.all(jobs)).flat() as CheckResult[];
+  // Each row is stamped as its answer comes in, so a check's reply says where its time went (docs/speed/loop.md, bring-up item 3).
+  const began = performance.now();
+  const stamped = jobs.map(job => job.then(answer => {
+    const ms = Math.round(performance.now() - began);
+    return (Array.isArray(answer) ? answer : [answer]).map(row => ({ ...row, ms: row.ms ?? ms }));
+  }));
+  const results = (await Promise.all(stamped)).flat() as CheckResult[];
   mark("check:end", { checks: results.length });
   return results;
 }
