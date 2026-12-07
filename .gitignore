@@ -13,3 +13,6 @@ docs/shots/_prev/
 docs/design/page/review/*.png
 docs/storyboards/review/*.png
 docs/proof/review/*.png
+
+# agent worktrees
+.claude/

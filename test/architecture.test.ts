@@ -522,6 +522,23 @@ test("the sandbox record has one writer: only src/sandbox.ts writes sandbox.json
   assert.deepEqual(namers, ["src/sandbox.ts"]);
 });
 
+// ---- how the repository reaches the sandbox ------------------------------------------------
+
+test("the workspace is in the sandbox as a clone of the repository: a git bundle is the only way a tree travels (made in src/seed.ts and src/export.ts alone), uncommitted work rides in it as one labelled commit, and nothing in src/ or mcp/ copies a tree file by file", () => {
+  // Ledger A4: the repo is cloned into the sandbox at create, at a known commit, with a dirty tree carried once.
+  const all = [...SRC, ...MCP];
+  const makers = all.filter(file => /bundle create|\["bundle", "create"/.test(code(file))).map(rel).sort();
+  assert.deepEqual(makers, ["src/export.ts", "src/seed.ts"]);
+  // No second road for a tree: no file-by-file copier is named anywhere.
+  assert.deepEqual(all.filter(file => /\b(rsync|scp)\b/.test(code(file))).map(rel), []);
+  // The dirty tree is one commit with one label, made in the seed and read back by the daemon.
+  const seed = code(all.find(file => rel(file) === "src/seed.ts")!);
+  assert.match(seed, /export const UNCOMMITTED_AT_SEED = "rlocal: uncommitted at seed"/);
+  assert.match(seed, /"commit-tree", tree, "-p", head, "-m", UNCOMMITTED_AT_SEED/);
+  // The seed states the commit it starts from: a clone at a known commit, never "whatever is there".
+  assert.match(seed, /"rev-parse", "HEAD\^\{tree\}"/);
+});
+
 // ---- the workspace switch -----------------------------------------------------------------
 
 test("there is no workspace switch: neither RLOCAL_WORKSPACE nor RAILWAY_MCP_WORKSPACE is named in src/ or mcp/", () => {
