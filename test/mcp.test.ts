@@ -1401,7 +1401,7 @@ test("the local-change note is information only: it names the files changed on t
   assert.match(note, /^Note: 1 project file changed on this machine since this session attached \(apps\/api\/src\/index\.ts\)\. The sandbox is the workspace, so this result did not see those changes: they are not in the sandbox\./);
   assert.match(note, /Nothing was blocked\.$/);
   // Only what exists is offered: a sandbox started from a commit that holds the changes, or the same edit made there.
-  assert.match(note, /The sandbox was started from this checkout's commit, and nothing made on this machine since then reaches it\. To work on them in a sandbox: commit them and start a sandbox from this checkout, or make the same edit in the sandbox with railway_edit\./);
+  assert.match(note, /The sandbox was started from this checkout's commit, and nothing made on this machine since then reaches it\. To work on them in a sandbox: if the person made them, commit them and start a new sandbox from this checkout; if you made them, make the edit in the sandbox with railway_edit\. Work leaves a sandbox by railway_ship \(when the person says so\), never by a copy written here\. Nothing was blocked\.$/);
   assert.doesNotMatch(note, /import|brought in|merge there/);
   const headOnly = localChangeNote(before, { head: "bbbbbbbb2", dirty: { "notes.md": "1" } });
   assert.match(headOnly, /did not see that: it is not in the sandbox\..*To work on it in a sandbox: start a sandbox from this checkout as it is now\. Nothing was blocked\.$/);

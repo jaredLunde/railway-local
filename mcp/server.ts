@@ -61,7 +61,7 @@ import { describePages, pagesFor, recordPages, requestPages, requestSettled, see
 import type { PageResult } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, probeTiming, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, lastLiveLine, describeDev, describeProductionGate, describePromotion, devFailure, devOf, liveSaid, probeTiming, productionGateOf, promotionFailure, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, idledOut, idleAsked, CAPTURE_KEPT, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, LastLive, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -286,7 +286,7 @@ const TOOLS = [
     title: "Stop the slice",
     description:
       "Stops and removes every container of this project copy, and cancels a start still in flight. Source files are never touched. With volumes=false (the default) database and volume data is kept and the next railway_up finds it again. With volumes=true the named volumes are DELETED as well: every database row, cache entry, bucket object and volume file of this copy is lost and cannot be recovered; only pass it when the user wants a clean slate. A directory given through mounts is never deleted. " +
-      "In a sandbox the same call stops the containers inside and keeps the sandbox, its disk and its preview URLs for the next railway_up. destroy=true deletes the sandbox itself with every fork of it and the volume forks they hold (the environment's real volumes are never touched): its preview URLs stop working for everyone who was given them, so only when the user asks or agreed, never to tidy up after a job: a sandbox left running is what the user looks at, forks or continues in next, and it removes itself when idle. fork=<label> deletes just that fork; keep=<label> keeps that fork (and the base) and deletes every other fork in one call, which is how a comparison ends. An idle sandbox removes itself after two hours. template=\"<name>\" does one thing only: it deletes that saved template (and the data forks it holds) and leaves everything running alone; a template is someone's way back to their work, so delete one only when the person asks.",
+      `In a sandbox the same call stops the containers inside and keeps the sandbox, its disk and its preview URLs for the next railway_up. destroy=true deletes the sandbox itself with every fork of it and the volume forks they hold (the environment's real volumes are never touched). Its work is exported first to the person's repository as branches (uncommitted work as a snapshot commit beside each); if that could not be verified the result says so. Its preview URLs stop working for everyone who was given them, so only when the user asks or agreed, never to tidy up after a job: a sandbox left running is what the user looks at, forks or continues in next. fork=<label> deletes just that fork; keep=<label> keeps that fork (and the base) and deletes every other fork in one call, which is how a comparison ends. A sandbox removes itself when idle (this server asks for ${idleAsked()} idle minutes when it creates one); the platform captures its disk then (code and uncommitted work, ${CAPTURE_KEPT}), and railway_up resume="<its name>" carries on from it. template="<name>" does one thing only: it deletes that saved template (and the data forks it holds) and leaves everything running alone; a template is someone's way back to their work, so delete one only when the person asks.`,
     inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty, volumes: { type: "boolean", description: "Also delete this copy's data volumes. Irreversible. Default false." }, destroy: { type: "boolean", description: "Sandbox only: delete the sandbox and all its forks, not just stop the slice. Preview URLs stop working. Default false." }, keep: { type: "string", description: "Sandbox only: the label of the one fork to keep. Every other fork is deleted with its copy of the data; the base sandbox and the kept fork go on running. Nothing else is stopped." }, template: { type: "string", description: "Delete the saved template with this name, and nothing else. Irreversible. Sandboxes already started from it keep running on their own forks." } }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
@@ -1390,7 +1390,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const gone = idle && Boolean(canvas.sandbox?.id) && !answered && (await remote.isGone(site));
   const savesNow = idle && (gone || !canvas.sandbox?.id) ? await remote.templates(site) : [];
   const comeBack = [
-    gone ? `Sandbox ${canvas.sandbox!.id} no longer exists: a sandbox removes itself after ${canvas.sandbox!.idleMinutes ?? 120} idle minutes, with the data forks it held. Nothing is running. railway_up target="sandbox" makes a new one.` : "",
+    gone ? idledOut(canvas.sandbox!) : "",
     savedTemplates(savesNow),
     idle && (gone || !canvas.sandbox?.id) ? await environmentListing(options) : "",
   ].filter(Boolean).join("\n");
@@ -1430,7 +1430,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   }
   // The copy on this machine against the sandbox: asked from this machine about its home, the files that are now old here are named.
   // (When the person's uncommitted work was carried in at the seed, the difference from the base includes files that are the same here: only what is uncommitted in the sandbox, and what this server edited, is counted then.)
-  const behind = changed && !input.view && !fork && calls.getStore()?.caller === undefined && !selfOf() ? (noteBehind(site.root, [...changed.uncommitted.map(entry => entry.path), ...(changed.seededUncommitted ? [] : statPaths(changed.stat))]), behindInStatus(behindOf(site.root))) : "";
+  const behind = changed && !input.view && !fork && calls.getStore()?.caller === undefined && !selfOf() ? (noteBehind(site.root, [...changed.uncommitted.map(entry => entry.path), ...(changed.seededUncommitted ? [] : statPaths(changed.stat))]), behindInStatus(behindOf(site.root), changed.branch || undefined)) : "";
   // S7: a start that was a resume says which of the three cases the client took. S4: production against what the check verified.
   const upLog = !input.view && !fork ? remote.readJob(site)?.file.log : undefined;
   const resumedHow = upLog ? resumeSaid(headOf(upLog)) : "";
@@ -1710,7 +1710,7 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
   if (ran.status !== 0) throw new Error(`rlocal down in the sandbox failed: ${maskUrlPasswords(ran.output.trim()).slice(-600)}`);
   remote.forgetContainers();
   return text(
-    `${where(site)}: stopped in sandbox ${saved.id}${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "The data volumes inside were deleted." : "Data kept; railway_up finds it again."} The sandbox itself is kept (it removes itself after two idle hours); railway_down destroy=true deletes it.`,
+    `${where(site)}: stopped in sandbox ${saved.id}${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "The data volumes inside were deleted." : "Data kept; railway_up finds it again."} The sandbox itself is kept (it removes itself when idle; this server asks for ${idleAsked()} idle minutes when it creates one); railway_down destroy=true deletes it.`,
     { project: site.evaluated.project.name, target: "sandbox", sandbox: saved.id, stopped: true, volumesDeleted: volumes, cancelledJob: cancelled, destroyed: false },
   );
 }
@@ -1884,10 +1884,13 @@ export function destroyOutcome(given: { what: string; output: string; stillListe
  * never listed among the saves passed by. Pure.
  */
 export function passedBySaves(list: remote.TemplateView[], began?: { path: string; template?: string; data?: string; nearest?: true }): string {
-  const own = list.filter(entry => entry.whose === "this");
-  const others = list.filter(entry => entry.whose !== "this" && !entry.record?.automatic && !entry.name.startsWith("auto-"));
+  const newest = (a: remote.TemplateView, b: remote.TemplateView) => b.savedAt.localeCompare(a.savedAt);
+  // A capture the platform took at a teardown is nobody's named save: counted, the three latest named (seen: fifty names in one note).
+  const captures = list.filter(entry => remote.isTeardownCapture(entry.name)).sort(newest);
+  const own = list.filter(entry => entry.whose === "this" && !remote.isTeardownCapture(entry.name)).sort(newest);
+  const others = list.filter(entry => entry.whose !== "this" && !entry.record?.automatic && !entry.name.startsWith("auto-") && !remote.isTeardownCapture(entry.name)).sort(newest);
   const names = (rows: remote.TemplateView[]) => rows.map(entry => `"${entry.name}"`).join(", ");
-  const passed = [own.length ? `this checkout's own save${own.length === 1 ? "" : "s"} ${names(own)}` : "", others.length ? `the save${others.length === 1 ? "" : "s"} of another checkout or machine ${names(others)}` : ""].filter(Boolean).join(", nor ");
+  const passed = [own.length ? `this checkout's own save${own.length === 1 ? "" : "s"} ${names(own)}` : "", others.length ? `the save${others.length === 1 ? "" : "s"} of another checkout or machine ${names(others)}` : "", captures.length ? `the ${captures.length} disk${captures.length === 1 ? "" : "s"} the platform captured when sandboxes were removed (${captures.length > 3 ? "the latest three: " : ""}${names(captures.slice(0, 3))})` : ""].filter(Boolean).join(", nor ");
   const back = own.length ? ` If the person is coming back to their saved work, that is template="${own[0]!.name}" (this checkout's newest own save).` : others.length ? " This checkout has saved nothing itself: none of those is known to be the person's earlier work." : "";
   if (began?.path === "automatic-template" && began.template) {
     const data = began.data === "environment" ? "the data is a fresh fork of the environment's volumes as they are now, nothing of the template's" : began.data === "template" ? "the data is the template's copy" : "no volume is forked";
@@ -3258,7 +3261,7 @@ async function toolWorkspace(name: string, input: Record<string, unknown>): Prom
   if (edited.length && !selfOf() && calls.getStore()?.caller === undefined && !reached && !input.fork && goesToSandbox(input)) {
     try {
       const root = projectRoot(cwd);
-      behind = behindAfterEdit(noteBehind(root, edited), behindOf(root));
+      behind = behindAfterEdit(noteBehind(root, edited), behindOf(root), (answer.structured as { where?: { branch?: string } } | undefined)?.where?.branch || undefined);
     } catch {
       // No project here: nothing on this machine to be behind.
     }

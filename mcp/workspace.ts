@@ -384,9 +384,10 @@ export interface Baseline {
 
 /**
  * The project files changed on this machine since the baseline, when the workspace is a sandbox: the note says
- * which, that the sandbox did not see them, and the two ways that exist to work on them there (a sandbox started
- * from a commit that holds them, or the same edit made in the sandbox). No route imports a local change into a
- * running sandbox, so none is promised. Empty when nothing changed. Nothing is ever refused because of it. Pure.
+ * which, that the sandbox did not see them, and the two ways that exist to work on them there (the person's: a
+ * sandbox started from a commit that holds them; the agent's own: the same edit made in the sandbox), and that a
+ * copy written here is not how work leaves a sandbox (seen in real threads: the agent wrote the sandbox's fix into
+ * the checkout by hand). No route imports a local change into a running sandbox, so none is promised. Empty when nothing changed. Nothing is ever refused because of it. Pure.
  */
 export function localChangeNote(before: Baseline | undefined, now: Baseline | undefined): string {
   if (!before || !now) return "";
@@ -394,7 +395,7 @@ export function localChangeNote(before: Baseline | undefined, now: Baseline | un
   const moved = before.head !== now.head;
   if (!changed.length && !moved) return "";
   const what = [changed.length ? `${changed.length} project file${changed.length === 1 ? "" : "s"} changed on this machine since this session attached (${changed.slice(0, 6).join(", ")}${changed.length > 6 ? ", …" : ""})` : "", moved ? `this checkout's HEAD moved (${before.head.slice(0, 8)} to ${now.head.slice(0, 8)})` : ""].filter(Boolean).join("; and ");
-  return `Note: ${what}. The sandbox is the workspace, so this result did not see ${changed.length ? "those changes: they are" : "that: it is"} not in the sandbox. The sandbox was started from this checkout's commit, and nothing made on this machine since then reaches it. To work on ${changed.length ? "them in a sandbox: commit them and start a sandbox from this checkout, or make the same edit in the sandbox with railway_edit" : "it in a sandbox: start a sandbox from this checkout as it is now"}. Nothing was blocked.`;
+  return `Note: ${what}. The sandbox is the workspace, so this result did not see ${changed.length ? "those changes: they are" : "that: it is"} not in the sandbox. The sandbox was started from this checkout's commit, and nothing made on this machine since then reaches it. To work on ${changed.length ? "them in a sandbox: if the person made them, commit them and start a new sandbox from this checkout; if you made them, make the edit in the sandbox with railway_edit. Work leaves a sandbox by railway_ship (when the person says so), never by a copy written here" : "it in a sandbox: start a sandbox from this checkout as it is now"}. Nothing was blocked.`;
 }
 
 // ---- the copy on this machine, when home is a sandbox (7.3): which of its files are now old ------------------------
@@ -428,18 +429,38 @@ const named = (paths: string[], most: number): string => `${paths.slice(0, most)
 /**
  * After an edit in the sandbox: the copies on this machine of the files it changed are now old. `changed` are this
  * call's files that exist on this machine; `behind` every file known to be old here. Empty when this machine holds
- * none of them. Information only. Pure.
+ * none of them. It says where the work is and how it leaves, so the old copy is not "brought up to date" by hand;
+ * the branch only when the workspace has one (a sandbox with no repository exports nothing). Pure.
  */
-export function behindAfterEdit(changed: string[], behind: string[]): string {
+/**
+ * What status says of a sandbox that removed itself when idle: its data forks went with it, and its disk did not (the
+ * client asks for a capture on teardown at every create, src/sandbox.ts): resume= carries on from it, or from what the sandbox exported, and says which, so nothing is
+ * promised of a capture this call did not look for. Pure.
+ */
+/**
+ * The idle timeout this server asks for when it creates a sandbox (the one figure the code holds: this checkout's
+ * record keeps none, and a sandbox made by another client may have another). Said as that, never as the sandbox's own.
+ */
+export const idleAsked = (): number => Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120;
+/** How long the platform keeps a capture: no constant and no platform read here backs a figure, so it is said as a reading. */
+export const CAPTURE_KEPT = "kept for a limited time (7 days by rlocal's reading)";
+
+export function idledOut(sandbox: { id: string; name?: string | null }, asked = idleAsked()): string {
+  return `Sandbox ${sandbox.id} no longer exists: a sandbox removes itself when idle (this server asks for ${asked} idle minutes when it creates one), with the data forks it held. Nothing is running. The platform captures its disk when it removes it (code and uncommitted work, ${CAPTURE_KEPT}): railway_up target="sandbox" resume="${sandbox.name ?? sandbox.id}" carries on from it, on a fresh fork of the data (railway_status then says what it resumed from). Without resume, railway_up target="sandbox" makes a new one from this checkout.`;
+}
+
+export const workIsThere = (branch?: string): string => (branch ? `the work is in the sandbox, on branch ${branch}, and leaves it by railway_ship (when the person says so)` : "the work is in the sandbox");
+
+export function behindAfterEdit(changed: string[], behind: string[], branch?: string): string {
   if (changed.length === 0) return "";
   const others = behind.filter(path => !changed.includes(path)).length;
-  return `On this machine ${named(changed, 6)} ${changed.length === 1 ? "is" : "are"} now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it. From here on read ${changed.length === 1 ? "it" : "them"} with railway_read or railway_search, not from disk${others ? ` (${others} other file${others === 1 ? "" : "s"} here ${others === 1 ? "is" : "are"} old too: railway_status lists them)` : ""}.`;
+  return `On this machine ${named(changed, 6)} ${changed.length === 1 ? "is" : "are"} now OLD: the copy here is the code as it was when the sandbox was created, and it stays so. Do not write the change here: ${workIsThere(branch)}. Read ${changed.length === 1 ? "it" : "them"} with railway_read or railway_search, not from disk${others ? ` (${others} other file${others === 1 ? "" : "s"} here ${others === 1 ? "is" : "are"} old too: railway_status lists them)` : ""}.`;
 }
 
 /** In a status result: what the copy on this machine is, and which of its files the sandbox has moved past. Empty when none has. Pure. */
-export function behindInStatus(behind: string[]): string {
+export function behindInStatus(behind: string[], branch?: string): string {
   if (behind.length === 0) return "";
-  return `The copy of the project on this machine is the code as it was when the sandbox was created. ${behind.length} file${behind.length === 1 ? " has" : "s have"} changed in the sandbox since, so on this machine ${behind.length === 1 ? "it is" : "they are"} OLD: ${named(behind, 12)}. Read ${behind.length === 1 ? "it" : "them"} with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written.`;
+  return `The copy of the project on this machine is the code as it was when the sandbox was created. ${behind.length} file${behind.length === 1 ? " has" : "s have"} changed in the sandbox since, so on this machine ${behind.length === 1 ? "it is" : "they are"} OLD: ${named(behind, 12)}. Read ${behind.length === 1 ? "it" : "them"} with railway_read or railway_search; a read from disk shows the old code. Do not write the changes here: ${workIsThere(branch)}.`;
 }
 
 // ---- requests ----------------------------------------------------------------------------------------------------
@@ -957,11 +978,14 @@ export interface EditOutcome {
  * with its lines. A build that was started is not waited for: the result ends, as before, with the line that the generation is building and what waits for it (buildingLine). "Live" here is never
  * "verified": only a check verifies. Pure.
  */
+/** Where a lockfile is brought up to date: where the manifest was edited, never a copy elsewhere. Pure. */
+export const lockfileWhere = (sandbox: boolean): string => (sandbox ? 'in the sandbox (railway_run where="workspace", or railway_edit)' : "in this directory");
+
 /**
  * The daemon's word that an in-place install left the service's lockfile unchanged (`lockfileNotChanged`, src/dev-mode.ts),
  * as the edit's own text says it: the dev container has the new dependencies and the production image's build will not. Pure.
  */
-export const lockfileLeft = (lockfile: string): string => `${lockfile} was NOT changed by this edit: if the edit changed the dependencies, the production image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update ${lockfile} in the same tree`;
+export const lockfileLeft = (lockfile: string): string => `${lockfile} was NOT changed by this edit: if the edit changed the dependencies, the production image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update ${lockfile}`;
 
 export function editOutcome(reply: EditReply): EditOutcome {
   const broke = devFailure(reply.buildFailed);
@@ -981,7 +1005,7 @@ export function editOutcome(reply: EditReply): EditOutcome {
           : row.how === "served on request"
             ? `${name}: live, served on the next request (nothing to reload)`
             : row.how === "installed"
-              ? `${name}: live, dependencies installed in its dev container and restarted${took} (the production image is rebuilt before a check)${row.lockfileNotChanged ? `. ${lockfileLeft(row.lockfileNotChanged)}` : ""}`
+              ? `${name}: live, dependencies installed in its dev container and restarted${took} (the production image is rebuilt before a check)${row.lockfileNotChanged ? `. ${lockfileLeft(row.lockfileNotChanged)} ${lockfileWhere(Boolean(reply.where.sandbox))}` : ""}`
               : row.how === "pre-deploy run"
                 ? `${name}: ${row.said ?? "pre-deploy run"}, to its end${took} (no reload to wait for)`
                 : `${name}: ${row.said ?? row.how ?? "live"}`;
@@ -992,7 +1016,7 @@ export function editOutcome(reply: EditReply): EditOutcome {
     const all = loaded.every(row => row.confirmed);
     // A lockfile the edit left behind is said again in the last line: "no railway_status call is needed" must not read as "nothing more to do".
     const left = Object.entries(live).filter(([, row]) => row.lockfileNotChanged).map(([name, row]) => `${row.lockfileNotChanged} (${name})`);
-    const owed = left.length ? ` Before railway_check: update ${left.join(", ")} in the same tree, or the production image's build will refuse the dependencies as they now are.` : "";
+    const owed = left.length ? ` Before railway_check: update ${left.join(", ")} ${lockfileWhere(Boolean(reply.where.sandbox))}, or the production image's build will refuse the dependencies as they now are.` : "";
     if (!loaded.length) return { state: "live", how: `Saved; nothing had to reload: ${said.join("; ")}.`, last: "No running service loads what this edit changed, so there is nothing to request and no railway_status call is needed.", live };
     return {
       state: all ? "live" : "unconfirmed",
