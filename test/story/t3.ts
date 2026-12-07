@@ -305,7 +305,7 @@ async function main(): Promise<void> {
   mkdirSync(join(project, ".claude"), { recursive: true });
   writeFileSync(
     join(project, ".mcp.json"),
-    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fixture.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fixture.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
+    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RAILWAY_MCP_TRACE: join(temp, "mcp-trace.jsonl"), RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fixture.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fixture.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
   );
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", "Read(.railway/local.env)", "Bash(cat .railway/local.env:*)", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
 
