@@ -307,6 +307,51 @@ test("no follower is started anywhere: the old path's way for an edit to travel 
   assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => backend\.target === "raildev";/);
 });
 
+// ---- door A ---------------------------------------------------------------------------------
+
+test("door A (the sandbox opened as a remote environment) lives in the MCP server alone, and what runs inside is the same server on the same workspace", async () => {
+  // rlocal knows nothing of the door: it names neither the tool nor the mark of being inside. Its part is the hosts'
+  // state on a copy (src/hosts.ts), which is the daemon's whichever door is used.
+  assert.deepEqual(SRC.filter(file => /railway_open|RAILWAY_MCP_INSIDE/.test(read(file))).map(rel), [], "src/ names door A's tool or its mark");
+  // One module prepares a sandbox to be opened, and only the server's one handler calls into it.
+  const openers = MCP.filter(file => importsOf(file).some(imported => imported.to === "mcp/open.ts")).map(rel);
+  assert.deepEqual(openers, ["mcp/server.ts"], "mcp/open.ts is imported by the server only");
+  const server = code(join(ROOT, "mcp", "server.ts"));
+  assert.equal(server.split('name === "railway_open"').length - 1, 1, "railway_open is dispatched at one place");
+  assert.match(server, /if \(name === "railway_open"\) return toolOpen\(input\);/);
+  // What the host needs of its login shell is written by that module and no other.
+  assert.deepEqual([...SRC, ...MCP].filter(file => /\bIS_SANDBOX\b/.test(code(file))).map(rel), ["mcp/open.ts"]);
+  // "I am inside" has one writer (the registration railway_open makes) and one reader.
+  const marked = MCP.filter(file => /RAILWAY_MCP_INSIDE/.test(code(file))).map(rel).sort();
+  assert.deepEqual(marked, ["mcp/inside.ts", "mcp/open.ts"]);
+  assert.match(code(join(ROOT, "mcp", "open.ts")), /env: \{ RAILWAY_MCP_INSIDE: target\.sandboxId\b/);
+  assert.match(code(join(ROOT, "mcp", "inside.ts")), /env\.RAILWAY_MCP_INSIDE\b/);
+  // The inside end holds no client of its own: it imports nothing of rlocal, and reaches out by the daemon's one route.
+  const inside = importsOf(join(ROOT, "mcp", "inside.ts"));
+  assert.deepEqual(inside.filter(imported => under(imported.to, "src")).map(imported => imported.to), [], "mcp/inside.ts imports from src/");
+  assert.doesNotMatch(code(join(ROOT, "mcp", "inside.ts")), /\bfetch\(|\bspawn(?:Sync)?\(/, "mcp/inside.ts fetches or starts nothing itself");
+
+  // What railway_open registers inside is this same server, at home on the same workspace: not a second implementation.
+  const { insideServerConfig } = await import("../mcp/open.ts");
+  const { CLIENTS_WORK, TOOL_ROUTE, selfOf, travels } = await import("../mcp/inside.ts");
+  const config = insideServerConfig({ sandboxId: "sbx-0001", environmentId: "env-1", name: "home", projectDir: "/work/app" });
+  assert.equal(config.args.at(-1), "/opt/rlocal/mcp/server.ts");
+  assert.equal(config.env.RAILWAY_MCP_CWD, "/work/app", "the server inside works on the sandbox's own workspace");
+  const self = selfOf(config.env, join(ROOT, "no-such-seed.json"));
+  assert.deepEqual(self, { id: "sbx-0001", name: "home" });
+  // Home stays home (its files and commands are the local daemon's); another sandbox, a fork and the client's own
+  // work travel up the one route to the client on the person's machine. Opening is the client's work.
+  assert.equal(TOOL_ROUTE, "/tool");
+  assert.ok(CLIENTS_WORK.has("railway_open"));
+  for (const tool of ["railway_read", "railway_edit", "railway_search", "railway_run", "railway_status"]) {
+    assert.equal(travels(tool, {}, self!), false, `${tool} on home stays in the sandbox`);
+    assert.equal(travels(tool, { sandbox: "sbx-0001" }, self!), false, `${tool} naming home stays in the sandbox`);
+    assert.equal(travels(tool, { sandbox: "sbx-0002" }, self!), true, `${tool} on another sandbox travels`);
+    assert.equal(travels(tool, { fork: "a" }, self!), true, `${tool} on a fork travels`);
+  }
+  assert.equal(selfOf({}, join(ROOT, "no-such-seed.json")), undefined, "on a person's machine nothing says inside");
+});
+
 // ---- the document itself ------------------------------------------------------------------
 
 const MONOREPO = process.env.LADDER_MONOREPO ?? process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");
