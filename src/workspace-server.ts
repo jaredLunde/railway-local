@@ -369,9 +369,12 @@ export interface CoreOptions {
   /** Told the generation that is live and the one pending (if any): for what the router says on public responses. */
   publish?: (applied: number, pending: number | undefined, services: Record<string, number>) => void;
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
-  runner?: (where: { workspace?: boolean; service?: string }) => { argv: string[] } | { error: string };
-  /** Whether a service's container is running now, and why not when it is not. Asked only for a command in a service while a generation is failed. Undefined: not known, and the command is tried. */
-  serviceRunning?: (service: string) => Promise<{ running: boolean; why?: string } | undefined>;
+  runner?: (where: { workspace?: boolean; service?: string; container?: string }) => { argv: string[] } | { error: string };
+  /**
+   * Whether any container of a service is running now: the one to run in (`container`, a running replica), or why
+   * none is. Asked for every command in a service. Undefined: not known, and the command is tried where the runner says.
+   */
+  serviceRunning?: (service: string) => Promise<{ running: boolean; container?: string; why?: string } | undefined>;
   /** Proves the wiring (`rlocal check`). */
   check?: () => Promise<{ passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> }>;
   /**
@@ -3110,7 +3113,7 @@ export class WorkspaceCore {
   }
 
   /** Starts `command` detached from this process (it holds no stdin and survives the daemon); resolves when it has started. */
-  private startRun(name: string, command: string, where: { workspace?: boolean; service?: string }, ranOn: number): { error?: string } {
+  private startRun(name: string, command: string, where: { workspace?: boolean; service?: string; container?: string }, ranOn: number): { error?: string } {
     const runner = this.options.runner ? this.options.runner(where) : where.service ? { error: `no way to run in ${where.service} from here` } : { argv: ["sh", "-c"] };
     if ("error" in runner) return { error: runner.error };
     const dir = this.runDir(name);
@@ -3153,15 +3156,19 @@ export class WorkspaceCore {
     // against what was running before the failed edit, and the reply says so first. Refused only: a check (there is
     // nothing to check), and a command in a service that is itself not running.
     let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;
+    // A command in a service runs in whichever of its containers is running (a service may have several replicas),
+    // and is refused only when none is. What is said is what is so: a container that has stopped is not started by
+    // an edit that reloads; an apply starts it.
+    const inService = request.command && !request.check ? request.in?.service : undefined;
+    const state = inService ? await this.options.serviceRunning?.(inService).catch(() => undefined) : undefined;
+    if (inService && state && !state.running) {
+      const failed = passed.buildFailed;
+      const said = `Nothing was run: no container of ${inService} is running${state.why ? ` (${state.why})` : ""}${failed ? `, and generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}` : ""}. A container that has stopped is not started by an edit its dev server reloads: the next apply starts it (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.`;
+      return { where: this.where(), ...(edit ? { edit } : {}), output: "", ...(failed ? { buildFailed: failed } : {}), notRunning: { service: inService, said } };
+    }
     if (passed.buildFailed) {
       const failed = passed.buildFailed;
       if (!request.command || request.check) return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: failed };
-      const service = request.in?.service;
-      const state = service ? await this.options.serviceRunning?.(service).catch(() => undefined) : undefined;
-      if (service && state && !state.running) {
-        const said = `Nothing was run: ${service} is not running${state.why ? ` (${state.why})` : ""}, and generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}. Fix the edit and it is started again; its output is in its logs. A command in a service that is running, or in the workspace, still runs.`;
-        return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: failed, notRunning: { service, said } };
-      }
       // Not as `buildFailed`: that field means nothing ran.
       beside = { generation: failed.generation, ...(failed.service ? { service: failed.service } : {}), lines: failed.lines, said: `Generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}: this command ran against what was running before the failed edit (generation ${this.applied}).` };
     }
@@ -3170,7 +3177,7 @@ export class WorkspaceCore {
     const waited = passed.heldMs ? { waitedBehindHold: { ms: passed.heldMs, why: "a save of this sandbox was being taken: the build this command needed started when it was done" } } : {};
     let result: ReturnType<WorkspaceCore["readRun"]> | undefined;
     if (request.command) {
-      const started = this.startRun(name, request.command, request.in ?? { workspace: true }, ranOn);
+      const started = this.startRun(name, request.command, inService && state?.container ? { service: inService, container: state.container } : (request.in ?? { workspace: true }), ranOn);
       if (started.error) return { where: this.where(), ...(edit ? { edit } : {}), exitCode: 127, output: started.error, ranOn };
       // It outlives the call's limit: reported as running, with the name to read it by later.
       result = await settle(limitMs);
