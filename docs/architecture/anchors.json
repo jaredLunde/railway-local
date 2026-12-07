@@ -167,12 +167,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3284
+  3304
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3302
+  3322
  ],
  [
   "mcp/server.ts",
@@ -212,17 +212,17 @@
  [
   "mcp/workspace.ts",
   "export async function settleEdit",
-  1208
+  1321
  ],
  [
   "mcp/workspace.ts",
   "export function buildingLine",
-  240
+  248
  ],
  [
   "mcp/workspace.ts",
   "export function whereLine",
-  228
+  236
  ],
  [
   "src/apply-client.ts",
@@ -551,6 +551,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export const workspacePath = (): boolean => backend.target === \"raildev\";",
+  605
+ ],
+ [
+  "src/sandbox.ts",
   "export function chooseResume",
   3941
  ],
@@ -757,16 +762,16 @@
  [
   "test/parallel/t3.ts",
   "cpSync(app, project",
-  271
+  290
  ],
  [
   "test/story/t3.ts",
   "cpSync(demo, project",
-  248
+  286
  ],
  [
   "test/t3/uber.ts",
   "cpSync(join(REPO, \"demo\"), project",
-  296
+  338
  ]
 ]
