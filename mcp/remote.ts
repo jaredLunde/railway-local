@@ -1005,10 +1005,23 @@ export function ownedView(listed: { name: string; createdAt: string; volumeMount
  * The first line of a status when this checkout's sandbox is gone (or it has none) and it has a save of its own: the
  * way back to the person's work, before anything else is listed. "" when it has none. Pure.
  */
+/** A capture the platform took of a sandbox's disk when it removed it ("teardown.<sandbox id>"): nobody named it. Pure. */
+export const isTeardownCapture = (name: string): boolean => name.startsWith("teardown.");
+
 export function ownSaveLead(list: TemplateView[]): string {
-  const own = ownFirst(list).find(entry => entry.whose === "this");
-  if (!own) return "";
-  return `YOUR WORK WAS SAVED as "${own.name}" at ${own.savedAt.slice(0, 16).replace("T", " ")} UTC from this checkout's sandbox ${own.fromName ?? own.from?.slice(0, 8) ?? "(name not recorded)"}${own.branch ? ` (this checkout was on ${own.branch}${own.commit ? ` at ${own.commit.slice(0, 8)}` : ""})` : ""}: come back to it with railway_up target="sandbox" template="${own.name}". It is this checkout's newest own save; other saves listed below are other checkouts' work, whatever their names or times.`;
+  const mine = ownFirst(list).filter(entry => entry.whose === "this");
+  // A save the person named leads (seen in a real thread: the capture of the destroyed sandbox, a minute newer, led instead).
+  const own = mine.find(entry => !isTeardownCapture(entry.name));
+  const capture = mine.find(entry => isTeardownCapture(entry.name));
+  const at = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  const disk = (entry: TemplateView): string => entry.fromName ?? entry.from ?? entry.name.slice("teardown.".length);
+  if (!own) return capture ? `YOUR WORK IS HELD by the platform as "${capture.name}": not a save anyone named, but the whole disk of this checkout's sandbox ${disk(capture)} as it was when the sandbox was removed, captured at ${at(capture.savedAt)} (code and uncommitted work). Carry on from it with railway_up target="sandbox" resume="${disk(capture)}".` : "";
+  const lead = `YOUR WORK WAS SAVED as "${own.name}" at ${own.savedAt.slice(0, 16).replace("T", " ")} UTC from this checkout's sandbox ${own.fromName ?? own.from?.slice(0, 8) ?? "(name not recorded)"}${own.branch ? ` (this checkout was on ${own.branch}${own.commit ? ` at ${own.commit.slice(0, 8)}` : ""})` : ""}: come back to it with railway_up target="sandbox" template="${own.name}". It is this checkout's newest own save; other saves listed below are other checkouts' work, whatever their names or times.`;
+  if (!capture) return lead;
+  // Whether the two hold the same work is not known from the listing (a capture carries no commit), so which is later is said.
+  const same = Boolean(own.from) && (capture.from === own.from || capture.name === `teardown.${own.from}`);
+  const later = capture.savedAt.localeCompare(own.savedAt) > 0;
+  return `${lead} The platform also holds "${capture.name}": not a save anyone named, but the whole disk of ${same ? "that sandbox" : `this checkout's sandbox ${disk(capture)}`} as it was when the sandbox was removed, captured at ${at(capture.savedAt)}, ${later ? `AFTER the save: it also holds whatever changed there after the save, if anything did (not known from here). railway_up target="sandbox" resume="${disk(capture)}" carries on from it` : "BEFORE the save: the save is the later of the two"}.`;
 }
 
 /** Does this checkout's own record hold a save that is not an automatic template? Local: nothing is asked. */

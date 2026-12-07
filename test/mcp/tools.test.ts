@@ -299,9 +299,24 @@ test("local copy behind the sandbox: an edit's result names the files on this ma
   assert.equal(behindAfterEdit([], ["x.ts"]), "");
   assert.equal(behindInStatus([]), "");
   const one = behindAfterEdit(["apps/web/views.js"], ["apps/web/views.js"]);
-  assert.match(one, /^On this machine apps\/web\/views\.js is now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it\. From here on read it with railway_read or railway_search, not from disk\.$/);
-  assert.match(behindAfterEdit(["a.ts", "b.ts"], ["a.ts", "b.ts", "c.ts"]), /a\.ts, b\.ts are now OLD[\s\S]*read them with railway_read[\s\S]*\(1 other file here is old too: railway_status lists them\)/);
-  assert.match(behindInStatus(["a.ts", "b.ts"]), /2 files have changed in the sandbox since, so on this machine they are OLD: a\.ts, b\.ts\. Read them with railway_read or railway_search; a read from disk shows the old code\. Nothing was blocked and nothing here was written\./);
+  // Fourth round: the old copy is not an invitation to bring it up to date by hand (seen in two real threads). The note says
+  // where the work is and how it leaves; the branch only when the workspace has one to give.
+  assert.equal(one, "On this machine apps/web/views.js is now OLD: the copy here is the code as it was when the sandbox was created, and it stays so. Do not write the change here: the work is in the sandbox. Read it with railway_read or railway_search, not from disk.");
+  assert.equal(behindAfterEdit(["apps/web/views.js"], ["apps/web/views.js"], "launchpad-063a"), "On this machine apps/web/views.js is now OLD: the copy here is the code as it was when the sandbox was created, and it stays so. Do not write the change here: the work is in the sandbox, on branch launchpad-063a, and leaves it by railway_ship (when the person says so). Read it with railway_read or railway_search, not from disk.");
+  assert.doesNotMatch(one, /nothing updates it|branch|railway_ship/);
+  assert.match(behindInStatus(["a.ts"], "launchpad-063a"), /a read from disk shows the old code\. Do not write the changes here: the work is in the sandbox, on branch launchpad-063a, and leaves it by railway_ship \(when the person says so\)\.$/);
+  assert.match(behindAfterEdit(["a.ts", "b.ts"], ["a.ts", "b.ts", "c.ts"]), /a\.ts, b\.ts are now OLD[\s\S]*Read them with railway_read[\s\S]*\(1 other file here is old too: railway_status lists them\)/);
+  assert.match(behindInStatus(["a.ts", "b.ts"]), /2 files have changed in the sandbox since, so on this machine they are OLD: a\.ts, b\.ts\. Read them with railway_read or railway_search; a read from disk shows the old code\. Do not write the changes here: the work is in the sandbox\.$/);
+
+  // A sandbox that removed itself when idle: its disk is captured (the client asks for that at every create), and resume= is the way back to it.
+  const { idledOut } = await import("../../mcp/workspace.ts");
+  // The only idle figure the code holds is the one this server asks for at a create: it is said as that, never as the sandbox's own; how long a capture is kept is said as a reading.
+  assert.equal(idledOut({ id: "9e40e670-a3b6-4070-9afd-bbdd0fc28a0a" }, 45), 'Sandbox 9e40e670-a3b6-4070-9afd-bbdd0fc28a0a no longer exists: a sandbox removes itself when idle (this server asks for 45 idle minutes when it creates one), with the data forks it held. Nothing is running. The platform captures its disk when it removes it (code and uncommitted work, kept for a limited time (7 days by rlocal\'s reading)): railway_up target="sandbox" resume="9e40e670-a3b6-4070-9afd-bbdd0fc28a0a" carries on from it, on a fresh fork of the data (railway_status then says what it resumed from). Without resume, railway_up target="sandbox" makes a new one from this checkout.');
+  // railway_down's description says before the delete what its result says after it: the work is exported first.
+  const source = (await import("node:fs")).readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /Its work is exported first to the person's repository as branches \(uncommitted work as a snapshot commit beside each\); if that could not be verified the result says so\./);
+  assert.match(source, /A sandbox removes itself when idle \(this server asks for \$\{idleAsked\(\)\} idle minutes when it creates one\); the platform captures its disk then \(code and uncommitted work, \$\{CAPTURE_KEPT\}\), and railway_up resume="<its name>" carries on from it\./);
+  assert.doesNotMatch(source, /two hours|two idle hours|kept 7 days/);
 
   // Through the server: a checkout that holds one of the two edited files.
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } = await import("node:fs");
@@ -1864,6 +1879,12 @@ test("saves say whose they are: this checkout's own by its own record, first; an
   assert.match(server.passedBySaves([withSource, own], { path: "cold" }), /^ Note: this start builds from nothing, on the environment's data as it is now; it does not use this checkout's own save "resume-day1", nor the save of another checkout or machine "inside-save"\. If the person is coming back to their saved work, that is template="resume-day1" \(this checkout's newest own save\)\.$/);
   assert.match(server.passedBySaves([withSource], { path: "cold" }), /This checkout has saved nothing itself: none of those is known to be the person's earlier work\.$/);
   assert.equal(server.passedBySaves([auto]), "");
+  // Fourth round: fifty teardown.* names were listed in one note. Captures are counted, the three latest named, and never offered as the person's save.
+  const fifty = Array.from({ length: 50 }, (_, index) => remote.ownedView({ name: `teardown.sbx-${String(index).padStart(2, "0")}`, createdAt: `2026-12-06T09:${String(index).padStart(2, "0")}:00.000Z`, volumeMountPaths: [] }, undefined, undefined));
+  const capped = server.passedBySaves([...fifty, withSource, own], { path: "cold" });
+  assert.match(capped, /it does not use this checkout's own save "resume-day1", nor the save of another checkout or machine "inside-save", nor the 50 disks the platform captured when sandboxes were removed \(the latest three: "teardown\.sbx-49", "teardown\.sbx-48", "teardown\.sbx-47"\)\. If the person is coming back to their saved work, that is template="resume-day1"/);
+  assert.equal((capped.match(/teardown\./g) ?? []).length, 3);
+  assert.match(server.passedBySaves(fifty.slice(0, 1), { path: "cold" }), /it does not use the 1 disk the platform captured when sandboxes were removed \("teardown\.sbx-00"\)\.$/);
   // What the note says is the start's own decision. From an automatic template it says so, and never "builds from nothing".
   const autoListed = remote.ownedView({ name: "auto-launchpad-dabd9526-173cc421", createdAt: "2026-12-06T09:30:00.000Z", volumeMountPaths: [] }, undefined, undefined);
   const fromAuto = server.passedBySaves([withSource, autoListed], { path: "automatic-template", template: "auto-launchpad-dabd9526-173cc421", data: "environment" });
@@ -1907,6 +1928,18 @@ test("a gone sandbox with a save of this checkout's own: status leads with it; a
   const theirs = remote.ownedView({ name: "resume-day1-a", createdAt: "2026-12-06T09:10:00.000Z", volumeMountPaths: ["/data/db"] }, undefined, undefined);
   assert.equal(remote.ownSaveLead([theirs, own]), `YOUR WORK WAS SAVED as "resume-day1" at 2026-12-06 09:02 UTC from this checkout's sandbox outside-story (this checkout was on feature/pins at aaaaaaaa): come back to it with railway_up target="sandbox" template="resume-day1". It is this checkout's newest own save; other saves listed below are other checkouts' work, whatever their names or times.`);
   assert.equal(remote.ownSaveLead([theirs]), "", "nothing leads when this checkout saved nothing");
+  // Fourth round (a real thread): the sandbox was destroyed a minute after the person's save, and the platform's capture
+  // of its disk, being newer, led. The save the person named leads; the capture is said after it, as what it is, and
+  // which of the two is later (whether they hold the same work is not known from the listing).
+  const capture = remote.ownedByLineage(remote.ownedView({ name: "teardown.sbx-1111aaaa", createdAt: "2026-12-06T09:03:40.000Z", volumeMountPaths: [] }, undefined, undefined), { name: "teardown.sbx-1111aaaa", createdAt: "2026-12-06T09:03:40.000Z", sourceSandboxId: "sbx-1111aaaa", sourceSandboxName: "outside-story" }, new Set(["sbx-1111aaaa"]), []);
+  assert.equal(capture.whose, "this");
+  const both = remote.ownSaveLead([capture, theirs, own]);
+  assert.match(both, /^YOUR WORK WAS SAVED as "resume-day1" at 2026-12-06 09:02 UTC from this checkout's sandbox outside-story/);
+  assert.match(both, / The platform also holds "teardown\.sbx-1111aaaa": not a save anyone named, but the whole disk of that sandbox as it was when the sandbox was removed, captured at 2026-12-06 09:03 UTC, AFTER the save: it also holds whatever changed there after the save, if anything did \(not known from here\)\. railway_up target="sandbox" resume="outside-story" carries on from it\.$/);
+  const earlier = remote.ownSaveLead([{ ...capture, savedAt: "2026-12-06T08:00:00.000Z" }, own]);
+  assert.match(earlier, /^YOUR WORK WAS SAVED as "resume-day1"[\s\S]*captured at 2026-12-06 08:00 UTC, BEFORE the save: the save is the later of the two\.$/);
+  // Only a capture: it leads as what it is, never as a save, and the way back is resume.
+  assert.equal(remote.ownSaveLead([capture, theirs]), 'YOUR WORK IS HELD by the platform as "teardown.sbx-1111aaaa": not a save anyone named, but the whole disk of this checkout\'s sandbox outside-story as it was when the sandbox was removed, captured at 2026-12-06 09:03 UTC (code and uncommitted work). Carry on from it with railway_up target="sandbox" resume="outside-story".');
   // Ours: made here, a fork of one made here, or home. Anything else is not.
   const ours = new Set(["sbx-1111aaaa"]);
   assert.equal(remote.isOurs({ id: "sbx-1111aaaa" }, ours, false), true);
@@ -3034,8 +3067,13 @@ test("an edit answers for its own generation: live per service from the daemon's
   assert.equal(installed.how, "Made live with no build: api: live, dependencies installed in its dev container and restarted in 8800 ms (the production image is rebuilt before a check).");
   // A lockfile the install left behind (the daemon's lockfileNotChanged) is in the edit's OWN text, and the last line does not hide it.
   const stale = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 3000, synced: { web: { how: "installed", confirmed: true, said: "dependencies installed in the dev container; the production image is rebuilt before a check. package-lock.json was not changed by this edit", ms: 2625, lockfileNotChanged: "package-lock.json" } } } });
-  assert.equal(stale.how, "Made live with no build: web: live, dependencies installed in its dev container and restarted in 2625 ms (the production image is rebuilt before a check). package-lock.json was NOT changed by this edit: if the edit changed the dependencies, the production image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update package-lock.json in the same tree.");
-  assert.match(stale.last, /no railway_status call is needed\. Before railway_check: update package-lock\.json \(web\) in the same tree, or the production image's build will refuse the dependencies as they now are\. Request what you changed now/);
+  assert.equal(stale.how, "Made live with no build: web: live, dependencies installed in its dev container and restarted in 2625 ms (the production image is rebuilt before a check). package-lock.json was NOT changed by this edit: if the edit changed the dependencies, the production image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update package-lock.json in the sandbox (railway_run where=\"workspace\", or railway_edit).");
+  assert.match(stale.last, /no railway_status call is needed\. Before railway_check: update package-lock\.json \(web\) in the sandbox \(railway_run where="workspace", or railway_edit\), or the production image's build will refuse the dependencies as they now are\. Request what you changed now/);
+  // On this machine the directory is the workspace: the lockfile is brought up to date there, and no sandbox is named.
+  const here = editOutcome({ ...live, where: { root: "/work/x", generation: 7, applied: 7 }, lastLive: { generation: 7, kind: "sync", ms: 3000, synced: { web: { how: "installed", confirmed: true, ms: 2625, lockfileNotChanged: "package-lock.json" } } } } as never);
+  assert.match(here.how, /Update package-lock\.json in this directory\.$/);
+  assert.match(here.last, /update package-lock\.json \(web\) in this directory, or/);
+  assert.doesNotMatch(here.how + here.last + stale.how + stale.last, /in the same tree/);
   assert.equal(stale.live!.web!.lockfileNotChanged, "package-lock.json");
   assert.doesNotMatch(installed.how + installed.last, /NOT changed by this edit|Before railway_check/, "nothing is said of a lockfile when the daemon did not say one was left");
   const migrated = editOutcome({ ...live, lastLive: { generation: 7, kind: "sync", ms: 700, synced: { api: { how: "pre-deploy run", confirmed: true, said: "pre-deploy run: migrations/0007_pins.sql", ms: 640 } } } });
