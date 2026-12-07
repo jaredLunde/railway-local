@@ -1269,7 +1269,9 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
       : WORDS().upNew;
   // Building from nothing while a saved state exists is a choice the agent should know it made.
   const unused = !saved?.id && !template && !fork ? await remote.templates(site, 1500) : [];
-  const passedBy = passedBySaves(unused);
+  // How it will begin is the start's own decision, asked of the same rule over the same list (remote.startChoice): never a second guess.
+  const began = !saved?.id && !template && !fork && !resume ? await remote.startChoice(site, { ...options, ...(slice ? { slice } : {}) }, carried, 1500).catch(() => undefined) : undefined;
+  const passedBy = passedBySaves(unused, began);
   // Starting from a save this checkout did not make is starting on someone else's work: said, whoever asked.
   const borrowed = template ? (await remote.templates(site, 1500)) : [];
   const notOwn = borrowedSave(template, borrowed);
@@ -1872,13 +1874,29 @@ export function destroyOutcome(given: { what: string; output: string; stillListe
   return { state: "unknown", words: `${given.what} is NOT KNOWN TO BE DELETED: ${stopped}, and the platform's list could not be read to see. Its last line was: ${said.line ? `"${said.line}"` : "(it printed nothing)"}. railway_status lists what is still there.` };
 }
 
-/** A start from nothing while saves exist: which were passed by, this checkout's own named as the way back. Pure. */
-export function passedBySaves(list: remote.TemplateView[]): string {
+/**
+ * What a first start will do, said with the start: which saves it passes by (this checkout's own named as the way
+ * back), and how it begins. `began` is the start's own decision (remote.startChoice: the rule `sandbox up` applies,
+ * over the platform's list): from an automatic template it says so (the images built there, this checkout's code,
+ * the data a fresh fork of the environment's volumes), and "builds from nothing" is said only when that is the
+ * decision. Which images are reused is the apply's to find (src/build.ts compares each build context), so the note
+ * promises none. With no decision known (the list was not read in time) neither is claimed. An automatic template is
+ * never listed among the saves passed by. Pure.
+ */
+export function passedBySaves(list: remote.TemplateView[], began?: { path: string; template?: string; data?: string; nearest?: true }): string {
   const own = list.filter(entry => entry.whose === "this");
-  const others = list.filter(entry => entry.whose !== "this" && !entry.record?.automatic);
-  if (!own.length && !others.length) return "";
+  const others = list.filter(entry => entry.whose !== "this" && !entry.record?.automatic && !entry.name.startsWith("auto-"));
   const names = (rows: remote.TemplateView[]) => rows.map(entry => `"${entry.name}"`).join(", ");
-  return ` Note: this start builds from nothing, on the environment's data as it is now; it does not use ${[own.length ? `this checkout's own save${own.length === 1 ? "" : "s"} ${names(own)}` : "", others.length ? `the save${others.length === 1 ? "" : "s"} of another checkout or machine ${names(others)}` : ""].filter(Boolean).join(", nor ")}. ${own.length ? `If the person is coming back to their saved work, that is template="${own[0]!.name}" (this checkout's newest own save).` : "This checkout has saved nothing itself: none of those is known to be the person's earlier work."}`;
+  const passed = [own.length ? `this checkout's own save${own.length === 1 ? "" : "s"} ${names(own)}` : "", others.length ? `the save${others.length === 1 ? "" : "s"} of another checkout or machine ${names(others)}` : ""].filter(Boolean).join(", nor ");
+  const back = own.length ? ` If the person is coming back to their saved work, that is template="${own[0]!.name}" (this checkout's newest own save).` : others.length ? " This checkout has saved nothing itself: none of those is known to be the person's earlier work." : "";
+  if (began?.path === "automatic-template" && began.template) {
+    const data = began.data === "environment" ? "the data is a fresh fork of the environment's volumes as they are now, nothing of the template's" : began.data === "template" ? "the data is the template's copy" : "no volume is forked";
+    const images = `${began.nearest ? "the latest saved disk of this slice, built from other dependency files or recipes" : "a disk saved by an earlier bring-up with the same dependency files and recipes"}: the image of each service is reused where its build context is what that image was built from, and rebuilt there where it differs`;
+    return ` Note: this start uses the automatic template "${began.template}" (${images}). The code is this checkout's, put in fresh; ${data}. Nobody's work is in that template.${passed ? ` It does not use ${passed}.${back}` : ""}`;
+  }
+  if (!passed) return "";
+  if (began?.path === "cold") return ` Note: this start builds from nothing, on the environment's data as it is now; it does not use ${passed}.${back}`;
+  return ` Note: this start is on the environment's data as it is now; it does not use ${passed}. Whether it builds from nothing or starts from an automatic template of images built earlier was not read in time: railway_status says how it began.${back}`;
 }
 
 /** A start from a save this checkout did not make: said in the start's result, with this checkout's own newest if it has one. Pure. */

@@ -25,15 +25,15 @@ import { projectSlug } from "../src/graph.ts";
 import type { Loaded, Options } from "../src/load.ts";
 import type { LocalPlan, Slice } from "../src/plan.ts";
 import { heldToken, listCaptures, listTemplates, liveSandboxes, mintToken, panelUrl } from "../src/raildev.ts";
-import { describeTemplate, execIn as execThroughCli, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, useTarget } from "../src/sandbox.ts";
-import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
+import { autoTemplateName, chooseStart, describeTemplate, execIn as execThroughCli, nearestWanted, pickBox, planInSandbox, readRecord, readTemplateRecords, remoteRlocal, useTarget } from "../src/sandbox.ts";
+import type { Began, Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
 import { MOUNTED_COMMAND, PS_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
 import { StateDir } from "../src/state.ts";
 import { FEED_PATH, FULL_FEED_FILE } from "../src/state-feed.ts";
 import type { FeedDocument } from "../src/state-feed.ts";
 
-import { buildCanvas, forkState, maskUrlPasswords, parseSandboxLog, parseUpLog, toSandboxUpArgs } from "./model.ts";
+import { buildCanvas, forkState, maskUrlPasswords, parseSandboxLog, parseUpLog, toSandboxUpArgs, toUpArgs } from "./model.ts";
 import type { Canvas, ForkTree, ForkView, JobProgress, JobView, SandboxView, StageStep, TargetName } from "./model.ts";
 
 const RLOCAL = join(import.meta.dirname, "..", "bin", "rlocal");
@@ -1085,7 +1085,7 @@ export function ownFirst(list: TemplateView[]): TemplateView[] {
   return [...list.filter(entry => entry.whose === "this").sort(newest), ...list.filter(entry => entry.whose !== "this").sort(newest)];
 }
 
-let templateCache: { at: number; key: string; list: TemplateView[] } | undefined;
+let templateCache: { at: number; key: string; list: TemplateView[]; facts: Array<{ name: string; createdAt: string; volumeMountPaths: string[] }> } | undefined;
 
 /**
  * The environment a call is about when it names no sandbox of this checkout: the one the server is aimed at, else the
@@ -1134,7 +1134,7 @@ export async function templates(site: Site, waitMs = 25_000): Promise<TemplateVi
     const alive = unplaced && saved?.id ? [saved as Box, ...(saved.forks ?? [])].slice(0, 4) : [];
     const inside = alive.length ? (await within(Promise.all(alive.map(box => insideSaveReader(site, box).catch(() => undefined))), 4000, [])).filter((each): each is InsideSave => Boolean(each)) : [];
     const list = ownFirst(first.map((view, index) => ownedByLineage(view, facts[index]!, ours, inside)));
-    templateCache = { at: Date.now(), key: `${site.stateDir}|${environment}`, list };
+    templateCache = { at: Date.now(), key: `${site.stateDir}|${environment}`, list, facts: listed.map(entry => ({ name: entry.name, createdAt: entry.createdAt, volumeMountPaths: entry.volumeMountPaths })) };
     return list;
   })().catch(() => undefined);
   const answer = await Promise.race([asked, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), waitMs))]);
@@ -1142,6 +1142,35 @@ export async function templates(site: Site, waitMs = 25_000): Promise<TemplateVi
 }
 
 export const forgetTemplates = (): void => void (templateCache = undefined);
+
+/**
+ * The automatic template a first start of this slice is saved as and started from: the name `sandbox up` computes
+ * (src/sandbox.ts `autoTemplateName`), from the arguments this server sends it (the ones `startUp` sends, which the
+ * client passes on untouched as the slice) and the volumes forked. Undefined where the start names none.
+ */
+export function automaticOf(site: Site, options: Options, volumes: Record<string, string>, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (sandboxBackend() !== "raildev" || env.RLOCAL_AUTO_TEMPLATE === "off") return undefined;
+  const wanted = Object.entries(volumes).filter(([, how]) => how === "fork").map(([name]) => name);
+  return autoTemplateName({ evaluated: site.evaluated, plan: { slug: site.slug } } as Parameters<typeof autoTemplateName>[0], toUpArgs({ ...options, instance: undefined } as Options).slice(1), wanted);
+}
+
+/**
+ * How a first start of this checkout will begin, by the start's OWN rule (src/sandbox.ts `chooseStart`, the function
+ * `sandbox up` calls) over the platform's list of templates as it is now: from an automatic template, or from
+ * nothing. Undefined when the list could not be read in `waitMs`: then nothing is said of it (the start reads the
+ * list itself, a moment later; a template saved or deleted in between is the one way the two can differ).
+ */
+export async function startChoice(site: Site, options: Options, volumes: Record<string, string>, waitMs = 1500): Promise<Began | undefined> {
+  if (sandboxBackend() !== "raildev") return undefined;
+  const environment = environmentOf(site);
+  if (!environment) return undefined;
+  const automatic = automaticOf(site, options, volumes);
+  if (!automatic) return { path: "cold" };
+  const key = `${site.stateDir}|${environment}`;
+  if (!(templateCache && templateCache.key === key && Date.now() - templateCache.at < 10_000)) await templates(site, waitMs);
+  if (!(templateCache && templateCache.key === key && Date.now() - templateCache.at < 10_000)) return undefined;
+  return chooseStart({ automatic, listed: templateCache.facts, wantsVolumes: Object.values(volumes).some(how => how === "fork"), templateData: false, nearest: nearestWanted() });
+}
 
 /** One line per template, for a result the model reads. */
 export function templateLines(list: TemplateView[]): string[] {
