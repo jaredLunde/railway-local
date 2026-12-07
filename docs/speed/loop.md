@@ -2725,6 +2725,61 @@ Rows: `run19.jsonl`. One small sandbox, one daemon by `ps`, this run's own quiet
 Still there: reloads of 1.0 to 1.5 s among the ordinary ones with nothing building (601 to 610: 1523, 474, 1249,
 520, 1557, 521, 1048, 538, 494, 756), on a host at load 12 to 15.
 
+### Where a reload's time goes, measured inside the containers (2026-12-07 06:31Z to 06:37Z; HOST SHARED after 06:34:31Z)
+
+Rows: `run22-timing.jsonl`, `run22-timing2.jsonl`. One small sandbox (2 vCPU, 2.2 GB), one daemon by `ps`, api
+with two replicas; 48 edits of an api source file, each replica's own log timestamps beside the daemon's clock
+and the guest's `/proc/stat` over the same interval.
+
+- **The daemon's figure is the reload's.** What the daemon answers and what the replicas stamp on their own
+  reload lines differ by 10 to 30 ms. Nothing is added by watching.
+- **The replicas reload together**, not one after the other: their lines are within tens of milliseconds.
+- **A reload is CPU-bound.** Over a reload the guest is 93 to 98 % busy, 30 to 55 % of it system time. 21 of 24
+  ordinary reloads took 406 to 698 ms.
+- **The long tail is the host's.** The reloads above a second had 30 to 45 % steal in the guest over the same
+  interval: the two vCPUs were not given the time. Nothing in rlocal shortens that.
+- **The first reload after a container starts: 1.48 s and 1.66 s, measured and not ours.** 64 % of the guest's
+  time over it is system time, inside bun's first restart of the process. A trivial program does not show it
+  and the api's does. Which system calls it is was not looked for; the daemon's part is the long wait a service
+  gets until its first reload has been seen (above), so that it is waited for and not restarted.
+- **"not confirmed" where both replicas had reloaded: 3 of 48** (their lines 1.8, 2.6 and 4.4 s after the write).
+  At the 1.5 s bound the service was not healthy (its process was restarting), a moment later it was, and the
+  line had not been printed yet; the answer was given then. Now (branch `not-running-and-late-reload`) the line
+  is watched for until 5 s after the write before "not confirmed" is said, and "reload seen" is answered with the
+  reload's own time. The cost is on those edits only. Unit-tested; not yet met live, being a tail of a loaded host.
+
+What the 1.5 s bound does, so that it is not misread: for a command that watches by itself (`bun --watch`,
+`node --watch`), a source file, and a service that is **healthy** with nothing printed at 1.5 s, the containers
+are **restarted** (the file is taken as one the watcher does not follow); "not confirmed" is said at the bound
+only for files no service loads (a test, a README). The late watch above is the other case: not healthy at the
+bound.
+
+### A command in a service whose container has stopped, live (2026-12-07, same sandbox)
+
+Refused in 70 to 230 ms with why. Two faults found and corrected on `not-running-and-late-reload`: only the
+first replica was looked at, and the sentence promised that fixing the edit would start the container, which
+it did not where another replica kept the service healthy (api-1, stopped by hand, stayed stopped: the reload
+was seen in api-2 and nothing was restarted).
+
+Run live on the corrected code (07:09Z to 07:11Z, api with two replicas, HOST SHARED: this run's own suite was
+running):
+
+| | answer | ms |
+| --- | --- | --- |
+| both running, `hostname` in api | api-1's | 635 |
+| api-1 stopped | **api-2's**, exit 0 | 706 |
+| both stopped | refused, both named with their state and exit code, no `buildFailed` | 99; 227 |
+| both stopped, a command in db | runs | 430; 293 |
+| both stopped, a command in the workspace | runs | 70 |
+| both stopped, then an edit to an api source file | "restarted" (not healthy at the bound), both running | 8557 |
+| both stopped, then an edit that is built (the definition) | new containers; a command in api waited for them | 8564 |
+
+So what starts a service none of whose containers runs is its own next edit (restarted, because its dev server
+does not answer) or the next apply, and the sentence says that. The first wording written on this branch ("not
+started by an edit its dev server reloads") was false for this case and was corrected after this run. A single
+stopped replica beside a running one is not this case: commands run in the other, and it stays stopped until
+an apply. `rlocal up` itself was not run here; the built edit is the same apply.
+
 ## Bring-up: where ask → running and checked goes
 
 Measure and proposal only: nothing in `src/` or `mcp/` was changed for this section. The subject is the S1 measure
