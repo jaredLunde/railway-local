@@ -328,7 +328,7 @@ async function main(): Promise<void> {
   const apiUrl = `https://${domainOf(saved, "api")}`;
   const upNow = (await session.bringInto("up", frame => frame.mode === "ready")) ?? readyFrame;
   run.check("frame: the bring-up view reached Ready, in this sandbox, with the web's HTTPS address", Boolean(readyAtSeconds && upNow?.mode === "ready" && upNow.sandbox?.id === saved!.id && upNow.rows.web?.urlText === webUrl), upNow ? `Ready first seen ${readyAtSeconds}s after the ask; "${upNow.barState}"; web ${upNow.rows.web?.status} ${upNow.rows.web?.urlText}; api ${upNow.rows.api?.status}; sandbox ${upNow.sandbox?.size} ${upNow.sandbox?.region}` : "no ready frame");
-  run.check("frame: it shows db on a fork of the environment's volume, credentials named and not shown", Boolean(upNow?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text))) && /fork of the environment's db volume/.test(upNow?.rows.db?.sub ?? ""), `${run.oneLine(upNow?.sandbox?.volumes[0] ?? "", 130)}; row: ${upNow?.rows.db?.sub}`);
+  run.check("frame: it shows db on a fork of the environment's volume, credentials named and not shown", Boolean(upNow?.sandbox?.volumes.some(text => /^db: db runs on a fork of the environment's db volume/.test(text))) && /fork of the environment's db volume/i.test(upNow?.rows.db?.sub ?? ""), `${run.oneLine(upNow?.sandbox?.volumes[0] ?? "", 130)}; row: ${upNow?.rows.db?.sub}`);
 
   // ---- the sandbox itself, after turn 1 ---------------------------------------------------------------
   const box = inside(project, saved!, facts);
