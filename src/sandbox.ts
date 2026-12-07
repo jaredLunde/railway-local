@@ -2972,9 +2972,13 @@ function previewProbes(box: Box, saved: Pick<Saved, "previewHeaders">): PreviewP
       // an answer that is not the app's (nothing, or a 5xx) is asked for once more when the slice is ready.
       const early = before ? await before : undefined;
       if (early && !early.some(line => line.includes(PREVIEW_UNREAD))) return early;
-      return previewLine(name, await headersOf(`https://${domain.split("@")[0]}/`), framing.length > 0);
+      const line = previewLine(name, await headersOf(`https://${domain.split("@")[0]}/`), framing.length > 0);
+      // An address this up did not name is of a service that is not in the slice: its 502 is the router's, and says nothing to say.
+      return line.some(text => text.includes(PREVIEW_UNREAD)) && !named.has(name) ? [] : line;
     })());
   };
+  /** The services whose address this up's output named (its plan lists the slice's): only those are owed a line. */
+  const named = new Set<string>();
   let pending = "";
   return {
     watch: text => {
@@ -2983,6 +2987,7 @@ function previewProbes(box: Box, saved: Pick<Saved, "previewHeaders">): PreviewP
       const lines = pending.split("\n");
       pending = lines.pop() ?? "";
       for (const line of lines) {
+        for (const [name, domain] of Object.entries(box.domains)) if (!named.has(name) && line.includes(domain.split("@")[0]!)) named.add(name);
         const healthy = /^\s*\S+\s+(\S+)\s+healthy at /.exec(line.replace(/\u001b\[[0-9;]*m/g, ""));
         if (healthy) ask(healthy[1]!);
         else if (/Ready in \d/.test(line)) for (const name of Object.keys(box.domains)) ask(name);

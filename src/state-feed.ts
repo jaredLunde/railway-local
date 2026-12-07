@@ -2149,7 +2149,13 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
       probedUnder = wantedFile;
       try {
         const answers = await Promise.all(routes.map(async route => [route.key, rememberFrame(await askRoute(route), known[route.key])] as const));
-        writeAtomic(join(stateDir, PROBES_FILE), `${JSON.stringify(Object.fromEntries(answers))}\n`, 0o600);
+        // The routes moved to another file while the pages were asked (an apply published meanwhile, and dropped the
+        // answers on record): these are of the routes before, and are not written over that (seen live: one such
+        // answer stood for two seconds). The next turn asks under the new file.
+        if (readJson<Private>(join(stateDir, PRIVATE_FILE))?.router?.file !== wantedFile) {
+          probedUnder = undefined;
+          dirty = true;
+        } else writeAtomic(join(stateDir, PROBES_FILE), `${JSON.stringify(Object.fromEntries(answers))}\n`, 0o600);
       } catch {}
     } else if (!routes.length && Object.keys(known).length) {
       try {

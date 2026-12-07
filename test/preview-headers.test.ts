@@ -190,12 +190,14 @@ test("the bring-up's Preview line is never dropped silently: an app that did not
   assert.match(plain(previewLine("web", ["HTTP/2 502", "server: Caddy"], false))[0]!, /^Preview: web's own frame policy could not be read just now \(its address answered 502\); the sandbox's feed \(the Preview tab reads it\) says it once the app answers$/);
   const sandbox = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.match(sandbox, /"--max-time", "4", "-A", PUBLIC_UNHELD\.feed, "-H", `\$\{AS_IS_HEADER\}: \$\{AS_IS_VALUE\}`/, "asked as the feed is, which the daemon's hold never holds");
+  assert.match(sandbox, /return line\.some\(text => text\.includes\(PREVIEW_UNREAD\)\) && !named\.has\(name\) \? \[\] : line;/, "an address this up did not name (a service out of the slice, whose 502 is the router's) gets no line");
   assert.match(sandbox, /for \(const name of Object\.keys\(box\.domains\)\) ask\(name, true\);/, "an answer that was not the app's is asked for once more when the slice is ready");
 });
 
 test("the feed records the id of the render its routes belong to, not of the file on disk, which an apply writes a moment after it publishes", async () => {
   const feed = readFileSync(new URL("../src/state-feed.ts", import.meta.url), "utf8");
   assert.match(feed, /const routerFile = \(source\.rendered\?\.caddyfile \? routerFileId\(source\.rendered\.caddyfile\) : undefined\) \?\? routerFileOnDisk\(state\.dir\);/);
+  assert.match(feed, /if \(readJson<Private>\(join\(stateDir, PRIVATE_FILE\)\)\?\.router\?\.file !== wantedFile\) \{\s*probedUnder = undefined;\s*dirty = true;\s*\} else writeAtomic\(join\(stateDir, PROBES_FILE\)/, "answers asked while the routes moved to another file are not written");
   assert.match(feed, /\.\.\.\(routerFile \? \{ router: \{ file: routerFile, port: plan\.router\.port \} \} : \{\}\)/);
   assert.match(feed, /if \(routerFile && previous\?\.router && previous\.router\.file !== routerFile\) \{\s*try \{\s*writeAtomic\(join\(state\.dir, PROBES_FILE\), "\{\}\\n", 0o600\);/, "answers asked under the file before are dropped when the routes move to another");
 });
