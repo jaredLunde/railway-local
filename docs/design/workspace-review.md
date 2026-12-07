@@ -5033,3 +5033,235 @@ pass, but g3 and g4 are each one paragraph. No run is asked for by this round: e
 finding is the text against decisions and code already on main.
 
 **2026-12-07 verdict on v21 as it stands (`docs/design/workspace.md` at commit `e1b4216ce4c863086933244fb2eeb2046cdffc08`): does not pass; 0 open blocker, 2 open major, 6 open minor.**
+
+## Review of v26 (round 22)
+
+By a reviewer who wrote neither the design nor the earlier rounds. 2026-12-07.
+
+**Reviewed**: `docs/design/workspace.md` at commit
+`57268eb1b6309883526577dda95a685b6ece8f7b` (v26; local main). The design says it describes
+main at `c8c85ed`; `c8c85ed..57268eb` changes that one file only (read: `git diff --stat`),
+so the code read here is the code the design names. v22 to v25 were never reviewed; this
+round judges v26 as it stands and does not judge them apart.
+
+**Read whole, by me**: the status line and section 0 (lines 1 to 577); sections 2 and 3
+(1377 to 1607); sections 8 to 14 and the current list of section 15 (4821 to 5450); round
+21 of this file. **Read whole, by four helpers working from my reading of section 0, each
+reporting line and sentence**: section 4 (1608 to 2673), section 5 (2674 to 3908), sections
+6 and 7 (3909 to 4820, with 6.7's gate records 3, 4, 9 and 11 skimmed), section 16 and the
+"Design review" tail (5653 to 6596). I opened the lines behind each of their findings that I
+carry below as h2, and I did not re-read the rest of what they read. **Read by search only**:
+the history of earlier rounds and "Words" (579 to 1286), section 1 (1287 to 1376), the older
+lists of section 15 (5451 to 5652).
+
+**Code read, at `57268eb`** (each by opening the file at the name): `src/sandbox.ts`
+(`workspacePath`, `noWorkspaceRefusal`, `seedCheckedFirst` and its call before the create,
+`stageSync`'s one call, `SANDBOX_SIZES`, `smallerAfterNoRoom`, `noRoomError`, the two nested
+`try` blocks around `create(size)`, `forkResources`, `readSaved`, `stillThere`,
+`destroyingName`, `recordCredentialNames`, `lacksCredentialNames`); `src/seed.ts`
+(`seedable`, `submodules`; no LFS); `src/cli.ts` (`WATCH_REFUSED`, the refusal before
+`loadForSandbox`, `shipChanges`' two calls, `stopFollowing`'s calls, `POST /plan` and
+`handOver`, `applyMode`'s one call); `src/state-feed.ts` (`shipChanges`' early return,
+`publicFeed`, `publicChanges`); `src/watch.ts` (`editInFlight`, `following`,
+`stopFollowing`); `src/sync.ts` (its exports); `src/dev-mode.ts` (`ModeSaid`, `modesOf`,
+`launchAt`, `readDevState`, `recordRejected`, `classifyEdit`, `Synced.how`, `syncEdit`'s
+seven answers, `RELOAD_WAIT_MS`, `BROKEN_AFTER_MS`, `readsAsBroken`, `SYNC_STEP`,
+`devTrialVerdict`, `DEV_TRIAL_MS`, `productionQuiet`); `src/dev-command.ts`; `src/launch.ts`;
+`src/plan.ts` (`ServiceMode`, `forcesBuild`, `preDeployDue`); `src/compose.ts` (the dev
+mount, `besideProject`, `renderBeside`, `predeployHolds`, `FULL_FEED_PREFIX`, `feedToken`,
+`caddyfile`); `src/beside.ts` (`applyMode`, `besideUp`'s pre-deploy hold, `joinStores`,
+`besideDown`); `src/build.ts` (`options.abort`); `src/apply-client.ts` (`takeDaemonLock`);
+`src/applied-plan.ts`; `src/workspace-server.ts` (`VerifiedRecord`, `lookNamed`,
+`productionRun`, `productionAbort`, `promote`, `endBeside`, the routes `/state`, `/run`,
+`/edit`, `/dev`, `/seal`, `/take-check`, `editLive`, `EDIT_WAIT_MS`, the run beside a
+failure and `notRunning`); `src/docker.ts` (`LOOKS`); `src/check.ts` (the row's `ms`);
+`mcp/remote.ts` (`backendRefusal`, `targetFile`); `mcp/server.ts` (`VIEW_LOOK_MS`, the
+status look, `STATE_FIRST_MS`, `STATE_LOOK_MS`, `stateBound`, `lookedBy`, `checkoutDiff`,
+`onProduction`); `mcp/changes.ts` (`fileDiffers`, `PLAN_FILE_DIFFERS`); `mcp/pages.ts`
+(`standingPages`); `mcp/app/canvas.html` (`dataset.asOf`). By a helper, read:
+`mcp/ship.ts` (`ship`, `push`), `mcp/workspace.ts` (`editOutcome`, `wait: true`), the six
+tools' registration in `mcp/server.ts`. **Figures read against** `docs/speed/loop.md`
+("Dev mode" and its subsections, "A command in a service whose container has stopped", "A
+check beside the dev servers, live", the S1 board, the bring-up section's head) and
+`docs/speed/mcp.md` (its last section). **Run**: `node --test test/architecture.test.ts`,
+20 of 20 pass. Nothing else: no other test, no sandbox, no Docker.
+
+**Verdict: does not pass, on one finding.** Section 0 is, with that one exception, true to
+the code where I opened it: of the claims I checked in 0.1 to 0.7 and 0.13, more than forty
+by name, every one but the size fall-back of 0.5 is as the file says, and the figures I
+laid against the speed files are there with who ran them. The centre of round 21 (g1, g2)
+is answered. What fails is one paragraph of the governing section that says "built" of
+something the code no longer does and "planned, not on main" of something that is on main,
+repeated in sections 10 and 15. The rest is leftovers the in-place corrections missed.
+
+### Round 21's findings
+
+| | Then | Now |
+|---|---|---|
+| g1 | major: the edit loop described is not the one built | **Closed** by 0.2, 0.3 and the corrections in rule 2, 7.2, section 8, W2, W19, W22 (read). Two sentences in section 4 were missed (h2). |
+| g2 | major: the old path as present; a refused behaviour promised | **Closed.** 0.1, 3.1's rows, 9.2 and section 13 (read); each refusal read in the code. |
+| g3 | minor: a checkout holds facts | **Closed.** 0.7, rule 7, 3.3, W13; `readSaved`, `stillThere`, `destroyingName`, `targetFile` read. |
+| g4 | minor: I8 two ways | **Closed** (section 11's last paragraph). |
+| g5 | minor: deletion named wider than done | **Closed as a finding on the design**: 0.1 lists what is left and what is owed, and each is as it says (`treeDifference` and `editInFlight` have no caller in `src/` or `mcp/`; `shipChanges` returns at once on the workspace path). The dead code is still owed by the build. |
+| g6 | minor: standing out of date | **Closed** for the status line; not for the "Design review" tail (h9). |
+| g7 | minor: the fork's order | **Closed** in S2, S9 and step 9; one line of 5.1 still says "(one platform fork)" (h10). |
+| g8 | minor: records against judges | Not re-checked. |
+
+### Findings
+
+**Blocker**: none. Nothing in the design, followed as written, writes production, loses
+work or lets an unverified tree merge. The ship path is as 0.3 says (read, by a helper:
+`mcp/ship.ts` `ship` refuses unless the verified commit is in the person's repository and
+its tree equals the verified tree, and `push` sends that commit).
+
+**Major**
+
+**h1. 0.5's size fall-back is not what the code does, and what it calls planned is built**
+(0.5, lines 306 to 315; section 10, line 5161; section 15, line 5413). The design, marked
+**built** and "read for v23 in `src/sandbox.ts`, `sandboxUp`": "If the create still fails
+... the sandbox is created with no size named, which is the platform's default; the person
+is told 'using the default size'. ... So a sandbox of 1 vCPU can still exist by this path
+... **planned**: to ask for small first before settling for the default. Not on main at
+the commit this was written on." The code (read, `src/sandbox.ts`, the `catch` after the
+second `create(size)`): `smallerAfterNoRoom(size)` gives the small size when what was asked
+is larger, that is asked once, and if it fails too the start ends with `noRoomError` ("No
+sandbox could be made at a size rlocal runs on ... Nothing smaller was asked for: rlocal
+does not run on 1 vCPU"). A start that asked for small and found no room fails at once. The
+platform's default is asked for only by name (`RLOCAL_SANDBOX_SIZE=default`). The words
+"using the default size" are nowhere in `src/` or `mcp/` (search). The change is `32d7dec`,
+an ancestor of `c8c85ed` (read: `git merge-base --is-ancestor`). Why it is major and not a
+slip: it is in the section that governs, under a mark that means "read in the code at
+`c8c85ed`"; it is said three times; it tells a reader that the one-CPU case of 0.3 is
+reached by ordinary shortage, which it is not; and it leaves out a failure a person can now
+meet, a start refused for lack of room with what to do. *To close*: 0.5 says what the code
+does (once more after a failed boot; then small once; then a refusal in words; the default
+only by name) and drops "planned"; section 10's row and section 15's line follow; 0.3's
+"unknown: the set on one vCPU" says when one CPU can occur at all.
+
+**Minor**
+
+**h2. Two sentences of section 4 still state the model v25 withdrew, and the status line
+says none does.** Line 3: "each sentence elsewhere that said a check or a seal switches the
+services to the production image corrected in place". 4.2, lines 1685 to 1688, under a
+"(v22)" mark: "Before a check or a seal the daemon puts every service on the production
+image of the generation (`promote`, `src/workspace-server.ts`)". Read in code: `promote`
+starts the set beside and changes no mode; the seal takes the set down and builds nothing.
+4.4, lines 2218 to 2221: "the promotion before a check runs a service's pre-deploy step
+again ... Holding it there is a proposal ... **planned**, not built"; 0.3 says it is built,
+and it is (`src/beside.ts`, `besideUp` asks `predeployHolds` before each one-shot; read).
+Minor only because section 0 is right and says it wins; 4.2 is where rule 2 sends the
+reader for what "applied" means, so it should be the next thing corrected. *To close*: both
+reworded to 0.3, and the status line's "each sentence" made true or softened.
+
+**h3. Section 0 disagrees with itself about a fork.** 0.8, S2's bar: "A fork starts on what
+was verified", which is jobs-are-judged-against-a-laptop's "a fork starts on the production
+image"; 0.3 says "A fork starts in dev mode". 0.8, S2 and section 15 (line 5411): "not
+measured in a fork"; 0.3's table has "First edit in the fork, and the next: 4.66 s, then
+0.98 s" (`docs/speed/loop.md`, the second sitting; read). *To close*: S2's bar in 0.3's
+words; "a migration in a fork: not measured; a source edit in a fork: 4.66 s then 0.98 s,
+one sitting".
+
+**h4. One worst case is understated against its own source.** 0.2: "1 to 1.5 s at worst on
+a loaded host", citing `docs/speed/loop.md`, "Dev mode", 2 vCPU. The 2 vCPU rows there
+(read) give maxima of 1627 and 1886 ms in one sitting and 761 and 753 ms in the other with
+the first two api edits set aside; the section's main table was taken on a 1 vCPU small and
+a medium. The medians (0.4 to 0.5 s) are as said. *To close*: the maxima as the file has
+them, and which subsection.
+
+**h5. The sums around section 8 and in 7.4 still carry the daemon's old share of an edit.**
+Lines 4845 to 4848 and 4856 to 4858: "plus about 1.5 s in the daemon (7.4)", "about 21 s
+with the daemon's edit", "about 1.5 s of each edit in it is the daemon's work, which is
+being cut"; 7.4, lines 4778 to 4811, the same and "20R ... about 21 s for ten". 0.2 gives
+0.4 to 0.5 s for the whole edit and 0.8 gives 37 to 42 s measured for ten verified edits.
+The "(v22)" note above the table says what remains "describe the transport only"; these
+figures are not transport. Also line 4823 is a broken sentence ("'B' is home on the
+user's"). *To close*: a note at each that the figure is from before 0.2, or its removal.
+
+**h6. Two jobs are thin in "what the user and the agent do and see".** S6: 0.8's bar is
+"checking out a teammate's branch costs a checkout, an install and a restart", and the
+measured install answers it, but section 8's S6 has no beat in which a branch is brought
+into a sandbox; its beats are a person looking at the agent's work. How a teammate's branch
+gets in (3.1's import and a merge, or a new sandbox seeded from it) is said nowhere for
+this job. S7: the "ready" beat does not say the services come back in dev mode (0.3: "So
+does a resume"), and 0.8 gives no figure at all, where `docs/speed/loop.md` records at
+least one whole resume (106 s; read by search, not judged). The other seven have their
+beats and a bar with its standing. *To close*: one beat in S6; one clause and one whole
+figure, with its owner, in S7.
+
+**h7. LFS and submodules are still said as carried in three places.** 7.1, lines 4627 to
+4628 ("seed and export bundles and LFS files"); 9.2 ("seed and import by bundle with
+submodules and LFS"); W18, stated as an invariant with no note. 0.1 and 3.1 say submodules
+are not carried and LFS is unknown (read: `src/seed.ts` names no LFS).
+
+**h8. Three things are said in the present that are not built.** 3.1 point 1 and 3.2: a
+bare clone "under the rlocal home (`~/.rlocal/repos/<sandbox-id>.git`)" where work does not
+start from a checkout; no such path is in `src/` or `mcp/` (search). 3.2: "`rlocal forget
+<sandbox>`"; 16.2 itself says it is designed and not built. 9.5: the panel "reads branch,
+commit, base and diff from the full documents with the stack's token"; 0.6 says it reads
+the public summary and holds no token, with the hand-over seen once and unmerged.
+
+**h9. The "Design review" tail gives the wrong standing.** Line 6448: "v21 answers those
+five; v21 has not been reviewed." The status line says v21 passed round 20 and failed round
+21, and v22 to v26 are unreviewed. *To close*: point the tail at the status line.
+
+**h10. Leftovers the section readers found, each a stale tense or an unsaid case, none
+contradicting what a person does.** 5.1, line 2678: "(one platform fork)", and lines 2727
+to 2730, "build step 1 measures both ways", for a default that is decided and built. 5.3,
+lines 3729 to 3731: under an automatic save's hold "their generations are one build at the
+lift", the build-per-edit model; what a hold does to a dev sync and to a check's set is not
+said (read: a hold does stop the background build). 5.2 and 5.3: an automatic save is not a
+seal, so a template taken while a production set is up may carry that set's containers and
+router; 0.3 says only what a seal does with the set. Not traced in code: **unknown**, and
+the design should say so. 7.1 and 7.4: "not yet run, and required before build step 3
+starts", of a step section 13 puts in the past. 4.6: W17 "FAILED as built until it is run
+again" beside "run again, passed 10 of 10". 16.5, line 6328, against 16.0 on whether the
+session part is on the branch. 4.2: the router's hold is described only for a service a
+generation rebuilds, with no pointer to the unknown 0.10 names. 0.11's warning about line
+numbers covers 4.4, 5.2 and 5.3 and not 6.5, whose `file:line` citations have also moved.
+
+**h11. Words the code still says that the design's model contradicts** (on the build; here
+because 0.1 and 0.3 cite them as what a person is told). `WATCH_REFUSED` (`src/cli.ts`)
+says the daemon "builds and applies each edit as it is saved". `productionQuiet`'s reason
+on one CPU (`src/dev-mode.ts`) says the image "is built when a check, a fork or a save
+asks for it"; 0.3 says a seal neither promotes nor builds, and that `/state` says "which
+rule applies and why". `applyMode` obeys `RLOCAL_MODE=dev|production` before anything
+else; 0.3's "every apply is dev mode unless" does not name it.
+
+### What stands
+
+- Row A2's five parts are each in the design and in the code as read: the sandbox holds
+  the code and nothing sends a local tree (0.1); the six tools read, list, search, edit,
+  write and run there (`mcp/server.ts`, registered; read by a helper); a fork is disk and
+  data together and starts in dev mode (0.3, 5.1); work leaves as git refs and a ship
+  pushes the verified commit (3.2, 0.3); and each of S1 to S9 has its beats in section 8
+  and its bar in 0.8, with h6's two gaps.
+- 0.13 is exact against `mcp/server.ts`, `mcp/changes.ts`, `src/docker.ts` and
+  `src/workspace-server.ts`, and its caveat (nothing run live since the two branches were
+  merged) is the honest one.
+- 0.3's table is `docs/speed/loop.md`'s, figure for figure, with the disturbed step and
+  the unexplained 32.5 s said.
+
+### Not checked
+
+- Anything live. No figure was measured again; I checked that each is in the file cited.
+- The platform's monorepo: 0.6's panel claims, all of 16.1, the hosted halves of 16.0 and
+  16.2, 9.1.
+- `docs/decisions.md`, except the lines for jobs-are-judged-against-a-laptop,
+  smallest-sandbox-is-two-vcpu and checks-run-beside-the-dev-servers.
+- The history of earlier rounds, "Words", section 1 and section 15's older lists, beyond a
+  search for the withdrawn words.
+- `file:line` numbers in sections 4 to 6; names only.
+- 4.3, 4.5 and 4.6 against code; the lifetime code; `src/workspace.ts`; the fork path's own
+  size rule beyond `forkResources`; whether a resume in fact comes up in dev mode beyond
+  reading `applyMode`.
+- The test titles the design quotes, except the four I searched for and found by name
+  (`test/architecture.test.ts` twice, `test/dev-mode.test.ts`, `test/workspace.test.ts`),
+  and only the first file was run.
+
+### What would turn this
+
+h1 corrected in its three places. h2 should go with it, being two sentences. The other
+minors need not close for a pass. No run is asked for: every finding is the text against
+code and files already on main.
+
+**2026-12-07 verdict on v26 (`docs/design/workspace.md` at commit `57268eb1b6309883526577dda95a685b6ece8f7b`): does not pass; 0 open blocker, 1 open major, 10 open minor.**
