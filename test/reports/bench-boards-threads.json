@@ -3737,6 +3737,127 @@
     }
    },
    "finishedAt": "2026-12-07T14:19:50.986Z"
+  },
+  {
+   "id": "t2612071420",
+   "door": "B",
+   "startedAt": "2026-12-07T14:20:26.456Z",
+   "note": "counted round, S2 on slot 2 (not slot 3: it makes forks); code 8419664; Sonnet",
+   "boards": {
+    "S2": {
+     "board": "S2",
+     "story": "four turns: local, sandbox, three forks, keep one",
+     "harness": "test/story/t3.ts",
+     "startedAt": "2026-12-07T14:25:22.071Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "2ebaa81e9c",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "36/37",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 905,
+     "counts": {
+      "threads": 1,
+      "turns": 4,
+      "edits": 1,
+      "toolCalls": 23
+     },
+     "threadSeconds": {
+      "localSeconds": 37,
+      "sandboxSeconds": 168,
+      "forksSeconds": 168,
+      "keepSeconds": 26
+     },
+     "threadWallSeconds": 399,
+     "toolSeconds": 294,
+     "modelAndOtherSeconds": 105,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 23,
+      "railwayStatus": 4,
+      "workspace": 2,
+      "workspaceEdits": 1,
+      "shell": 0,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 2,
+       "seconds": 0.8
+      },
+      "railway_up": {
+       "calls": 3,
+       "seconds": 3.7
+      },
+      "railway_status": {
+       "calls": 4,
+       "seconds": 171.3
+      },
+      "railway_logs": {
+       "calls": 2,
+       "seconds": 3.2
+      },
+      "railway_run": {
+       "calls": 5,
+       "seconds": 3.2
+      },
+      "railway_check": {
+       "calls": 1,
+       "seconds": 1
+      },
+      "railway_down": {
+       "calls": 2,
+       "seconds": 15.4
+      },
+      "railway_sweep": {
+       "calls": 2,
+       "seconds": 94.6
+      },
+      "railway_read": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_edit": {
+       "calls": 1,
+       "seconds": 0.6
+      }
+     },
+     "frameRefreshes": {
+      "calls": 70,
+      "seconds": 62.6,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 1,
+     "wrongFirstMoves": [],
+     "localTouches": 0,
+     "film": null,
+     "numbers": {},
+     "failedChecks": [
+      "empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)"
+     ],
+     "report": "test/reports/bench-threads-S2-t2612071420.json",
+     "boardReport": "test/reports/story-t3.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612071420-S2/harness.log"
+    }
+   },
+   "finishedAt": "2026-12-07T14:40:27.041Z"
   }
  ]
 }

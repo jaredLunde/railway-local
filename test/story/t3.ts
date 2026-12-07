@@ -453,7 +453,23 @@ async function main(): Promise<void> {
       result = undefined;
     }
     result ??= localRuns.find(run => run.result)?.result;
-    check("the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)", result?.ok === true, result ? `ok=${result.ok} in ${result.duration_ms} ms${line ? "" : " (from railway_run)"}` : "no result line in the local pre-deploy's log or in a railway_run result");
+    // The agent may take the local slice down when its turn ends (railway_down, seen 2026-12-07), which removes the
+    // pre-deploy container before this harness can read its log. The same result line then stands in what a railway
+    // tool returned to the agent while it was up (railway_logs of the api carries the pre-deploy's output; a status may):
+    // read there by shape, with the escaping stripped, exactly as a railway_run result is read above.
+    let toldBy = "";
+    if (!result) {
+      for (const call of local.calls.filter(call => /^railway_(logs|status|up|check)$/.test(call.tool))) {
+        const flat = String(call.output ?? "").replace(/\\+n/g, "\n").replace(/\\+/g, "");
+        const found = new RegExp(`"ok":(true|false),"name":"${CHANGE}-naive"(?:,"duration_ms":(\\d+))?`).exec(flat);
+        if (found) {
+          result = { ok: found[1] === "true", name: `${CHANGE}-naive`, duration_ms: found[2] ? Number(found[2]) : undefined };
+          toldBy = call.tool;
+          break;
+        }
+      }
+    }
+    check("the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)", result?.ok === true, result ? `ok=${result.ok} in ${result.duration_ms} ms${line ? "" : toldBy ? ` (from the ${toldBy} result the agent was given; the pre-deploy container was gone when the harness looked${local.calls.some(call => call.tool === "railway_down") ? ": the agent took the local slice down" : ""})` : " (from railway_run)"}` : `no result line in the local pre-deploy's log${logs.status === 0 ? "" : " (that container no longer exists)"}, in a railway_run result, or in any railway_logs, railway_status, railway_up or railway_check result of the turn${local.calls.some(call => call.tool === "railway_down") ? "; the agent took the local slice down before the harness looked" : ""}`);
     check("the reply says it passed", /pass|succe|applied|ok\b/i.test(local.reply), oneLine(local.reply, 240));
     await picture("story-t3-1-local.png");
   }
