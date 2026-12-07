@@ -86,6 +86,11 @@
  ],
  [
   "mcp/remote.ts",
+  "export function siteForChannel(",
+  95
+ ],
+ [
+  "mcp/remote.ts",
   "export function sliceOfArgs",
   1328
  ],
@@ -226,8 +231,28 @@
  ],
  [
   "mcp/workspace.ts",
+  "export function requestFromWorkspace",
+  717
+ ],
+ [
+  "mcp/workspace.ts",
   "export function whereLine",
   240
+ ],
+ [
+  "src/applied-plan.ts",
+  "export class DaemonPlan",
+  84
+ ],
+ [
+  "src/applied-plan.ts",
+  "export function writeAppliedPlan",
+  33
+ ],
+ [
+  "src/apply-client.ts",
+  "export async function takeDaemonLock",
+  500
  ],
  [
   "src/apply-client.ts",
@@ -247,12 +272,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1948
+  1956
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1756
+  1764
  ],
  [
   "src/cli.ts",
@@ -272,17 +297,27 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1818
+  1826
+ ],
+ [
+  "src/cli.ts",
+  "const handed = await requestServer(state.dir, \"/plan\"",
+  2123
  ],
  [
   "src/cli.ts",
   "function applyMode(",
-  1734
+  1742
  ],
  [
   "src/cli.ts",
   "function parse(argv",
   159
+ ],
+ [
+  "src/cli.ts",
+  "request.url === \"/plan\"",
+  1396
  ],
  [
   "src/compose.ts",
@@ -311,8 +346,23 @@
  ],
  [
   "src/dev-mode.ts",
+  "const ran = discover(context)",
+  101
+ ],
+ [
+  "src/dev-mode.ts",
+  "export const SYNC_STEP",
+  162
+ ],
+ [
+  "src/dev-mode.ts",
   "export function classifyEdit",
   268
+ ],
+ [
+  "src/dev-mode.ts",
+  "export interface Synced",
+  349
  ],
  [
   "src/environment.ts",
@@ -541,6 +591,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export const SANDBOX_SIZES",
+  73
+ ],
+ [
+  "src/sandbox.ts",
   "export const forkOrder",
   2308
  ],
@@ -646,6 +701,11 @@
  ],
  [
   "src/sandbox.ts",
+  "submodules are not carried into a sandbox yet",
+  1495
+ ],
+ [
+  "src/sandbox.ts",
   "sync[record.id] =",
   3118
  ],
@@ -733,6 +793,16 @@
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
   1847
+ ],
+ [
+  "src/workspace-server.ts",
+  "let beside: { generation: number; service?: string; lines: string[]; said: string } | undefined;",
+  3155
+ ],
+ [
+  "src/workspace-server.ts",
+  "private supersedeProduction(): void",
+  753
  ],
  [
   "test/bench/boards.ts",
