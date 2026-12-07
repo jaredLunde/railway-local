@@ -621,6 +621,9 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     "\t\tmethod OPTIONS",
     "\t\tpath /_rlocal/*",
     "\t}",
+    // A reader that sends the token from another origin (the panel, every few seconds) is asked a preflight first:
+    // the answer may be kept ten minutes, so that it is one preflight and not one for every read.
+    '\theader @feedPreflight Access-Control-Max-Age "600"',
     "\trespond @feedPreflight 204",
     ...(token
       ? [
