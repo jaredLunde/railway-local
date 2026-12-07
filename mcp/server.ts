@@ -2072,7 +2072,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   const already = remote.forksInFlight(site).length;
   marks.earlierForksMs = Date.now() - at;
   at = Date.now();
-  remote.startFork(site, named.length ? { labels: named, ...(size ? { size } : {}) } : { count, ...(label ? { label } : {}), ...(size ? { size } : {}) });
+  remote.startFork(site, named.length ? { labels: named, ...(size ? { size } : {}) } : { count, ...(label ? { label } : {}), ...(size ? { size } : {}) }, labels);
   marks.spawnMs = Date.now() - at;
   trace({ fork: { beforeStart: { ...marks, totalMs: Date.now() - began } } });
   // The job writes each fork's progress as its first act; the view and the text start from it.

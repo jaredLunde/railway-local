@@ -370,6 +370,7 @@
       S.jobId = (data.job && data.job.id) || "";
       // The frame railway_fork opened stays the tree of what exists; the one railway_sweep opened is the comparison.
       S.opened = data.tool;
+      S.openedAt = Date.now();
       document.body.dataset.first = `${data.tool}|${data.capturedAt}`;
       document.body.dataset.family = S.family;
     }
@@ -430,7 +431,10 @@
     const forksMoving = S.family === "forks" && S.data && S.data.forkTree && S.data.forkTree.forks.some(fork => fork.state === "forking" || fork.state === "starting");
     // Forks that are up are still watched, slowly: the next thing that happens to them (a candidate run in each, all but one deleted) belongs in this picture.
     const forksThere = S.family === "forks" && S.data && S.data.forkTree && S.data.forkTree.forks.some(fork => fork.state !== "gone" && fork.state !== "failed") && !S.data.forkTree.forks.some(fork => fork.kept);
-    const moving = S.data && (S.family === "forks" ? forksMoving || forksThere : S.data.phase === "starting");
+    // A tree with no fork row in the frame railway_fork opened: forks were asked for, so it is asked again for two minutes
+    // (seen: the frame drew the base alone and asked no more, while the forks came up).
+    const forksAsked = S.family === "forks" && S.opened === "railway_fork" && S.data && S.data.forkTree && S.data.forkTree.forks.length === 0 && Date.now() - (S.openedAt || 0) < 120000;
+    const moving = S.data && (S.family === "forks" ? forksMoving || forksThere || forksAsked : S.data.phase === "starting");
     const live = Boolean(S.caps.serverTools) && moving && !S.superseded && (S.family === "up" || S.family === "show" || S.family === "forks") && S.pollFailures < 3;
     if (!live) { S.pollUntil = 0; return; }
     if (!S.pollUntil) S.pollUntil = Date.now() + 30 * 60 * 1000;

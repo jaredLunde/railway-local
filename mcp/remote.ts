@@ -192,6 +192,8 @@ interface JobFile {
   exit: string;
   /** The bring-up belongs to a railway_fork job that is making other forks too: it is followed, never cancelled on its own. */
   shared?: boolean;
+  /** A fork job: the labels it was asked to make, known from the moment it is started (before the job has written anything of its own). */
+  labels?: string[];
 }
 
 const jobPath = (site: Site, fork?: string): string => join(mcpDir(site), `sandbox-up-${fork ?? "base"}.json`);
@@ -346,10 +348,26 @@ export function forkJobEnv(baseId: string | undefined): Record<string, string> {
   return path && baseId ? { RLOCAL_VIA: path, RLOCAL_VIA_SANDBOX: baseId } : {};
 }
 
-export function startFork(site: Site, ask: { count?: number; label?: string; labels?: string[]; size?: string }): JobFile {
+export function startFork(site: Site, ask: { count?: number; label?: string; labels?: string[]; size?: string }, asked: string[] = ask.labels ?? []): JobFile {
   const args = ["sandbox", "fork", "--target", sandboxBackend(), ...(ask.labels?.length ? ["--labels", ask.labels.join(",")] : ["--count", String(ask.count ?? 1), ...(ask.label ? ["--label", ask.label] : [])]), ...(ask.size ? ["--size", ask.size] : []), "--idle-minutes", String(Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120), "--log-dir", forkLogDir(site)];
   // Only the fork job borrows (the sweep's forks are made by it too); a bring-up opens its own stream.
-  return spawnJob(site, "sandbox-fork", args, forkJobPath(site), forkJobEnv(record(site)?.id));
+  const job = spawnJob(site, "sandbox-fork", args, forkJobPath(site), forkJobEnv(record(site)?.id));
+  // The names asked for go on the job's own record at once: until the job writes its first progress (it starts a
+  // process and evaluates the project first, seconds on a busy machine) nothing else says forks are being made.
+  if (asked.length) writeFileSync(forkJobPath(site), `${JSON.stringify({ ...job, labels: asked }, null, 2)}\n`);
+  return { ...job, ...(asked.length ? { labels: asked } : {}) };
+}
+
+/**
+ * The forks that were asked for and that nothing else shows yet: the names the fork job took in the record
+ * (`forking`), and the names a fork job that is still running was started with, less every one that is recorded or has
+ * progress of its own. Seen in a real thread: the fork tree was drawn with the base alone, and a frame handed a tree
+ * with no fork rows asks no more. Pure.
+ */
+export function askedNotSeen(given: { forking?: string[]; job?: { running: boolean; labels?: string[] }; seen: string[] }): string[] {
+  // A name left in the record by a job that died is not a fork being made: both count only while the job runs.
+  const wanted = given.job?.running ? [...(given.forking ?? []), ...(given.job.labels ?? [])] : [];
+  return [...new Set(wanted)].filter(label => !given.seen.includes(label));
 }
 
 /** How one fork is coming along, as the `rlocal sandbox fork` making it last wrote. */
@@ -1201,17 +1219,29 @@ export function templateLines(list: TemplateView[]): string[] {
  */
 export function describeSaves(list: TemplateView[]): string {
   if (list.length === 0) return "";
+  // A disk the platform captured when a sandbox was removed is nobody's named save: it never stands among the saves,
+  // and never ahead of one (seen in a real thread: the capture of a destroyed sandbox, a minute newer, was listed first
+  // and offered as "its newest own save").
   const ordered = ownFirst(list);
-  const own = ordered.filter(entry => entry.whose === "this");
+  const captures = ordered.filter(entry => isTeardownCapture(entry.name));
+  const mine = captures.filter(entry => entry.whose === "this");
+  const own = ordered.filter(entry => entry.whose === "this" && !isTeardownCapture(entry.name));
   const automatic = ordered.filter(entry => entry.record?.automatic);
-  const others = ordered.filter(entry => entry.whose !== "this" && !entry.record?.automatic);
-  if (!own.length && !others.length) return "";
+  const others = ordered.filter(entry => entry.whose !== "this" && !entry.record?.automatic && !isTeardownCapture(entry.name));
+  if (!own.length && !others.length && !captures.length) return "";
+  const of = (entry: TemplateView): string => entry.fromName ?? entry.from ?? entry.name.slice("teardown.".length);
+  const held = [
+    ...(mine.length ? [`Disks the platform captured when THIS checkout's sandboxes were removed (not saves anyone named: each is the whole disk as it was then, code and uncommitted work; newest first${mine.length > 3 ? `, the latest three of ${mine.length}` : ""}):`, ...mine.slice(0, 3).map(entry => `  "${entry.name}"  captured ${entry.savedAt.slice(0, 16).replace("T", " ")} UTC of sandbox ${of(entry)}: railway_up target="sandbox" resume="${of(entry)}" carries on from it`)] : []),
+    ...(captures.length > mine.length ? [`${captures.length - mine.length} more such disk${captures.length - mine.length === 1 ? "" : "s"} of other checkouts' sandboxes ${captures.length - mine.length === 1 ? "is" : "are"} held in this environment: not this checkout's work.`] : []),
+  ];
+  if (!own.length && !others.length) return held.join("\n");
   const how = "already built, on its own fork of the data as it was saved, ready in about a minute instead of a full build";
   return [
     ...(own.length
       ? [`Saved by THIS checkout (railway_save; newest first):`, ...templateLines(own)]
       : ["THIS checkout has saved nothing itself: no save listed below is known to be this checkout's work."]),
     ...(others.length ? [`${own.length ? "Other saves" : "Saves"} in this environment, NOT this checkout's (another checkout's or machine's code and data):`, ...templateLines(others)] : []),
+    ...held,
     ...(automatic.length ? [`Automatic templates of built images (nobody's work, not a way back to anything; a start uses them by itself): ${automatic.map(entry => `"${entry.name}"`).join(", ")}.`] : []),
     own.length
       ? `To come back to this checkout's work: railway_up target="sandbox" template="${own[0]!.name}" (its newest own save) starts a new sandbox from it: ${how}. Start without a template when the person wants the environment's data as it is today.${others.length ? " Start from one of the others only when the person names it: it holds someone else's work." : ""}`
@@ -1358,6 +1388,12 @@ export async function forkTree(site: Site, plan: LocalPlan, saved: Saved): Promi
     const waiting = entry.step === "queued" && alive(entry.pid);
     if (!waiting && Date.now() - Date.parse(entry.endedAt ?? entry.requestedAt) > 30 * 60_000) continue;
     forks.push({ label: entry.label, id: "", state: waiting ? "forking" : "failed", detail: waiting ? (entry.busy ? "queued: the platform copies one sandbox at a time" : "taking a copy of the disk and volumes") : (entry.error ?? "the fork job ended before this fork was made"), previews: [], differs: [] });
+  }
+  // Asked for, and the job has not said anything of it yet (it is starting, or it has only taken the name): a row, so
+  // the tree never reads as "no forks" while forks are being made.
+  const job = readForkJob(site);
+  for (const label of askedNotSeen({ ...(saved.forking ? { forking: saved.forking } : {}), ...(job ? { job: { running: job.state === "running", ...(job.file.labels ? { labels: job.file.labels } : {}) } } : {}), seen: [...recorded.map(fork => fork.label), ...forks.map(fork => fork.label), ...[...asked.values()].map(entry => entry.label)] })) {
+    forks.push({ label, id: "", state: "forking", detail: "asked for: the fork job is starting", previews: [], differs: [] });
   }
   // Forks a sweep ran in that were deleted since (railway_down keep): the comparison keeps its rows.
   for (const row of sweep?.rows ?? []) {
