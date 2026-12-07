@@ -1,6 +1,6 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v29, 2026-12-07 (v28 corrected to the review of v28, round 23, minors i1 to i3, with the third code round folded in: each change is marked "(v29)" and 0.16 lists them. v28 was v27 brought to main as it stood when the document was frozen for review: what landed after v27 is folded in, marked "(v28)" and listed in 0.15. v27 was v26 corrected to the review of v26, round 22, findings h1 to h10. Sections 4 to 16 were read whole for it, by four readers, not by search; each correction is marked "(v27)" and 0.14 lists them. v26 was v25 with what it called planned now built: a check and a status are one exchange each with the daemon, a look is asked by name, and `railway_plan` says when the two Railway files differ; marked "(v26)", listed in 0.13. v25 was v24 with the check beside the dev servers as the model built: 0.3 rewritten, and each sentence elsewhere that said a check or a seal switches the services to the production image corrected in place (two were missed, in 4.2 and 4.4, and are corrected in v27), marked "(v25)"; 0.12 lists what v25 changed. v24 was v23 with sections 4.4, 5.2, 5.3 and 16 read whole against the code and the decisions, marked "(v24)"; 0.11. v23 was v22 with sections 4.4, 5, 10, 14, 15 and 16 re-read, marked "(v23)"; 0.10). It describes the system as it is built on main at `fb849eb`. It answers the review of v21 as it stood after the build (`docs/design/workspace-review.md`, round 21: 2 major, 6 minor). v21 passed round 20 at `c3f5617` (0 blocker, 0 major, 4 minor); round 21 then found it stale against what was built. v22 to v25 were never reviewed. Round 22 reviewed v26: does not pass; 0 blocker, 1 major, 10 minor. v27 answered it; v28 added what landed since. Round 23 reviewed v28 (commit `b87290b`, describing main at `ab9a8b6`): passes; 0 blocker, 0 major, 3 minor. v29 answers the three and adds the third code round. v29 has not been reviewed.
+Status: v30, 2026-12-07 (v29 corrected to the review of v29, round 24, minors j1 to j4, with the fourth code round folded in: each change is marked "(v30)" and 0.17 lists them. v29 was v28 corrected to the review of v28, round 23, minors i1 to i3, with the third code round folded in: each change is marked "(v29)" and 0.16 lists them. v28 was v27 brought to main as it stood when the document was frozen for review: what landed after v27 is folded in, marked "(v28)" and listed in 0.15. v27 was v26 corrected to the review of v26, round 22, findings h1 to h10. Sections 4 to 16 were read whole for it, by four readers, not by search; each correction is marked "(v27)" and 0.14 lists them. v26 was v25 with what it called planned now built: a check and a status are one exchange each with the daemon, a look is asked by name, and `railway_plan` says when the two Railway files differ; marked "(v26)", listed in 0.13. v25 was v24 with the check beside the dev servers as the model built: 0.3 rewritten, and each sentence elsewhere that said a check or a seal switches the services to the production image corrected in place (two were missed, in 4.2 and 4.4, and are corrected in v27), marked "(v25)"; 0.12 lists what v25 changed. v24 was v23 with sections 4.4, 5.2, 5.3 and 16 read whole against the code and the decisions, marked "(v24)"; 0.11. v23 was v22 with sections 4.4, 5, 10, 14, 15 and 16 re-read, marked "(v23)"; 0.10). It describes the system as it is built on main at `8419664`. It answers the review of v21 as it stood after the build (`docs/design/workspace-review.md`, round 21: 2 major, 6 minor). v21 passed round 20 at `c3f5617` (0 blocker, 0 major, 4 minor); round 21 then found it stale against what was built. v22 to v25 were never reviewed. Round 22 reviewed v26: does not pass; 0 blocker, 1 major, 10 minor. v27 answered it; v28 added what landed since. Round 23 reviewed v28 (commit `b87290b`, describing main at `ab9a8b6`): passes; 0 blocker, 0 major, 3 minor. v29 answered the three and added the third code round. Round 24 reviewed v29 (commit `6903b18`, describing main at `fb849eb`): passes; 0 blocker, 0 major, 4 minor. v30 answers the four and adds the fourth code round. v30 has not been reviewed.
 
 ## 0. The model as built (v22). Read this first
 
@@ -12,7 +12,7 @@ and "Words" are the record of earlier rounds; they are history too.
 
 **The marks in this section.**
 
-- **built**: the writer read it in `src/` or `mcp/` at `fb849eb`. The file and the name to
+- **built**: the writer read it in `src/` or `mcp/` at `8419664`. The file and the name to
   search for are given. Nothing was run for this revision.
 - **measured**: a figure from `docs/speed/loop.md`, measured on raildev by its owner. Not
   run again here.
@@ -45,7 +45,7 @@ off.
 | Git LFS files are not handled by the seed. What a project with LFS files gets is not known. | unknown | nothing in `src/seed.ts` names LFS |
 
 **What the deletion left in the tree** (round 21, g5). The decision workspace-is-the-only-path
-named more for deletion than was deleted. These are still there, read at `fb849eb`:
+named more for deletion than was deleted. These are still there, read at `8419664`:
 
 - `shipChanges` (`src/state-feed.ts`). It is still called from `src/cli.ts`. For a sandbox it
   returns before it computes or sends anything, because `workspacePath()` is true.
@@ -147,7 +147,7 @@ bound `EDIT_WAIT_MS` 30 s). The reply says, per service the edit touched, how it
 | `served on request` | The dev command serves each request from the files as they are. Nothing reloads. The service is healthy. Not a seen reload. |
 | `not confirmed` | The dev server watches, printed nothing in the wait, and is healthy. Nothing was restarted. The file may not be one it loads. (v25) Where the service was not healthy at the bound and then is, the reload line is watched for until 5 s after the write, and at least 1 s more, before this is said (`RELOAD_WAIT_MS`, `src/dev-mode.ts`). |
 | `not loaded` | The file is prose (`.md`, `.markdown`, `.rst`, `.adoc`) and no source file of the service names it. Nothing was waited for or restarted. |
-| `installed` | A dependency was installed in the dev container and the service restarted. (v28) If the edit did not change the lockfile, the answer says so, and says the image's build will refuse a manifest that is ahead of it. (v29) `railway_edit` carries that sentence to the agent, in the service's line and again in the last line: the lockfile "was NOT changed by this edit", the production image's build installs from it as it is and will refuse it, as production's would, so update it in the same tree. **built**: `mcp/workspace.ts`, `lockfileLeft`, from the daemon's `lockfileNotChanged` (`src/dev-mode.ts`). Read; unit-tested (`test/mcp/tools.test.ts`, `test/dev-mode.test.ts`); not seen live by the writer. |
+| `installed` | A dependency was installed in the dev container and the service restarted. (v28) If the edit did not change the lockfile, the answer says so, and says the image's build will refuse a manifest that is ahead of it. (v29) `railway_edit` carries that sentence to the agent, in the service's line and again in the last line: the lockfile "was NOT changed by this edit", the production image's build installs from it as it is and will refuse it, as production's would, so update it ((v30) the sentence now says where: "in the sandbox (railway_run where="workspace", or railway_edit)", or "in this directory" on local Docker; `lockfileWhere`. v29 quoted "in the same tree"). **built**: `mcp/workspace.ts`, `lockfileLeft`, from the daemon's `lockfileNotChanged` (`src/dev-mode.ts`). Read; unit-tested (`test/mcp/tools.test.ts`, `test/dev-mode.test.ts`); not seen live by the writer. |
 | `pre-deploy run` | Only a migration changed. The pre-deploy command ran to its end. |
 
 If a build is what makes the edit live, the reply says `building` at once and does not wait
@@ -233,10 +233,12 @@ side by side.
 - **An edit during a check's build stops the build**, and the check answers "superseded
   by an edit", ask again. **built**: `promote`, `superseded`. Seen once live, in a step
   that fell inside a Backboard restart; the run's owner marks it disturbed.
-- (v29) **The set is of the plan in force.** A sandbox's plan can change: an `up` there
-  with another slice hands the daemon a new plan (`/plan`). The daemon then takes down a
-  set that was made for the plan before. That plan's check record does not answer for
-  the new one, so the next check runs afresh. A start that fails after it has replaced
+- (v29) **The set is of the plan in force.** (v30, round 24's j2: v29 said this of an
+  `up` "with another slice" only, which is narrower than the code.) Every `up` that
+  applies hands its plan to the daemon (`/plan`), whether or not it differs from the one
+  in force. Nothing compares the two. Each hand-over takes down a set that is up, and
+  the last check's record stops answering until a check has run since. So the first
+  check after any `up` is a real run. A start that fails after it has replaced
   the containers hands its plan over all the same, so the daemon does not go on
   describing what is no longer there. **built**: `src/workspace-server.ts`,
   `planChanged`, `recordOfPlanBefore` and `checkFromRecord`; `src/cli.ts`, where a
@@ -269,11 +271,31 @@ side by side.
   reference when they fail. The bring-up does not then give up the dev command and wait
   a second time. The production set of such a slice waits 30 s for health, not the whole
   budget. **built**: `src/cli.ts`, `DEAD_REFERENCE_START_MS`; `src/plan.ts`,
-  `deadReferences`; `src/probe.ts`, `failingSince`. Read. **Measured by the fix's
-  builder**, as reported to the coordinator: a bring-up without the database fails in
-  64.7 s; before, 857 s (the 857 s is in the decision: two waits of about 425 s). By the
-  same builder, the half of the isolation harness that runs without the database passed
-  13 of 13. The writer did not find the 64.7 s or the 13 of 13 written in a file.
+  `deadReferences`; `src/probe.ts`, `failingSince`. Read. (v30, round 24's j1) **Reported
+  by the fix's builder and on no record**: such a bring-up now fails in about a minute
+  (857 s before, by the decision: two waits of about 425 s), and the harness's legs
+  without the database passed. v29 gave 64.7 s and 13 of 13 for these. Neither figure
+  is in a file, so neither is given as a figure here. They are the only report that the
+  30 s rule was run at all.
+- (v30) **A check fails a code service whose image is not built from the workspace as it
+  is.** Found live: a commit that could not build passed a check, on the image the
+  environment had deployed. Every full check now adds one row for each code service,
+  in the Health group, named "image":
+  - A service built here passes only when its build record says the image was built
+    from the tree as it is, and that image is the one probed.
+  - With no build record, or no word on which image was probed, it cannot be told. That
+    fails: "it cannot be told whether ... is built from the code in this workspace".
+  - In a sandbox, a service whose code is in the workspace and which runs another image
+    (the one its environment deployed, or one the slice names) fails: "nothing in this
+    workspace was checked for <service>".
+  - A store, a service that is an image by its definition, and, outside a sandbox, a
+    service the slice leaves on its deployed image get no row.
+  With a production set up, the set's images are judged against the build records read
+  when the set was started. With none, what is applied is judged against the records
+  as they are now. A check asked for one group only (the isolation rows of a set that
+  cannot start) adds no such row. **built**: `src/build.ts`, `imageOfTree`;
+  `src/cli.ts`, the daemon's `check`. Read; unit-tested (`test/workspace.test.ts`); the
+  live figure is in 0.17.
 - **A pre-deploy step runs for the set** only when its image or command differs from its
   last good run on that data (`predeployHolds`, `src/compose.ts`). Read, and seen once: a
   check in a fork held it from the copied record.
@@ -428,6 +450,32 @@ differs from its git HEAD).
   **built**: `src/compose.ts`, `feedToken` (it reads the token or makes it, 32 random
   bytes in a file only the owner can read). Read; the 401 was found live by the fix's
   builder, by the code's own comment.
+- (v30) **The router's file carries an id, and the feed judges a front page only under
+  the file its routes name.** The router takes a new file up by itself, a moment after
+  it is written. Until then it serves the routes and frame headers of the file before.
+  An apply used to publish the feed's routes and write the file together, so for that
+  moment the feed judged the old router by the new mode: after a switch to the app's
+  own headers the feed said the web service could not be framed, and that stood until
+  the next probe, ten seconds later. Now:
+  - The file has an id, the hash of the rest of it, answered at `/_rlocal/router-file`
+    on the router's own port.
+  - An apply waits, up to 15 s, for the router to serve the id of the file it wrote,
+    before it says ready or live. Past the bound it says so and goes on.
+  - The feed records the id with the routes. Its refresher asks a front page only of a
+    router that serves that file; at once when the answers on record were asked under
+    another; and after 20 s all the same.
+  - The answers on record are dropped when the routes move to another file. An answer
+    that came back while the routes moved is not written.
+  - The bring-up's "Preview:" line is asked as the feed asks (its User-Agent, which the
+    daemon's hold never holds), and once more at ready when the first answer was not
+    the app's. An app that still did not answer as itself gets a line that says its
+    frame policy "could not be read just now". It is never left out silently.
+  **built**: `src/compose.ts`, `ROUTER_FILE_PATH`, `routerFileId` and `caddyfile`;
+  `src/state-feed.ts`, `routerServing`, `routerTookUp`, `probeTurn`,
+  `ROUTER_FILE_WAIT_MS`, `publish` and `refresh`; `src/cli.ts`, `apply`;
+  `src/sandbox.ts`, `previewLine` and `headersOf`. Decision `router-file-id`
+  (`docs/decisions.md`). Read; unit-tested (`test/preview-headers.test.ts`). The "could
+  not be read" line is unit-tested only. What was seen and measured is in 0.17.
 - **So the panel's Changes tab cannot list files today.** The panel reads the public
   document and holds no token (read by search in the monorepo at `6f6c85bcf0`:
   `packages/frontend/src/components/sandbox-panel/useRlocalChanges.ts` names none). It
@@ -695,9 +743,12 @@ with a failed page, and the same address answered 200 a moment later. Now:
 - A page that answered only when asked again is listed as slow, not as failed: "slow
   while the sandbox was busy, not failing".
 - A 500 is the service's own answer. It is not asked again.
-- A page that fails is a failed check. It is counted with the other failures in the
-  words, in the structured result, in the trace and in the frame, and the verdict
-  begins "Not verified".
+- A page that fails is a failed check, except where the tool could not read which
+  services the sandbox runs: there the pages are listed and not judged. It is counted
+  with the other failures in the words, the structured result and the trace. Where the
+  result draws a frame, its verdict begins "Not verified". (v30, round 24's j4: v29 did
+  not give the exception, and said the verdict string of every result. The workspace
+  reply's `check` gets the count and the failure lines and no verdict string.)
 
 The rule above, for pages asked while the check runs, is unchanged. **built**:
 `mcp/pages.ts`, `requestSettled`, `SETTLE_MS`, `PAGES_AT_ONCE`, `unsettled`,
@@ -752,12 +803,17 @@ older lists of section 15 and the history of earlier rounds were skimmed, not re
 
 - What Docker does with a production set carried on an automatic template between the
   boot and the daemon removing it; and whether a check asked during an automatic save
-  makes the save be taken again (5.3).
+  makes the save be taken again (5.3). (v30) A start from an automatic template now
+  drops the set's files from the state directory before anything reads them (0.17).
+  What Docker does with the set's containers in that time is still unknown.
 - What becomes of a background production build in flight when a seal is asked (4.4).
 - Whether the teardown prepare removes a production set's containers (4.4).
 - What the router does with a request while the base is frozen for a fork (5.1), and
   while a dev server reloads or a service restarts on an edit (4.2; 0.10).
 - With whose addresses the daemon starts a copy's services after the linger (5.2).
+  (v30) For a fork, and for a start from a named save or a capture, the copy's own
+  addresses are now written into its state and its handed plan before its daemon starts
+  (0.17). Unit-tested only; not seen live, so the question stays open until it is.
 
 **Words in the code that the design contradicts**, beside round 22's h11 and like it not
 this document's to fix: the local-change note (`localChangeNote`, `mcp/workspace.ts`)
@@ -819,7 +875,7 @@ empty. Where nobody looked, neither is claimed.
 
 Round 23 passed v28 at `ab9a8b6` with three minor findings. v29 answers them and adds
 what the third code round changed in behaviour. Nothing else is changed. The document
-now describes main at `fb849eb`.
+then described main at `fb849eb` ((v30) now `8419664`, 0.17).
 
 | What | Where |
 |---|---|
@@ -862,8 +918,13 @@ the third code round. Nothing in that file is of `fb849eb`.
   web 4.4 to 5.6 s, a migration 2.3 to 4.8 s.
 - **S2**, three forks: the whole story 145.6, 152.6 and 191.3 s. Three forks online in
   54.7 to 65.8 s. The edit in the surviving fork 2.4 to 3.0 s. These are slower than the
-  rounds of `f97604d` in 0.15 (126 to 139 s). The file does not say why, and the writer
-  does not know: the host's load differs between rounds.
+  rounds of `f97604d` in 0.15 (126 to 139 s). (v30, round 24's j3: v29 said the file
+  does not say why and offered the host's load. The file says where.) By the file's
+  steps, round `r2612070848` against `r2612070735`: in the second run the fixes run in
+  the three forks took 32.3 s against 3.9 s, 28 s of that run's 191.3 s; the forks were
+  online 8 to 12 s later (54.7 to 65.8 s against 46.6 to 53.7 s); and the bring-up was
+  6 to 10 s longer in two runs. Why is not known: nothing in the file ties it to the
+  code between the two commits or to the host.
 - **S9** at four forks: the whole story 119.8, 139.7 and 142.6 s. Four forks online in
   46.5 to 54.7 s; the sweep's four verdicts in 18.7 to 23.6 s; the next edit 2.1 to
   2.8 s. Twelve and twenty forks are still not run: **unknown**.
@@ -892,6 +953,138 @@ forked; the code of `c8c85ed`). Each figure is what happened once.
   not say why.
 - v28 gave 979 MB, 82 s and 51 s as reported. They are as the files have them.
 - Not run: the whole app on one vCPU; more than one run of each.
+
+### 0.17 What v30 changed in v29
+
+Round 24 passed v29 with four minor findings. v30 answers them and adds what the fourth
+code round changed in behaviour (`fb849eb..8419664` on main: the merges and the code,
+read whole in `src/` and `mcp/`). Nothing else is changed. The document now describes
+main at `8419664`. The writer ran nothing live; each fact below says who did.
+
+| What | Where |
+|---|---|
+| j1: the 30 s rule's two figures are on no record, and are no longer given as figures | 0.3 |
+| j2: every `up` that applies takes the set down, not only one with another slice | 0.3 |
+| j3: where S2's slower round lost its time, by the file's steps; the cause unknown | 0.16 |
+| j4: pages listed and not judged where the services could not be read; the verdict string is the frame's; the hand-over note | 0.13; below |
+| A start from a template keeps the disk for its built images only (automatic) or with this sandbox's addresses (named save, capture, fork) | below; 5.3; section 10 |
+| A check fails a code service whose image is not built from the workspace as it is; "cannot tell" fails | 0.3; section 10 |
+| No automatic template from a sandbox that runs such an image | below; 5.3 |
+| An edit's reply: "does not reach it"; "Written, not building" under a save's hold | below; 0.2 |
+| The router's file has an id; an apply waits for it; the feed drops its answers when the routes move | 0.6 |
+| A fork has a row from the moment it is asked for | below |
+| Replies say the work is in the sandbox and leaves by `railway_ship`; idle and capture sentences; named saves lead | below |
+
+**A start from a template** (**built**; read in `src/sandbox.ts`, `TEMPLATE_RECORDS`,
+`templateRecordsShell` and the `templateDisk` option of `bringUp`). The rule: nothing
+another bring-up recorded decides what this one runs. Found live: a template's disk
+whose earlier bring-up had forked a volume made a later start run the image the
+environment deployed, in place of a build of the code in the sandbox. The records on
+the disk are now settled after the disk is checked and before the daemon is started or
+anything is planned.
+
+- **An automatic template** is kept for its built images and nothing else. Dropped from
+  its disk: the plan the daemon was last handed; the link to an environment and its
+  snapshot; the dev commands another tree proved; the feed's record of routes and
+  probes; the record of what was verified there; the production set's files. Dropped
+  from its state: the environment, the image decisions, the slice and the start
+  timeout. The bring-up says "the template's disk is kept for its built images only",
+  with how many records it dropped. Each image is used only where its build record
+  matches the code in the sandbox.
+- **A named save, a capture and a fork's base** keep all of those: they are the work
+  that was saved. Only the addresses and the frame origins are replaced with this
+  sandbox's own, in the state and in the plan the daemon was last handed, before the
+  daemon starts.
+- **Kept on both**: the build records and their images, the generated secrets and
+  ports, the hold port and the feed's token.
+- If the step says nothing, the bring-up says the records "could not be settled" and
+  goes on. It never fails the start.
+
+Unit-tested (`test/sandbox.test.ts`). That a fork's addresses are its own before its
+daemon starts is **unit-tested only**. **Measured by the daemon's owner**, on raildev,
+on a host shared with other runs, as reported to the coordinator and found in no file
+by the writer: a commit that cannot build, started from a template, now fails at Build
+in 58 s. Before, the same start said "Ready in 20.6s", on the wrong image.
+
+**No automatic template from a sandbox that runs an image it did not build**
+(**built**; read in `src/sandbox.ts`, `automaticSaveRefused` and `sandboxSaveHeld`;
+`src/workspace-server.ts`, the route `/images`; `src/cli.ts`, `imagesOfTree`). Before
+the automatic save takes the disk it asks the daemon, of every code service, whether
+the image it runs is built from the workspace. One service on another image, one
+record that does not match, or a daemon that does not answer in 30 s: no template is
+saved, and one line says why ("No automatic template was saved from sandbox ..."). For
+this question a dev server's image passes while nothing that forces a build has changed
+since it was built. Unit-tested (`test/sandbox.test.ts`, `test/workspace.test.ts`); not
+run by the writer.
+
+**What an edit's reply says in two more cases** (**built**).
+
+- **"This edit does not reach it."** An edit to a service whose image is not made from
+  this workspace used to be answered "<service> is rebuilt for it". Nothing rebuilds
+  such a service. The reply now says "<service>: this edit does not reach it: it runs an
+  image that is not built from this workspace, and nothing here rebuilds it". Read in
+  `src/workspace-server.ts`, `NOT_REACHED`, and `mcp/workspace.ts`, `describeModes`.
+  Found live, by the code's own comment; unit-tested (`test/workspace.test.ts`).
+- **"Written, not building."** While the automatic save holds the sandbox, an edit
+  starts nothing. The files are written, and a dev server takes them from the mounted
+  tree by itself. The reply used to read as "building" for as long as the hold ran (34 s
+  once, with the dev server reloaded in one). It now carries the hold, and the tool
+  says: "Written, not building: a dev server reloads by itself from the file, and the
+  public address holds clients that are not browsers until the <holder> ends ...; a
+  build, if this edit needs one, starts then." Read in `src/workspace-server.ts`, the
+  edit's `hold`, and `mcp/workspace.ts`, `describeEdit`. The sentence is **unit-tested
+  only** (`test/workspace.test.ts`).
+
+**The router's file and the feed** (0.6 has the rule). **Seen** by the framing's
+builder, in a sandbox on `63c5871`, by the decision's own account: over four switches of
+the preview headers, the routes were published 1.1 to 1.5 s before the file was written,
+the router reloaded within a second of the write, and the answer of the mode before
+stood in the feed for 2 to 4 s after READY. **Measured by the same builder**, as
+reported to the coordinator and found in no file by the writer: states in which the
+feed and the router contradicted each other, 13 on `63c5871` and 0 on `e37f1c7`, over
+five rounds per mode. Not covered by that decision, by its own word: a template's disk
+that carries another bring-up's frame origins. The paragraph above on templates is what
+covers it.
+
+**A fork has a row from the moment it is asked for** (**built**; read in
+`mcp/remote.ts`, `startFork`, `askedNotSeen` and `forkTree`; `mcp/app/canvas.html`;
+`mcp/server.ts`, `traceOf`). Seen in a real thread: the fork tree was drawn with the
+base alone while the forks came up, and a frame handed a tree with no fork row asked no
+more.
+
+- The names asked for are written on the fork job's record when the job is started.
+  Until the job writes its own progress, each has a row that says "asked for: the fork
+  job is starting". A name left by a job that died is not shown.
+- The frame `railway_fork` opened asks again for two minutes while its tree has no fork
+  row. This guard is **unit-tested only** (`test/mcp/tools.test.ts`).
+- The trace records how many fork rows a result's tree held.
+
+Unit-tested (`test/mcp/tools.test.ts`); not seen live by the writer.
+
+**Words that changed** (**built**; read in `mcp/workspace.ts`, `mcp/remote.ts` and
+`mcp/server.ts`; not seen live by the writer).
+
+- **Where the work is.** After an edit in the sandbox, and in a status, the note on the
+  old copy on this machine now says: do not write the change here; the work is in the
+  sandbox, on its branch, and leaves it by `railway_ship` when the person says so
+  (`behindAfterEdit`, `behindInStatus`, `workIsThere`). The note on local changes says
+  the same, and tells the person's way (commit, start a new sandbox) from the agent's
+  (make the edit in the sandbox) (`localChangeNote`). Seen in real threads: the agent
+  wrote the sandbox's fix into the checkout by hand.
+- **Idle and capture.** The replies give only figures the code holds. A sandbox
+  "removes itself when idle (this server asks for <n> idle minutes when it creates
+  one)"; it is no longer said to go "after two idle hours" or within a multiple of its
+  timeout. Of a sandbox that is gone, status says the platform captured its disk and
+  `resume` carries on from it; how long a capture is kept is said as a reading, "7 days
+  by rlocal's reading" (`idledOut`, `idleAsked`, `CAPTURE_KEPT`).
+- **Named saves lead.** A disk the platform captured when a sandbox was removed is not a
+  save anyone named. It no longer leads the listing or is offered as "its newest own
+  save". Captures are listed apart, the latest three, each with the `resume` that
+  carries on from it (`isTeardownCapture`, `ownSaveLead`, `describeSaves`,
+  `passedBySaves`).
+- (round 24's j4, third part) **The hand-over note**, changed in the third round and
+  not listed in 0.16: its last check is "a copy of the last verified record as it was
+  read at <time> ... the note is not updated afterwards" (`handoverNote`, `mcp/open.ts`).
 
 ## History of earlier rounds (v21 and before)
 
@@ -3796,7 +3989,10 @@ a flagged capture.
 **Save**: seal, `sandboxCheckpointCreate` with `includeVolumes: false`, unseal; key
 `<name>.<id8>`. **(v25)** A named save's seal promotes nothing, as a fork's does not (0.3); v22 said it
 put every service on the production image first. The automatic template is saved without a seal, under a hold; it is taken for its built
-images only.
+images only. (v30) Two rules now hold it to that (0.17). A start from it drops what the
+bring-up it was saved from recorded on its disk. And none is saved from a sandbox where a
+code service runs an image that is not built from the workspace, or where that cannot be
+told.
 
 (v27) **What an automatic save holds of a production set that is up.** Read in code, not
 run:
@@ -5588,6 +5784,15 @@ start after 30 s of failing answers, and the line names the reference. One more 
 0.13: a page that fails after a check is a failed check, and a page that was only slow
 is listed and not failed.
 
+(v30) **Failures the fourth code round changed**, each given in section 0 with its code.
+A commit that cannot build, started from a template, fails at its build; it no longer
+comes up ready on an image built from other code (0.17). A check fails a code service
+whose image is not built from the workspace as it is, or of which that cannot be told
+(0.3). An automatic save from such a sandbox saves nothing and says why (0.17). A
+router that has not taken up its new file within 15 s is said, and the apply goes on;
+the feed asks no front page of it for up to 20 s (0.6). An edit made under a save's
+hold is said to be written and not building (0.17).
+
 ## 11. Invariants, each with the test that proves it
 
 Through v10 this section opened "None of these tests exists yet". That stopped being true as the
@@ -5736,7 +5941,7 @@ gain as the design was built. That document is now the as-built record and is ke
 own test (`test/architecture.test.ts`); it has the workspace model, the dev loop (its 3.3,
 "How an edit goes live"), W8, W24 and W25, and I8 in the decision's words. (v24) v23
 listed here what that document lacked or misstated. It was corrected on main since
-(`f1701a4`), and read again at `fb849eb` none of v23's list is still so: `launch` is said
+(`f1701a4`), and read again at `8419664` none of v23's list is still so: `launch` is said
 as built; the follower and the switch are said as gone; the daemon's lock
 (`takeDaemonLock`), the plan that follows `up` (`handOver`), the edit's own confirmation
 and the build that an edit stops (`supersedeProduction`) are all named. Two things of
@@ -5782,6 +5987,10 @@ kept as each version wrote them; a line there that has changed carries a "(v23)"
   whole app has been run, once each on small, on large and on small from nothing (0.16).
   Open still: the other three; and the third code round's four cases in 0.3, which the
   writer read and did not run.
+- (v30) **The fourth code round**: read and unit-tested; the writer ran none of it.
+  Reported run by their builders: the broken commit from a template, and the feed
+  against the router (0.17). Unit-tested only: the hold sentence, a fork's addresses,
+  the fork frame's guard, the "could not be read" line.
 - (v25) **The first edit after a bring-up**: 32.5 s once, unexplained; 8.6 s once,
   attributed by reading to the late reload watch, changed since. Neither run again (0.3).
 - **The router's hold while a dev server reloads** (W22): unknown. Not traced.
@@ -6057,7 +6266,7 @@ it changed:
 - **16.7's last line** said sections 13 and 15 stand. Section 13 is history now; section 15
   opens with the current list.
 - (v24) **What of this section was checked, and what was not.** 16.2 and 16.3 name
-  functions of this repository. Each name was searched for at `fb849eb` and is still in
+  functions of this repository. Each name was searched for at `8419664` and is still in
   the file the row gives; the rows that had gone stale carry a "(v24)" note. 16.1 and the
   hosted halves of 16.0 and 16.2 describe the platform's monorepo and the Railway CLI.
   They were not read again: they stand as read at the commits their tags name.
