@@ -3163,7 +3163,7 @@ export class WorkspaceCore {
     const state = inService ? await this.options.serviceRunning?.(inService).catch(() => undefined) : undefined;
     if (inService && state && !state.running) {
       const failed = passed.buildFailed;
-      const said = `Nothing was run: no container of ${inService} is running${state.why ? ` (${state.why})` : ""}${failed ? `, and generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}` : ""}. A container that has stopped is not started by an edit its dev server reloads: the next apply starts it (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.`;
+      const said = `Nothing was run: no container of ${inService} is running${state.why ? ` (${state.why})` : ""}${failed ? `, and generation ${failed.generation} failed${failed.service ? ` in ${failed.service}` : ""}` : ""}. Its containers are started by the next edit to the service's own files (its dev server does not answer, so they are restarted) or by the next apply (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.`;
       return { where: this.where(), ...(edit ? { edit } : {}), output: "", ...(failed ? { buildFailed: failed } : {}), notRunning: { service: inService, said } };
     }
     if (passed.buildFailed) {

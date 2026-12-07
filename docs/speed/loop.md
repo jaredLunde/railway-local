@@ -2756,12 +2756,29 @@ bound.
 
 ### A command in a service whose container has stopped, live (2026-12-07, same sandbox)
 
-Refused in 70 to 80 ms with why. Two faults found and corrected on `not-running-and-late-reload`: only the
-first replica was looked at (a command now runs in any replica that is running, and is refused only when none
-is); and the sentence promised that fixing the edit would start the container, which a reload-class fix does
-not (api-1, stopped by hand, stayed stopped after the fix). The sentence now says what starts it: the next
-apply (`rlocal up`, or an edit that is built). Starting a stopped container from the edit path was the larger
-change and was not made.
+Refused in 70 to 230 ms with why. Two faults found and corrected on `not-running-and-late-reload`: only the
+first replica was looked at, and the sentence promised that fixing the edit would start the container, which
+it did not where another replica kept the service healthy (api-1, stopped by hand, stayed stopped: the reload
+was seen in api-2 and nothing was restarted).
+
+Run live on the corrected code (07:09Z to 07:11Z, api with two replicas, HOST SHARED: this run's own suite was
+running):
+
+| | answer | ms |
+| --- | --- | --- |
+| both running, `hostname` in api | api-1's | 635 |
+| api-1 stopped | **api-2's**, exit 0 | 706 |
+| both stopped | refused, both named with their state and exit code, no `buildFailed` | 99; 227 |
+| both stopped, a command in db | runs | 430; 293 |
+| both stopped, a command in the workspace | runs | 70 |
+| both stopped, then an edit to an api source file | "restarted" (not healthy at the bound), both running | 8557 |
+| both stopped, then an edit that is built (the definition) | new containers; a command in api waited for them | 8564 |
+
+So what starts a service none of whose containers runs is its own next edit (restarted, because its dev server
+does not answer) or the next apply, and the sentence says that. The first wording written on this branch ("not
+started by an edit its dev server reloads") was false for this case and was corrected after this run. A single
+stopped replica beside a running one is not this case: commands run in the other, and it stays stopped until
+an apply. `rlocal up` itself was not run here; the built edit is the same apply.
 
 ## Bring-up: where ask → running and checked goes
 

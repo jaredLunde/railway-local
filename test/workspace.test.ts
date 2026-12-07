@@ -375,11 +375,11 @@ test("W2 (e): a failed build returns the failure, and a command still runs besid
     const inDb = (await daemon.handle("/run", { command: "echo in db", in: { service: "db" } })).reply as Beside;
     const inWorker = (await daemon.handle("/run", { command: "echo in worker", in: { service: "worker" } })).reply as Beside;
     assert.deepEqual([inDb.notRunning, inDb.exitCode, inDb.output, inWorker.exitCode, inWorker.output, ranIn.slice(-2)], [undefined, 0, "in db\n", 0, "in worker\n", ["p-db-1", "p-worker-2"]]);
-    // In a service none of whose containers is running: refused, with why, and with what does start it (not a
-    // promise that fixing the edit will: found live, the fix was a reload-class edit and the container stayed stopped).
+    // In a service none of whose containers is running: refused, with why, and with what starts them (run live:
+    // an edit to the service's files restarted both stopped replicas in 8.6 s, and so did an edit that was built).
     const inApi = (await daemon.handle("/run", { command: "true", in: { service: "api" } })).reply as Beside;
     assert.deepEqual([inApi.exitCode, inApi.output, inApi.buildFailed?.generation], [undefined, "", answer.where.generation]);
-    assert.deepEqual(inApi.notRunning, { service: "api", said: `Nothing was run: no container of api is running (p-api-1 is exited, exit 1; p-api-2 is exited, exit 0), and generation ${answer.where.generation} failed in api. A container that has stopped is not started by an edit its dev server reloads: the next apply starts it (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.` });
+    assert.deepEqual(inApi.notRunning, { service: "api", said: `Nothing was run: no container of api is running (p-api-1 is exited, exit 1; p-api-2 is exited, exit 0), and generation ${answer.where.generation} failed in api. Its containers are started by the next edit to the service's own files (its dev server does not answer, so they are restarted) or by the next apply (rlocal up, or an edit that is built). Its last output is in its logs. A command in a service that is running, or in the workspace, still runs.` });
     assert.equal(answer.where.applied, good, "applied stays at the last generation that built");
     assert.deepEqual(answer.where.failed, { generation: answer.where.generation, service: "api" });
     // A read is not a core result about running code: it still answers, and says the generation failed.
@@ -393,7 +393,7 @@ test("W2 (e): a failed build returns the failure, and a command still runs besid
     // With no failure on record the same holds: refused only when no container of the service runs, and said without one.
     const still = (await daemon.handle("/run", { command: "true", in: { service: "api" } })).reply as { output: string; exitCode?: number; buildFailed?: unknown; notRunning?: { said: string } };
     assert.deepEqual([still.exitCode, still.buildFailed], [undefined, undefined]);
-    assert.match(still.notRunning!.said, /^Nothing was run: no container of api is running \(p-api-1 is exited, exit 1; p-api-2 is exited, exit 0\)\. A container that has stopped/);
+    assert.match(still.notRunning!.said, /^Nothing was run: no container of api is running \(p-api-1 is exited, exit 1; p-api-2 is exited, exit 0\)\. Its containers are started by the next edit/);
   } finally {
     daemon.close();
   }
