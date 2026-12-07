@@ -1,3 +1,5 @@
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry (Docker on this machine) and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { join } from "node:path";
 import { conformanceSuite } from "./harness/conformance.ts";
 import { demoSuite } from "./harness/demo.ts";

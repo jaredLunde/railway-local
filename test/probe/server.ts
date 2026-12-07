@@ -2,6 +2,14 @@
 // test/: the real `railway-dev` server (mcp/server.ts, imported and not edited) with the model
 // corrected around it.
 //
+// SUPERSEDED, and not expected to work on the product as it is now. It was written when the real
+// server uploaded a local tree and left /work/<project> to this file: it seeds its own repository
+// there and runs its own helper. The product now does both itself on every railway_up (its seed,
+// its daemon, its six workspace tools), so under this server two seeds and two builders would meet
+// in one directory. What it proved is proved on the product by `test/probe/s1.ts --server product`.
+// It is kept only because test/probe/s1.ts (its default --server) and test/probe/smoke.ts still
+// name it; retire it with them.
+//
 //   - The code lives in the sandbox as a git repository at /work/<project>. After the sandbox's
 //     first READY this server seeds that repository from a `git bundle` of the seed checkout
 //     (test/probe/workspace.ts) and starts the helper (test/probe/helper.cjs) over one held-open
@@ -175,18 +183,17 @@ const text = (body: string, isError = false): ToolResult => ({ content: [{ type:
 
 const head = (): string => (workspace ? whereLine({ sandbox: workspace.sandbox, branch: workspace.branch, generation: workspace.generation, applied: workspace.applied, building: workspace.building, failed: workspace.failed, lastApplied }) : "");
 
-/** The old model's words for where the code is, wherever the real server says them (text and the view's data alike). */
+/**
+ * The old model's words for where the code is, where the real server still says them. Since the workspace became the only
+ * path (decision workspace-is-the-only-path) the real server no longer says most of what this list once rewrote: the
+ * follower's lines, "syncing your working tree" and the stage label "Sync working tree" are gone from mcp/ (the stage is
+ * "Prepare sandbox" now, which needs no rewording), so their entries are gone from here. What is left is still in
+ * mcp/server.ts (the plan's two sentences).
+ */
 const REWORDED: Array<[RegExp, string]> = [
-  [/; your working tree is synced in on every railway_up(?: \(last: [^)]*\))?\./g, "; the code is there, in the workspace."],
-  [/syncing your working tree into (?:the )?sandbox/g, "bringing the code into sandbox"],
-  [/then syncing your working tree in and building there/g, "then bringing the code in and building there"],
-  [/, then syncing your working tree over it/g, ""],
   [/railway_up would sync your working tree into the existing sandbox ([0-9a-f-]+) and rebuild what changed\./g, "It runs in sandbox $1; the code is edited there with the workspace tools."],
   [/sync your working tree in and build there/g, "bring the code in and build there"],
-  [/syncing your working tree/g, "bringing the code in"],
-  [/Sync working tree/g, "Seed the workspace"],
   [/ Code services rebuild from the working tree on every railway_up\./g, ""],
-  [/Your working tree is no longer followed into it\. /g, ""],
 ];
 function reword<T>(value: T): T {
   if (typeof value === "string") {

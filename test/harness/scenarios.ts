@@ -221,8 +221,23 @@ const scenarios: Record<string, Scenario> = {
     }
   },
 
-  // "watch mode" is retired: `rlocal up --watch` is refused (the daemon that a plain `rlocal up` starts watches the
-  // project); an edit going live by itself is proven on the workspace path (test/harness/workspace.ts, test/harness/no-iac.ts).
+  // What "watch mode" proved, on the model there is now: no watcher in a terminal and no follower. `rlocal up --watch` is
+  // refused; the daemon a plain `rlocal up` starts watches the project (on this machine the project directory is the
+  // workspace), and a saved edit reaches the service with no command (a dev server's reload, a restart on the mounted
+  // source, or a rebuilt image: which one is the daemon's to choose, and is not asserted here).
+  "an edit goes live by itself": report =>
+    withProject("watch", async project => {
+      const refused = project.cli("up", "--watch");
+      report.check("up --watch is refused, in words, and starts nothing", refused.status === 1 && refused.out.includes("rlocal up --watch is not a way to run any more") && Object.keys(project.containers()).length === 0, refused.out.trim().split("\n").pop()?.trim().slice(0, 90) ?? "");
+      const up = project.cli("up");
+      report.check("a plain up starts the project and says its daemon watches the workspace", up.status === 0 && up.out.includes("The daemon is watching the workspace"), `exit ${up.status} in ${seconds(up.ms)}`);
+      report.check("the first version is served", (await project.http("site", "/")).text.trim() === "version one", "version one");
+      const started = performance.now();
+      writeFileSync(project.path("site", "index.html"), "version two\n");
+      const live = await until(async () => (await project.http("site", "/").catch(() => ({ text: "" }))).text.trim(), text => text === "version two", 90_000);
+      report.check("saving a file puts the new version live with no command", live === "version two", live === "version two" ? `version two after ${seconds(performance.now() - started)}` : `still "${live.slice(0, 40)}" after 90 s`);
+      report.check("the project is still running, as one site", running(project, "site") === 1, "site running");
+    }),
 };
 
 export async function scenarioSuite(report: Report, only?: string): Promise<void> {

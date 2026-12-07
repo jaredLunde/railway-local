@@ -666,8 +666,8 @@
  ],
  [
   "test/parallel/mcp.ts",
-  "cpSync(app, project",
-  94
+  "prepareCopy(\"parallel-mcp\")",
+  120
  ],
  [
   "test/parallel/t3.ts",

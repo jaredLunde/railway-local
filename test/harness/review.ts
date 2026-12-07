@@ -2,35 +2,39 @@
 //
 // A reviewer opens the dashboard's sidecar panel for the author's sandbox and,
 // without checking the branch out, sees: the running preview (the real web app
-// on a fork of production's data, with the change), what the working tree
-// changes against its base commit, the wiring checks, the stack with the
+// on a fork of production's data, with the change), what the sandbox's
+// workspace changes against its base commit, the wiring checks, the stack with the
 // services that were edited, and how the sandbox relates to others (the fork
 // tree). Every tab is captured as docs/shots/review-*.png and asserted from the
 // DOM. Nothing here edits the panel; defects it finds are listed in the report
 // (`defects`) and in the tracker's section J.
 //
-// Called by test/harness/template.ts on the sandbox that run leaves (started
-// from a template, with an edit the follower applied), or by hand on any live
-// sandbox of a checkout:
+// The change is in the sandbox: its workspace is its own repository (/work/<project>),
+// and what the Changes tab should show is read from that repository, never from
+// the checkout on this machine (which a sandbox reads once, at its seed).
+//
+// Called by test/harness/template.ts and test/sidecar/v4.ts on the sandbox those
+// runs leave (started from a template, with an edit made in its workspace), or by
+// hand on any live sandbox of a checkout:
 //
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/harness/review.ts --project <checkout> [--path /u/<handle>] [--expect <text>]
-import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { mintToken } from "../../src/raildev.ts";
 import { useTarget } from "../../src/sandbox.ts";
 import type { Saved } from "../../src/sandbox.ts";
-import { REPO, REPORTS, SHOTS, dirty, domainOf, fixture, openDashboard, option, recordOf, sleep } from "../loops/lib.ts";
+import { REPO, REPORTS, SHOTS, domainOf, fixture, inside, openDashboard, option, recordOf, sleep } from "../loops/lib.ts";
 import type { Dashboard, Fixture } from "../loops/lib.ts";
 
 export interface ReviewInput {
   facts: Fixture;
-  /** The author's checkout: read only for what the panel should be showing (the base commit, the changed files). */
+  /** The author's checkout: only the place the sandbox's record is kept (how this harness reaches the sandbox). Its files are not read. */
   project: string;
   sandbox: Saved;
   /** Another live sandbox in the environment that should appear in the fork tree (a teammate's, from the same template). */
   other?: Saved;
-  files: string[];
+  /** The files the change touches, as paths in the workspace. Left out: whatever the sandbox's own `git status` names. */
+  files?: string[];
   /** A page of the web service that shows the change, and words that prove it. */
   profilePath?: string;
   expectText?: string;
@@ -127,7 +131,11 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
     await dashboard.tab("Changes");
     await page.waitForSelector("[data-changes-summary]", { timeout: 45_000 }).catch(() => {});
     await page.waitForTimeout(1500);
-    const base = execFileSync("git", ["-C", input.project, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    // The sandbox's own repository says what the tab should show: its HEAD (the base) and its `git status`.
+    const there = await inside(input.project, sandbox, facts).sh(`cd /work/${basename(input.project)} 2>/dev/null || cd /work/launchpad* && git rev-parse HEAD && git status --porcelain --untracked-files=all`);
+    const [base = "", ...status] = there.output.replace(/\s+$/, "").split("\n");
+    const tree = status.filter(Boolean).map(line => line.slice(3).replace(/^"|"$/g, "")).sort();
+    const files = input.files ?? tree;
     const changes = await page.evaluate(() => ({
       summary: (document.querySelector("[data-changes-summary]") as HTMLElement | null)?.innerText.replace(/\s+/g, " ").trim() ?? "",
       base: document.querySelector("[data-changes-base]")?.textContent ?? "",
@@ -135,8 +143,7 @@ export async function review(input: ReviewInput): Promise<{ passed: number; tota
       pane: (document.querySelector('[data-tab-pane="changes"]') as HTMLElement | null)?.innerText.replace(/\s+/g, " ") ?? "",
       withheld: document.querySelector("[data-changes-withheld]")?.textContent ?? "",
     }));
-    const tree = dirty(input.project).sort();
-    check("changes: the tab says what the author's working tree changes against its base commit, by service", input.files.every(file => changes.pane.includes(file.split("/").at(-1)!)) && changes.base !== "" && base.startsWith(changes.base.trim().replace(/…$/, "")) && changes.services.length >= 2, `"${one(changes.summary, 160)}"; base ${changes.base} (HEAD ${base.slice(0, 7)}); ${changes.services.join(" ‖ ")}; working tree: ${tree.join(", ")}`);
+    check("changes: the tab says what the sandbox's workspace changes against its own base commit (the sandbox's repository, not a checkout on this machine), by service", /^[0-9a-f]{40}$/.test(base) && files.length > 0 && files.every(file => changes.pane.includes(file.split("/").at(-1)!)) && files.every(file => tree.includes(file)) && changes.base !== "" && base.startsWith(changes.base.trim().replace(/…$/, "")) && changes.services.length >= 2, `"${one(changes.summary, 160)}"; base ${changes.base} (the workspace's HEAD ${base.slice(0, 7) || "unread"}); ${changes.services.join(" ‖ ")}; git status in the sandbox: ${tree.join(", ") || one(there.output, 120)}`);
     // Open the web change: the diff itself, the line a reviewer would read.
     const fileRow = page.locator('[data-tab-pane="changes"]').getByText("views.js", { exact: false }).first();
     await fileRow.click({ timeout: 5000 }).catch(() => {});
@@ -238,6 +245,6 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.me
   process.env.RLOCAL_RAILDEV_TOKEN = await mintToken();
   await useTarget("raildev");
   const other = option("--other", "");
-  const result = await review({ facts: fixture(), project, sandbox: saved, ...(other && recordOf(other)?.id ? { other: recordOf(other)! } : {}), files: dirty(project), ...(option("--path", "") ? { profilePath: option("--path", ""), expectText: option("--expect", "") } : {}), ...(saved.template ? { template: saved.template } : {}) });
+  const result = await review({ facts: fixture(), project, sandbox: saved, ...(other && recordOf(other)?.id ? { other: recordOf(other)! } : {}), ...(option("--path", "") ? { profilePath: option("--path", ""), expectText: option("--expect", "") } : {}), ...(saved.template ? { template: saved.template } : {}) });
   process.exit(result.passed === result.total ? 0 : 1);
 }

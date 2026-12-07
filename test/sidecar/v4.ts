@@ -2,6 +2,11 @@
 // asserts from fixtures is asserted here from a real `rlocal sandbox up` of the real app, through the real feed and
 // the dashboard's panel:
 //
+// The model (decision workspace-is-the-only-path): the sandbox IS the workspace. The copy of launchpad on this machine
+// is read once, when the first sandbox is created (the seed: its commit, with what is uncommitted as one labelled
+// commit on top). Every change after that is made in the sandbox's own repository (/work/launchpad), as a second
+// person at a shell there would make it, and its daemon applies it. Nothing is sent from this machine again.
+//
 //   A. a FIRST up whose build fails (the api cannot resolve an import at `bun build`):
 //        3. the feed's `build.stage` names the step that failed, not the last step the builder started
 //        4. the feed keeps being written while only the router is up; the panel never says "Last heard …"
@@ -19,6 +24,9 @@
 //   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/sidecar/v4.ts [--keep]
 //
 // One sandbox at a time, two in all, one template; every one removed. Never writes to the fixture project.
+// Holds one functional slot for the run and starts nothing while /tmp/raildev-hold or another's /tmp/raildev-quiet exists.
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +34,7 @@ import { deleteTemplate, destroySandbox, listTemplates } from "../../src/raildev
 import { REPO, cleanup, domainOf, feedOf, git, httpsGet, newRun, recordOf, shotPath, sleep, stage, openDashboard } from "../loops/lib.ts";
 import type { Dashboard, Stage } from "../loops/lib.ts";
 import { execIn } from "../../src/sandbox.ts";
+import { enterLive } from "../harness/live.ts";
 import { review } from "../harness/review.ts";
 
 const run = newRun("sidecar-v4");
@@ -33,6 +42,8 @@ const RLOCAL = join(REPO, "bin", "rlocal");
 const LOGS = join(REPO, "test", ".tmp", "sidecar-v4");
 const NAME = `sidecar-v4-${Date.now().toString(36).slice(-5)}`;
 const SLICE = "web,api";
+/** The sandbox's workspace: the project's repository there. */
+const WORKSPACE = "/work/launchpad";
 
 interface Ran {
   status: number;
@@ -56,7 +67,12 @@ function cli(cwd: string, args: string[], name: string, timeoutMs = 25 * 60_000)
   });
 }
 
-/** The api gains a build step that cannot succeed: `bun build` of an entrypoint that imports a file that is not there. Uncommitted, so `git checkout` is the fix. */
+/**
+ * The api gains a build step that cannot succeed: `bun build` of an entrypoint that imports a file that is not there.
+ * Made in the copy BEFORE the sandbox exists and left uncommitted: the seed carries it into the sandbox as the one
+ * labelled commit "rlocal: uncommitted at seed" on top of the copy's HEAD (src/seed.ts). The fix is made in the sandbox.
+ */
+const BROKEN = ["apps/api/package.json", "apps/api/src/index.ts"];
 function breakTheBuild(project: string): void {
   const packageFile = join(project, "apps", "api", "package.json");
   const manifest = JSON.parse(readFileSync(packageFile, "utf8"));
@@ -67,23 +83,23 @@ function breakTheBuild(project: string): void {
 }
 
 // The same change test/harness/template.ts stages for the review story (kept word for word).
-/** The change the author is working on: a renamed account's profile says what it was called. Two files, one per service. */
-function applyChange(project: string): string[] {
+/**
+ * The change the author is working on: a renamed account's profile says what it was called. Two files, one per service.
+ * Nothing is written on this machine: the two files' new contents are returned, to be written in the sandbox's workspace.
+ */
+function theChange(project: string): Record<string, string> {
   const api = join(project, "apps", "api", "src", "index.ts");
   const web = join(project, "apps", "web", "views.js");
   const apiSource = readFileSync(api, "utf8");
   const before = "    is_viewer: viewer?.id === Number(user.id),\n  };\n}";
   if (!apiSource.includes(before)) throw new Error("launchpad's api no longer has the profile() this harness edits");
-  writeFileSync(
-    api,
-    apiSource
-      .replace(before, "    is_viewer: viewer?.id === Number(user.id),\n    // Set by the handle migration for an account that had to give its handle up.\n    renamed_from: await renamedFrom(Number(user.id)),\n  };\n}\n\n/** The handle this account had before the handle migration renamed it, if it did. */\nasync function renamedFrom(id: number): Promise<string | null> {\n  try {\n    const [row] = await q(`select old_handle from handle_renames where user_id = $1`, [id]);\n    return row ? String(row.old_handle) : null;\n  } catch {\n    // Before the migration there is no such table.\n    return null;\n  }\n}"),
-  );
+  const apiChanged = apiSource
+      .replace(before, "    is_viewer: viewer?.id === Number(user.id),\n    // Set by the handle migration for an account that had to give its handle up.\n    renamed_from: await renamedFrom(Number(user.id)),\n  };\n}\n\n/** The handle this account had before the handle migration renamed it, if it did. */\nasync function renamedFrom(id: number): Promise<string | null> {\n  try {\n    const [row] = await q(`select old_handle from handle_renames where user_id = $1`, [id]);\n    return row ? String(row.old_handle) : null;\n  } catch {\n    // Before the migration there is no such table.\n    return null;\n  }\n}");
   const webSource = readFileSync(web, "utf8");
   const chip = '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}</p>';
   if (!webSource.includes(chip)) throw new Error("launchpad's web no longer has the profile header this harness edits");
-  writeFileSync(web, webSource.replace(chip, '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}${user.renamed_from ? ` <span class="chip" data-renamed-from>Was @${esc(user.renamed_from)}</span>` : ""}</p>'));
-  return ["apps/api/src/index.ts", "apps/web/views.js"];
+  const webChanged = webSource.replace(chip, '${user.follows_viewer ? ` <span class="chip">Follows you</span>` : ""}${user.renamed_from ? ` <span class="chip" data-renamed-from>Was @${esc(user.renamed_from)}</span>` : ""}</p>'');
+  return { "apps/api/src/index.ts": apiChanged, "apps/web/views.js": webChanged };
 }
 
 let staged: Stage | undefined;
@@ -93,6 +109,11 @@ let templateSaved = false;
 
 const service = (feed: any, name: string) => (feed?.services ?? []).find((entry: any) => entry.name === name);
 const shot = async (page: any, name: string) => page.screenshot({ path: shotPath(run, `sidecar-v4-real-${name}.png`) });
+
+const room = await enterLive("test/sidecar/v4.ts: no LLM, no T3 thread; one large-default sandbox at a time, two in all, one template (functional, untimed)");
+room.onStop = async () => {
+  if (staged) for (const id of created) await destroySandbox(id, staged.facts.environmentId).catch(() => {});
+};
 
 async function main(): Promise<void> {
   staged = await stage(run, "sidecar-v4");
@@ -105,7 +126,8 @@ async function main(): Promise<void> {
 
   // ---- A. a first up whose build fails -----------------------------------------------------------
   breakTheBuild(project);
-  const failedUp = await cli(project, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE, "--no-watch"], "a-up-broken");
+  await room.quiet();
+  const failedUp = await cli(project, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE], "a-up-broken");
   const boxA = recordOf(project);
   if (boxA?.id) created.push(boxA.id);
   run.check("A: a first `sandbox up` with a broken api build fails, and says only the router is left", failedUp.status !== 0 && /Build failed: api/.test(failedUp.output) && /Only rlocal's router is up/.test(failedUp.output), `exit ${failedUp.status} after ${failedUp.seconds.toFixed(0)}s; sandbox ${boxA?.id?.slice(0, 8) ?? "none"}`);
@@ -144,9 +166,16 @@ async function main(): Promise<void> {
   await shot(page, "build-failed");
 
   // ---- B. the fix: the same sandbox comes up -----------------------------------------------------
+  // The fix is made where the code is: in the sandbox's own repository, by putting the two files back as the commit
+  // under the labelled seed commit has them. (The copy on this machine is put back too, only so that it is clean:
+  // nothing is read from it again.) The daemon watches the workspace; the `sandbox up` that follows sends no code, it
+  // reaches the sandbox and applies the workspace as it is now.
+  const boxOf = (saved: { id: string; domains: Record<string, string> }) => ({ id: saved.id, project: facts.projectId, environment: facts.environmentId, domains: saved.domains });
+  const fixed = await execIn(project, boxOf(boxA), `cd ${WORKSPACE} && seed=$(git log -1 --format=%H --grep='^rlocal: uncommitted at seed$') && git checkout "$seed^" -- ${BROKEN.join(" ")} && git status --porcelain --untracked-files=all`, { timeoutMs: 60_000 });
+  run.check("B: the fix is made in the sandbox's workspace (its own repository), not on this machine: git status there names the two files put back", fixed.status === 0 && BROKEN.every(file => fixed.output.includes(file)), `exit ${fixed.status}: ${run.oneLine(fixed.output, 200)}`);
   git(project, "checkout", "--", ".");
-  const up = await cli(project, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE, "--no-watch"], "b-up-fixed");
-  run.check("B: with the import fixed the same sandbox comes up", up.status === 0, `exit ${up.status} in ${up.seconds.toFixed(0)}s`);
+  const up = await cli(project, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE], "b-up-fixed");
+  run.check("B: with the import fixed in its workspace the same sandbox comes up", up.status === 0 && recordOf(project)?.id === boxA.id, `exit ${up.status} in ${up.seconds.toFixed(0)}s`);
   if (up.status !== 0) return;
   const webDomain = domainOf(recordOf(project), "web");
   const DASHBOARD = "https://railway-develop.com";
@@ -243,7 +272,7 @@ async function main(): Promise<void> {
   run.check("P: sign-in works in a tab of its own (the note's \"Open preview\"); inside the frame the session cookie (SameSite=Lax) is withheld, which is what the note warns of", tabSignIn.signedIn && !framedSignIn.signedIn && /Sign-in may need its own tab/.test(note.text) && /signing in may only work in a tab of its own/i.test(note.title), JSON.stringify({ framed: framedSignIn, ownTab: tabSignIn }));
 
   // ---- B2. --preview-headers app: the sandbox serves the app's headers exactly, and the tab falls back to the blocked state ----
-  const asApp = await cli(project, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE, "--no-watch", "--preview-headers", "app"], "b2-up-preview-headers-app");
+  const asApp = await cli(project, ["sandbox", "up", ...where, ...here, "--volume", "db=fork", "--only", SLICE, "--preview-headers", "app"], "b2-up-preview-headers-app");
   run.check("P: `sandbox up --preview-headers app` re-applies and says each app's own headers are served", asApp.status === 0 && /preview\s+each app's own frame headers are served, as in production/.test(asApp.output) && /Preview: web serves its own policy, frame-ancestors 'none'/.test(asApp.output), `exit ${asApp.status} in ${asApp.seconds.toFixed(0)}s`);
   const offHeaders = await headersOf(false);
   run.check("P: with the flag off the public address serves exactly what the app sends, frame-ancestors 'none' included", JSON.stringify(offHeaders["content-security-policy"]) === JSON.stringify(ownHeaders["content-security-policy"]) && sameBut(offHeaders, ownHeaders, []).length === 0, run.oneLine(offHeaders["content-security-policy"]?.[0] ?? "", 200));
@@ -320,7 +349,8 @@ async function main(): Promise<void> {
   if (saved.status !== 0) return;
   const destroyed = await cli(project, ["sandbox", "destroy", ...where], "c-destroy");
   run.check("C: the sandbox it was saved from is destroyed (one sandbox at a time)", destroyed.status === 0 && !recordOf(project)?.id, `exit ${destroyed.status}`);
-  const fromTemplate = await cli(project, ["sandbox", "up", ...where, "--from-template", NAME, "--no-watch"], "c-from-template");
+  await room.quiet();
+  const fromTemplate = await cli(project, ["sandbox", "up", ...where, "--from-template", NAME], "c-from-template");
   const boxB = recordOf(project);
   if (boxB?.id && boxB.id !== boxA.id) created.push(boxB.id);
   run.check("C: a new sandbox starts from the template", fromTemplate.status === 0 && Boolean(boxB?.id) && boxB!.id !== boxA.id, `exit ${fromTemplate.status} in ${fromTemplate.seconds.toFixed(0)}s; sandbox ${boxB?.id?.slice(0, 8) ?? "none"}`);
@@ -377,10 +407,25 @@ async function main(): Promise<void> {
     const box = { id: boxB.id, project: facts.projectId, environment: facts.environmentId, domains: boxB.domains };
     const migrated = await execIn(project, box, `c=$(docker ps --format '{{.Names}}' | grep -- '-api-1$' | head -1); docker exec "$c" bun run src/migrate.ts --pending unique-handles-fix-rename --json 2>&1 | tail -1`, { timeoutMs: 300_000 });
     run.check("D: the pending handle migration is applied on the fork's rows, so a renamed account exists to review", /"ok":\s*true/.test(migrated.output), run.oneLine(/\{.*\}/.exec(migrated.output)?.[0] ?? migrated.output.slice(-200), 200));
-    const files = applyChange(project);
-    const edited = await cli(project, ["sandbox", "up", ...where, "--only", SLICE, "--no-watch"], "d-up-edit");
+    // The author's edit is made in the sandbox's workspace: the two files are written there (their new contents sent on
+    // the command's input), and the daemon makes them live by itself. No `sandbox up` is run and no file on this machine changes.
+    const change = theChange(project);
+    const files = Object.keys(change);
+    const written: number[] = [];
+    for (const [file, content] of Object.entries(change)) written.push((await execIn(project, box, `cat > ${WORKSPACE}/${file}`, { input: Buffer.from(content), timeoutMs: 60_000 })).status);
+    const webB = domainOf(boxB, "web");
+    const editedAt = Date.now();
+    let live = httpsGet(`https://${webB}/u/little_willow_2`);
+    while (!/Was @Little_Willow/.test(live.body) && Date.now() - editedAt < 180_000) {
+      await sleep(3000);
+      live = httpsGet(`https://${webB}/u/little_willow_2`);
+    }
+    const there = await execIn(project, box, `cd ${WORKSPACE} && git status --porcelain --untracked-files=all`, { timeoutMs: 60_000 });
+    run.check("D: the author's edit (two files, one per service) is made in the sandbox's workspace and goes live by itself, with no command and no file sent from this machine", written.every(status => status === 0) && files.every(file => there.output.includes(file)) && /Was @Little_Willow/.test(live.body), `written: exit ${written.join(", ")}; live after ${Math.round((Date.now() - editedAt) / 1000)}s (HTTP ${live.status}); git status there: ${run.oneLine(there.output, 160)}`);
+    // Live is not verified: the wiring check runs on the production image of the workspace as it is now.
     const checked = await cli(project, ["sandbox", "exec", ...where, "check"], "d-check");
-    run.check("D: the author's edit (two files, one per service) is brought into the sandbox and the wiring check run", edited.status === 0 && checked.status === 0, `up exit ${edited.status} in ${edited.seconds.toFixed(0)}s; check exit ${checked.status}`);
+    run.check("D: the wiring check passes on the edited workspace", checked.status === 0, `check exit ${checked.status} in ${checked.seconds.toFixed(0)}s`);
+    run.check("D: the copy on this machine is as it was committed: nothing of the edit was written here", git(project, "status", "--porcelain").trim() === "", git(project, "status", "--porcelain").trim() || "clean");
     const reviewed = await review({ facts, project, sandbox: recordOf(project)!, files, profilePath: "/u/little_willow_2", expectText: "Was @Little_Willow", template: NAME }).catch(error => {
       run.note("review harness crashed", String(error instanceof Error ? error.stack : error).slice(0, 600));
       return { passed: 0, total: 1 };
@@ -404,5 +449,6 @@ try {
   }
   await cleanup(run, staged, undefined, created);
   if (staged && !run.keep) for (const id of created) await destroySandbox(id, staged.facts.environmentId).catch(() => {});
+  room.release();
 }
 run.finish({ loop: "sidecar v4: a failed first up, a front page that forbids framing, per-service times, a sandbox started from a template", template: NAME, slice: SLICE }, crashed);

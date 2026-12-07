@@ -14,10 +14,17 @@
 // demo/ in a temp directory, a T3 server on a free port with its own data
 // directory, and a Compose project under a unique --instance. One agent turn
 // is billed to this machine's Claude Code login.
+//
+// The slice runs on this machine's Docker and nothing here touches raildev, so no raildev slot is taken. It is a
+// real T3 thread, so it holds /tmp/t3-harness.lock (owner's first line `thread`: one T3 window at a time, and never
+// beside a timing run, which holds the same lock), and it starts nothing while another's /tmp/raildev-quiet exists
+// (a timed run on this Mac would feel this machine's Docker building).
+// A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -52,6 +59,41 @@ const leaveUp = args.includes("--leave-up");
 const instance = `t3${randomBytes(3).toString("hex")}`;
 const slug = `launchpad-${instance}`;
 const startedAt = new Date();
+
+// ---- the thread lock and the quiet file (docs/DIRECTIVES.md, "Running on raildev") ---------------------------------
+const THREAD_LOCK = "/tmp/t3-harness.lock";
+const QUIET_FILE = "/tmp/raildev-quiet";
+const LOCK_MINE = `pid ${process.pid},`;
+let lockHeld = false;
+/** Releases the thread lock when, and only when, this process holds it. */
+function releaseLock(): void {
+  if (!lockHeld) return;
+  lockHeld = false;
+  try {
+    if (readFileSync(join(THREAD_LOCK, "owner"), "utf8").includes(LOCK_MINE)) {
+      rmSync(join(THREAD_LOCK, "owner"), { force: true });
+      rmdirSync(THREAD_LOCK);
+    }
+  } catch {
+    // Not there, or not this process's.
+  }
+}
+process.on("exit", releaseLock);
+for (let waited = 0; !lockHeld; waited += 5) {
+  // Another's quiet file: a timed run is in flight. This harness never makes, overwrites or removes that file.
+  if (!existsSync(QUIET_FILE)) {
+    try {
+      mkdirSync(THREAD_LOCK);
+      writeFileSync(join(THREAD_LOCK, "owner"), `thread\ntest/t3/uber.ts: one real T3 thread on ${model}, its slice on this machine's Docker (nothing on raildev)\n${LOCK_MINE} since ${new Date().toISOString().slice(11, 19)}Z\n`);
+      lockHeld = true;
+      break;
+    } catch {
+      // Held by another thread or a timing run.
+    }
+  }
+  if (waited % 60 === 0) console.log(`      waiting: ${existsSync(QUIET_FILE) ? `${QUIET_FILE} exists` : `${THREAD_LOCK} is held`} (${waited} s)`);
+  await new Promise(resolve => setTimeout(resolve, 5000));
+}
 
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
 const observations: Record<string, unknown> = {};
@@ -442,7 +484,8 @@ async function main(): Promise<void> {
   const rows = dockerRows();
   const up = (service: string) => rows.filter(row => row.service === service && row.state === "running");
   const healthy = (service: string) => up(service).filter(row => row.status.includes("(healthy)")).length;
-  check("docker: api, db and cache containers are running and healthy", healthy("api") === 2 && healthy("db") === 1 && healthy("cache") === 1, `api ${healthy("api")}/2, db ${healthy("db")}/1, cache ${healthy("cache")}/1 healthy in compose project ${slug}`);
+  // How many api containers answer is the daemon's to decide (a service that takes edits as a dev server runs it in its own container): at least one.
+  check("docker: api, db and cache containers are running and healthy", healthy("api") >= 1 && healthy("db") === 1 && healthy("cache") === 1, `api ${healthy("api")} (the definition asks for 2 replicas), db ${healthy("db")}/1, cache ${healthy("cache")}/1 healthy in compose project ${slug}`);
   const offServices = ["web", "worker", "hello", "heartbeat"].filter(service => rows.some(row => row.service === service));
   check("docker: web, worker, hello and heartbeat have no container", offServices.length === 0, offServices.length ? `found ${offServices.join(", ")}` : `${rows.length} containers: ${[...new Set(rows.map(row => row.service))].join(", ")}`);
   let routerPort = 0;
@@ -651,13 +694,11 @@ async function main(): Promise<void> {
   observations.turnSeconds = Math.round(turnSeconds);
 }
 
-let crashed = false;
-try {
-  await main();
-} catch (error) {
-  crashed = true;
-  check("run reached the end", false, oneLine(error instanceof Error ? (error.stack ?? error.message) : String(error), 300));
-} finally {
+let tidied = false;
+/** Closes the browser and the T3 server and tears the slice down. Once. */
+async function tidy(): Promise<void> {
+  if (tidied) return;
+  tidied = true;
   await browser?.close().catch(() => {});
   await stopServer();
   // Tear the slice down whatever happened above: a start still in flight first.
@@ -681,6 +722,19 @@ try {
   } else if (leaveUp) console.log(`      left running: ${slug} in ${project}`);
   if (temp && !keep && !leaveUp) rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
   else if (temp) console.log(`      kept ${temp}`);
+}
+// Told to stop: the same teardown, then the lock is released as the process exits.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) process.on(signal, () => void tidy().catch(() => {}).finally(() => process.exit(code)));
+
+let crashed = false;
+try {
+  await main();
+} catch (error) {
+  crashed = true;
+  check("run reached the end", false, oneLine(error instanceof Error ? (error.stack ?? error.message) : String(error), 300));
+} finally {
+  await tidy();
+  releaseLock();
 }
 
 const failed = checks.filter(candidate => !candidate.ok);
