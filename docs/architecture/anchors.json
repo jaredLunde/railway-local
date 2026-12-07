@@ -301,6 +301,11 @@
  ],
  [
   "src/dev-command.ts",
+  "export function detectDev",
+  141
+ ],
+ [
+  "src/dev-command.ts",
   "export function findDevCommand",
   159
  ],

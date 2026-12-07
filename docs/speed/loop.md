@@ -2293,6 +2293,40 @@ every figure was being taken on. By the times of the result files and the proces
   nine times before those rows, and one such sync was later seen to leave two daemons watching (below). Nobody
   looked at the time. Every small-sandbox row is therefore to be measured again with exactly one daemon.
 
+### Measured again with exactly one daemon (2026-12-07 04:40Z to 04:44Z)
+
+One fresh sandbox asked as `medium` (2 CPUs and 4 GB in the guest: what the smallest size now is in CPUs, with
+twice its memory), the fixture's `web` and `api` (two replicas), brought up once and then synced once after rlocal's
+own code changed (the case that had left two daemons). One daemon before and after, the same process, by `ps` and
+by the lock's file. My quiet marker was up for the whole of it; the guest's load was 3 to 6. Every edit through
+`/edit`; one sitting, one sample where no count is given.
+
+| what | result | was (small, 1 CPU) |
+| --- | --- | --- |
+| api edit, write to live, ten | 332 / 522 / 1627 ms (min / median / max), 10 of 10 reload seen | 936 / 1222 / 4172 |
+| web edit, ten | 332 / 398 / 1886 ms, 10 of 10 reload seen | 381 / 559 / 1629 |
+| a file no server loads | 5089 ms, "not confirmed" | 5064 ms |
+| a broken save known; the fix live | 1257 ms; 1065 ms | 1332 ms; 2658 ms |
+| a check after edits (17 pass) | 18.4 s, of which promotion 10.8 s: both images were already built by the daemon itself, and were switched in | 91.6 s, promotion 81.4 s |
+| the same check asked again | 135 ms, from the record | 415 ms |
+| the first edit after a check | 9.9 s (an apply back to the dev server); the next 2.1 s | 23.3 s |
+| a dependency added to `web`'s package.json (`confirm`) | 2.7 s, installed in the dev container | 10.3 s; a build was 53 to 71 s |
+| the same for `api`, two replicas | 3.6 s | 15.9 s |
+| a new migration (`confirm`) | 1.2 s, "pre-deploy run" | 10.8 s before the change |
+| a source edit with `confirm`: api; web | 1.2 s; 0.9 s, each reply carrying its own generation's record | |
+| those five edits one after the other | every one confirmed in its own reply; no apply | none confirmed, 103 s, an apply: **that was the three daemons**; not reproduced with one |
+| `.dockerignore` changed (a build input) | the reply at once with `building: true`; the build 26.5 s | |
+| a dev command that cannot start, set by `/dev` | given up in 13.7 s, on "restarts on edit" | 382.8 s before the trial; 27.6 s beside the stray |
+| `/dev` clear | 7.2 s | 14.0 s |
+
+Not measured again: the fork rows, the in-flight rows (with two CPUs the production build now runs by itself after
+10 s of quiet, so every edit after the first quiet period in this sitting may have had one beside it; that is the
+product as it is now, and was not separated), and local Docker.
+
+What it says: the 91.6 s check was the cost of building both production images at the check on one CPU. With two
+CPUs they are built in the quiet after the edits, and the check is the switch and the probes. The first edit after
+a check is still an apply.
+
 ### What the table says
 
 - **An edit is live in about a second on one vCPU and well under a second on two**, against 12 to 25 s. Ten of ten

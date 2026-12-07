@@ -375,3 +375,45 @@ test("docs/ARCHITECTURE.md keeps its thirteen sections, in order, and names ever
   assert.ok(tools.length >= 12);
   for (const tool of tools) assert.ok(text.includes(tool), `the document does not name ${tool}`);
 });
+
+test("no source file calls a function of a module it imports from without importing that function (the repository has no type checker; a rebase once dropped such an import and every test stayed green)", async () => {
+  // Found live: `linesSince` of src/docker.ts was used in src/cli.ts's follow() and no longer imported; nothing ran
+  // that path, and an up in a sandbox ended "linesSince is not defined". This is not a type check: it sees only a
+  // call `name(` of a name another of rlocal's own modules exports, in a file that imports something else from that
+  // module, where the file neither imports nor declares the name.
+  const { readdirSync, readFileSync: read } = await import("node:fs");
+  const { dirname: up, join: at, resolve: full } = await import("node:path");
+  const { fileURLToPath: path } = await import("node:url");
+  const root = up(up(path(import.meta.url)));
+  const files = ["src", "mcp"].flatMap(dir => readdirSync(at(root, dir)).filter(name => name.endsWith(".ts")).map(name => at(root, dir, name)));
+  const text = new Map(files.map(file => [file, read(file, "utf8")]));
+  const exported = (source: string) => new Set([...source.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)].map(match => match[1]!));
+  const lost = (file: string, source: string): string[] => {
+    const imported = new Set<string>();
+    const modules = new Set<string>();
+    for (const match of source.matchAll(/^import\s+(?:type\s+)?(?:\*\s+as\s+(\w+)|\{([^}]*)\})\s+from\s+"(\.[^"]+)"/gm)) {
+      modules.add(full(up(file), match[3]!));
+      if (match[1]) imported.add(match[1]);
+      for (const part of (match[2] ?? "").split(",")) if (part.trim()) imported.add(part.trim().split(/\s+as\s+/).pop()!.replace(/^type\s+/, ""));
+    }
+    const body = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const found: string[] = [];
+    for (const module of modules) {
+      for (const name of exported(text.get(module) ?? "")) {
+        if (imported.has(name)) continue;
+        const word = name.replace(/\$/g, "\\$");
+        if (!new RegExp(`(?<![\\w$.'"\`])${word}\\(`).test(body)) continue;
+        // Declared here (a local of the same name, a parameter, a method): not the other module's.
+        if (new RegExp(`(?:const|let|var|function\\*?|class)\\s+${word}\\b|[(,{]\\s*${word}\\s*[,:)=}?]|\\b${word}\\s*=>|^\\s+(?:async\\s+)?${word}\\(`, "m").test(body)) continue;
+        found.push(`${file.slice(root.length + 1)} calls ${name}() of ${module.slice(root.length + 1)} without importing it`);
+      }
+    }
+    return found;
+  };
+  assert.deepEqual([...text].flatMap(([file, source]) => lost(file, source)), []);
+  // The rule sees the fault it was written for.
+  const cli = at(root, "src", "cli.ts");
+  const dropped = text.get(cli)!.replace(/^(import \{[^}]*?)\blinesSince, /m, "$1");
+  assert.notEqual(dropped, text.get(cli), "src/cli.ts no longer imports linesSince: point this at another name it uses");
+  assert.deepEqual(lost(cli, dropped), ["src/cli.ts calls linesSince() of src/docker.ts without importing it"]);
+});
