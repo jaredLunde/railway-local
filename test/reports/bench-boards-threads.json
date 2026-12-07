@@ -3256,6 +3256,344 @@
     }
    },
    "finishedAt": "2026-12-07T13:50:01.701Z"
+  },
+  {
+   "id": "t2612071351",
+   "door": "B",
+   "startedAt": "2026-12-07T13:51:05.002Z",
+   "note": "counted round, S1 again for the warm ask to Ready (the first started from nothing, on a slice with unfurl); code 8419664; Sonnet; slot 3",
+   "boards": {
+    "S1": {
+     "board": "S1",
+     "story": "three turns: build the feature (pinned posts), pin a post, is the wiring sound and did production change",
+     "harness": "test/loops/iterate.ts --model claude-sonnet-5-5",
+     "startedAt": "2026-12-07T13:51:05.526Z",
+     "commits": {
+      "railwayLocal": {
+       "head": "55a0e913bb",
+       "dirtyFiles": 0,
+       "dirtyHash": ""
+      },
+      "monorepo": {
+       "head": "6f6c85bcf0",
+       "dirtyFiles": 7,
+       "dirtyHash": "1498ca98cd"
+      }
+     },
+     "exit": 1,
+     "result": "FAIL",
+     "checks": "59/60",
+     "green": false,
+     "model": "claude-sonnet-5-5",
+     "threads": 1,
+     "harnessWallSeconds": 1089,
+     "counts": {
+      "threads": 1,
+      "turns": 4,
+      "edits": 14,
+      "toolCalls": 33
+     },
+     "threadSeconds": {
+      "turn1Seconds": 376,
+      "turn2Seconds": 29,
+      "turn3Seconds": 16,
+      "turn4Seconds": 129
+     },
+     "threadWallSeconds": 550,
+     "toolSeconds": 312,
+     "modelAndOtherSeconds": 238,
+     "door": "B",
+     "room": "the harness's own (a functional slot and the thread lock, test/harness/live.ts)",
+     "timesAre": "under load: measured beside other functional runs, not a quoted timing",
+     "toolCalls": {
+      "railway": 33,
+      "railwayStatus": 2,
+      "workspace": 22,
+      "workspaceEdits": 14,
+      "shell": 14,
+      "fileChanges": 0,
+      "reads": 0
+     },
+     "toolSecondsByTool": {
+      "railway_plan": {
+       "calls": 1,
+       "seconds": 7.2
+      },
+      "railway_status": {
+       "calls": 2,
+       "seconds": 176.1
+      },
+      "railway_up": {
+       "calls": 1,
+       "seconds": 0.1
+      },
+      "railway_list": {
+       "calls": 2,
+       "seconds": 0.7
+      },
+      "railway_check": {
+       "calls": 4,
+       "seconds": 82.8
+      },
+      "railway_read": {
+       "calls": 4,
+       "seconds": 2.1
+      },
+      "railway_search": {
+       "calls": 2,
+       "seconds": 0.7
+      },
+      "railway_run": {
+       "calls": 3,
+       "seconds": 26.8
+      },
+      "railway_write": {
+       "calls": 1,
+       "seconds": 0.4
+      },
+      "railway_edit": {
+       "calls": 13,
+       "seconds": 15
+      }
+     },
+     "frameRefreshes": {
+      "calls": 52,
+      "seconds": 18.1,
+      "what": "railway_status calls the frame in the thread made to redraw itself (view: true): not the agent's, not in toolCalls, toolSeconds or toolSecondsByTool"
+     },
+     "repeatedCalls": 0,
+     "statusPollsAfterReady": 0,
+     "toolErrors": 0,
+     "wrongFirstMoves": [],
+     "localTouches": 14,
+     "film": null,
+     "numbers": {
+      "tenInARow": {
+       "asked": 10,
+       "workspaceEditsInTheTurn": 10,
+       "seenOnThePage": 10,
+       "each": [
+        {
+         "change": 1,
+         "visibleAtSeconds": 512,
+         "secondsFromTheSaveBeforeIt": null,
+         "secondsAfterThePreviousOneLanded": 18
+        },
+        {
+         "change": 2,
+         "visibleAtSeconds": 519,
+         "secondsFromTheSaveBeforeIt": 2,
+         "secondsAfterThePreviousOneLanded": 7
+        },
+        {
+         "change": 3,
+         "visibleAtSeconds": 526,
+         "secondsFromTheSaveBeforeIt": 3,
+         "secondsAfterThePreviousOneLanded": 7
+        },
+        {
+         "change": 4,
+         "visibleAtSeconds": 539,
+         "secondsFromTheSaveBeforeIt": 2,
+         "secondsAfterThePreviousOneLanded": 13
+        },
+        {
+         "change": 5,
+         "visibleAtSeconds": 546,
+         "secondsFromTheSaveBeforeIt": 9,
+         "secondsAfterThePreviousOneLanded": 7
+        },
+        {
+         "change": 6,
+         "visibleAtSeconds": 559,
+         "secondsFromTheSaveBeforeIt": 2,
+         "secondsAfterThePreviousOneLanded": 13
+        },
+        {
+         "change": 7,
+         "visibleAtSeconds": 565,
+         "secondsFromTheSaveBeforeIt": 8,
+         "secondsAfterThePreviousOneLanded": 6
+        },
+        {
+         "change": 8,
+         "visibleAtSeconds": 572,
+         "secondsFromTheSaveBeforeIt": 3,
+         "secondsAfterThePreviousOneLanded": 7
+        },
+        {
+         "change": 9,
+         "visibleAtSeconds": 578,
+         "secondsFromTheSaveBeforeIt": 2,
+         "secondsAfterThePreviousOneLanded": 6
+        },
+        {
+         "change": 10,
+         "visibleAtSeconds": 585,
+         "secondsFromTheSaveBeforeIt": 2,
+         "secondsAfterThePreviousOneLanded": 7
+        }
+       ]
+      },
+      "askToReadySeconds": 189,
+      "previewBeforeTakenAtSeconds": 185,
+      "previewBeforeHadEdits": [],
+      "firstEditAtSeconds": 242,
+      "featureFirstInApiAnswerAtSeconds": 278,
+      "featureFirstOnProfilePageAtSeconds": 270,
+      "editToVisibleSeconds": 28,
+      "editToVisibleInApiSeconds": 36,
+      "workspaceEdits": [
+       {
+        "atSeconds": 242,
+        "generation": 2,
+        "files": [
+         "apps/api/migrations/003_pinned_post.sql"
+        ]
+       },
+       {
+        "atSeconds": 281,
+        "generation": 3,
+        "files": [
+         "apps/api/src/index.ts"
+        ]
+       },
+       {
+        "atSeconds": 295,
+        "generation": 4,
+        "files": [
+         "apps/web/server.js",
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 333,
+        "generation": 5,
+        "files": [
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 517,
+        "generation": 6,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 523,
+        "generation": 7,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 530,
+        "generation": 8,
+        "files": [
+         "apps/web/views.js",
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 537,
+        "generation": 9,
+        "files": [
+         "apps/web/views.js",
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 550,
+        "generation": 10,
+        "files": [
+         "apps/web/views.js",
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 557,
+        "generation": 11,
+        "files": [
+         "apps/web/server.js",
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 569,
+        "generation": 12,
+        "files": [
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 576,
+        "generation": 13,
+        "files": [
+         "apps/web/server.js",
+         "apps/web/views.js"
+        ]
+       },
+       {
+        "atSeconds": 583,
+        "generation": 14,
+        "files": [
+         "apps/web/views.js",
+         "apps/web/static/app.css"
+        ]
+       },
+       {
+        "atSeconds": 583,
+        "generation": 15,
+        "files": [
+         "apps/web/views.js"
+        ]
+       }
+      ],
+      "howServicesTakeAnEdit": {
+       "web": [
+        "dev server"
+       ],
+       "api": [
+        "dev server"
+       ],
+       "unfurl": [
+        "production image"
+       ],
+       "db": [
+        "production image"
+       ],
+       "cache": [
+        "production image"
+       ]
+      },
+      "filesTheAgentChanged": [
+       "apps/api/migrations/003_pinned_post.sql",
+       "apps/api/src/index.ts",
+       "apps/web/server.js",
+       "apps/web/static/app.css",
+       "apps/web/views.js"
+      ],
+      "pinnedPost": 5714,
+      "pinnedPostLikes": 49,
+      "wiringChecks": "20 of 20 checks passed",
+      "turnSeconds": {
+       "build": 376,
+       "pin": 29,
+       "verify": 16,
+       "tenInARow": 129
+      },
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the transcript and the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from when the last workspace edit before it was first seen in the transcript (so up to 2.5 s late) to the first response that carries the feature"
+     },
+     "failedChecks": [
+      "reply: it says production did not change"
+     ],
+     "report": "test/reports/bench-threads-S1-t2612071351.json",
+     "boardReport": "test/reports/loop-iterate.json put back as it was (this run was not green)",
+     "log": "./test/.tmp/bench/threads-t2612071351-S1/harness.log"
+    }
+   },
+   "finishedAt": "2026-12-07T14:09:14.125Z"
   }
  ]
 }
