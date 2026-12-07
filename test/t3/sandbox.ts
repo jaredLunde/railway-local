@@ -178,7 +178,7 @@ function transcript(base: string, threadId: string): ToolCall[] {
 
 interface Spot { x: number; y: number; shown: boolean }
 interface FrameState {
-  id: string; family: string; rendered: string; mode: string; phase: string; source: string; refreshCount: number; stale: string; innerWidth: number; innerHeight: number; inter: string; barState: string; clipped: string[];
+  id: string; family: string; rendered: string; mode: string; phase: string; source: string; refresh: string; asOf: string; refreshCount: number; stale: string; innerWidth: number; innerHeight: number; inter: string; barState: string; clipped: string[];
   sandbox: { id: string; state: string; size: string; region: string; text: string; steps: string; panel: string; volumes: string[] } | null;
   rows: Record<string, { state: string; status: string; urlText: string; steps: string; lead: boolean; sub: string }>;
   rowOrder: string[];
@@ -187,6 +187,9 @@ interface FrameState {
   forks: Array<{ label: string; id: string; state: string; status: string; url: string; differs: string[]; base: boolean }>;
   copyButton: Spot | null;
 }
+
+/** One look at the fork tree frame: the page's own account of its last refresh, and the rows it drew. */
+interface ForkLook { at: string; lastAt: string; times: number; frame: string; refresh: string; refreshCount: number; source: string; asOf: string; stale: string; rows: string[] }
 
 const FRAME_READ = `(() => {
   const body = document.body;
@@ -213,7 +216,7 @@ const FRAME_READ = `(() => {
   // The verdict in words is the header: its title, the sentence in the title's tooltip, and the figure on the right.
   const barTitle = document.querySelector("#bar .title");
   const read = {
-    id: d.first || "", family: d.family || "", rendered: d.rendered || "", mode: d.mode || "", phase: d.phase || "", source: d.source || "", refreshCount: Number(d.refreshCount || 0), stale: d.stale || "",
+    id: d.first || "", family: d.family || "", rendered: d.rendered || "", mode: d.mode || "", phase: d.phase || "", source: d.source || "", refresh: d.refresh || "", asOf: d.asOf || "", refreshCount: Number(d.refreshCount || 0), stale: d.stale || "",
     innerWidth: window.innerWidth, innerHeight: window.innerHeight, inter: d.inter || "", barState: text(document.querySelector("[data-bar-state]")), clipped,
     sandbox, rows, rowOrder, evidence: [...document.querySelectorAll("[data-evidence]")].map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: text(entry) })),
     verdict: data(verdict, "verdict"), verdictText: (barTitle && barTitle.getAttribute("title")) || text(barTitle), verdictSub: text(document.querySelector("[data-sandbox]")), forks,
@@ -403,7 +406,7 @@ async function main(): Promise<void> {
   const scroller = `(() => { let node = ${APP_FRAMES}[0]; while (node && node !== document.body) { const style = getComputedStyle(node); if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 4) return node; node = node.parentElement; } return document.scrollingElement; })()`;
 
   // What a person watching would have seen, frame by frame.
-  const live = { upModes: [] as string[], sandboxStates: [] as string[], sandboxSteps: new Set<string>(), rowStatuses: new Set<string>(), upRefreshes: 0, forkStates: new Set<string>(), forkRefreshes: 0, shots: new Set<string>() };
+  const live = { upModes: [] as string[], sandboxStates: [] as string[], sandboxSteps: new Set<string>(), rowStatuses: new Set<string>(), upRefreshes: 0, forkStates: new Set<string>(), forkRefreshes: 0, shots: new Set<string>(), forkLooks: [] as ForkLook[] };
   const final = new Map<string, FrameState>();
   const watch = (frame: FrameState) => {
     if (frame.rendered !== "1") return;
@@ -418,6 +421,16 @@ async function main(): Promise<void> {
     if (frame.family === "forks") {
       live.forkRefreshes = Math.max(live.forkRefreshes, frame.refreshCount);
       for (const fork of frame.forks) if (!fork.base) live.forkStates.add(`${fork.label}:${fork.state}`);
+      // Every look at the fork tree frame, with what the page says of its own last refresh (data-refresh: "ok" or
+      // the error), where what it draws came from (data-source) and whether it is an old picture (data-as-of). A look
+      // that says the same as the one before is counted on that one, with when it was last seen.
+      const look: ForkLook = { at: new Date().toISOString(), lastAt: "", times: 1, frame: frame.id, refresh: frame.refresh, refreshCount: frame.refreshCount, source: frame.source, asOf: frame.asOf, stale: frame.stale, rows: frame.forks.map(fork => `${fork.label}:${fork.state}`) };
+      const before = live.forkLooks.at(-1);
+      const same = before && before.frame === look.frame && before.refresh === look.refresh && before.refreshCount === look.refreshCount && before.source === look.source && before.asOf === look.asOf && before.stale === look.stale && before.rows.join() === look.rows.join();
+      if (same) {
+        before.times += 1;
+        before.lastAt = look.at;
+      } else if (live.forkLooks.length < 2000) live.forkLooks.push(look);
     }
   };
   let shown: any;
@@ -824,6 +837,29 @@ async function main(): Promise<void> {
       // left unsaid when either did not answer in time: when it is said, it is one of these.
       const CODE_LINE = /same code as base|same commit as base|code differs from base/;
       check("fork tree frame: each fork says what sets it apart", drawn.length === 3 && drawn.slice(1).every(fork => (!withData || fork.differs.some(text => /db: its own fork of base's data/.test(text))) && fork.differs.filter(text => /\bcode\b|\bcommit\b/.test(text)).every(text => CODE_LINE.test(text))), oneLine(drawn[1]?.differs.join(" | ") ?? "", 140));
+      // The record that settles a fork tree frame without its forks (2026-12-07: the server's results all carried both
+      // rows, so the cause is on the page or the host): every look at the frame, and the server's own trace of every
+      // call the views made (view: true) from the fork call on, each with its time. The trace keeps no count of fork
+      // rows (mcp/server.ts traceOf: tool, arguments, phase, mode, job, states, chars): the result's size is what it
+      // has. Whole in the report when any of the three fork tree checks is red; a summary otherwise.
+      const sinceFork = Date.parse(everyTrace().find(entry => entry.tool === "railway_fork")?.at ?? "") || 0;
+      const viewCalls = everyTrace().filter(entry => entry.tool && (entry.arguments as { view?: unknown } | undefined)?.view === true && Date.parse(entry.at) >= sinceFork);
+      const forkFrameRed = checks.some(entry => !entry.ok && entry.name.startsWith("fork tree frame:"));
+      observations.forkFrame = {
+        looks: live.forkLooks.length,
+        refreshSaid: [...new Set(live.forkLooks.map(look => look.refresh || "(nothing)"))],
+        sources: [...new Set(live.forkLooks.map(look => look.source || "(none)"))],
+        asOf: [...new Set(live.forkLooks.map(look => look.asOf || "(live)"))],
+        rowsSeen: [...new Set(live.forkLooks.map(look => look.rows.join(" ") || "(no rows)"))],
+        viewCalls: viewCalls.length,
+        viewCallsByTool: viewCalls.reduce<Record<string, number>>((count, entry) => ({ ...count, [`${entry.tool}${(entry.arguments as { forks?: unknown }).forks === true ? " forks" : ""}`]: (count[`${entry.tool}${(entry.arguments as { forks?: unknown }).forks === true ? " forks" : ""}`] ?? 0) + 1 }), {}),
+        last: live.forkLooks.slice(-5),
+      };
+      if (forkFrameRed) {
+        observations.forkFrameLooks = live.forkLooks;
+        observations.forkFrameTrace = viewCalls;
+      }
+      note("fork tree frame: the looks and the views' calls", `${live.forkLooks.length} distinct look(s); data-refresh said ${(observations.forkFrame as any).refreshSaid.join(" / ")}; data-source ${(observations.forkFrame as any).sources.join(" / ")}; data-as-of ${(observations.forkFrame as any).asOf.join(" / ")}; ${viewCalls.length} view call(s) in the server's trace since the fork call${forkFrameRed ? "; RED: every look and every traced call is in the report (forkFrameLooks, forkFrameTrace)" : ""}`);
       note("fork tree frame: how each fork's code stands against the base's", drawn.slice(1).map(fork => `${fork.label}: ${fork.differs.find(text => CODE_LINE.test(text)) ?? "not said (a repository did not answer in time)"}`).join("; ") || "no fork tree frame");
       note("turn 3 reply", oneLine(replies().at(-1) ?? "", 500));
       await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`);
