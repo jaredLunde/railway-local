@@ -1558,6 +1558,23 @@ test("the skill and the server's own text teach the workspace model: the sandbox
   assert.match(readFileSync(join(root, "server.ts"), "utf8"), NEW_WORDING);
   assert.ok(Buffer.byteLength(skill) < 15_500, `SKILL.md is ${Buffer.byteLength(skill)} bytes`);
   assert.match(skill, /Files on this machine\s+are not the workspace/);
+  // The dev loop and who owns a workspace that does not work (the owner's question: is the agent told to fix it).
+  assert.match(skill, /made live by itself:\s+a service's dev server reloads it, or the service restarts, or its image is\s+rebuilt\. Status says which for each service, and why/);
+  assert.match(skill, /\*\*Live is not verified\.\*\* Only a check verifies, and it runs on the\s+production image, never on a dev server/);
+  assert.match(skill, /\*\*A slow edit is yours to fix\.\*\* A service that restarts or rebuilds on\s+every edit when the project has a dev command should run a dev server:\s+read what detection found in status, choose a command, set it, and\s+confirm status says "dev server" and an edit reloads\. Undo: back to\s+what was found, or to the image as built/);
+  assert.match(skill, /A dev\s+server that breaks on an edit sends its error lines back at once: fix the\s+code, and the next edit clears it/);
+  assert.match(skill, /\*\*What is not working in the workspace is yours to fix\*\*: a service, a dev\s+server, a tool missing in the sandbox\. Diagnose it, fix it with the tools\s+you have, say what you changed\. Report it instead only when the cause is\s+outside the sandbox/);
+  // The rule that was there stays: a start on forked data that fails is fixed or reported, never quietly swapped.
+  assert.match(skill, /the start on forked data fails, fix it or say\s+it failed\. Do not quietly start on this machine or on new volumes instead/);
+  // The argument is named in the reference section only, and in the words the tool's own description uses.
+  assert.match(skill.slice(skill.indexOf("## Tool reference")), /`dev`: `"<command>"` \(run it as a dev server\), `"auto"` \(what was found\), `"image"` \(as built\)/);
+  assert.doesNotMatch(skill.slice(0, skill.indexOf("## Tool reference")), /`dev`|dev=/);
+  const failures = readFileSync(join(root, "skill", "railway", "references", "failures.md"), "utf8");
+  assert.match(failures, /## When an edit does not go live/);
+  assert.match(failures, /A dev server failed after an edit: its error lines come back with the edit's next result, at once/);
+  assert.match(failures, /Live is not verified: a check runs on the production image/);
+  assert.match(failures, /## When the workspace itself is not working/);
+  assert.doesNotMatch(failures, /railway_[a-z]+/, "tools are named only in SKILL.md's reference section");
   assert.match(skill, /Status begins with one line that says where your\s+workspace is and how to edit it\. Follow it/);
   for (const tool of ["railway_search", "railway_read", "railway_list", "railway_edit", "railway_write", "railway_run", "railway_open", "railway_ship"]) assert.ok(skill.indexOf(`\`${tool}\``) > skill.indexOf("## Tool reference"), `${tool} is in the reference section, and only there`);
   // The old words went with the old path: its words file and its skill are gone, and nothing reads the follower.
