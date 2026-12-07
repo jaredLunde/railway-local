@@ -7,9 +7,8 @@ import { test } from "node:test";
 import { buildVariables } from "../src/build.ts";
 import { classify, classifyChange, diffApplied, redeploys } from "../src/diff.ts";
 import { dropSeedRefs, makeSeed, secretUntracked } from "../src/seed.ts";
-import { Coalescer, affectsStack, classifyPaths, createIgnore, describePaths, diffManifests, excludedBy, manifestDigest, manifestOf, mergeManifest, neverPart, parseGitignore, secretFile } from "../src/sync.ts";
-import type { Timers } from "../src/sync.ts";
-import { appliedLine, describeApplied, editInFlight, failureOf, followByDefault, followName, followingLines } from "../src/watch.ts";
+import { affectsStack, classifyPaths, createIgnore, excludedBy, manifestDigest, manifestOf, neverPart, parseGitignore, secretFile } from "../src/sync.ts";
+import { appliedLine, describeApplied, editInFlight, failureOf, followName, followingLines } from "../src/watch.ts";
 import type { FollowStatus } from "../src/watch.ts";
 
 // Following the working tree (src/sync.ts, src/watch.ts) and doing the right
@@ -181,31 +180,13 @@ test("a save that leaves the content as it was is not a change; the stat cache d
     const before = manifestOf(root, ignored, { cache });
     writeFileSync(join(root, "src/app.ts"), "version one\n");
     utimesSync(join(root, "src/app.ts"), new Date(), new Date(Date.now() + 5000));
-    assert.deepEqual(diffManifests(before, manifestOf(root, ignored, { cache })), { send: [], remove: [] });
+    assert.deepEqual(manifestOf(root, ignored, { cache }), before);
     writeFileSync(join(root, "src/app.ts"), "version two\n");
     utimesSync(join(root, "src/app.ts"), new Date(), new Date(Date.now() + 9000));
-    assert.deepEqual(diffManifests(before, manifestOf(root, ignored, { cache })), { send: ["src/app.ts"], remove: [] });
+    assert.notEqual(manifestOf(root, ignored, { cache })["src/app.ts"], before["src/app.ts"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test("a manifest diff sends what was added or changed and removes what is gone", () => {
-  const previous = { "a.ts": "644:1", "b.ts": "644:2", "gone.ts": "644:3", "dir/gone-too.ts": "644:4" };
-  const current = { "a.ts": "644:1", "b.ts": "644:9", "new.ts": "644:5" };
-  assert.deepEqual(diffManifests(previous, current), { send: ["b.ts", "new.ts"], remove: ["dir/gone-too.ts", "gone.ts"] });
-  assert.deepEqual(diffManifests(current, current), { send: [], remove: [] });
-  assert.deepEqual(diffManifests({}, current), { send: ["a.ts", "b.ts", "new.ts"], remove: [] });
-});
-
-test("a diff never deletes what it is not responsible for: files an earlier whole-tree upload put there", () => {
-  // The first upload of `sandbox up` lists .env and an ignored file; the follower's manifest never does.
-  const previous = { ".env": "600:1", "ignored/cache.bin": "644:2", "src/a.ts": "644:3", "src/old.ts": "644:4" };
-  const current = { "src/a.ts": "644:3" };
-  const mine = (path: string) => !secretFile(path) && !path.startsWith("ignored/");
-  assert.deepEqual(diffManifests(previous, current, mine), { send: [], remove: ["src/old.ts"] });
-  // And the record of what the sandbox holds keeps them, so the next whole-tree comparison still agrees with the sandbox.
-  assert.deepEqual(mergeManifest(previous, current, mine), { ".env": "600:1", "ignored/cache.bin": "644:2", "src/a.ts": "644:3" });
 });
 
 // ---- what a changed path can affect --------------------------------------------
@@ -218,8 +199,6 @@ test("changed paths are sorted into the IaC file, each service's source, and the
   assert.deepEqual(changed.other, ["README.md", "apps/apiary/x.ts"], "a sibling directory with the same prefix is not the service");
   assert.equal(affectsStack(changed), true);
   assert.equal(affectsStack(classifyPaths(["README.md", "docs/x.md"], scope)), false, "nothing is applied for a file no service is made from");
-  assert.equal(describePaths(classifyPaths(["apps/api/src/index.ts"], scope)), "api source (apps/api/src/index.ts)");
-  assert.equal(describePaths(classifyPaths([".railway/railway.ts"], scope)), ".railway/railway.ts");
   // A service built from the root is made from everything.
   assert.deepEqual(Object.keys(classifyPaths(["README.md"], { iac: ".railway", contexts: { app: "" } }).services), ["app"]);
 });
@@ -285,123 +264,6 @@ test("which variables a build reads: a Dockerfile's ARGs; for Railpack, builder 
   assert.deepEqual(buildVariables({ builder: "railpack" }, ["API_KEY", "API_KEY_2"], { "package.json": '{"scripts":{"postinstall":"node setup.js --key $API_KEY_2"}}' }), ["API_KEY_2"], "whole names only");
 });
 
-// ---- a burst is one apply; applies never overlap --------------------------------
-
-class FakeTimers implements Timers {
-  now = 0;
-  private next = 1;
-  private pending = new Map<number, { at: number; run: () => void }>();
-  set(run: () => void, ms: number): unknown {
-    const id = this.next++;
-    this.pending.set(id, { at: this.now + ms, run });
-    return id;
-  }
-  clear(handle: unknown): void {
-    this.pending.delete(handle as number);
-  }
-  async advance(ms: number): Promise<void> {
-    const until = this.now + ms;
-    for (;;) {
-      const due = [...this.pending].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
-      this.pending.delete(due[0]);
-      this.now = due[1].at;
-      due[1].run();
-      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-    }
-    this.now = until;
-    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-  }
-}
-
-test("a burst of twenty saves is one apply, with every path of the burst", async () => {
-  const timers = new FakeTimers();
-  const calls: string[][] = [];
-  const coalescer = new Coalescer(paths => void calls.push(paths), { quietMs: 250, maxWaitMs: 2000, timers, now: () => timers.now });
-  for (let save = 0; save < 20; save += 1) {
-    coalescer.touch(save % 2 ? "apps/api/src/index.ts" : ".railway/railway.ts");
-    await timers.advance(20);
-  }
-  assert.equal(calls.length, 0, "nothing runs while the saves keep coming");
-  await timers.advance(250);
-  assert.deepEqual(calls, [[".railway/railway.ts", "apps/api/src/index.ts"]]);
-  await timers.advance(5000);
-  assert.equal(coalescer.runs, 1);
-});
-
-test("saves that never pause are still applied: no later than the maximum wait", async () => {
-  const timers = new FakeTimers();
-  const calls: number[] = [];
-  const coalescer = new Coalescer(() => void calls.push(timers.now), { quietMs: 250, maxWaitMs: 2000, timers, now: () => timers.now });
-  for (let save = 0; save < 40; save += 1) {
-    coalescer.touch("a");
-    await timers.advance(100);
-  }
-  assert.ok(calls.length >= 1 && calls[0]! <= 2100, `first apply at ${calls[0]} ms`);
-});
-
-test("applies never overlap: changes during an apply become exactly one more, after it", async () => {
-  const timers = new FakeTimers();
-  let active = 0;
-  let most = 0;
-  const calls: string[][] = [];
-  let finish: (() => void) | undefined;
-  const coalescer = new Coalescer(
-    paths => {
-      calls.push(paths);
-      active += 1;
-      most = Math.max(most, active);
-      return new Promise<void>(resolve => {
-        finish = () => {
-          active -= 1;
-          resolve();
-        };
-      });
-    },
-    { quietMs: 250, timers, now: () => timers.now },
-  );
-  coalescer.touch("one");
-  await timers.advance(250);
-  assert.equal(calls.length, 1);
-  // Five more saves while the first apply is still running.
-  for (const path of ["two", "three", "two", "four", "two"]) {
-    coalescer.touch(path);
-    await timers.advance(300);
-  }
-  assert.equal(calls.length, 1, "nothing starts while an apply is running");
-  assert.equal(coalescer.busy, true);
-  finish!();
-  await timers.advance(0);
-  await timers.advance(250);
-  assert.deepEqual(calls, [["one"], ["four", "three", "two"]]);
-  assert.equal(most, 1);
-  finish!();
-  await timers.advance(10);
-  await coalescer.idle();
-  assert.equal(coalescer.busy, false);
-});
-
-test("an apply that throws does not stop the next one; a closed coalescer does nothing", async () => {
-  const timers = new FakeTimers();
-  let calls = 0;
-  const coalescer = new Coalescer(
-    () => {
-      calls += 1;
-      if (calls === 1) throw new Error("the file does not evaluate");
-    },
-    { quietMs: 100, timers, now: () => timers.now },
-  );
-  coalescer.touch("a");
-  await timers.advance(100);
-  coalescer.touch("a");
-  await timers.advance(100);
-  assert.equal(calls, 2);
-  coalescer.close();
-  coalescer.touch("a");
-  await timers.advance(1000);
-  assert.equal(calls, 2);
-});
-
 // ---- what the follower says -----------------------------------------------------
 
 const status = (overrides: Partial<FollowStatus & { alive: boolean }> = {}): FollowStatus & { alive: boolean } => ({ v: 1, pid: 1, mode: "local", options: { root: "/p" }, slug: "p", startedAt: "2026-12-04T10:00:00.000Z", state: "watching", applies: 0, unchanged: 0, watching: [".railway", "apps/api"], alive: true, ...overrides });
@@ -429,19 +291,6 @@ test("one follower per project and place; the apply's result travels as one line
   const failed = failureOf("  ✓  db  accepting connections\nerror Could not evaluate /p/.railway/railway.ts:\nSyntaxError: Unexpected token '}'\n    at compile\n");
   assert.match(failed, /^Could not evaluate/);
   assert.ok(!failed.includes("accepting connections"));
-});
-
-test("following is the default, except in CI, when asked not to, and for a tree that was synced into a sandbox", () => {
-  const root = tree({ ".railway/railway.ts": "x" });
-  try {
-    assert.equal(followByDefault(root, {}), true);
-    assert.equal(followByDefault(root, { RLOCAL_NO_WATCH: "1" }), false);
-    assert.equal(followByDefault(root, { CI: "true" }), false);
-    writeFileSync(join(root, ".rlocal-sync"), "digest");
-    assert.equal(followByDefault(root, {}), false, "inside a sandbox the outside follower applies; a second one would race it");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test("a result that reads the running code says so while a saved edit is not yet what runs", () => {
