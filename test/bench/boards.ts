@@ -914,7 +914,7 @@ function modesIn(result: Result | undefined): Record<string, string> | undefined
   return Object.keys(found).length ? found : undefined;
 }
 /** The modes of the edits of this board, in order: facts.editModes, beside facts.turns. */
-const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string>; confirmed?: unknown; detection?: unknown }> = [];
+const editModes: Array<{ edit: string; atEdit?: Record<string, string>; atReady?: Record<string, string>; confirmed?: unknown; confirmedNote?: string; saidAtVerify?: string; detection?: unknown }> = [];
 /**
  * railway_check as the agent calls it. Before a check the daemon puts every service on the production image of the
  * current generation; when the check's result says what that took (PROVISIONAL field: structuredContent.promotion.ms),
@@ -1003,7 +1003,11 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
         // confirmed: reload seen, restarted, served on request, not confirmed), and how each service's dev command
         // was found (modes[svc].key / found / chosen): the daemon's own words, kept whole.
         const said = result.structuredContent ?? {};
-        if (said.lastLive) modes.confirmed = said.lastLive;
+        // The status reads the daemon's last live record, which may still be the generation before this edit's (seen
+        // on a new migration file: READY, nothing building, and the record one edit old): then it is not this edit's.
+        const last = said.lastLive as { generation?: number } | undefined;
+        if (last && (generation === undefined || last.generation === generation)) modes.confirmed = last;
+        else if (last) modes.confirmedNote = `the status that ended the wait still carried generation ${last.generation}'s record, not generation ${generation}'s; what the verification's answer said of it is under saidAtVerify`;
         if (said.modes && typeof said.modes === "object") modes.detection = Object.fromEntries(Object.entries(said.modes as Record<string, any>).map(([service, mode]) => [service, { mode: mode?.mode, chosen: mode?.chosen, key: mode?.key, found: mode?.found, command: mode?.command }]));
         break;
       }
@@ -1022,12 +1026,13 @@ async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number 
     floored = record(`${edit.name}: edit made → live on the public address (150 ms poll)`, "edit→live", Math.max(0, (seenAt ?? Date.now()) - ended), { window: [ended, seenAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, fromFirstCallMs: (seenAt ?? Date.now()) - t0, modes } });
     if (statusAt !== undefined && seenAt !== undefined && statusAt > seenAt) record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building`, "waiting for ready", statusAt - seenAt, { tool: "railway_status", window: [seenAt, statusAt] });
   } else {
-    floored = record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the generation is applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { tool: "railway_status", window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, modes } });
+    floored = record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the query after it is what shows the generation applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { tool: "railway_status", window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, modes } });
   }
   if (edit.verify) {
     const began = Date.now();
     const verdict = await edit.verify();
     record(`${edit.name}: ${edit.verifyName ?? "verified"}`, "verification", Date.now() - began, { window: [began, Date.now()], ok: verdict.ok, says: verdict.says });
+    if (modes.confirmedNote && verdict.says) modes.saidAtVerify = verdict.says;
   }
   if (edit.floor !== false) {
     const work = workOf(await remoteEvents(base.id));
