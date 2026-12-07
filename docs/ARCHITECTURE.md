@@ -268,7 +268,7 @@ never do. "Runs" says where its processes execute.
     barrier, `edit` as compare-and-replace on content hash, read; and its request side (`src/workspace-server.ts`): builds
     coalesced on the latest generation, `applied`, the barrier, and the workspace's own routes `/read`, `/edit`, `/list`, `/search`,
     `/run`, `/wait`, `/git` (the repository's own facts, outside the barrier) and `/snapshot` (the tree's snapshot, for the exporter) served on the apply server's socket (the daemon serves others there too, among them `/state`, `/ready`, `/started`, `/saved`, `/hold`, `/release`, `/seal`, `/unseal`, `/take-check`, `/images`, `/dev`, `/close`, `/keep`, `/host`, `/alive`, `/up` and `/attach`),
-    with replies kept by request id when a request carries one (`handle`, `src/workspace-server.ts:2477`; `answerHttp` reads the id), all but those that say nothing was done as things stand (404, 423, 503: `src/workspace-server.ts:746`); the newest 400 are kept, for an hour (`src/workspace-server.ts:743`). `src/apply-client.ts --relay` is the one-line-in, one-line-out
+    with replies kept by request id when a request carries one (`handle`, `src/workspace-server.ts:2477`; `answerHttp` reads the id), all but those that say nothing was done as things stand (404, 423, 503: `src/workspace-server.ts:746`); the newest 400 are kept (`src/workspace-server.ts:743`). `src/apply-client.ts --relay` is the one-line-in, one-line-out
     relay a held stream runs; while it runs it holds `/attach` open on the daemon, which is what "a client is
     attached" means, and a request the daemon sends UP to that client (`POST /up`, design 6.3) leaves on the relay's
     output as `{ up, route, body }` and is answered on its input as `{ up, status, reply }` (the other end is
