@@ -662,12 +662,12 @@
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1573
+  1635
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1553
+  1572
  ],
  [
   "src/state-feed.ts",
@@ -677,7 +677,7 @@
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1467
+  1475
  ],
  [
   "src/state-feed.ts",
@@ -692,7 +692,7 @@
  [
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
-  1576
+  1638
  ],
  [
   "src/watch.ts",
@@ -727,22 +727,22 @@
  [
   "src/workspace-server.ts",
   "async barrier(",
-  1886
+  1890
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a check\")",
-  3096
+  3100
  ],
  [
   "src/workspace-server.ts",
   "await this.promote(\"a seal\")",
-  1600
+  1604
  ],
  [
   "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
-  1803
+  1807
  ],
  [
   "test/bench/boards.ts",

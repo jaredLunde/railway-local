@@ -8,6 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { withPart } from "./apply-client.ts";
 import { mark } from "./timing.ts";
+import { refreshChangesSoon } from "./state-feed.ts";
 import type { TakeChecked, TakeWritten } from "./teardown.ts";
 import { MARK_FILE, lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
 import type { Host, Settled } from "./hosts.ts";
@@ -1183,6 +1184,9 @@ export class WorkspaceCore {
         if (outcome.superseded) this.superseded += 1;
         else this.settle(generation, outcome);
         if (outcome.ok && syncing) this.scheduleProduction();
+        // The state feed's changes document is made again from the repository as it is now (an edit made live with no
+        // build runs no `up`, which is what writes it otherwise): a moment after this, never on the edit's way.
+        if (outcome.ok) refreshChangesSoon(dirname(this.options.stateDir));
         if (outcome.ok) this.lastLive = { generation, kind: syncing ? "sync" : "build", ms: Date.now() - began, at: new Date().toISOString(), ...(outcome.synced ? { synced: outcome.synced } : {}) };
         // A start after a seal that failed: said in /state, and tried again by itself (a workspace an unseal opened
         // is not left down for a reason that passes; found live: a base stayed down after every fork). After the
