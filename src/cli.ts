@@ -12,13 +12,15 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
+import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail, ensureImageFacts, imageFacts } from "./build.ts";
+import { annotateDev, classifyEdit, makeKeptMountPoints, modesOf, readDevState, readsAsBroken, syncEdit, updateDevState } from "./dev-mode.ts";
+import type { SyncDeps } from "./dev-mode.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, appliedModes, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, linesSince, outputSince, runningFor, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from "./isolation.ts";
@@ -28,7 +30,7 @@ import { linkCommand, unlinkCommand } from "./link.ts";
 import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
-import type { LocalPlan, LocalService } from "./plan.ts";
+import type { ImageFacts, LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
 import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, noWorkspaceRefusal, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
@@ -550,7 +552,10 @@ async function up(flags: Flags): Promise<void> {
   } else if (workspaceSwitch()) {
     // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
     watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace");
-    out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved."));
+    // `--no-watch` / RLOCAL_NO_WATCH ruled (decision dev-command-is-found-not-asked): on the workspace path the
+    // daemon is what serves the workspace, and it always makes an edit live; there is no "none" to ask for. The flag
+    // still means what it meant off this path (no follower of this machine's tree is left behind), and is said so.
+    out(c.dim(`  The daemon is watching the workspace: an edit reaches each service as it is saved (a dev server reloads, or the service is restarted, or its image is rebuilt; rlocal status says which).${flags.noWatch ? " --no-watch does not change that: it only leaves no follower of this machine's tree behind." : ""}`));
   } else if (flags.noWatch || !watching.followByDefault(loaded.evaluated.root)) {
     watching.stopFollowing(loaded.state.dir, undefined, "rlocal up --no-watch");
   } else {
@@ -822,6 +827,117 @@ async function serve(flags: Flags): Promise<void> {
   onApplied = loaded => {
     if (loaded.plan.slug === slug) current = loaded;
   };
+  // Dev mode. The plan last applied, with how an edit reaches each service written on it, as the Compose file that
+  // was applied has it (a caller's own `up` applies in another process: the file is read again when it changes).
+  let devStamp = -1;
+  let devPlanOf: LocalPlan | undefined;
+  const devPlan = (): LocalPlan => {
+    const file = join(stateDir, "compose.json");
+    let stamp = 0;
+    try {
+      stamp = statSync(file).mtimeMs;
+    } catch {}
+    if (stamp !== devStamp || devPlanOf !== current.plan) {
+      let applied: Record<string, unknown> | undefined;
+      try {
+        applied = (JSON.parse(readFileSync(file, "utf8")) as { services?: Record<string, unknown> }).services;
+      } catch {}
+      const modes = appliedModes(applied);
+      annotateDev(current.plan, stateDir, Object.values(modes).includes("dev") ? "dev" : "production", service => imageFacts(service, current.state));
+      // What runs is what was applied: a service whose containers run the image as built is that, whatever it could have.
+      for (const service of current.plan.services) {
+        if (!service.dev || modes[service.key] === "dev") continue;
+        delete service.dev;
+        service.mode = "production image";
+        service.modeChosen = "its containers run the image as built";
+      }
+      devStamp = stamp;
+      devPlanOf = current.plan;
+    }
+    return current.plan;
+  };
+  /** A service whose dev server failed after an edit: said in /state until an edit or an apply makes it live again. */
+  const devFailed = new Map<string, { at: string; lines: string[] }>();
+  /** Per service: the time of the output last taken as a reload. Output up to it is never an edit's evidence again. */
+  const lastEvidence = new Map<string, number>();
+  let lastSyncEnd = 0;
+  const syncDeps: SyncDeps = {
+    containers: async key => (await containersAsync(slug)).filter(row => row.service === key).map(row => row.name),
+    outputSince,
+    healthy: async (key, names) => {
+      const rows = await runningFor(names);
+      if (rows.some(row => !row.running)) return false;
+      if (!current.plan.services.find(service => service.key === key)?.healthcheck) return rows.every(row => row.forMs >= 1000);
+      for (const name of names) if (!(await ownCheckPasses(name))) return false;
+      return true;
+    },
+    restart: async names => {
+      const ran = await docker(["restart", "-t", "3", ...names]);
+      return ran.status === 0 ? { ok: true } : { ok: false, detail: ran.stderr.trim().split("\n").pop() ?? "docker restart failed" };
+    },
+    preDeploy: async key => {
+      const oneShot = `${key}-predeploy`;
+      const row = (await containersAsync(slug)).find(each => each.service === oneShot);
+      const ran = row ? await docker(["start", "-a", row.name]) : await current.compose.start(["up", "--no-deps", "--exit-code-from", oneShot, oneShot]);
+      return { ok: ran.status === 0, lines: stages.lastLines(row?.name ?? containerName(current.plan, oneShot), 12) };
+    },
+    lastLines: async name => stages.lastLines(name, 12),
+    broken: async (names, sinceMs) => {
+      const dead = (await runningFor(names)).find(row => !row.running);
+      if (dead) return { why: "its container is not running", lines: stages.lastLines(dead.name, 12) };
+      return readsAsBroken(await linesSince(names, sinceMs)) ? { why: "what it printed since the edit reads as an error", lines: stages.lastLines(names[0]!, 12) } : undefined;
+    },
+    now: () => Date.now(),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  };
+  /** An edit that needs no build (src/dev-mode.ts `classifyEdit`): made live in the containers it is already in. Undefined: a build is due. */
+  const syncing = (paths: string[], context: { signal: AbortSignal; at: number; generations: number }): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; preDeploy?: string }> }> | undefined => {
+    if (!serverMode()) return undefined;
+    const plan = devPlan();
+    const edit = classifyEdit(paths, plan, definitionDir());
+    if (edit.kind !== "sync") return undefined;
+    busy += 1;
+    const done = queue.then(async () => {
+      try {
+        const sinceOf = (key: string): number => {
+          const target = edit.targets.find(each => each.key === key);
+          const directory = plan.services.find(service => service.key === key)?.build?.context ?? "";
+          let written = 0;
+          for (const path of target?.paths ?? []) {
+            try {
+              written = Math.max(written, statSync(join(directory, path)).mtimeMs);
+            } catch {}
+          }
+          const own = written ? Math.max(context.at - 2000, Math.min(Math.floor(written), Date.now())) : context.at - 1000;
+          return Math.max(own, (lastEvidence.get(key) ?? 0) + 1);
+        };
+        const outcome = await syncEdit(edit.targets, syncDeps, {
+          since: sinceOf,
+          signal: context.signal,
+          overlap: context.generations > 1 || Date.now() - lastSyncEnd < 1000,
+          startMs: key => stages.startBudget(plan.services.find(service => service.key === key), { scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 }).seconds * 1000,
+          onReady: key => core.serviceReady(key),
+        });
+        lastSyncEnd = Date.now();
+        const commandOf = (name: string) => plan.services.find(service => service.name === name)?.dev?.command ?? "";
+        if (Object.keys(outcome.seen).length) {
+          updateDevState(stateDir, record => {
+            for (const [name, at] of Object.entries(outcome.seen)) (record.seen ??= {})[name] = { command: commandOf(name), at: new Date(at).toISOString() };
+          });
+          devStamp = -1;
+        }
+        for (const target of edit.targets) if (outcome.seen[target.name]) lastEvidence.set(target.key, outcome.seen[target.name]!);
+        for (const name of Object.keys(outcome.synced)) devFailed.delete(name);
+        if (!outcome.ok && outcome.service) devFailed.set(outcome.service, { at: new Date().toISOString(), lines: (outcome.lines ?? []).slice(-12) });
+        mark("sync:end", { ok: outcome.ok, services: edit.targets.length, superseded: Boolean(outcome.superseded) });
+        return { ok: outcome.ok, ...(outcome.superseded ? { superseded: true } : {}), ...(outcome.service ? { service: outcome.service } : {}), ...(outcome.lines ? { lines: outcome.lines } : {}), synced: outcome.synced };
+      } finally {
+        busy -= 1;
+      }
+    });
+    queue = done.then(() => undefined, () => undefined);
+    return done;
+  };
   /** The directory of the project's definition, relative to the root; undefined when everything is beside it (always affects). */
   const definitionDir = (): string | undefined => {
     const beside = relative(first.evaluated.root, dirname(first.evaluated.file)) || ".";
@@ -914,7 +1030,35 @@ async function serve(flags: Flags): Promise<void> {
     // Unseal: the same apply, told that the data is what it was at the seal (a pre-deploy step that ran on it from
     // the same image is not run again).
     restartServices: () => building({ signal: new AbortController().signal }, { RLOCAL_SAME_DATA: "sealed and unsealed" }),
-    build: options => building(options),
+    build: options => building(options).then(outcome => (outcome.ok && devFailed.clear(), outcome)),
+    syncEdit: syncing,
+    modes: () => {
+      const said = modesOf(devPlan(), readDevState(stateDir));
+      for (const [name, failed] of devFailed) if (said[name]) said[name] = { ...said[name]!, failed };
+      return said;
+    },
+    // A dev command given for a service, or dev mode forbidden for it: kept in rlocal's own record in the workspace
+    // (it is on the disk, so a fork, a save and a resume carry it), then the service is started that way. Tried as
+    // a found one is: a command that does not come up healthy falls back, and the answer says so.
+    setDev: async asked => {
+      const service = current.plan.services.find(candidate => candidate.name === asked.service || candidate.key === asked.service);
+      if (!service) return { ok: false, error: `no service named ${asked.service} in this slice` };
+      if (!service.build) return { ok: false, error: `${service.name} is not built from this workspace: it runs its image and has no dev mode` };
+      if (!asked.command && !asked.forbid && !asked.clear) return { ok: false, error: "say one of: command (the dev command), forbid (run the image as built), clear (back to what rlocal finds)" };
+      updateDevState(stateDir, record => {
+        if (record.fellBack) delete record.fellBack[service.name];
+        if (record.notSeen) delete record.notSeen[service.name];
+        if (asked.clear) {
+          if (record.set) delete record.set[service.name];
+        } else (record.set ??= {})[service.name] = asked.forbid ? { forbid: true, at: new Date().toISOString() } : { command: asked.command!, at: new Date().toISOString() };
+      });
+      devStamp = -1;
+      const generation = await core.beginExternal().catch(() => 0);
+      const outcome = await building({ signal: new AbortController().signal }, { RLOCAL_MODE: "dev" });
+      if (generation) core.settle(generation, outcome.ok ? { ok: true } : outcome);
+      const fell = readDevState(stateDir).fellBack?.[service.name];
+      return { ok: outcome.ok, service: service.name, ...(fell ? { fellBack: fell.why } : {}), ...(outcome.ok ? {} : { lines: outcome.lines ?? [] }) };
+    },
     // Where a run's command line starts: `sh -c` here, or in a service's container.
     runner: where => {
       if (!where.service) return { argv: ["sh", "-c"] };
@@ -1422,6 +1566,23 @@ let fitWarning: string | undefined;
 const SUPERSEDED_EXIT = 77;
 class Superseded extends Error {}
 
+/**
+ * What an apply runs each service as. Said (`RLOCAL_MODE=dev|production`) it is that. A copy of another machine (a
+ * fork) comes up on the images as built. The start after a seal comes back as it was last applied. Anything else on
+ * the workspace path is dev mode: an edit, a first up. Off the workspace path there is no daemon to reach a dev
+ * server with, and every service runs its image.
+ */
+function applyMode(copyOf: string | undefined, applied: Record<string, unknown> | undefined): "dev" | "production" {
+  const asked = process.env.RLOCAL_MODE;
+  if (asked === "dev" || asked === "production") return asked;
+  if (!serverMode() || copyOf) return "production";
+  if (process.env.RLOCAL_SAME_DATA) {
+    const modes = Object.values(appliedModes(applied));
+    return modes.length && !modes.includes("dev") ? "production" : "dev";
+  }
+  return "dev";
+}
+
 /** True when every one of these images is on this machine (one `docker image inspect`). */
 async function imagesPresent(images: string[]): Promise<boolean> {
   const wanted = [...new Set(images)];
@@ -1449,6 +1610,11 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   const loaded = await load({ ...flags, retryImages: true, refresh: !flags.reapply });
   mark("up:loaded");
   const { plan, state, compose } = loaded;
+  // Dev mode (decisions edits-reach-a-dev-server, dev-command-is-found-not-asked): how an edit reaches each service
+  // is decided here, from rlocal's own record and the source, with what the last build recorded of each image.
+  // Decided again after the builds, when every image's working directory is known.
+  const devMode = applyMode(copyOf, state.state.applied);
+  annotateDev(plan, state.dir, devMode, service => imageFacts(service, state));
   // A sealed workspace has its services stopped on purpose (a fork or a save is being taken of the disk), and the
   // seal is on disk so that it outlives the daemon. An `up` from outside the daemon would start the workload under
   // it and leave the lock saying "sealed": refused, in words. (The daemon's own start after an unseal is `served`.)
@@ -1528,7 +1694,8 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     mark("up:builder-ready", { railpack: Boolean(railpack) });
     // Nothing the build reads has changed since its image was built (src/build.ts): no build.
     const kept = new Map<string, Awaited<ReturnType<typeof reuseBuild>>>();
-    await Promise.all(toBuild.map(async service => void kept.set(service.key, await reuseBuild(service, state))));
+    // A service whose source is mounted keeps its image until something that forces a build changes.
+    await Promise.all(toBuild.map(async service => void kept.set(service.key, await reuseBuild(service, state, { dev: Boolean(service.dev) }))));
     // A build is due. Said BEFORE it starts when it may not fit: a small machine with services already running
     // (src/build.ts `buildFitWarning`). Never a refusal.
     fitWarning = undefined;
@@ -1570,13 +1737,22 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       return undefined;
     }
     for (const result of results) plan.services.find(service => service.key === result.key)!.image = result.image!;
+    if (devMode === "dev") {
+      const facts = new Map<string, ImageFacts | undefined>();
+      await Promise.all(toBuild.map(async service => void facts.set(service.key, await ensureImageFacts(service, state, service.image))));
+      annotateDev(plan, state.dir, devMode, service => facts.get(service.key));
+      // A directory the container keeps from its image is mounted under the read-only source: its mount point must exist there.
+      const made = makeKeptMountPoints(plan);
+      mark("up:dev-decided", { dev: plan.services.filter(service => service.dev).length, made: made.length });
+      if (!quiet) for (const service of toBuild) out(`  ${c.dim("·")}  ${pad(service.name, 10)} ${c.dim(`${service.mode}: ${service.modeChosen}`)}`);
+    }
   }
 
   mark("up:built", { services: toBuild.length });
   // Built images are known now, so this is the compose file that will run.
   // The workspace path: the port the daemon answers the router's hold on is chosen before the router's file is written.
   if (workspaceSwitch()) await ensureHoldPort(state.dir);
-  const rendered = (loaded.rendered = render(plan, state.dir));
+  let rendered = (loaded.rendered = render(plan, state.dir));
   const changes = diffApplied(state.state.applied, rendered.compose.services);
 
   state.write("compose.json", `${JSON.stringify(rendered.compose, null, 2)}\n`, 0o600);
@@ -1659,6 +1835,18 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       mark("up:wave-start", { wave: index, name, count: wave.length, skipped: all.length - wave.length });
       // One Compose command at a time on the project: a later wave's `up` waits for the early create to end.
       if (index > 0 && created) await created;
+      // Compose hands a replaced container the volumes of the one before it, and the directories a dev-mode service
+      // keeps from its image (its dependencies) are volumes of the container's own: one that is being redeployed is
+      // removed with them first, so that they are filled from the image it now runs.
+      if (index > 0) {
+        const serviceOf = (key: string) => plan.services.find(service => service.key === (index === 1 ? owner(key) : key));
+        const stale = existing.filter(row => wave.includes(row.service) && serviceOf(row.service)?.dev?.keep.length && (changed.has(row.service) || (index === 1 && changed.has(owner(row.service)))));
+        if (stale.length) {
+          if (index === 2) await docker(["stop", "-t", "3", ...stale.map(row => row.id)]);
+          const removed = await docker(["rm", "-f", "-v", ...stale.map(row => row.id)]);
+          mark("up:dev-volumes-renewed", { wave: index, count: stale.length, ok: removed.status === 0 });
+        }
+      }
       const up = compose.start(args);
       if (index === 0 && createEarly) {
         const scaleOf = servicesWave.flatMap(key => {
@@ -1671,6 +1859,31 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       outcome = await follow(loaded, up, startedAt, line, before, wave, index === 1, events, flags.reapply ? 1 : 2);
       mark("up:wave-end", { wave: index, name, ok: outcome.ok });
       if (!outcome.ok) break;
+    }
+    // A dev command is tried, never trusted: one that does not come up healthy is given up for the production start
+    // command on the mounted tree, restarted on an edit, and rlocal's record says why (/state repeats it). A guess
+    // never leaves a service down. One service at a time; a service that fails without a dev command is a failure.
+    for (let tries = 0; !outcome.ok && outcome.key && tries < plan.services.length; tries += 1) {
+      const service = plan.services.find(candidate => candidate.key === outcome.key);
+      const command = service?.dev?.command;
+      if (!service || !command) break;
+      const why = `dev command \`${command}\` did not answer${service.port ? ` on port ${service.port}` : ""} (${outcome.reason ?? "it did not come up"}); restarting on edit instead`;
+      updateDevState(state.dir, record => void ((record.fellBack ??= {})[service.name] = { command, why, at: new Date().toISOString() }));
+      annotateDev(plan, state.dir, devMode, each => imageFacts(each, state));
+      rendered = loaded.rendered = render(plan, state.dir);
+      state.write("compose.json", `${JSON.stringify(rendered.compose, null, 2)}\n`, 0o600);
+      line(sym.warn, service.name, c.red(why));
+      mark("up:dev-fell-back", { service: service.name });
+      const now = await compose.psAsync();
+      const mine = now.filter(row => row.service === service.key);
+      if (mine.length) await docker(["rm", "-f", "-v", ...mine.map(row => row.id)]);
+      const again = waves[2]!;
+      const scale = again.flatMap(key => {
+        const each = plan.services.find(candidate => candidate.key === key);
+        return each && !each.cron ? ["--scale", `${key}=${each.replicas}`] : [];
+      });
+      outcome = await follow(loaded, compose.start(["up", "-d", "--no-deps", "--quiet-pull", ...scale, ...again]), performance.now(), line, new Set(now.filter(row => row.service !== service.key).map(row => row.id)), again, false, events, 2);
+      mark("up:wave-end", { wave: 2, name: "services", ok: outcome.ok, again: true });
     }
   } finally {
     events.close();
@@ -1763,6 +1976,9 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
 
 interface WatchResult {
   ok: boolean;
+  /** On failure: the service that failed, and in what words. */
+  key?: string;
+  reason?: string;
 }
 
 /** How long a NEW container with no healthcheck must have stayed up before it is called ready. A service with a healthcheck never waits this. */
@@ -1853,7 +2069,7 @@ async function follow(
     }
     out();
     out(c.dim(`  rlocal logs ${key}   for the full log`));
-    return { ok: false };
+    return { ok: false, key, reason };
   };
 
   // The last listing of the containers, and what it was taken with (src/compose.ts `listAgain`).

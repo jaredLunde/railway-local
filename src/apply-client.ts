@@ -130,7 +130,7 @@ export function daemonAnswers(record: ServerRecord, timeoutMs = 1500): Promise<D
 }
 
 /** The variables an apply reads anew on every run; a caller's values for them travel with the request. */
-export const PER_APPLY_ENV = ["RLOCAL_START_TIMEOUT_SCALE", "RLOCAL_START_TIMEOUT", "RLOCAL_TIMING_FILE", "RLOCAL_ALWAYS_BUILD", "RLOCAL_PREDEPLOY", "RLOCAL_SAME_DATA"];
+export const PER_APPLY_ENV = ["RLOCAL_START_TIMEOUT_SCALE", "RLOCAL_START_TIMEOUT", "RLOCAL_TIMING_FILE", "RLOCAL_ALWAYS_BUILD", "RLOCAL_PREDEPLOY", "RLOCAL_SAME_DATA", "RLOCAL_MODE"];
 
 /** The state directory of the project `cwd` is in, if a server is recorded there. */
 export function serverStateDir(cwd: string): string | undefined {

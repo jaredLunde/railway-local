@@ -961,3 +961,95 @@ export function followLogs(container: string, onLine: (line: string) => void): (
     child?.kill("SIGTERM");
   };
 }
+
+// ---- dev mode: what an edit that needs no build asks of Docker (src/dev-mode.ts `SyncDeps`) ----
+
+/** The time Docker wrote before a log line (`docker logs --timestamps`), in epoch ms; undefined for a line without one. */
+export function logLineTime(line: string): number | undefined {
+  const stamp = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z /.exec(line);
+  if (!stamp) return undefined;
+  const ms = Date.parse(`${stamp[1]}Z`);
+  return Number.isNaN(ms) ? undefined : ms + Math.floor(Number(`0.${stamp[2] ?? "0"}`) * 1000);
+}
+
+/**
+ * Follows the output of each container from `sinceMs` on. Resolves with the time (Docker's own, of the line) of the
+ * last output once EVERY container has written at or after `sinceMs` and, with `settleMs`, none has written for that
+ * long; undefined when one has written nothing by `timeoutMs`, or when the signal is aborted. Every follower it
+ * started is ended before it resolves.
+ */
+export function outputSince(names: string[], sinceMs: number, options: { timeoutMs: number; settleMs: number; signal?: AbortSignal }, start: (name: string, since: string, onLine: (line: string) => void) => () => void = followLogsSince): Promise<number | undefined> {
+  return new Promise(resolve => {
+    const last = new Map<string, number>();
+    let settle: NodeJS.Timeout | undefined;
+    const stops: Array<() => void> = [];
+    const finish = (answer: number | undefined) => {
+      clearTimeout(timer);
+      clearTimeout(settle);
+      options.signal?.removeEventListener("abort", aborted);
+      for (const stop of stops) stop();
+      resolve(answer);
+    };
+    const all = () => names.every(name => last.has(name));
+    const aborted = () => finish(undefined);
+    const timer = setTimeout(() => finish(all() ? Math.max(...last.values()) : undefined), options.timeoutMs);
+    if (options.signal?.aborted) return finish(undefined);
+    options.signal?.addEventListener("abort", aborted, { once: true });
+    for (const name of names) {
+      stops.push(
+        start(name, (sinceMs / 1000).toFixed(3), line => {
+          const at = logLineTime(line);
+          if (at === undefined || at < sinceMs) return;
+          last.set(name, Math.max(at, last.get(name) ?? 0));
+          if (!all()) return;
+          if (!options.settleMs) return finish(Math.max(...last.values()));
+          clearTimeout(settle);
+          settle = setTimeout(() => finish(Math.max(...last.values())), options.settleMs);
+        }),
+      );
+    }
+  });
+}
+
+/** `docker logs --timestamps --since <since> --follow <name>`, a line at a time (both streams). Returns what ends it. */
+export function followLogsSince(name: string, since: string, onLine: (line: string) => void): () => void {
+  const child = spawn("docker", ["logs", "--timestamps", "--since", since, "--follow", name], { stdio: ["ignore", "pipe", "pipe"] });
+  for (const stream of [child.stdout, child.stderr]) {
+    let rest = "";
+    stream.on("data", chunk => {
+      const lines = (rest + String(chunk)).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) onLine(line);
+    });
+  }
+  child.on("error", () => {});
+  return () => {
+    try {
+      child.kill();
+    } catch {}
+  };
+}
+
+/** What each container wrote since `sinceMs`, timestamps removed, at most `count` lines each. Not yet safe to print (the caller removes known secrets). */
+export async function linesSince(names: string[], sinceMs: number, count = 40, run: DockerRun = docker): Promise<string[]> {
+  const lines: string[] = [];
+  for (const name of names) {
+    const logged = await run(["logs", "--timestamps", "--since", (sinceMs / 1000).toFixed(3), "--tail", String(count), name]);
+    for (const line of `${logged.stdout}\n${logged.stderr}`.split("\n")) {
+      const at = logLineTime(line);
+      if (at !== undefined && at >= sinceMs) lines.push(line.replace(/^\S+ /, "").trimEnd());
+    }
+  }
+  return lines.filter(Boolean);
+}
+
+/** Whether each container runs, and for how long it has (ms since it last started). */
+export async function runningFor(names: string[], run: DockerRun = docker): Promise<Array<{ name: string; running: boolean; forMs: number }>> {
+  const found = await run(["inspect", "--format", "{{.Name}} {{.State.Running}} {{.State.StartedAt}}", ...names]);
+  const rows = new Map<string, { running: boolean; forMs: number }>();
+  for (const line of found.stdout.split("\n")) {
+    const [name, running, startedAt] = line.trim().split(" ");
+    if (name) rows.set(name.replace(/^\//, ""), { running: running === "true", forMs: Date.now() - (Date.parse(startedAt ?? "") || Date.now()) });
+  }
+  return names.map(name => ({ name, ...(rows.get(name) ?? { running: false, forMs: 0 }) }));
+}

@@ -4,7 +4,8 @@ import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSy
 import { homedir } from "node:os";
 import { docker } from "./docker.ts";
 import { dirname, join } from "node:path";
-import type { LocalService } from "./plan.ts";
+import { forcesBuild } from "./plan.ts";
+import type { ImageFacts, LocalService } from "./plan.ts";
 import type { StateDir } from "./state.ts";
 import { createIgnore, manifestDigest, manifestOf } from "./sync.ts";
 
@@ -117,7 +118,8 @@ export async function buildService(service: LocalService, state: StateDir, railp
   const finish = async (ok: boolean, extra: Partial<BuildResult> = {}): Promise<BuildResult> => {
     log.end();
     const pinned = ok ? await pinAsync(build.tag, previousImage(service, state)) : undefined;
-    if (pinned) rememberBuild(service, state, pinned.image);
+    // The image's working directory is read once per image: the same image as before keeps what was read then.
+    if (pinned) rememberBuild(service, state, pinned.image, (pinned.existed ? imageFacts(service, state) : undefined) ?? (await readImageFacts(pinned.image).catch(() => undefined)));
     return {
       key: service.key,
       ok: ok && Boolean(pinned),
@@ -272,6 +274,8 @@ export function buildVariables(build: { builder: string; dockerfile?: string; bu
 
 interface BuildInputs {
   fingerprint: string;
+  /** The same, over only what forces a build in dev mode (src/plan.ts `forcesBuild`): manifests, lockfiles, the builder's own inputs. */
+  devFingerprint: string;
   /** Names of the variables the build reads. Never a value. */
   variables: string[];
 }
@@ -283,6 +287,8 @@ interface BuildRecord extends BuildInputs {
   /** For whoever follows the project: what this service is made from. */
   service: string;
   context: string;
+  /** The image's working directory and its entries, read once when it was built: what dev mode mounts over and keeps. */
+  app?: ImageFacts;
 }
 
 const recordFile = (state: StateDir, key: string): string => state.path("build", `${key}.inputs.json`);
@@ -345,7 +351,11 @@ function buildInputs(service: LocalService): BuildInputs {
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([RAILPACK_VERSION, build.builder, build.dockerfile ?? "", build.buildCommand ?? "", build.tag, manifestDigest(manifest), variables.map(name => [name, service.env[name]?.value ?? ""])]))
     .digest("hex");
-  const inputs = { fingerprint, variables };
+  const forced = Object.fromEntries(Object.entries(manifest).filter(([path]) => forcesBuild(path)));
+  const devFingerprint = createHash("sha256")
+    .update(JSON.stringify([RAILPACK_VERSION, build.builder, build.dockerfile ?? "", build.buildCommand ?? "", build.tag, manifestDigest(forced), variables.map(name => [name, service.env[name]?.value ?? ""])]))
+    .digest("hex");
+  const inputs = { fingerprint, devFingerprint, variables };
   computed.set(service.key, inputs);
   return inputs;
 }
@@ -359,10 +369,52 @@ function previousImage(service: LocalService, state: StateDir): string | undefin
   }
 }
 
-function rememberBuild(service: LocalService, state: StateDir, image: string): void {
+/** What the last build of this service recorded of its image's working directory (dev mode mounts the source over it). */
+export function imageFacts(service: LocalService, state: StateDir): ImageFacts | undefined {
+  try {
+    return (JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord).app;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The image the last build of this service made, and whether it is of the tree as it is now (every file the build reads). */
+export function builtImage(service: LocalService, state: StateDir): { image: string; current: boolean } | undefined {
+  try {
+    const record = JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord;
+    computed.delete(service.key);
+    return record.image ? { image: record.image, current: record.fingerprint === buildInputs(service).fingerprint } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads an image's working directory and its entries (one short container, no network): undefined when it cannot be read. */
+export async function readImageFacts(image: string, run: (args: string[]) => Promise<{ status: number; stdout: string }> = docker): Promise<ImageFacts | undefined> {
+  const inspected = await run(["image", "inspect", image, "--format", "{{.Config.WorkingDir}}"]);
+  const dir = inspected.status === 0 ? inspected.stdout.trim() : "";
+  if (!dir || dir === "/") return undefined;
+  const listed = await run(["run", "--rm", "--network", "none", "--entrypoint", "/bin/sh", image, "-c", "ls -A1p"]);
+  return listed.status === 0 ? { dir, entries: listed.stdout.split("\n").map(line => line.trim()).filter(Boolean) } : undefined;
+}
+
+/** The facts of the image the record names, read now and kept when the record has none (an image built before they were read). */
+export async function ensureImageFacts(service: LocalService, state: StateDir, image: string): Promise<ImageFacts | undefined> {
+  const known = imageFacts(service, state);
+  if (known) return known;
+  const read = await readImageFacts(image).catch(() => undefined);
+  if (!read) return undefined;
+  try {
+    const record = JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord;
+    if (record.image === image) writeFileSync(recordFile(state, service.key), `${JSON.stringify({ ...record, app: read }, null, 2)}\n`);
+  } catch {}
+  return read;
+}
+
+function rememberBuild(service: LocalService, state: StateDir, image: string, app?: ImageFacts): void {
   try {
     const build = service.build!;
-    const record: BuildRecord = { ...buildInputs(service), image, ...(build.startCommand ? { start: build.startCommand } : {}), service: service.name, context: build.context };
+    const record: BuildRecord = { ...buildInputs(service), image, ...(build.startCommand ? { start: build.startCommand } : {}), service: service.name, context: build.context, ...(app ? { app } : {}) };
     writeFileSync(recordFile(state, service.key), `${JSON.stringify(record, null, 2)}\n`);
   } catch {}
 }
@@ -372,7 +424,7 @@ function rememberBuild(service: LocalService, state: StateDir, image: string): v
  * changed since that image was built; undefined when a build is due. Writes
  * nothing to the build log: an untouched log is the proof that no build ran.
  */
-export async function reuseBuild(service: LocalService, state: StateDir): Promise<BuildResult | undefined> {
+export async function reuseBuild(service: LocalService, state: StateDir, options: { dev?: boolean } = {}): Promise<BuildResult | undefined> {
   const build = service.build!;
   // One process can apply many times (up --watch): look at the files again.
   computed.delete(service.key);
@@ -390,7 +442,10 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
   } catch {
     return undefined;
   }
-  if (record.fingerprint !== inputs.fingerprint || !record.image) return undefined;
+  // In dev mode the source is mounted over the image's: the image stands until something that FORCES a build changes
+  // (a manifest, a lockfile, the builder's own inputs), whatever else of the source did.
+  const same = options.dev && record.devFingerprint ? record.devFingerprint === inputs.devFingerprint : record.fingerprint === inputs.fingerprint;
+  if (!same || !record.image) return undefined;
   if ((await docker(["image", "inspect", record.image, "--format", "{{.Id}}"])).status !== 0) return undefined;
   const done = (image: string, extra: Partial<BuildResult> = {}): BuildResult => ({ key: service.key, ok: true, ms: performance.now() - started, log: state.path("build", `${service.key}.log`), cached: true, skipped: true, image, ...extra });
   if (build.builder !== "railpack" || (record.start ?? "") === (build.startCommand ?? "")) return done(record.image);
@@ -400,7 +455,7 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
   const stamped = spawnSync("docker", ["buildx", "build", "--load", "--provenance=false", "-t", build.tag, "-"], { input: `FROM ${record.image}\nCMD [${JSON.stringify(build.startCommand)}]\n`, encoding: "utf8" });
   const pinned = stamped.status === 0 ? await pin(build.tag) : undefined;
   if (!pinned) return undefined;
-  rememberBuild(service, state, pinned.image);
+  rememberBuild(service, state, pinned.image, record.app);
   return done(pinned.image, { cached: false, restamped: true });
 }
 
@@ -443,10 +498,11 @@ function pinnedTag(tag: string, inspected: string): string {
 }
 
 /** `pruneImages`, not blocking this process (an `rmi` of a large image takes seconds on a slow disk). */
-export async function pruneImagesAsync(repository: string, keep: string): Promise<void> {
+export async function pruneImagesAsync(repository: string, keep: string | string[]): Promise<void> {
+  const kept = new Set(Array.isArray(keep) ? keep : [keep]);
   const listed = await docker(["images", repository, "--format", "{{.Repository}}:{{.Tag}}"]);
   for (const tag of listed.stdout.split("\n")) {
-    if (tag && tag !== keep && !tag.endsWith(":latest") && !tag.endsWith(":<none>")) await docker(["rmi", tag]);
+    if (tag && !kept.has(tag) && !tag.endsWith(":latest") && !tag.endsWith(":<none>")) await docker(["rmi", tag]);
   }
 }
 

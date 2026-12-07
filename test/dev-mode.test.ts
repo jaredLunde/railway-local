@@ -1,0 +1,457 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { appliedModes, render } from "../src/compose.ts";
+import { findDevCommand } from "../src/dev-command.ts";
+import { classifyEdit, modesOf, readDevState, readsAsBroken, syncEdit, updateDevState } from "../src/dev-mode.ts";
+import type { EditTarget, SyncDeps } from "../src/dev-mode.ts";
+import { logLineTime, outputSince } from "../src/docker.ts";
+import { evaluate } from "../src/evaluate.ts";
+import { forcesBuild, keptDirectories, planDev, planLocal, preDeployDue } from "../src/plan.ts";
+import type { DevInputs, DevState, LocalPlan, LocalService } from "../src/plan.ts";
+
+// Offline: no Docker, no network. Dev mode's rules (decisions edits-reach-a-dev-server, dev-command-is-found-not-asked):
+// how the mode of a service is chosen, what is rendered for it, which edits need no build, and how one is made live.
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** A plan of two services built from /project/api and /project/web, and a database. */
+function plan(overrides: Partial<Record<"api" | "web", Partial<LocalService>>> = {}): LocalPlan {
+  const code = (name: "api" | "web", start: string): LocalService =>
+    ({
+      name,
+      key: name,
+      kind: "code",
+      image: `rlocal/p-${name}:abc`,
+      build: { context: `/project/${name}`, builder: "railpack", tag: `rlocal/p-${name}:latest`, startCommand: start },
+      preDeploy: [],
+      volumes: [],
+      env: {},
+      dependsOn: [],
+      refs: [],
+      tcp: [],
+      replicas: 1,
+      declaredReplicas: 1,
+      restart: "always",
+      privateDomain: `${name}.railway.internal`,
+      port: 3000,
+      healthcheck: { test: "true", timeoutSec: 30, path: "/health" },
+      ...overrides[name],
+    }) as unknown as LocalService;
+  const db = { name: "db", key: "db", kind: "database", image: "postgres:17", preDeploy: [], volumes: [], env: {}, dependsOn: [], refs: [], tcp: [], replicas: 1, declaredReplicas: 1, restart: "always", privateDomain: "db.railway.internal" } as unknown as LocalService;
+  return { root: "/project", slug: "p", services: [code("api", "bun run src/index.ts"), code("web", "node server.js"), db] } as unknown as LocalPlan;
+}
+
+const sources: Record<string, Record<string, string>> = {
+  "/project/api": { "package.json": JSON.stringify({ scripts: { start: "bun run src/index.ts" } }), "bun.lock": "", "src/index.ts": "" },
+  "/project/web": { "package.json": JSON.stringify({ scripts: { start: "node server.js" } }), "package-lock.json": "", "server.js": "" },
+};
+
+function devInputs(state: DevState = {}, more: Partial<DevInputs> = {}): DevInputs {
+  return {
+    mode: "dev",
+    state,
+    files: context => ({ exists: path => path in (sources[context] ?? {}), read: path => sources[context]?.[path], entries: () => [...new Set(Object.keys(sources[context] ?? {}).map(name => name.split("/")[0]!))] }),
+    find: findDevCommand,
+    image: () => ({ dir: "/app", entries: ["node_modules/", "src/", "package.json", "dist/"] }),
+    root: "/project",
+    ...more,
+  };
+}
+
+const of = (made: LocalPlan, name: string) => made.services.find(service => service.name === name)!;
+
+test("dev mode: the mode of each service, in order: production asked, forbidden, a set command, a found one, the restart floor, the image", () => {
+  // Found: the watch form of the same start command (rlocal's rule on top of the platform's), mounted at the image's working directory.
+  const found = planDev(plan(), devInputs());
+  assert.deepEqual([of(found, "api").mode, of(found, "api").dev?.command, of(found, "api").dev?.reload, of(found, "api").dev?.mount], ["dev server", "bun --watch run src/index.ts", "watches", "/app"]);
+  assert.match(of(found, "api").modeChosen!, /^found: .+ \(rlocal's rule\): bun --watch run src\/index\.ts$/);
+  assert.deepEqual([of(found, "web").mode, of(found, "web").dev?.command], ["dev server", "node --watch server.js"]);
+  // The directories kept from the image: its dependencies, and what the image has that the source does not (build output).
+  assert.deepEqual(of(found, "api").dev?.keep, ["dist", "node_modules"]);
+  // A database is never in dev mode, and says why.
+  assert.deepEqual([of(found, "db").mode, of(found, "db").dev, of(found, "db").modeChosen], ["production image", undefined, "it is not built from source"]);
+
+  // Production asked for (a check, a fork, a save): every service runs its image, whatever is set or found.
+  const production = planDev(plan(), devInputs({ set: { api: { command: "bun dev" } } }, { mode: "production" }));
+  assert.deepEqual(production.services.map(service => [service.mode, service.dev]), [["production image", undefined], ["production image", undefined], ["production image", undefined]]);
+
+  // Forbidden by a request: its image, and the other service is untouched.
+  const forbidden = planDev(plan(), devInputs({ set: { api: { forbid: true } } }));
+  assert.deepEqual([of(forbidden, "api").mode, of(forbidden, "api").dev, of(forbidden, "web").mode], ["production image", undefined, "dev server"]);
+  assert.match(of(forbidden, "api").modeChosen!, /forbidden for it by a request/);
+
+  // A command set by a request wins over the one found.
+  const set = planDev(plan(), devInputs({ set: { api: { command: "bun --hot src/index.ts" } } }));
+  assert.deepEqual([of(set, "api").mode, of(set, "api").dev?.command, of(set, "api").modeChosen], ["dev server", "bun --hot src/index.ts", "set by a request: bun --hot src/index.ts"]);
+
+  // No command is found and the image is the source and its dependencies: the start command on the mounted tree, restarted on an edit; /state's words say a dev command can be given.
+  const floor = planDev(plan({ api: { build: { context: "/project/api", builder: "railpack", tag: "t", startCommand: "./run.sh" } as never } }), devInputs());
+  assert.deepEqual([of(floor, "api").mode, of(floor, "api").dev?.command, of(floor, "api").dev?.reload], ["restarts on edit", undefined, "none"]);
+  assert.match(of(floor, "api").modeChosen!, /no dev command was found for it: its start command runs on the mounted tree and it is restarted on an edit; a dev command can be given for it/);
+
+  // No command and the image is made by a build step: the tree alone is not what runs, so an edit is built.
+  const built = planDev(plan({ api: { build: { context: "/project/api", builder: "railpack", tag: "t", startCommand: "./run.sh", buildCommand: "make" } as never } }), devInputs());
+  assert.deepEqual([of(built, "api").mode, of(built, "api").dev], ["production image", undefined]);
+  assert.match(of(built, "api").modeChosen!, /made by the build command make and no dev command is known for it, so an edit is built; a dev command can be given/);
+
+  // A service whose source is not in the workspace (a clone) runs its image.
+  const cloned = planDev(plan({ api: { build: { context: "/clones/x", builder: "railpack", tag: "t", clone: true } as never } }), devInputs());
+  assert.deepEqual([of(cloned, "api").mode, of(cloned, "api").modeChosen], ["production image", "its source is not in this workspace"]);
+});
+
+test("dev mode: a command that was tried and did not answer falls back to restarts on edit, and says why; a newly set command is tried again", () => {
+  const why = "dev command `bun --watch run src/index.ts` did not answer on port 3000 (healthcheck failed); restarting on edit instead";
+  const fell = planDev(plan(), devInputs({ fellBack: { api: { command: "bun --watch run src/index.ts", why, at: "t" } } }));
+  assert.deepEqual([of(fell, "api").mode, of(fell, "api").dev?.command, of(fell, "api").dev?.reload, of(fell, "api").dev?.mount], ["restarts on edit", undefined, "none", "/app"]);
+  assert.ok(of(fell, "api").modeChosen!.startsWith(`${why}; its start command runs on the mounted tree and it is restarted on an edit`));
+  assert.equal(of(fell, "web").mode, "dev server", "the other service keeps its own");
+  // The record is of that command: when another is the one wanted (set by a request), it is tried.
+  const other = planDev(plan(), devInputs({ fellBack: { api: { command: "bun --watch run src/index.ts", why, at: "t" } }, set: { api: { command: "bun dev" } } }));
+  assert.deepEqual([of(other, "api").mode, of(other, "api").dev?.command], ["dev server", "bun dev"]);
+  // A set command that itself fell back: the floor, with the reason, never a service left down.
+  const setFell = planDev(plan(), devInputs({ fellBack: { api: { command: "bun dev", why: "dev command `bun dev` did not answer on port 3000 (exited 1); restarting on edit instead", at: "t" } }, set: { api: { command: "bun dev" } } }));
+  assert.deepEqual([of(setFell, "api").mode, of(setFell, "api").dev?.command], ["restarts on edit", undefined]);
+  assert.match(of(setFell, "api").modeChosen!, /^dev command `bun dev` did not answer on port 3000/);
+});
+
+test("dev mode: a reload that was not seen demotes nothing; /state says the mode, how it was chosen, the command and when a reload was last seen", () => {
+  const command = "bun --watch run src/index.ts";
+  const often = planDev(plan(), devInputs({ notSeen: { api: { command, at: "t", misses: 9 } } }));
+  assert.deepEqual([of(often, "api").mode, of(often, "api").dev?.reload], ["dev server", "watches"]);
+  // /state's words: the mode, how it was chosen, the command, and when a reload was last seen.
+  const said = modesOf(planDev(plan(), devInputs()), { seen: { api: { command, at: "2026-01-01T00:00:00.000Z" } } });
+  assert.deepEqual(Object.keys(said), ["api", "web"]);
+  assert.deepEqual([said.api!.mode, said.api!.command, said.api!.reloadSeenAt, said.web!.reloadSeenAt], ["dev server", command, "2026-01-01T00:00:00.000Z", undefined]);
+});
+
+test("dev mode: what is kept from the image, which paths force a build, and when the pre-deploy command runs on an edit", () => {
+  assert.deepEqual(keptDirectories({ dir: "/app", entries: ["node_modules/", "src/", ".next/", "package.json", "vendor/"] }, ["src", "package.json", "node_modules", "vendor"]), [".next", "node_modules", "vendor"]);
+  assert.deepEqual(keptDirectories(undefined, ["src"]), []);
+  for (const path of ["package.json", "bun.lock", "bun.lockb", "packages/ui/package.json", "pnpm-lock.yaml", "requirements.txt", "requirements-dev.txt", "pyproject.toml", "uv.lock", "go.mod", "Cargo.lock", "Gemfile.lock", "Dockerfile", "Dockerfile.api", ".dockerignore", "railpack.json", "nixpacks.toml", "Procfile", ".nvmrc", "mise.toml"]) assert.equal(forcesBuild(path), true, path);
+  for (const path of ["src/index.ts", "README.md", "src/package.json.ts", "public/app.css", "docs/Dockerfiles.md"]) assert.equal(forcesBuild(path), false, path);
+  assert.equal(preDeployDue("migrations/0002_add.sql", ["bun run migrate.ts"]), true);
+  assert.equal(preDeployDue("db/migrate/2026.rb", ["rake db:migrate"]), true);
+  assert.equal(preDeployDue("prisma/schema.prisma", ["npx prisma migrate deploy"]), true);
+  assert.equal(preDeployDue("migrate.ts", ["bun run ./migrate.ts"]), true, "the command's own entry file");
+  assert.equal(preDeployDue("src/index.ts", ["bun run migrate.ts"]), false);
+});
+
+test("dev mode: render mounts the source read-only over the image's, keeps the image's directories as the container's own volumes, runs the dev command exec'd, and labels the mode", () => {
+  const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+  const made = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 80, hostPort: (_key, internal) => internal, secret: key => `secret-for-${key}`, overrides: {}, resolveRepo: repo => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+  const built = made.services.find(service => service.build && !service.cron && service.kind !== "database")!;
+  const before = render(made, "/state").compose.services as Record<string, { volumes?: string[]; entrypoint?: string[]; labels: Record<string, string> }>;
+  assert.equal(before[built.key]!.labels["dev.railway.local.mode"], undefined);
+  built.dev = { command: "node --watch server.js", reload: "watches", mount: "/app", keep: ["node_modules", "dist"] };
+  const after = render(made, "/state").compose.services as typeof before;
+  const mine = after[built.key]!;
+  assert.deepEqual(mine.volumes!.slice(-3), [`${built.build!.context}:/app:ro`, "/app/node_modules", "/app/dist"]);
+  assert.deepEqual(mine.entrypoint, ["/bin/sh", "-c", "exec node --watch server.js"]);
+  assert.equal(mine.labels["dev.railway.local.mode"], "dev");
+  // The pre-deploy step, when there is one, sees the same tree.
+  const pre = after[`${built.key}-predeploy`] as { volumes?: string[] } | undefined;
+  if (pre) assert.ok(pre.volumes!.includes(`${built.build!.context}:/app:ro`));
+  // No dev command (the restart floor): the mount, and the production start command.
+  built.dev = { reload: "none", mount: "/app", keep: [] };
+  const floor = render(made, "/state").compose.services as typeof before;
+  assert.deepEqual([floor[built.key]!.volumes!.at(-1), JSON.stringify(floor[built.key]!.entrypoint), floor[built.key]!.labels["dev.railway.local.mode"]], [`${built.build!.context}:/app:ro`, JSON.stringify(before[built.key]!.entrypoint), "dev"]);
+  // What the next apply reads back: the mode each service was applied in.
+  const modes = appliedModes(after as never);
+  assert.equal(modes[built.key], "dev");
+  assert.ok(Object.entries(modes).every(([key, mode]) => key === built.key || mode === "production"));
+  assert.equal(`${built.key}-predeploy` in modes, false, "a pre-deploy step is not a service");
+});
+
+test("dev mode: which edits need no build: a sync when every path is in a mounted service and none forces a build; else a build, and why", () => {
+  const made = planDev(plan({ api: { preDeploy: ["bun run migrate.ts"] } }), devInputs());
+  const sync = classifyEdit(["api/src/index.ts", "web/server.js"], made, ".railway");
+  assert.equal(sync.kind, "sync");
+  assert.deepEqual(sync.targets.map(target => [target.key, target.paths, target.reload, target.command]), [["api", ["src/index.ts"], "watches", "bun --watch run src/index.ts"], ["web", ["server.js"], "watches", "node --watch server.js"]]);
+  // The pre-deploy command is left out of an edit that touches no migration path, and /state is told so.
+  assert.deepEqual([sync.targets[0]!.preDeploy, sync.targets[1]!.preDeploySaid], [false, undefined]);
+  assert.match(sync.targets[0]!.preDeploySaid!, /^skipped: no migration path and not the command's own file changed \(src\/index\.ts\)$/);
+  const migration = classifyEdit(["api/migrations/0002.sql"], made, ".railway");
+  assert.deepEqual([migration.kind, migration.targets[0]!.preDeploy, migration.targets[0]!.preDeploySaid], ["sync", true, "run: migrations/0002.sql changed"]);
+  // A forced build: a manifest, a lockfile, the builder's inputs, .dockerignore.
+  for (const path of ["api/package.json", "api/bun.lock", "web/.dockerignore", "api/railpack.json"]) {
+    const forced = classifyEdit(["api/src/index.ts", path], made, ".railway");
+    assert.deepEqual([forced.kind, forced.targets], ["build", []], path);
+    assert.match(forced.why!, /changes what (api|web)'s image is built from/);
+  }
+  // The definition, or anything beside it; and a definition at the root of the tree (everything is beside it).
+  assert.match(classifyEdit([".railway/railway.ts"], made, ".railway").why!, /is the project's definition or beside it/);
+  assert.equal(classifyEdit(["api/src/index.ts"], made, undefined).kind, "build");
+  // A service that runs its image as built: an edit of its source is a build.
+  const mixed = planDev(plan(), devInputs({ set: { web: { forbid: true } } }));
+  assert.match(classifyEdit(["web/server.js"], mixed, ".railway").why!, /^web runs its image as built/);
+  assert.equal(classifyEdit(["api/src/index.ts"], mixed, ".railway").kind, "sync");
+  // Nothing a service is made from; and a path under a directory the container keeps from its image.
+  assert.equal(classifyEdit(["README.md"], made, ".railway").kind, "none");
+  assert.equal(classifyEdit(["api/node_modules/x/index.js", "api/dist"], made, ".railway").kind, "none");
+});
+
+/** Docker, as a script: what each service does after an edit. */
+function fakeDocker(script: { reloadsAt?: Record<string, number | undefined>; healthyAfter?: Record<string, number>; broken?: Record<string, string>; preDeployFails?: boolean; restartFails?: boolean } = {}) {
+  let clock = 1000;
+  const did: string[] = [];
+  const restartedAt = new Map<string, number>();
+  const deps: SyncDeps = {
+    containers: async key => [`p-${key}-1`],
+    outputSince: async (names, sinceMs, options) => {
+      did.push(`wait ${names.join(",")} since ${sinceMs} settle ${options.settleMs}`);
+      const at = script.reloadsAt?.[names[0]!.split("-")[1]!];
+      if (at === undefined) {
+        clock += options.timeoutMs;
+        return undefined;
+      }
+      clock = Math.max(clock, at);
+      return at;
+    },
+    healthy: async key => clock >= (restartedAt.get(key) ?? 0) + (script.healthyAfter?.[key] ?? 0) && !(key in (script.broken ?? {})),
+    restart: async names => {
+      did.push(`restart ${names.join(",")}`);
+      for (const name of names) restartedAt.set(name.split("-")[1]!, clock);
+      return script.restartFails ? { ok: false, detail: "no such container" } : { ok: true };
+    },
+    preDeploy: async key => (did.push(`pre-deploy ${key}`), script.preDeployFails ? { ok: false, lines: ["relation exists"] } : { ok: true, lines: [] }),
+    lastLines: async name => [`last line of ${name}`],
+    broken: async names => {
+      const why = script.broken?.[names[0]!.split("-")[1]!];
+      return why ? { why, lines: ["SyntaxError: Unexpected token"] } : undefined;
+    },
+    now: () => clock,
+    sleep: async ms => void (clock += ms),
+  };
+  return { deps, did, now: () => clock };
+}
+
+const target = (key: string, more: Partial<EditTarget> = {}): EditTarget => ({ key, name: key, paths: ["src/index.ts"], reload: "watches", command: "bun --watch run src/index.ts", preDeploy: false, ...more });
+
+test("dev mode: an edit is live when the dev server's own reload is seen in its output after the write and it is healthy; never before", async () => {
+  const docker = fakeDocker({ reloadsAt: { api: 1400 }, healthyAfter: { api: 1450 } });
+  const ready: string[] = [];
+  const outcome = await syncEdit([target("api")], docker.deps, { since: () => 1100, onReady: key => ready.push(`${key}@${docker.now()}`) });
+  assert.deepEqual([outcome.ok, outcome.synced.api!.how, outcome.synced.api!.confirmed, outcome.seen, outcome.notSeen], [true, "reload seen", true, { api: 1400 }, []]);
+  assert.deepEqual(docker.did, ["wait p-api-1 since 1100 settle 0"], "nothing restarted, nothing built");
+  assert.equal(ready.length, 1);
+  assert.ok(Number(ready[0]!.split("@")[1]) >= 1450, "the hold is released only once it is healthy");
+  // Edits close together: a reload seen may be the edit before's, so output must also have gone quiet.
+  const overlapped = fakeDocker({ reloadsAt: { api: 1400 } });
+  await syncEdit([target("api")], overlapped.deps, { since: () => 1100, overlap: true });
+  assert.deepEqual(overlapped.did, ["wait p-api-1 since 1100 settle 300"]);
+});
+
+test("dev mode: no reload seen and the service healthy: nothing is restarted, and it is said as synced, not confirmed; restarted only when it is not healthy; a command that does not reload is restarted at once", async () => {
+  const silent = fakeDocker({ reloadsAt: {} });
+  const missed = await syncEdit([target("api", { paths: ["README.md"] })], silent.deps, { since: () => 1100, reloadMs: 5000 });
+  assert.deepEqual([missed.ok, missed.synced.api!.how, missed.synced.api!.confirmed, missed.notSeen, missed.seen], [true, "not confirmed", false, ["api"], {}]);
+  assert.deepEqual(silent.did, ["wait p-api-1 since 1100 settle 0"], "nothing restarted");
+  assert.match(missed.synced.api!.said, /^synced, reload not confirmed: its dev server printed nothing in 5 s after the write and is healthy/);
+  // The dev process exited or does not answer, and printed nothing: restarted, and healthy again.
+  const down = fakeDocker({ reloadsAt: {}, healthyAfter: { api: 10_000 } });
+  const bounced = await syncEdit([target("api")], down.deps, { since: () => 1100, reloadMs: 5000 });
+  assert.deepEqual([bounced.ok, bounced.synced.api!.how, bounced.synced.api!.confirmed, down.did], [true, "restarted", true, ["wait p-api-1 since 1100 settle 0", "restart p-api-1"]]);
+  assert.match(bounced.synced.api!.said, /^its dev server was not healthy after the edit and no reload was seen, so its containers were restarted and are healthy$/);
+
+  const floor = fakeDocker();
+  const restarted = await syncEdit([target("api", { reload: "none" })], floor.deps, { since: () => 1100 });
+  assert.deepEqual([restarted.synced.api!.how, restarted.notSeen, floor.did], ["restarted", [], ["restart p-api-1"]]);
+
+  const php = fakeDocker();
+  const served = await syncEdit([target("api", { reload: "on-request" })], php.deps, { since: () => 1100 });
+  assert.deepEqual([served.ok, served.synced.api!.how, served.synced.api!.confirmed, php.did], [true, "served on request", false, []]);
+  assert.match(served.synced.api!.said, /^synced, reload not confirmed/);
+});
+
+test("dev mode: a broken save is known as fast as a good one: a dev server that reloaded into an error fails with its lines, not after the health bound", async () => {
+  const docker = fakeDocker({ reloadsAt: { api: 1400 }, broken: { api: "what it printed since the edit reads as an error" } });
+  const outcome = await syncEdit([target("api"), target("web")], { ...docker.deps, outputSince: async (names, sinceMs, options) => (names[0] === "p-web-1" ? 1400 : docker.deps.outputSince(names, sinceMs, options)) }, { since: () => 1100, healthMs: 15_000 });
+  assert.deepEqual([outcome.ok, outcome.service], [false, "api"]);
+  assert.deepEqual(outcome.lines, ["api's dev server failed after the edit: what it printed since the edit reads as an error", "SyntaxError: Unexpected token"]);
+  assert.ok(docker.now() < 1400 + 2000, `known in ${docker.now() - 1400} ms, not at the 15 s bound`);
+  assert.equal(outcome.synced.web!.how, "reload seen", "the other service's edit is live and said so");
+  assert.equal(readsAsBroken(["Listening on :3000"]), false);
+  for (const line of ["error: Cannot find module './x'", "SyntaxError: Unexpected token '}'", "Traceback (most recent call last):", "    at file:///app/src/index.ts:3:7", "panic: runtime error"]) assert.equal(readsAsBroken([line]), true, line);
+});
+
+test("dev mode: the pre-deploy command runs first when the edit calls for it, and its failure is the edit's; a newer edit while a reload is waited for supersedes, with nothing restarted", async () => {
+  const docker = fakeDocker({ reloadsAt: { api: 1400 } });
+  const ran = await syncEdit([target("api", { preDeploy: true, preDeploySaid: "run: migrations/2.sql changed" })], docker.deps, { since: () => 1100 });
+  assert.deepEqual([ran.ok, docker.did[0], ran.synced.api!.preDeploy], [true, "pre-deploy api", "run: migrations/2.sql changed"]);
+  const failing = fakeDocker({ preDeployFails: true });
+  const failed = await syncEdit([target("api", { preDeploy: true })], failing.deps, { since: () => 1100 });
+  assert.deepEqual([failed.ok, failed.service, failed.lines, failing.did], [false, "api", ["api's pre-deploy command failed on this edit", "relation exists"], ["pre-deploy api"]]);
+
+  const abort = new AbortController();
+  const waiting = fakeDocker({ reloadsAt: {} });
+  const superseded = await syncEdit([target("api")], { ...waiting.deps, outputSince: async () => (abort.abort(), undefined) }, { since: () => 1100, signal: abort.signal });
+  assert.deepEqual([superseded.ok, superseded.superseded, superseded.notSeen, waiting.did], [true, true, [], []]);
+});
+
+test("dev mode: a reload is output Docker timed at or after the write, from every container; older output is not it", async () => {
+  assert.equal(logLineTime("2026-12-07T00:30:57.123456789Z listening"), Date.parse("2026-12-07T00:30:57.123Z"));
+  assert.equal(logLineTime("listening"), undefined);
+  const since = Date.parse("2026-12-07T00:30:57.000Z");
+  const stopped: string[] = [];
+  const feed = (lines: Record<string, Array<[number, string]>>) => (name: string, _since: string, onLine: (line: string) => void) => {
+    const timers = (lines[name] ?? []).map(([afterMs, line]) => setTimeout(() => onLine(line), afterMs));
+    return () => (stopped.push(name), timers.forEach(clearTimeout));
+  };
+  const seen = await outputSince(["a", "b"], since, { timeoutMs: 500, settleMs: 0 }, feed({ a: [[5, "2026-12-07T00:30:56.900Z old line"], [20, "2026-12-07T00:30:57.200Z restarted"]], b: [[40, "2026-12-07T00:30:57.450Z restarted"]] }));
+  assert.equal(seen, Date.parse("2026-12-07T00:30:57.450Z"));
+  assert.deepEqual(stopped.sort(), ["a", "b"], "every follower is ended");
+  // One container writes nothing new: not seen, at the bound.
+  const began = Date.now();
+  assert.equal(await outputSince(["a", "b"], since, { timeoutMs: 80, settleMs: 0 }, feed({ a: [[5, "2026-12-07T00:30:57.200Z restarted"]], b: [[5, "2026-12-07T00:30:56.000Z old"]] })), undefined);
+  assert.ok(Date.now() - began >= 70);
+  // With a settle, the answer is the last output once it has gone quiet.
+  assert.equal(await outputSince(["a"], since, { timeoutMs: 500, settleMs: 40 }, feed({ a: [[5, "2026-12-07T00:30:57.100Z one"], [25, "2026-12-07T00:30:57.300Z two"]] })), Date.parse("2026-12-07T00:30:57.300Z"));
+  // Aborted: undefined at once.
+  const abort = new AbortController();
+  setTimeout(() => abort.abort(), 10);
+  assert.equal(await outputSince(["a"], since, { timeoutMs: 5000, settleMs: 0, signal: abort.signal }, feed({})), undefined);
+});
+
+test("dev mode: rlocal's record of it is a file in its own state in the workspace, read back as written", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rlocal-dev-"));
+  assert.deepEqual(readDevState(dir), {});
+  updateDevState(dir, state => void ((state.set ??= {}).api = { command: "bun dev", at: "t" }));
+  updateDevState(dir, state => void ((state.fellBack ??= {}).web = { command: "x", why: "y", at: "t" }));
+  assert.deepEqual(readDevState(dir), { set: { api: { command: "bun dev", at: "t" } }, fellBack: { web: { command: "x", why: "y", at: "t" } } });
+});
+
+// ---- the daemon's pump: a sync is run as the build in hand ----
+
+async function daemon(options: { syncMs?: number; classify: (paths: string[]) => "sync" | "build"; fail?: () => boolean }) {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-dev-core-")));
+  const root = join(base, "repo");
+  mkdirSync(join(root, "api", "src"), { recursive: true });
+  writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 0;\n");
+  writeFileSync(join(root, "api", "package.json"), "{}\n");
+  const did: string[] = [];
+  const core = new WorkspaceCore({
+    root,
+    stateDir: join(base, "state"),
+    quietMs: 20,
+    build: async () => {
+      did.push("build");
+      await sleep(30);
+      return { ok: true };
+    },
+    syncEdit: (paths, context) => {
+      if (options.classify(paths) !== "sync") return undefined;
+      did.push(`sync ${[...paths].sort().join(",")}`);
+      return (async () => {
+        await sleep(options.syncMs ?? 60);
+        if (context.signal.aborted) return { ok: false, superseded: true };
+        if (options.fail?.()) return { ok: false, service: "api", lines: ["api's dev server failed after the edit: what it printed since the edit reads as an error", "SyntaxError: Unexpected token"] };
+        core.serviceReady("api");
+        return { ok: true, synced: { api: { how: "reload seen", confirmed: true, said: "the dev server's own reload was seen in its output after the write, and it is healthy", ms: options.syncMs ?? 60 } } };
+      })();
+    },
+    rebuilds: paths => (paths.some(path => path.startsWith("api/")) ? ["api"] : []),
+    services: () => ["api"],
+    modes: () => ({ api: { mode: "dev server", chosen: "found: the watch form of its start command (rlocal's rule): bun --watch run src/index.ts", command: "bun --watch run src/index.ts" } }),
+  }).start();
+  return { root, core, did };
+}
+
+test("dev mode in the daemon: an edit inside a mounted service that forces no build builds nothing; the hold and the barrier are released by the reload as by a replace", async () => {
+  const { root, core, did } = await daemon({ syncMs: 120, classify: paths => (paths.some(path => path.endsWith("package.json")) ? "build" : "sync") });
+  try {
+    await core.barrier();
+    const builds = core.builds;
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 1;\n");
+    const began = Date.now();
+    const held = await core.hold("api");
+    assert.equal(held.status, 200);
+    assert.ok(Date.now() - began >= 80, "held until the reload was seen");
+    assert.equal(held.headers["X-Rlocal-Generation"], String(core.workspace.generation), "passed with the edit's generation");
+    const waited = await core.barrier();
+    assert.deepEqual([waited.applied, waited.buildFailed], [core.workspace.generation, undefined]);
+    assert.deepEqual([core.builds, core.syncs, did.at(-1)], [builds, 1, "sync api/src/index.ts"], "no build was started");
+    const state = core.state() as { modes: Record<string, { mode: string }>; lastLive: { kind: string; generation: number; synced: Record<string, { how: string }> }; builds: { synced: number } };
+    assert.deepEqual([state.modes.api!.mode, state.lastLive.kind, state.lastLive.generation, state.lastLive.synced.api!.how, state.builds.synced], ["dev server", "sync", core.workspace.generation, "reload seen", 1]);
+    // A /run after an edit runs on the edit's generation, with no build.
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 2;\n");
+    const ran = (await core.handle("/run", { command: "cat api/src/index.ts", in: { workspace: true } })).reply as { ranOn: number; output: string };
+    assert.deepEqual([ran.output, ran.ranOn, core.builds], ["export const v = 2;\n", core.workspace.generation, builds]);
+    // An edit through the daemon says what its service runs.
+    const edited = (await core.handle("/edit", { operations: [{ op: "write", path: "api/src/new.ts", content: "export const v = 3;\n" }] })).reply as { ok?: boolean; modes?: Record<string, string>; rebuilds?: string[] };
+    assert.deepEqual([edited.modes, edited.rebuilds], [{ api: "dev server" }, ["api"]], JSON.stringify(edited));
+    await core.barrier();
+    // A manifest changes: a real build, and the same barrier.
+    writeFileSync(join(root, "api", "package.json"), '{"name":"x"}\n');
+    await core.barrier();
+    assert.deepEqual([core.builds, did.at(-1)], [builds + 1, "build"]);
+    assert.equal((core.state() as { lastLive: { kind: string } }).lastLive.kind, "build");
+  } finally {
+    core.close();
+  }
+});
+
+test("dev mode in the daemon: a broken save answers the wait with what the dev server said, the hold refuses in words, and the fix clears it with no build", async () => {
+  let broken = true;
+  const { root, core } = await daemon({ classify: () => "sync", fail: () => broken });
+  try {
+    await core.barrier();
+    const builds = core.builds;
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = ;\n");
+    const failed = await core.barrier();
+    assert.deepEqual([failed.buildFailed?.service, failed.buildFailed?.lines], ["api", ["api's dev server failed after the edit: what it printed since the edit reads as an error", "SyntaxError: Unexpected token"]]);
+    const refused = await core.hold("api", { boundMs: 200 });
+    assert.equal(refused.status, 503);
+    assert.match(refused.body, /dev server failed after the edit/);
+    broken = false;
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 4;\n");
+    const fixed = await core.barrier();
+    assert.deepEqual([fixed.buildFailed, fixed.applied, core.builds], [undefined, core.workspace.generation, builds]);
+    assert.equal((await core.hold("api")).status, 200);
+  } finally {
+    core.close();
+  }
+});
+
+test("dev mode in the daemon: a newer edit supersedes a sync that is still waiting for a reload, and the next one is of every path since", async () => {
+  const { root, core, did } = await daemon({ syncMs: 150, classify: () => "sync" });
+  try {
+    await core.barrier();
+    const before = did.length;
+    writeFileSync(join(root, "api", "src", "index.ts"), "export const v = 5;\n");
+    await core.workspace.flush();
+    await sleep(40);
+    writeFileSync(join(root, "api", "src", "other.ts"), "export const o = 1;\n");
+    const waited = await core.barrier();
+    assert.equal(waited.applied, core.workspace.generation);
+    assert.ok(core.superseded >= 1, "the sync in hand was abandoned");
+    assert.deepEqual([did[before], did.at(-1)], ["sync api/src/index.ts", "sync api/src/index.ts,api/src/other.ts"]);
+  } finally {
+    core.close();
+  }
+});
+
+test("the daemon's /dev: asked with no service it says the modes; a daemon given no dev mode says so; nothing is set under a seal", async () => {
+  const { core } = await daemon({ classify: () => "sync" });
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const asked: unknown[] = [];
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-dev-set-")));
+  mkdirSync(join(base, "repo"));
+  const setting = new WorkspaceCore({ root: join(base, "repo"), stateDir: join(base, "state"), quietMs: 20, build: async () => ({ ok: true }), setDev: async body => (asked.push(body), { ok: true, service: body.service }), modes: () => ({ api: { mode: "restarts on edit", chosen: "no dev command was found for it" } }) }).start();
+  try {
+    assert.equal((await core.handle("/dev", { service: "api", command: "bun dev" })).status, 404);
+    const listed = (await setting.handle("/dev", {})).reply as { modes: Record<string, { mode: string }> };
+    assert.equal(listed.modes.api!.mode, "restarts on edit");
+    const set = await setting.handle("/dev", { service: "api", command: " bun dev " });
+    assert.deepEqual([set.status, (set.reply as { ok: boolean }).ok, asked], [200, true, [{ service: "api", command: "bun dev" }]]);
+    await setting.handle("/dev", { service: "api", forbid: true });
+    await setting.handle("/dev", { service: "api", clear: true });
+    assert.deepEqual(asked.slice(1), [{ service: "api", forbid: true }, { service: "api", clear: true }]);
+  } finally {
+    core.close();
+    setting.close();
+  }
+});

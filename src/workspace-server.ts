@@ -49,6 +49,11 @@ export interface BuildOutcome {
   printed?: string[];
   /** After a thaw: the containers whose own health command passed, run by the daemon (src/docker.ts `healthBack`). */
   checked?: string[];
+  /**
+   * The generation was made live with no build and no apply (dev mode, decision edits-reach-a-dev-server): per
+   * service name, how (its dev server's own reload seen, a restart, or served on the next request) and what it took.
+   */
+  synced?: Record<string, { how: string; confirmed: boolean; said: string; ms: number; preDeploy?: string }>;
 }
 
 export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
@@ -316,6 +321,19 @@ export interface CoreOptions {
    * one that cannot (a pre-deploy command, a container mid-start) finishes.
    */
   build: (context: { signal: AbortSignal }) => Promise<BuildOutcome>;
+  /**
+   * Dev mode (decision edits-reach-a-dev-server). Asked by the pump before a build, with every path changed since
+   * what is applied: a promise when the edit is already in every container it concerns (their source is mounted) and
+   * nothing that forces a build changed, so the generation is made live by a reload or a restart; undefined when a
+   * build is due. `at` is when the first of these changes was counted, `generations` how many it spans. It tells
+   * `serviceReady` as each service is live, as an apply does, and answers `superseded` when `signal` aborted it
+   * before anything was restarted.
+   */
+  syncEdit?: (paths: string[], context: { signal: AbortSignal; at: number; generations: number }) => Promise<BuildOutcome> | undefined;
+  /** What each service is running, by name: `dev server`, `restarts on edit` or `production image`, and how that was chosen. */
+  modes?: () => Record<string, { mode: string; chosen: string; command?: string; reloadSeenAt?: string; failed?: { at: string; lines: string[] } }>;
+  /** `POST /dev`: sets or clears a service's dev command, or forbids dev mode for it, in rlocal's own record; the service is then started that way. */
+  setDev?: (asked: { service: string; command?: string; forbid?: boolean; clear?: boolean }) => Promise<Record<string, unknown>>;
   /** Told the generation that is live and the one pending (if any): for what the router says on public responses. */
   publish?: (applied: number, pending: number | undefined, services: Record<string, number>) => void;
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
@@ -654,6 +672,12 @@ export class WorkspaceCore {
   superseded = 0;
   /** Generations applied without a build: nothing that runs is made from what changed. */
   unbuilt = 0;
+  /** Generations made live with no build: the edit was already in the containers (dev mode). */
+  syncs = 0;
+  /** When the first path now pending was counted. */
+  private pendingSince = 0;
+  /** How the last generation that was made live got there: a build, or a sync and what each service did. */
+  private lastLive: { generation: number; kind: "sync" | "build"; ms: number; at: string; synced?: BuildOutcome["synced"] } | undefined;
   private abort: AbortController | undefined;
   /** What the router's hold answered (design 4.2, "counted"): `stale` is a request passed to a service whose pending generation was not applied, which the hold makes zero by construction. */
   readonly holds = { passed: 0, held: 0, refused: 0, stale: 0, public: 0 };
@@ -777,6 +801,7 @@ export class WorkspaceCore {
     if (this.building && generation > this.buildingGeneration) this.abort?.abort();
     this.relabel();
     this.options.publish?.(this.applied, generation > this.applied ? generation : undefined, Object.fromEntries(this.readyAt));
+    if (changed.length && this.pendingPaths.size === 0) this.pendingSince = Date.now();
     for (const path of changed) this.pendingPaths.add(path);
     if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") {
       for (const path of changed) this.sinceSeal.add(path);
@@ -992,14 +1017,22 @@ export class WorkspaceCore {
       return;
     }
     this.buildingGeneration = generation;
-    this.builds += 1;
     this.abort = new AbortController();
+    // Dev mode: every changed path is known and already in the containers it concerns, and none forces a build. No
+    // image is built and nothing is planned; the generation is live when each service has reloaded or restarted.
+    // Run as the build in hand, so the barrier, the hold and `serviceReady` are what they are for a replace. Not
+    // after a failure (what failed may be a build) unless the changes since are themselves all of that kind, which
+    // `syncEdit` decides from the same pending paths; never while down.
+    const began = Date.now();
+    const syncing = !this.down && this.pendingPaths.size > 0 ? this.options.syncEdit?.([...this.pendingPaths], { signal: this.abort.signal, at: this.pendingSince || began, generations: Math.max(1, generation - this.applied) }) : undefined;
+    if (syncing) this.syncs += 1;
+    else this.builds += 1;
     const healing = this.down && this.thawed && Boolean(this.options.healthBack);
     const start = healing ? this.options.healthBack : this.down ? (this.options.restartServices ?? this.options.startServices) : undefined;
     // Anything but the wait for health after a thaw makes or replaces containers: what was probed then is not these.
     this.thawProbed = undefined;
     this.lagRead = undefined;
-    this.building = (start ? start() : this.options.build({ signal: this.abort.signal }))
+    this.building = (syncing ?? (start ? start() : this.options.build({ signal: this.abort.signal })))
       .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
       .then(outcome => {
         this.building = undefined;
@@ -1017,6 +1050,7 @@ export class WorkspaceCore {
         }
         if (outcome.superseded) this.superseded += 1;
         else this.settle(generation, outcome);
+        if (outcome.ok) this.lastLive = { generation, kind: syncing ? "sync" : "build", ms: Date.now() - began, at: new Date().toISOString(), ...(outcome.synced ? { synced: outcome.synced } : {}) };
         // A start after a seal that failed: said in /state, and tried again by itself (a workspace an unseal opened
         // is not left down for a reason that passes; found live: a base stayed down after every fork). After the
         // last try it stays down with the reason, until something changes.
@@ -1285,6 +1319,15 @@ export class WorkspaceCore {
     return names.length ? { services: Object.fromEntries([...names].sort().map(name => [name, this.liveOf(name)])) } : {};
   }
 
+  /**
+   * Per service, what it runs (`modes`: "dev server", "restarts on edit" or "production image", how that was chosen,
+   * and a dev server that failed after an edit with its last lines), and how the last generation was made live.
+   */
+  private modesState(): Record<string, unknown> {
+    const modes = this.options.modes?.();
+    return { ...(modes && Object.keys(modes).length ? { modes } : {}), ...(this.lastLive ? { lastLive: this.lastLive } : {}) };
+  }
+
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
     // What the last ready procedure took the data to be: said after ready too, not only in step 7's sentence.
@@ -1292,7 +1335,7 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.awaitingUp ? (this.awaitingUp.failed ? { bringUpFailed: this.awaitingUp.failed, notReady: this.notUpYet() } : { awaitingUp: { since: new Date(this.awaitingUp.since).toISOString() }, notReady: this.notUpYet() }) : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.awaitingUp ? (this.awaitingUp.failed ? { bringUpFailed: this.awaitingUp.failed, notReady: this.notUpYet() } : { awaitingUp: { since: new Date(this.awaitingUp.since).toISOString() }, notReady: this.notUpYet() }) : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), ...this.modesState(), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, synced: this.syncs, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   // ---- who holds the seal (decision one-manifest-per-take): takes of this disk may overlap ----
@@ -2471,6 +2514,13 @@ export class WorkspaceCore {
     }
     if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(body.take !== undefined ? { take: takeOf(body.take).take! } : {}), ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}), ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(typeof body.by === "string" && body.by ? { by: body.by.slice(0, 80) } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}) })) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true, ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(body.force === true ? { force: true } : {}) })) } };
+    if (route === "/dev") {
+      if (!this.options.setDev) return { status: 404, reply: { where: this.where(), error: "this daemon has no dev mode" } };
+      if (this.lock !== "open") return { status: 423, reply: { where: this.where(), ok: false, error: `the workspace is ${this.lock}: a dev command is set when it is open`, lock: this.lock } };
+      const service = typeof body.service === "string" ? body.service : "";
+      if (!service) return { status: 200, reply: { where: this.where(), ...this.modesState() } };
+      return { status: 200, reply: { where: this.where(), ...(await this.options.setDev({ service, ...(typeof body.command === "string" && body.command.trim() ? { command: body.command.trim() } : {}), ...(body.forbid === true ? { forbid: true } : {}), ...(body.clear === true ? { clear: true } : {}) })), ...this.modesState() } };
+    }
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {
       // Sealed for a fork or a save: wait, bounded, for it to be lifted; closing: refused at once. Reads go on.
@@ -2735,8 +2785,11 @@ export class WorkspaceCore {
     const generation = this.workspace.count();
     did("count the change");
     const rebuilds = this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [];
+    // What each service the edit concerns is running: whether the edit reaches a dev server, a restart or a build.
+    const said = this.options.modes?.() ?? {};
+    const modes = Object.fromEntries(Object.entries(said).map(([name, each]) => [name, each.mode]));
     did("which services it rebuilds");
-    return { ...result, generation, rebuilds, steps } as EditResult & { generation: number; rebuilds: string[] };
+    return { ...result, generation, rebuilds, ...(Object.keys(modes).length ? { modes } : {}), steps } as EditResult & { generation: number; rebuilds: string[] };
   }
 
   private list(body: Record<string, unknown>): { entries: Array<{ path: string; type: "file" | "directory"; size?: number }>; truncated?: boolean } {
