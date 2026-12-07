@@ -684,7 +684,8 @@ const SETTLED = (result: Result): boolean => stateOf(result) === "READY" || stat
 const isReady = (result: Result): boolean => stateOf(result) === "READY";
 
 const STATUS_UNREAD_MS = 3 * 60_000;
-const STATUS_UNCHANGED_MS = 5 * 60_000;
+// BENCH_STATUS_UNCHANGED_MIN: for a proof whose builds may sit in one state for longer (the whole app on the smallest size).
+const STATUS_UNCHANGED_MS = (Number(process.env.BENCH_STATUS_UNCHANGED_MIN) || 5) * 60_000;
 /** How an agent waits: railway_status with wait_seconds, again and again. */
 async function statusUntil(what: string, minutes: number, input: Record<string, unknown>, done: (result: Result) => boolean): Promise<{ result: Result; at: number; calls: number; began: number }> {
   const began = Date.now();
@@ -1344,7 +1345,112 @@ async function callBreakdown(rounds: number): Promise<void> {
   };
 }
 
+/**
+ * BENCH_WHOLE=1 (a proof, not the board): the whole app (no slice, every service), db forked, on BENCH_SIZE, with a
+ * check after an edit, a second check, and an edit after the checks. The sandbox's MemAvailable is sampled each second
+ * from inside, from the moment it can be reached. Nothing is fixed here: whatever a tool says is kept word for word in
+ * facts.whole, a stage that fails is recorded and the story goes on to the next, and the sandbox is torn down at the end.
+ */
+async function wholeApp(): Promise<void> {
+  const size = process.env.BENCH_SIZE?.trim() || "small";
+  const whole: Record<string, unknown> = { size, slice: "the whole app (no only), db forked" };
+  facts.whole = whole;
+  const said = (result: Result, n = 1500) => words(result).slice(0, n);
+  const stage = async (name: string, run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (error) {
+      whole[`${name}Failed`] = String(error instanceof Error ? error.message : error).slice(0, 2000);
+      note(`FINDING: ${name} failed: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`);
+    }
+  };
+  // The sampler: started by the first exec that reaches the machine, beside the bring-up.
+  const MEM = "/tmp/bench-mem.log";
+  let sampling = true;
+  const sampler = (async () => {
+    while (sampling) {
+      const id = recordOf(projectDir)?.id;
+      if (id) {
+        const started = await execIn(projectDir, boxOf(id), `nohup sh -c 'while :; do echo "$(date +%s) $(awk "/MemAvailable/{print \\$2}" /proc/meminfo)"; sleep 1; done' > ${MEM} 2>/dev/null & echo started`, { timeoutMs: 120_000 }).catch(error => ({ output: `not started: ${String(error).slice(0, 160)}` }));
+        if (/started/.test(started.output)) {
+          whole.samplerStartedAt = new Date().toISOString();
+          return;
+        }
+      }
+      await sleep(1000);
+    }
+  })();
+  const inside = async (command: string, timeoutMs = 60_000): Promise<string> => {
+    const id = recordOf(projectDir)?.id;
+    if (!id) return "no sandbox recorded";
+    return (await execIn(projectDir, boxOf(id), command, { timeoutMs }).catch(error => ({ output: `not read: ${String(error).slice(0, 200)}` }))).output;
+  };
+  /** The lowest MemAvailable (MB) sampled between two moments of this machine's clock, how many samples, and the longest gap between samples (a stall). */
+  const memory = async (from: number, to: number) => {
+    const rows = (await inside(`cat ${MEM} 2>/dev/null | tail -n 4000`)).split("\n").map(line => line.trim().split(" ").map(Number)).filter(row => row.length === 2 && row.every(Number.isFinite));
+    const within = rows.filter(([at]) => at! * 1000 >= from - 1000 && at! * 1000 <= to + 1000);
+    const gaps = within.slice(1).map((row, index) => row[0]! - within[index]![0]!);
+    return { samples: within.length, lowMB: within.length ? Math.round(Math.min(...within.map(row => row[1]!)) / 1024) : null, firstMB: within.length ? Math.round(within[0]![1]! / 1024) : null, lastMB: within.length ? Math.round(within.at(-1)![1]! / 1024) : null, longestGapS: gaps.length ? Math.max(...gaps) : null };
+  };
+  const health = async () => ({
+    oomKilled: (await inside(`docker ps -aq | xargs -r docker inspect -f '{{.Name}} oom={{.State.OOMKilled}} status={{.State.Status}} restarts={{.RestartCount}}' 2>&1 | head -40`)).trim().split("\n"),
+    dmesg: (await inside(`(dmesg 2>&1 || sudo -n dmesg 2>&1) | grep -iE 'out of memory|oom|killed process' | tail -n 12; true`)).trim().slice(0, 1500) || "no such line (or not readable)",
+    total: (await inside(`awk '/MemTotal|SwapTotal|SwapFree/{print $1, int($2/1024) " MB"}' /proc/meminfo; nproc`)).trim().replace(/\n/g, "; "),
+  });
+  const lastEdit = () => {
+    const mode = ((facts.editModes ?? []) as Array<Record<string, any>>).at(-1);
+    const synced = mode?.confirmed?.synced ?? {};
+    return { atEdit: mode?.atEdit, editSaid: mode?.editSaid, kind: mode?.confirmed?.kind, daemonMs: mode?.confirmed?.ms, how: Object.fromEntries(Object.entries(synced).map(([service, each]: [string, any]) => [service, `${each.how} (${each.ms} ms)`])), atReady: mode?.atReady, statusCalls: mode?.statusCalls };
+  };
+  const apiEdit = async (name: string) => {
+    const value = nonce();
+    const t0 = Date.now();
+    const did = await followEdit({ name, write: () => setHealthNonce(value), changes: [healthChange(value)], live: { url: apiUrl("/health"), has: value }, verifyName: "curl the api: the new answer", verify: async () => ((await publicGet(apiUrl("/health"))).body.includes(value) ? { ok: true, says: "the new /health body" } : { ok: false, says: "the old body" }) });
+    whole[name] = { ok: did.ok, liveMs: did.liveMs, wallMs: Date.now() - t0, ...lastEdit() };
+  };
+  const webEdit = async (name: string) => {
+    const marker = nonce();
+    const t0 = Date.now();
+    const did = await followEdit({ name, write: () => setWebMarker(marker), changes: [webChange(marker)], live: { url: webUrl("/"), has: `bench:${marker}` }, verifyName: "curl the web: the new page", verify: async () => ((await publicGet(webUrl("/"))).body.includes(`bench:${marker}`) ? { ok: true, says: "the new home page" } : { ok: false, says: "the old page" }) });
+    whole[name] = { ok: did.ok, liveMs: did.liveMs, wallMs: Date.now() - t0, ...lastEdit() };
+  };
+  const checkOnce = async (name: string) => {
+    const ran = await tool("railway_check", {}, "verification", name);
+    const content = ran.result.structuredContent ?? {};
+    whole[name] = { wallMs: ran.ended - ran.began, isError: Boolean(ran.result.isError), promotion: content.promotion, check: content.check, memory: await memory(ran.began, ran.ended), ...(await health()), said: said(ran.result, 2500) };
+  };
+
+  const began = Date.now();
+  let ready = false;
+  await stage("bring-up", async () => {
+    await tool("railway_plan", { ...SANDBOX, volumes: { db: "fork" } }, "first bring-up");
+    const up = await bringUp({ ...SANDBOX, volumes: { db: "fork" }, size });
+    ready = up.ready;
+    whole.bringUp = { ready: up.ready, toReadyMs: Date.now() - began, jobMs: up.up.ms, detail: up.up.detail, said: said(up.result, 2500) };
+    if (!up.ready) up.up.ok = false;
+  });
+  sampling = false;
+  await sampler;
+  whole.atReady = { memory: await memory(began, Date.now()), ...(await health()) };
+  if (ready) {
+    await noteDaemons("after the bring-up");
+    await stage("edit api", () => apiEdit("edit 1: api source"));
+    await stage("edit web", () => webEdit("edit 2: web source"));
+    await stage("check 1", () => checkOnce("check 1: railway_check after an edit"));
+    await stage("check 2", () => checkOnce("check 2: railway_check again"));
+    await stage("edit after the checks", () => apiEdit("edit 3: api source, after the checks"));
+    await stage("status", async () => {
+      const status = await tool("railway_status", { ...SANDBOX }, "verification", "railway_status at the end");
+      whole.statusAtEnd = { said: said(status.result, 3000), modes: status.result.structuredContent?.modes };
+    });
+    whole.overall = { memory: await memory(began, Date.now()), ...(await health()) };
+    await noteDaemons("before the teardown");
+  }
+  await tearDown();
+}
+
 async function S1(): Promise<void> {
+  if (process.env.BENCH_WHOLE) return wholeApp();
   const slice = { only: ["web", "api"], volumes: { db: "fork", cache: "fork" } };
   begin("s1.ready", "s1.story");
   await tool("railway_plan", { ...SANDBOX, ...slice }, "first bring-up");
