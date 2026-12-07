@@ -2674,7 +2674,7 @@ test("an automatic save's hold never ends by its own time under a capture in fli
   assert.equal(renewalSaid({ status: 502, reply: null }), "unknown");
   // In the save: the hold is renewed around the platform's capture, a lost hold is a copy that moved, and the ceiling lifts the hold and deletes the copy.
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  assert.match(source, /const under = renewHold \? await capturedUnderHold\(\(\) => asked, renewHold\)/);
+  assert.match(source, /const under = renewHold \? await capturedUnderHold\(capture, renewHold\)/);
   assert.match(source, /const moved = under\.lost \? `the hold on the sandbox's builds ended while the platform took the disk/);
   assert.match(source, /if \(under\.how === "ceiling"\) \{[\s\S]{0,400}await liftHold\?\.\(\);[\s\S]{0,700}deleteTemplate\(saved\.environment!, late\)/);
 });

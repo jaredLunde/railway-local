@@ -1252,12 +1252,12 @@
  [
   "src/sandbox.ts",
   "async function closeDestroyed",
-  4717
+  4719
  ],
  [
   "src/sandbox.ts",
   "async function destroyBox",
-  4641
+  4643
  ],
  [
   "src/sandbox.ts",
@@ -1312,7 +1312,7 @@
  [
   "src/sandbox.ts",
   "const destroyingName = (target: Target = backend.target): string => sa",
-  4678
+  4680
  ],
  [
   "src/sandbox.ts",
@@ -1322,7 +1322,7 @@
  [
   "src/sandbox.ts",
   "const exported = await exportOnce(farOf({ id: box.id, environment: sav",
-  4813
+  4815
  ],
  [
   "src/sandbox.ts",
@@ -1342,7 +1342,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4847
+  4849
  ],
  [
   "src/sandbox.ts",
@@ -1462,7 +1462,7 @@
  [
   "src/sandbox.ts",
   "export function chooseResume",
-  4379
+  4381
  ],
  [
   "src/sandbox.ts",
@@ -1562,7 +1562,7 @@
  [
   "src/sandbox.ts",
   "function noteDestroying(loaded: Loaded, boxes: Array<Pick<Box, \"id\" | ",
-  4706
+  4708
  ],
  [
   "src/sandbox.ts",
@@ -1612,27 +1612,27 @@
  [
   "src/sandbox.ts",
   "if (held) sync[templateSyncKey(name, record.savedAt)] = held;",
-  4260
+  4262
  ],
  [
   "src/sandbox.ts",
   "if (sources.size > 1) return { how: \"ambiguous\", candidates: fits.map(",
-  4384
+  4386
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [fork], environment);",
-  4800
+  4802
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, [saved, ...(saved.forks ?? [])].filter(box => b",
-  4834
+  4836
  ],
  [
   "src/sandbox.ts",
   "noteDestroying(loaded, gone, environment);",
-  4786
+  4788
  ],
  [
   "src/sandbox.ts",
@@ -1647,12 +1647,12 @@
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4822
+  4824
  ],
  [
   "src/sandbox.ts",
   "rmSync(savedPath(loaded), { force: true });",
-  4822
+  4824
  ],
  [
   "src/sandbox.ts",

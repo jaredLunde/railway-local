@@ -4111,6 +4111,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     if (named.asideLeft) out(`${sym.warn} ${c.dim(`the earlier save named ${name} was replaced, but could not be deleted: it is kept as ${named.asideLeft}; delete it with \`rlocal sandbox templates --delete ${named.asideLeft}\``)}`);
     mark("save:named", { box: box.id, from, as: facts.name, replaced: named.replaced, ...(named.asideLeft ? { asideLeft: named.asideLeft } : {}), ms: Math.round(performance.now() - naming) });
   };
+  /** A take that is given up before its after-check leaves no manifest behind on the source (the after-check's own shell removes it, whatever it finds). */
+  const dropManifest = (): Promise<unknown> => execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 }).catch(() => undefined);
   const takeHeld = async (round: number, sealed?: SealTakeReply): Promise<boolean | "again"> => {
     // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
     // Under a seal the daemon has written it already, as part of sealing (take-steps-in-the-daemon): no exec. A daemon
@@ -4142,7 +4144,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       // Counted anew at the moment the platform is asked. A hold that ended while the disk was made still (its time
       // ran out) is not this save's hold any more: nothing is asked of the platform, and the round is taken again.
       if ((await renewHold?.()) === "lost") {
-        await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 }).catch(() => undefined);
+        await dropManifest();
         if (round < AUTO_ROUNDS) {
           out(c.dim(`  the hold on the sandbox's builds ended before the platform was asked for the disk; the save is taken again (${round} of ${AUTO_ROUNDS - 1})`));
           return "again";
@@ -4154,8 +4156,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       out(c.dim(askingSaid("save", box.id, pending)));
       // The hold is asked again, well inside its length, for as long as the platform takes (it never ends by its own
       // time under a capture in flight), and for no longer than the ceiling.
-      const asked = saveTemplate(saved.environment, box.id, pending, automatic && mounts ? { includeVolumes: false } : {});
-      const under = renewHold ? await capturedUnderHold(() => asked, renewHold) : { how: "taken" as const, taken: await asked, renewals: 0, lost: false };
+      const capture = async (): Promise<TemplateFacts> => await saveTemplate(saved.environment, box.id, pending, automatic && mounts ? { includeVolumes: false } : {});
+      const under = renewHold ? await capturedUnderHold(capture, renewHold) : { how: "taken" as const, taken: await capture(), renewals: 0, lost: false };
       if (under.how === "ceiling") {
         // Given up: the hold is lifted now, and the copy, whenever the platform answers, is deleted by its unchecked name.
         mark("save:ceiling", { box: box.id, afterMs: under.afterMs, renewals: under.renewals });
@@ -4163,7 +4165,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
         out(`${sym.warn} ${c.dim(`no automatic template was saved: the platform had not answered for the disk after ${Math.round(under.afterMs / 1000)} s, and the sandbox's builds are not held longer than that; the hold is lifted, and the copy is deleted when the platform answers`)}`);
         const late = await under.pending.then(taken => taken.name, () => undefined);
         if (late) mark("save:unchecked-deleted", { box: box.id, name: late, deleted: await deleteTemplate(saved.environment!, late).catch(() => false), then: "ceiling" });
-        await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 }).catch(() => undefined);
+        await dropManifest();
         await letGo();
         return true;
       }
