@@ -421,6 +421,11 @@
  ],
  [
   "src/environment.ts",
+  "export function looksSecret",
+  411
+ ],
+ [
+  "src/environment.ts",
   "raildevGql, mintToken",
   165
  ],
@@ -453,6 +458,11 @@
   "src/load.ts",
   "state.write(SNAPSHOT_FILE",
   343
+ ],
+ [
+  "src/plan.ts",
+  "(entry.secret || SECRET_NAME.test(name))",
+  733
  ],
  [
   "src/plan.ts",
@@ -656,6 +666,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export const PROJECT_EXCLUDES",
+  1051
+ ],
+ [
+  "src/sandbox.ts",
   "export const SANDBOX_SIZES",
   73
  ],
@@ -828,6 +843,11 @@
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
   1661
+ ],
+ [
+  "src/sync.ts",
+  "parts[0] === \".claude\"",
+  39
  ],
  [
   "src/watch.ts",
