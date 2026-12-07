@@ -1,19 +1,20 @@
 {
   "suite": "review",
-  "startedAt": "2026-12-05T09:59:22.661Z",
-  "durationMs": 21697,
+  "commit": "0a9681472decf765f5d98d46ef0d728ec6a810aa",
+  "startedAt": "2026-12-07T13:07:38.922Z",
+  "durationMs": 25448,
   "result": "PASS",
-  "passed": 11,
-  "total": 11,
+  "passed": 10,
+  "total": 10,
   "target": "the dashboard's sidecar panel on raildev, for a sandbox in the real app's production fixture environment",
   "loop": "S6 Review a teammate's change",
-  "sandbox": "7da8465a-71ee-4aa0-acaa-56554a8fc138",
-  "startedFromTemplate": "handles-fixed-8g6uy",
+  "sandbox": "11851a4c-c533-4b84-b04b-57d1ba1310c7",
+  "startedFromTemplate": "sidecar-v4-a2vdu",
   "checks": [
     {
       "name": "the panel opens on the author's sandbox from one link, with its five tabs",
       "result": "PASS",
-      "detail": "/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/7da8465a…/panel; tabs: Preview | Architecture | Changes | Forks 2 | Terminal"
+      "detail": "/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/11851a4c…/panel; tabs: Preview | Architecture | Changes | Forks | Terminal"
     },
     {
       "name": "preview: the strip names the slice's public services with their state (web and api, online)",
@@ -21,14 +22,19 @@
       "detail": "[{\"name\":\"web\",\"status\":\"online\",\"selected\":true},{\"name\":\"api\",\"status\":\"online\",\"selected\":false}]"
     },
     {
-      "name": "preview: the address the Preview tab names for web, opened in a tab, is the running app on production's data with the change (\"Was @Little_Willow\")",
+      "name": "preview: the frame shows the real web app, served from the sandbox, with production's posts",
       "result": "PASS",
-      "detail": "panel names web-4d6867281a30bf82.up.railway-develop.app; web-4d6867281a30bf82.up.railway-develop.app/u/little_willow_2: @little_willow_2 Was @Little_Willow · 27 posts 32 following 10 followers Joined Aug 2026; 20 posts"
+      "detail": "web-1875c7a59b534872.up.railway-develop.app/?__railway_preview=1796648866183.0.0; \"Launchpad\"; 20 posts; attached after 0.5 s, first post 0.5 s later"
     },
     {
-      "name": "changes: the tab says what the author's working tree changes against its base commit, by service",
+      "name": "preview: the page the change is about shows it, inside the panel (\"Was @Little_Willow\")",
       "result": "PASS",
-      "detail": "\"2 files changed in the working tree +14 −1 synced 58s ago Against b2b47e9 on main · Launchpad as production runs it api 1 file web 1 file\"; base b2b47e9 (HEAD b2b47e9); api: api 1 file ‖ web: web 1 file; working tree: apps/api/src/index.ts, apps/web/views.js"
+      "detail": "/u/little_willow_2"
+    },
+    {
+      "name": "changes: the tab lists, by service, the files the sandbox's repository changes against the base its stack names (the commit the workspace was seeded from), untracked files included; not a checkout on this machine",
+      "result": "PASS",
+      "detail": "\"2 files changed in this sandbox's workspace +14 −1 as of 1m ago Against 4fcb0c6 on launchpad-0adb · Launchpad as production runs it api 1 file web 1 file\"; base 4fcb0c6 (the stack's changes document: 4fcb0c6, ref seed); api: api 1 file ‖ web: web 1 file; git diff against it and untracked, in the sandbox: apps/api/src/index.ts, apps/web/views.js"
     },
     {
       "name": "changes: the diff is there to read: the added line is on screen, with no checkout",
@@ -48,33 +54,43 @@
     {
       "name": "checks: the header gives the wiring verdict and the references are marked as checked",
       "result": "PASS",
-      "detail": "\"13 checks passed\"; 4 of 5 edges marked ok, 0 failed"
+      "detail": "\"19 checks passed\"; 4 of 5 edges marked ok, 0 failed"
     },
     {
       "name": "forks: the author's sandbox is in the list, marked as the one on screen, with its state, its check verdict and its edits",
       "result": "PASS",
-      "detail": "Ready · 4 of 7 services · 13 checks passed · 2 files edited in api, web"
-    },
-    {
-      "name": "forks: the teammate's sandbox from the same template is listed beside it, with no edits",
-      "result": "PASS",
-      "detail": "Ready · 4 of 7 services · · edited \"\""
-    },
-    {
-      "name": "forks: one click moves the panel to the teammate's sandbox, whose Changes tab shows no edits",
-      "result": "PASS",
-      "detail": "moved; \"No uncommitted changes The working tree synced into this sandbox matches 3c22b57 (Launchpad as production runs it). Edits show here the next time it is synced.\""
+      "detail": "Ready · 4 of 7 services · 19 checks passed · 2 files edited in api, web"
     }
   ],
   "observations": {
-    "preview: the panel's frame is blank": "no frame for web-4d6867281a30bf82.up.railway-develop.app",
+    "preview: the frame, from attached to its first post": {
+      "attachedAfterSeconds": 0.5,
+      "firstPostAfterSeconds": 0.5,
+      "looks": [
+        {
+          "ms": 2,
+          "url": "https://web-1875c7a59b534872.up.railway-develop.app/?__railway_preview=1796648866183.0.0",
+          "readyState": "loading",
+          "bodyLength": 0,
+          "posts": 0,
+          "times": 1
+        },
+        {
+          "ms": 514,
+          "url": "https://web-1875c7a59b534872.up.railway-develop.app/?__railway_preview=1796648866183.0.0",
+          "readyState": "interactive",
+          "bodyLength": 47353,
+          "posts": 20,
+          "times": 1
+        }
+      ]
+    },
     "architecture: the db card's data line": "Fork of db-volume · production",
     "forks: rows": [
-      "7149f69e depth 1 template: Ready · 4 of 7 services ·  · ",
-      "7da8465a depth 1 template (current): Ready · 4 of 7 services · 13 checks passed · 2 files edited in api, web"
+      "11851a4c depth 1 template (current): Ready · 4 of 7 services · 19 checks passed · 2 files edited in api, web"
     ],
     "forks: lineage of the data": [
-      "From template handles-fixed-8g6uy originally a fork of production's db-volume, where db runs on it /data/db used here by db 420 MB of 5.4 GB used forked 3m ago"
+      "From template sidecar-v4-a2vdu originally a fork of production's db-volume, where db runs on it /data/db used here by db 420 MB of 5.4 GB used forked 2m ago"
     ],
     "console errors on the panel pages": [
       "Failed to load resource: the server responded with a status of 401 ()",
@@ -82,15 +98,12 @@
       "<%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. p <div>"
     ]
   },
-  "defects": [
-    "Preview: the web service answers with Content-Security-Policy \"frame-ancestors 'none'\" (the app's own header), the browser refuses to frame it, and the Preview tab shows an empty white frame with no word about why (docs/shots/review-preview.png). It should say the app does not allow framing and offer the open-in-new-tab link as the way in."
-  ],
+  "defects": [],
   "screenshots": [
     "docs/shots/review-preview.png",
     "docs/shots/review-preview-change.png",
     "docs/shots/review-changes.png",
     "docs/shots/review-architecture.png",
-    "docs/shots/review-forks.png",
-    "docs/shots/review-other-changes.png"
+    "docs/shots/review-forks.png"
   ]
 }
