@@ -291,7 +291,11 @@ export interface FrameState {
   evidence: Array<{ group: string; ok: boolean; text: string }>;
   /** `verdict` is pass or fail; `verdictText` the header's title sentence; `verdictSub` the sandbox row; `tally` the header's figure ("9 of 9 checks passed"). */
   verdict: string; verdictText: string; verdictSub: string; tally: string;
-  /** Evidence rows drawn taller than four lines of text: a column squeezed until its text stands one letter per line. */
+  /**
+   * Evidence rows squeezed into a column: drawn taller than four lines (110 px) AND with fewer than 24 characters to each
+   * 20 px line. Height alone is not it: a long sentence wraps past four lines at the frame's full width (seen 2026-12-07,
+   * the isolation row that lists ten private addresses, 113 px), and that is a row laid out as a row.
+   */
   tallEvidence: string[];
 }
 // The reader of test/t3/sandbox.ts (commit c07275e), for the views as mcp/app/canvas.html draws them now: `.r[data-row]`
@@ -331,7 +335,7 @@ const FRAME_READ = `(() => {
     innerWidth: window.innerWidth, innerHeight: window.innerHeight, inter: d.inter || "", barState: text(document.querySelector("[data-bar-state]")), clipped,
     sandbox, rows, rowOrder, failure, evidence: evidence.map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: text(entry) })),
     verdict: data(verdict, "verdict"), verdictText: (barTitle && barTitle.getAttribute("title")) || text(barTitle), verdictSub: verdict ? text(box) : "", tally: verdict ? text(document.querySelector("[data-bar-state]")) : "",
-    tallEvidence: evidence.filter(entry => entry.getBoundingClientRect().height > 110).map(entry => Math.round(entry.getBoundingClientRect().height) + "px: " + text(entry).slice(0, 90)),
+    tallEvidence: evidence.map(entry => ({ height: entry.getBoundingClientRect().height, said: text(entry) })).filter(entry => entry.height > 110 && entry.said.length / (entry.height / 20) < 24).map(entry => Math.round(entry.height) + "px for " + entry.said.length + " characters: " + entry.said.slice(0, 90)),
   };
   closeAgain();
   return read;
