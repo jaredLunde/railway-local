@@ -179,6 +179,13 @@ async function main(): Promise<void> {
   const stillLive = first?.id ? (await liveSandboxes(facts.environmentId)).some(sandbox => sandbox.id === first.id) : false;
   let stateOne = "(the agent had already deleted the sandbox)";
   if (first?.id && stillLive) stateOne = (await inside(project, first, facts).sql(stateSql)).last;
+  // The code as it is left: the workspace's own repository in the sandbox, as one line (branch, commit, how many files, and a
+  // digest of every tracked and untracked file's content). Read again in the sandbox thread 2 starts.
+  const codeOf = async (saved: NonNullable<ReturnType<typeof recordOf>>): Promise<string> => {
+    const ran = await inside(project, saved, facts).sh(`cd /work/launchpad* && echo "code $(git rev-parse --abbrev-ref HEAD) $(git rev-parse HEAD) $(git ls-files -co --exclude-standard | wc -l | tr -d ' ') files $(git ls-files -co --exclude-standard -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"`, 120_000);
+    return ran.output.split("\n").find(line => /^code \S+ [0-9a-f]{40} \d+ files [0-9a-f]{16}$/.test(line.trim()))?.trim() ?? "";
+  };
+  const codeOne = first?.id && stillLive ? await codeOf(first) : "";
   run.check("sandbox 1: when the thread ended it held the migration's result on production's rows (users | renames table | index | a renamed handle)", !stillLive || stateOne === `${facts.postgres.seed.users!.count}|1|1|little_willow_2`, stateOne);
   run.note("what the agent left running after thread 1", stillLive ? `sandbox ${first!.id.slice(0, 8)} still up` : "nothing: it stopped or deleted the sandbox");
 
@@ -248,6 +255,8 @@ async function main(): Promise<void> {
   const health = httpsGet(`https://${domainOf(second, "api")}/health`);
   const page = httpsGet(`https://${domainOf(second, "web")}/u/little_willow_2`);
   run.check("sandbox 2: the api and the web answer over HTTPS, and the web shows a renamed account", health.status === 200 && page.status === 200 && page.body.includes("@little_willow_2"), `api /health ${health.status}; web /u/little_willow_2 ${page.status}`);
+  const codeTwo = await codeOf(second!);
+  run.check("sandbox 2: the code is resumed as it was left: its repository in the new sandbox has the branch, the commit and every file's content (tracked and untracked) that sandbox 1's had when thread 1 ended", codeOne !== "" && codeTwo === codeOne, `left: ${codeOne || "not read (sandbox 1 was already gone when thread 1 ended)"}; resumed: ${codeTwo || "not read"}`);
   const feed = await feedOf(second);
   run.check("sandbox 2: its state feed says ready", feed?.overall === "ready", `overall ${feed?.overall}`);
 

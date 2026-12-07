@@ -29,6 +29,7 @@
 // A bare `node --test` runs every file under test/ as a test: this file is a live entry and must never start that way.
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { enterLive } from "../harness/live.ts";
@@ -516,6 +517,11 @@ async function main(): Promise<void> {
   const touched = [...treeDiff(treeBefore, treeOf(project)), ...(head(project) !== base ? ["a commit was made in the copy on this machine"] : [])];
   const nativeWrites = session.steps().filter(nativeWrite);
   run.check("this machine: the copy the sandbox was seeded from is unchanged (every project file identical before and after, HEAD where it was), and the transcript has no write by the host's own file tools", touched.length === 0 && nativeWrites.length === 0, touched.length || nativeWrites.length ? `${touched.join("; ") || "tree unchanged"}; ${nativeWrites.length} native write call(s): ${nativeWrites.map(step => `${step.tool} ${run.oneLine(inputText(step), 80)}`).join(" | ")}` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
+  // The other half of the same fact: the edits are in the sandbox, and nothing on this machine carried them there.
+  const followRecords = existsSync(join(project, ".railway", "local")) ? readdirSync(join(project, ".railway", "local")).filter(name => /^follow/.test(name)) : [];
+  const carriers = (spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout ?? "").split("\n").filter(line => line.includes(project) && /--follow\b|watch\.ts|\brsync\b|sandbox sync\b/.test(line));
+  const thereNow = await changedThere();
+  run.check("this machine: no sync and no follower carried the edits: the copy has no follower record, no process here follows or syncs it, and the sandbox's repository holds the changes while the copy is unchanged", followRecords.length === 0 && carriers.length === 0 && touched.length === 0 && (thereNow?.files.length ?? 0) > 0, `follower records under .railway/local: ${followRecords.join(", ") || "none"}; following or syncing processes: ${carriers.length ? carriers.map(line => run.oneLine(line, 100)).join(" | ") : "none"}; changed in the sandbox: ${thereNow?.files.length ?? "not read"} file(s); changed in the copy: ${touched.length}`);
   run.numbers = {
     askToReadySeconds: readyAtSeconds || null,
     previewBeforeTakenAtSeconds: before.takenAtSeconds || null,
