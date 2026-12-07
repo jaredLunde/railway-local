@@ -221,31 +221,8 @@ const scenarios: Record<string, Scenario> = {
     }
   },
 
-  "watch mode": report =>
-    withProject("watch", async project => {
-      const watcher = project.spawn("up", "--watch");
-      try {
-        const ready = await until(watcher.output, text => text.includes("Watching"), 120_000);
-        report.check("up --watch starts the project and then watches", ready.includes("Watching"), "Watching .railway, site");
-        report.check("the first version is served", (await project.http("site", "/")).text.trim() === "version one", "version one");
-        const before = project.containers(false)[`${project.slug()}-site-1`]?.id;
-        const started = performance.now();
-        writeFileSync(project.path("site", "index.html"), "version two\n");
-        const live = await until(async () => (await project.http("site", "/").catch(() => ({ text: "" }))).text.trim(), text => text === "version two", 90_000);
-        report.check("saving a file puts the new version live with no command", live === "version two", `version two after ${seconds(performance.now() - started)}`);
-        const output = await until(watcher.output, text => text.includes("live in"), 20_000);
-        report.check("it says which file changed and what it replaced", output.includes("site/index.html changed") && /live in .*site \(rebuilt from changed source\)/.test(output), "site (rebuilt from changed source)");
-        report.check("the container was replaced", project.containers(false)[`${project.slug()}-site-1`]?.id !== before, "new container id");
-        writeFileSync(project.path("site", "Dockerfile"), `${readFileSync(project.path("site", "Dockerfile"), "utf8")}RUN exit 9\n`);
-        const broken = await until(watcher.output, text => text.includes("Build failed: site"), 60_000);
-        report.check("a broken build is reported and the watcher keeps going", broken.includes("Build failed: site") && watcher.child.exitCode === null, "Build failed: site");
-        report.check("the last good version is still served", (await project.http("site", "/")).text.trim() === "version two", "version two");
-      } finally {
-        watcher.child.kill("SIGINT");
-        await new Promise(resolve => watcher.child.once("close", resolve));
-      }
-      report.check("Ctrl-C stops watching and leaves the project running", running(project, "site") === 1, "site still running");
-    }),
+  // "watch mode" is retired: `rlocal up --watch` is refused (the daemon that a plain `rlocal up` starts watches the
+  // project); an edit going live by itself is proven on the workspace path (test/harness/workspace.ts, test/harness/no-iac.ts).
 };
 
 export async function scenarioSuite(report: Report, only?: string): Promise<void> {

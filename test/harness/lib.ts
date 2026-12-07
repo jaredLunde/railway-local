@@ -118,7 +118,7 @@ export class Project {
   /**
    * Leave `rlocal up`'s follower on (src/watch.ts). Off by default here: these
    * suites assert what each explicit command did, and a follower applying the
-   * same edit first would take that away. test/harness/sync.ts turns it on.
+   * same edit first would take that away.
    */
   follow = false;
 

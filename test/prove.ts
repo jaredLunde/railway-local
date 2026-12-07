@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO, RLOCAL } from "./harness/lib.ts";
 
-// node test/prove.ts [--only macos,linux,sandbox,internet,unit]
+// node test/prove.ts [--only macos,linux,unit]
 //
 // Runs every suite on every target and collects one report per target in
 // test/reports/:
@@ -12,13 +12,6 @@ import { REPO, RLOCAL } from "./harness/lib.ts";
 //   macos     demo + scenarios + conformance, on this machine's Docker
 //   linux     demo + scenarios, in a throwaway Docker-in-Docker container
 //             with a stock daemon and no images
-//   sandbox   demo + scenarios, inside a Railway sandbox (the runner itself
-//             is uploaded and executed there)
-//   internet  the demo in that sandbox, exercised from this machine over
-//             public HTTPS, including a real browser
-//
-// The sandbox steps create a sandbox in the Railway project this directory is
-// linked to, and leave it running so its URLs can be opened.
 
 const REPORTS = join(REPO, "test", "reports");
 const NODE = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
@@ -106,37 +99,8 @@ if (wanted("linux")) {
   }
 }
 
-let sandboxId: string | undefined;
-if (wanted("sandbox") || wanted("internet")) {
-  console.log("sandbox: bringing the demo up in a Railway sandbox");
-  const up = run("sandbox-up", RLOCAL, ["sandbox", "up"], { cwd: join(REPO, "demo") });
-  try {
-    sandboxId = (JSON.parse(readFileSync(join(REPO, "demo", ".railway", "local", "sandbox.json"), "utf8")) as { id: string }).id;
-  } catch {}
-  if (up.status !== 0 || !sandboxId) {
-    summary.push({ target: "sandbox", passed: 0, failed: 1, seconds: up.seconds, note: "rlocal sandbox up failed (see test/reports/sandbox-up.log)" });
-    sandboxId = undefined;
-  }
-}
-
-if (wanted("sandbox") && sandboxId) {
-  console.log("sandbox: demo and scenarios, run inside the sandbox");
-  const exec = (label: string, command: string, input?: Buffer) => run(label, "railway", ["sandbox", "exec", "--id", sandboxId!, "--", command], { cwd: join(REPO, "demo"), ...(input ? { input } : {}) });
-  exec("sandbox-upload", "rm -rf /opt/rlocal-proof && mkdir -p /opt/rlocal-proof && tar -xzf - -C /opt/rlocal-proof && cd /opt/rlocal-proof && npm install --no-audit --no-fund --silent", archive());
-  const inner = exec("sandbox", `cd /opt/rlocal-proof && ${INNER} --name sandbox --suite demo,scenarios`);
-  const report = exec("sandbox-report", "cat /opt/rlocal-proof/test/reports/sandbox.json");
-  // The CLI prints a warning around the command's output; keep the JSON only.
-  const start = report.out.indexOf("{");
-  const end = report.out.lastIndexOf("}");
-  if (report.status === 0 && start >= 0 && end > start) writeFileSync(join(REPORTS, "sandbox.json"), `${report.out.slice(start, end + 1)}\n`);
-  collect("sandbox", inner.seconds, `Railway sandbox ${sandboxId}`);
-}
-
-if (wanted("internet") && sandboxId) {
-  console.log("internet: the sandbox's public URLs, from this machine");
-  const outer = run("internet", process.execPath, [...NODE, "test/run.ts", "--name", "internet", "--suite", "internet"]);
-  collect("internet", outer.seconds, `public HTTPS to sandbox ${sandboxId}`);
-}
+// The `sandbox` and `internet` targets are retired: they made a sandbox on Railway's production platform (target
+// `railway`), which rlocal now refuses. A sandbox is proven on raildev: test/run.ts --suite raildev, test/harness/workspace.ts.
 
 console.log("");
 for (const row of summary) {

@@ -48,6 +48,12 @@ export async function raildevSuite(report: Report): Promise<void> {
   const slice = process.env.RLOCAL_RAILDEV_SLICE ?? "api";
 
   const project = new Project("demo", "raildev", join(REPO, "demo"));
+  // A sandbox is seeded from a repository (the workspace model): the scratch copy is made its own, with one commit.
+  // Left as a subdirectory of this repository it is refused before anything is created.
+  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=rlocal harness", "-c", "user.email=harness@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "The demo as the harness runs it"]]) {
+    const ran = spawnSync("git", args, { cwd: project.dir, encoding: "utf8" });
+    if (!report.check(`the scratch copy is its own git repository (git ${args.find(arg => !arg.startsWith("-") && !arg.includes("=")) ?? args[0]})`, ran.status === 0, (ran.stderr ?? "").trim().split("\n").at(-1) ?? "")) return;
+  }
   const log = join(REPO, "test", "reports", "raildev.log");
   writeFileSync(log, "");
   const run = (...args: string[]) => {
