@@ -3400,29 +3400,15 @@ test("loop faults: a request to localhost that did not get there from a service'
   assert.deepEqual([api.state, api.status], ["starting", { label: "Crashed", tone: "danger" }]);
 });
 
-test("a view's look at a busy sandbox is bounded and answered from the last look; an old first result is shown as a snapshot 'as of' its time and asked again at once; status says what the daemon is doing for a service while an edit is made live", async () => {
-  const { viewLook, VIEW_LOOK_MS } = await import("../../mcp/server.ts");
-  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  // The look answers in time: its answer, and the kept one is never made.
-  let keptAsked = 0;
-  const kept = async () => (keptAsked += 1, "kept");
-  assert.equal(await viewLook(async () => "fresh", kept, true, 50), "fresh");
-  // The look is slow (the sandbox is building for a check): the view is answered from the last look, at the bound, not after the look.
-  const began = Date.now();
-  let lookEnded = false;
-  assert.equal(await viewLook(async () => (await sleep(400), (lookEnded = true), "fresh"), kept, true, 30), "kept");
-  assert.ok(Date.now() - began < 300 && !lookEnded, "answered before the look ended");
-  assert.equal(keptAsked, 1);
-  // Nothing was ever read there: there is nothing to answer from, so the look is waited for.
-  assert.equal(await viewLook(async () => (await sleep(60), "fresh"), kept, false, 10), "fresh");
-  // A look that fails in time is the view's failure, as before; one that fails after the bound does not reach anyone.
-  await assert.rejects(viewLook(async () => { throw new Error("gone"); }, kept, true, 50), /gone/);
-  assert.equal(await viewLook(async () => { await sleep(40); throw new Error("late"); }, kept, true, 10), "kept");
-  await sleep(60);
-  assert.ok(VIEW_LOOK_MS < 25_000 - 10_000, "well under the view's limit for one answer");
-  // Wired: a view's status call uses it, and the kept answer asks nothing in the sandbox. Status and the workspace tools never take the queue a check could hold.
+test("a view is answered from the last look and never waits for one in a busy sandbox; an old first result is shown as a snapshot 'as of' its time and asked again at once; status says what the daemon is doing for a service while an edit is made live", async () => {
+  // A view with something to answer from is answered from it at once and never waits for a look in the sandbox (a busy
+  // sandbox took longer than the view's 25 s for one answer; and in real threads each refresh waited 2.4 to 6.5 s for
+  // an exec once the start had ended). The look is started beside it. With nothing read there yet, the look is waited for.
   const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-  assert.match(server, /const looked = input\.view \? \{ seen: await viewLook\(look, \(\) => remote\.snapshot\(\{[^\n]*kept: true \}\), Boolean\(remote\.boxOf\(site, fork\) && remote\.lookedAt\(/);
+  assert.match(server, /const keptLook = \(\) => remote\.snapshot\(\{[^\n]*kept: true, resting \}\);/);
+  assert.match(server, /const hasKept = Boolean\(remote\.boxOf\(site, fork\) && remote\.lookedAt\(remote\.boxOf\(site, fork\)!\)\);/);
+  assert.match(server, /const looked = input\.view \? \{ seen: hasKept \? await keptLook\(\) : await look\(\), limit: false, looks: 0 \}/);
+  assert.doesNotMatch(server, /viewLook/);
   assert.match(server, /const alone = workspace \|\| name === "railway_status" \|\| name === "railway_sweep" \|\|/);
   const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
   assert.match(remoteSource, /containersIn\(site, box, input\.kept \? \{\} : \{ fresh:/);
@@ -3785,4 +3771,166 @@ test("railway_plan says in one line when the sandbox's Railway file differs from
   assert.equal(plan.split(".request(").length - 1, 0);
   assert.match(plan, /changesOf\(channel, \{ diff: true, paths: \[railwayFile\], diffBytes: 400_000 \}\)/);
   assert.match(plan, /if \(fileDiffers\(inSandbox, inSandbox\?\.base \? checkoutDiff\(site\.root, inSandbox\.base, railwayFile\) : undefined\)\) lines\.splice\(1, 0, PLAN_FILE_DIFFERS\);/);
+});
+
+test("a sweep is on the fork tree from the moment it is asked for: the view already open is told it is running, draws each fork as it is asked for, taken and started, and each verdict as it lands", async () => {
+  // Real threads (S9 at four, twice): railway_sweep ran 102 s and the only frame on screen was the base's bring-up,
+  // with no fork row; the rows appeared when the call returned. The sweep's own frame exists only at its end.
+  const remote = await import("../../mcp/remote.ts");
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "sweep-asked-"));
+  try {
+    const stateDir = join(dir, ".rlocal");
+    mkdirSync(join(stateDir, "mcp", "forks"), { recursive: true });
+    const site = { stateDir, root: dir, slug: "launchpad", remoteProject: "launchpad", evaluated: { root: dir, project: { name: "launchpad" } } } as never;
+    const base = { id: "base-0000", environment: "env", domains: {}, volumes: {} };
+    const tree = (saved: unknown = base) => remote.forkTree(site, { services: [] } as never, saved as never);
+    assert.equal((await tree()).running, undefined, "no sweep: the tree says nothing of one");
+    const seen: string[] = [];
+    await remote.noteSweepAsked(site, 4, async () => {
+      // Asked for, nothing made yet: the tree says a sweep of four is running, and the sweep's own wait for its forks does not wait on itself.
+      const first = await tree();
+      assert.deepEqual([first.running?.what, first.running?.candidates, first.running?.landed], ["sweep", 4, 0]);
+      assert.deepEqual(remote.pendingOf(site).map(entry => entry.kind), [], "the wait for the forks is not a wait for the sweep");
+      seen.push(first.forks.map(fork => `${fork.label}:${fork.state}`).join(" "));
+      // The sweep's railway_fork starts the job with the names: a row each, forking.
+      const job = { id: "j1", pid: process.pid, startedAt: new Date().toISOString(), args: [], log: join(stateDir, "mcp", "j1.log"), exit: join(stateDir, "mcp", "j1.exit"), labels: ["sweep-1", "sweep-2"] };
+      writeFileSync(join(stateDir, "mcp", "sandbox-fork.json"), JSON.stringify(job));
+      seen.push((await tree()).forks.map(fork => `${fork.label}:${fork.state}`).join(" "));
+      // One is made and up; a verdict lands in it (written the moment it exists), beside one an earlier sweep left.
+      const made = [{ id: "aaaa-1111", label: "sweep-1", parent: "base-0000", domains: { api: "api-1.x" }, createdAt: new Date().toISOString() }, { id: "old-9999", label: "old-1", parent: "base-0000", domains: { api: "api-9.x" }, createdAt: "2026-12-01T00:00:00.000Z" }];
+      await new Promise(resolve => setTimeout(resolve, 5));
+      remote.writeSweep(site, { at: new Date().toISOString(), service: "api", command: "try {candidate}", wallMs: 1, sumMs: 1, rows: [{ fork: "old-1", sandbox: "old-9999", result: { candidate: "before", verdict: "pass", label: "Passed", note: "", at: "2026-12-01T00:10:00.000Z" } }, { fork: "sweep-1", sandbox: "aaaa-1111", result: { candidate: "quick", verdict: "fail", label: "Failed", note: "exit 3", at: new Date().toISOString() } }] } as never);
+      const later = await tree({ ...base, forks: made, forking: ["sweep-2"] });
+      assert.equal(later.running?.landed, 1, "only this sweep's verdicts are counted");
+      seen.push(later.forks.map(fork => `${fork.label}:${fork.state}${fork.result && fork.result.at >= later.running!.since ? `:${fork.result.candidate}=${fork.result.verdict}` : ""}`).join(" "));
+    });
+    assert.deepEqual(seen, ["", "sweep-1:forking sweep-2:forking", "old-1:ready sweep-1:ready:quick=fail sweep-2:forking"]);
+    assert.equal(new Set(seen.filter(Boolean)).size, 2, "the harness's check: two different sets of fork rows, one with a fork forking");
+    assert.equal((await tree()).running, undefined, "the sweep answered: no longer said to be running");
+    // It stops being said when the sweep throws, too.
+    await assert.rejects(remote.noteSweepAsked(site, 2, async () => { throw new Error("refused"); }), /refused/);
+    assert.equal(remote.sweepAsked(site), undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The server: the whole call is under the note, from before its forks are made.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /return site \? remote\.noteSweepAsked\(site, candidateCount\(input\.candidates\), \(\) => sweepNow\(input\)\) : sweepNow\(input\);/);
+  const { candidateCount } = await import("../../mcp/server.ts");
+  assert.deepEqual([candidateCount(["a", "b", "c"]), candidateCount({ quick: "true", slow: { command: "sleep 1" } }), candidateCount(undefined)], [3, 2, 0]);
+  // The page: the frame a bring-up opened draws the fork tree while a sweep runs, and its own picture again after; it
+  // keeps asking once the start has ended (slowly), or it would never learn of the sweep.
+  const page = readFileSync(new URL("../../mcp/app/canvas.html", import.meta.url), "utf8");
+  const running = /const sweepRunning = [^\n]*/.exec(page)![0];
+  const mode = /function currentMode\(\) \{[\s\S]*?\n  \}/.exec(page)![0];
+  const modeOf = (S: unknown): string => new Function("S", `${running}\n${mode}\nreturn currentMode();`)(S) as string;
+  const ready = { phase: "ready", forkTree: { forks: [] } };
+  assert.equal(modeOf({ family: "up", data: ready }), "ready");
+  assert.equal(modeOf({ family: "up", data: { ...ready, forkTree: { forks: [], running: { what: "sweep", candidates: 4, since: "x", landed: 0 } } } }), "forks");
+  assert.equal(modeOf({ family: "check", data: { ...ready, checks: {}, forkTree: { forks: [], running: {} } } }), "verify", "only the bring-up's frame changes its picture");
+  assert.match(page, /const upWatch = S\.family === "up" && S\.data && \(S\.data\.phase === "ready" \|\| S\.data\.phase === "degraded"\) && Boolean\(S\.data\.sandbox && S\.data\.sandbox\.id\);/);
+  assert.match(page, /S\.data\.phase === "starting" \|\| sweepNow \|\| upWatch\);/);
+  assert.match(page, /result: since && fork\.result && fork\.result\.at >= since \? fork\.result : undefined/);
+  assert.match(page, /fork\.result && !base \? `\$\{esc\(fork\.result\.candidate\)\} · \$\{esc\(fork\.result\.label\)\}`/);
+});
+
+test("a view's refresh starts no exec it waits for, asks the platform's list beside itself, and looks again less often while nothing moves", async () => {
+  // Measured in real threads on 8419664: 0.24 to 0.35 s a refresh while a start runs, 3.06 s (three forks) and 4.05 s
+  // (four to seven) once it had ended: 478 s of server time in a 760 s thread. Not a cost per fork: once the start's
+  // job had ended every refresh asked for a fresh look (`fresh: … || job?.state !== "running"`), an exec in the base.
+  const remote = await import("../../mcp/remote.ts");
+  assert.deepEqual([remote.LOOK_AGAIN_MS, remote.LOOK_AGAIN_RESTING_MS], [3000, 30_000]);
+  const source = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  // The kept look: what was last read, and a new look started only when that is old (older still while nothing moves).
+  assert.match(source, /if \(age > restMs\) void fetch\(\)\.catch\(\(\) => \{\}\);\n  return cached\.rows;/);
+  assert.match(source, /\}, input\.kept && input\.resting \? LOOK_AGAIN_RESTING_MS : LOOK_AGAIN_MS\)/);
+  // The platform's list of sandboxes (which fork is gone): the one it has, and a new one asked for beside it.
+  assert.match(source, /const had = kept \? liveCache\?\.ids : undefined;/);
+  assert.match(source, /return had \?\? liveAsking;/);
+  assert.match(source, /await forkTree\(site, plan, saved, input\.kept === true\)/);
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /const resting = remote\.pendingOf\(site, fork\)\.length === 0 && !remote\.sweepAsked\(site\);/);
+});
+
+test("the status of a sandbox that no longer exists says that and what to come back to, and nothing as though it were there; a start over its record says nothing of it", async () => {
+  const { goneResult, upOverGone } = await import("../../mcp/server.ts");
+  const canvas = { project: "launchpad", target: "sandbox", slice: { off: ["worker"] }, phase: "stopped", nodes: [{ name: "web", state: "stopped", url: "https://web-old.example" }], sandbox: { id: "6ed1e3e8", previews: [{ service: "web", url: "https://web-old.example" }], panelUrl: "https://panel" }, job: { id: "bc96d337" } } as never;
+  const said = goneResult(canvas, ['YOUR WORK WAS SAVED as "mine"', "", "Sandbox 6ed1e3e8 no longer exists: a sandbox removes itself when idle.", "Saved by THIS checkout: mine"]);
+  const words = said.content[0]!.text;
+  assert.equal(words, 'YOUR WORK WAS SAVED as "mine"\nSandbox 6ed1e3e8 no longer exists: a sandbox removes itself when idle.\nSaved by THIS checkout: mine');
+  assert.doesNotMatch(words, /Your workspace is sandbox|Runs in sandbox|preview|web-old|finished in|stopped/);
+  const facts = said.structuredContent as { sandbox: unknown; services: unknown[]; job?: unknown; phase: string; summary: string };
+  assert.deepEqual(facts.sandbox, { id: "6ed1e3e8", state: "gone", previews: [] });
+  assert.deepEqual([facts.services, facts.job, facts.phase, facts.summary], [[], undefined, "stopped", words]);
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /if \(gone\) return goneResult\(canvas, \[remote\.ownSaveLead\(savesNow\), comeBack\]\);/);
+  // A start over the record of a sandbox that is gone: until its job writes the new one's record, the old one is not this checkout's sandbox.
+  const remote = await import("../../mcp/remote.ts");
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "record-gone-"));
+  const backend = process.env.RLOCAL_SANDBOX_TARGET;
+  process.env.RLOCAL_SANDBOX_TARGET = "raildev";
+  try {
+    const stateDir = join(dir, ".rlocal");
+    mkdirSync(stateDir, { recursive: true });
+    const site = { stateDir, root: dir } as never;
+    const write = (id: string) => writeFileSync(join(stateDir, "sandbox.raildev.json"), JSON.stringify({ id, domains: { web: "web-old.example" }, volumes: {} }));
+    write("old-1111");
+    assert.equal(remote.recordThere(site)?.id, "old-1111");
+    remote.noteRecordGone(site, "old-1111");
+    assert.equal(remote.recordThere(site), undefined, "noted gone: not what a picture of this checkout's sandbox is made from");
+    assert.equal(remote.record(site)?.id, "old-1111", "the record itself is the client's and is left as it is");
+    write("new-2222");
+    assert.equal(remote.recordThere(site)?.id, "new-2222", "the start's job wrote the new one");
+  } finally {
+    if (backend === undefined) delete process.env.RLOCAL_SANDBOX_TARGET;
+    else process.env.RLOCAL_SANDBOX_TARGET = backend;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(remoteSource, /export async function snapshot\(input: SnapshotInput\): Promise<Canvas> \{\n  const \{ site \} = input;\n  const saved = recordThere\(site\);/);
+  assert.match(server, /const lost = Boolean\(saved\?\.id\) && !fork && \(await remote\.isGone\(site, 8000\)\);\n  if \(lost\) remote\.noteRecordGone\(site, saved!\.id\);/);
+  assert.match(server, /const reused = there && !\(asked && existing\?\.template !== asked\);/);
+  assert.match(server, /remote\.snapshot\(\{ tool: "railway_up", site, \.\.\.\(fork \? \{ fork \} : \{\}\), \.\.\.\(lost && Object\.keys\(carried\)\.length \? \{ volumes: carried \} : \{\}\) \}\);/);
+  assert.equal(upOverGone("6ed1e3e8"), ": sandbox 6ed1e3e8, where this checkout last ran, no longer exists, so a new one is being created in its place (its addresses no longer answer). railway_status says how the new one began and when it is READY.");
+});
+
+test("a duration rlocal printed as 2m60s is said as 3m0s; a question about which place a call is for is a tool result, not an exception; six tools carry the app", async () => {
+  const { parseUpLog, tidyDuration } = await import("../../mcp/model.ts");
+  assert.equal(tidyDuration("2m60s"), "3m0s");
+  assert.equal(tidyDuration("12m60s"), "13m0s");
+  assert.deepEqual(["2m59s", "59.6s", "812ms", "1m5s"].map(tidyDuration), ["2m59s", "59.6s", "812ms", "1m5s"]);
+  assert.equal(parseUpLog("Ready in 2m60s\n").readyIn, "3m0s");
+  // The question back (a local slice and a sandbox on record, nothing chooses) from where railway_run is routed.
+  const server = await import("../../mcp/server.ts");
+  const { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "which-target-")));
+  const env = { target: process.env.RAILWAY_MCP_TARGET, backend: process.env.RLOCAL_SANDBOX_TARGET };
+  delete process.env.RAILWAY_MCP_TARGET;
+  process.env.RLOCAL_SANDBOX_TARGET = "raildev";
+  try {
+    mkdirSync(join(root, ".railway", "local"), { recursive: true });
+    writeFileSync(join(root, ".railway", "railway.ts"), "export default {};\n");
+    writeFileSync(join(root, ".railway", "local", "sandbox.raildev.json"), JSON.stringify({ id: "c1d35258-0000", name: "launchpad-5bf6", domains: {}, volumes: {} }));
+    writeFileSync(join(root, ".railway", "local", "apply-server.json"), JSON.stringify({ pid: process.pid }));
+    const asked = await server.callTool("railway_run", { cwd: root, service: "api", command: "true" });
+    assert.equal(asked.isError, true);
+    assert.match(asked.content[0]!.text, /BOTH a local slice running on this machine/);
+  } finally {
+    if (env.target === undefined) delete process.env.RAILWAY_MCP_TARGET;
+    else process.env.RAILWAY_MCP_TARGET = env.target;
+    if (env.backend === undefined) delete process.env.RLOCAL_SANDBOX_TARGET;
+    else process.env.RLOCAL_SANDBOX_TARGET = env.backend;
+    rmSync(root, { recursive: true, force: true });
+  }
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /Six tools carry an MCP App/);
+  assert.equal(source.match(/_meta: withApp,/g)?.length, 6);
 });

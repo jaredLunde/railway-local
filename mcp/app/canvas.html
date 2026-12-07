@@ -425,6 +425,9 @@
       S.refreshing = false;
     }
   }
+  // A sweep is in flight (the fork tree says so from the moment it is asked for): its own frame exists only when it
+  // answers, so the bring-up's frame, which is on screen, draws the forks being taken and the verdicts landing until then.
+  const sweepRunning = data => S.family === "up" && Boolean(data && data.forkTree && data.forkTree.running);
   // A bring-up follows itself to the end; the architecture follows while something is still moving.
   function schedulePoll() {
     clearTimeout(S.pollTimer);
@@ -434,7 +437,10 @@
     // A tree with no fork row in the frame railway_fork opened: forks were asked for, so it is asked again for two minutes
     // (seen: the frame drew the base alone and asked no more, while the forks came up).
     const forksAsked = S.family === "forks" && S.opened === "railway_fork" && S.data && S.data.forkTree && S.data.forkTree.forks.length === 0 && Date.now() - (S.openedAt || 0) < 120000;
-    const moving = S.data && (S.family === "forks" ? forksMoving || forksThere || forksAsked : S.data.phase === "starting");
+    // A bring-up that ended up keeps asking, slowly: what happens next to its sandbox (a sweep taking forks) has no frame of its own until it ends.
+    const upWatch = S.family === "up" && S.data && (S.data.phase === "ready" || S.data.phase === "degraded") && Boolean(S.data.sandbox && S.data.sandbox.id);
+    const sweepNow = sweepRunning(S.data);
+    const moving = S.data && (S.family === "forks" ? forksMoving || forksThere || forksAsked : S.data.phase === "starting" || sweepNow || upWatch);
     const live = Boolean(S.caps.serverTools) && moving && !S.superseded && (S.family === "up" || S.family === "show" || S.family === "forks") && S.pollFailures < 3;
     if (!live) { S.pollUntil = 0; return; }
     if (!S.pollUntil) S.pollUntil = Date.now() + 30 * 60 * 1000;
@@ -445,7 +451,7 @@
       S.pollFailures += 1;
       // The host stops running tools for a thread that has ended: say that this is a snapshot rather than keep spinning.
       if (S.pollFailures >= 3) { S.stale = true; render(); } else schedulePoll();
-    }, S.family === "forks" && !forksMoving ? 6000 : S.data && S.data.target === "sandbox" ? 3000 : 2000);
+    }, (S.family === "forks" && !forksMoving) || (upWatch && !sweepNow && S.data.phase !== "starting") ? 6000 : S.data && S.data.target === "sandbox" ? 3000 : 2000);
   }
   setInterval(() => {
     if (!S.data || S.stale) return;
@@ -471,6 +477,8 @@
       const there = forks.filter(fork => fork.state !== "gone"), ready = there.filter(fork => fork.state === "ready").length;
       const busy = forks.some(fork => fork.state === "forking" || fork.state === "starting");
       if (S.stale && busy) return { title: "Snapshot", sub: `${document.body.dataset.asOf ? "as of" : "from"} ${timeOf(data.capturedAt)}` };
+      // A sweep under way, in the frame that was already open: how many of its candidates have a verdict.
+      if (sweepRunning(data)) return { title: "Sweep", num: busy || !data.forkTree.running.candidates ? `${ready} of ${there.length}` : `${data.forkTree.running.landed} of ${data.forkTree.running.candidates}`, unit: busy || !data.forkTree.running.candidates ? "forks ready" : "run" };
       if (compares(data) && !busy) return { title: "Comparison", num: `${forks.filter(fork => fork.result && fork.result.verdict === "pass").length} of ${forks.filter(fork => fork.result).length}`, unit: "passed", tally: true };
       return { title: "Forks", num: busy || ready !== there.length ? `${ready} of ${there.length}` : String(there.length), unit: "ready" };
     }
@@ -500,6 +508,7 @@
   function currentMode() {
     const data = S.data;
     if (!data) return "idle";
+    if (sweepRunning(data)) return "forks";
     if (S.family === "up" || S.family === "") return data.phase === "starting" ? "progress" : data.phase === "ready" ? "ready" : data.phase === "failed" || data.phase === "degraded" ? "failure" : "idle";
     if (S.family === "forks") return "forks";
     if (S.family === "check") return data.checks ? "verify" : data.mode || "idle";
@@ -725,7 +734,7 @@
     return row({
       id: base ? "base" : fork.label, indent: !base, state: FORK_STATE[fork.state] || fork.state,
       mark: fork.state === "failed" ? MARK.attn : busy ? MARK.busy : gone ? MARK.gone : fork.state !== "ready" ? MARK.todo : base ? MARK.ok : MARK.fork,
-      name: esc(base ? "base" : fork.label), fact: fork.state !== "ready" ? esc(FORK_STATE[fork.state] || fork.state) : fork.url ? `<span class="mono">${esc(bare(fork.url))}</span>` : "Online",
+      name: esc(base ? "base" : fork.label), fact: fork.state !== "ready" ? esc(FORK_STATE[fork.state] || fork.state) : fork.result && !base ? `${esc(fork.result.candidate)} · ${esc(fork.result.label)}` : fork.url ? `<span class="mono">${esc(bare(fork.url))}</span>` : "Online",
       tone: fork.state === "failed" ? "attn" : "", loud: busy || fork.state === "failed", dim: gone,
       more: (fork.url && !gone ? addressLine(fork.url, true) : "") + own.map(text => l(esc(text), "data-differs")).join("") + (base && context.shared.length ? l(esc(["Every fork", ...context.shared].join(" · "))) : "") + forkFacts(fork),
       act: fork.url && !gone ? linkAct(fork.url, base ? "base" : fork.label) : "", attrs: forkAttrs(fork, base),
@@ -839,7 +848,9 @@
     for (const name of names) while (prefix && !name.startsWith(prefix)) prefix = prefix.slice(0, -1);
     prefix = prefix.slice(0, prefix.search(/[^-_./ ]*$/));
     if (results && !busy) { renderComparison(data, tree, prefix); return; }
-    tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: undefined })), sweep: undefined };
+    // A sweep under way keeps the verdicts it has given so far (and none from a sweep before it), each on its fork's row.
+    const since = sweepRunning(data) ? tree.running.since : "";
+    tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: since && fork.result && fork.result.at >= since ? fork.result : undefined })), sweep: undefined };
     const dense = tree.forks.length > 4;
     // What every fork has in common is said once, in the base's row.
     const shared = dense && tree.forks.length > 1 ? ((tree.forks.find(fork => fork.differs && fork.differs.length) || {}).differs || []).filter(text => tree.forks.every(fork => !fork.differs || !fork.differs.length || fork.differs.includes(text))) : [];

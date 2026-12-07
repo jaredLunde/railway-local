@@ -509,12 +509,16 @@ export function noteLook(site: Site, box: Box, output: string): { rows?: Contain
 /** When a sandbox last answered a look, in ms since the epoch (0: never). */
 export const lookedAt = (box: Box): number => psCache.get(box.id)?.at ?? 0;
 
+/** How old a kept look may be before a caller that does not wait for one starts another: while something moves, and while nothing does. */
+export const LOOK_AGAIN_MS = 3000;
+export const LOOK_AGAIN_RESTING_MS = 30_000;
+
 /**
  * The containers in a sandbox. One exec there costs a couple of seconds whatever it runs, so the same exec also reads
  * the mounts (mountedIn then answers from it), and the answer is kept briefly: a caller that can live with a
  * moment-old answer (the view refreshing itself) gets it at once while a new one is fetched.
  */
-export async function containersIn(site: Site, box: Box, options: { fresh?: boolean; strict?: boolean } = {}): Promise<Container[]> {
+export async function containersIn(site: Site, box: Box, options: { fresh?: boolean; strict?: boolean } = {}, restMs = LOOK_AGAIN_MS): Promise<Container[]> {
   if (!connected) return psCache.get(box.id)?.rows ?? [];
   const cached = psCache.get(box.id) ?? { at: 0, rows: [] };
   psCache.set(box.id, cached);
@@ -544,7 +548,7 @@ export async function containersIn(site: Site, box: Box, options: { fresh?: bool
     throw new Unreachable(box, cached.error ?? "");
   }
   if (options.fresh && age > 1500) return fetch();
-  if (age > 3000) void fetch().catch(() => {});
+  if (age > restMs) void fetch().catch(() => {});
   return cached.rows;
 }
 
@@ -765,6 +769,24 @@ export function noteSweep<T>(site: Site, work: Promise<T>): Promise<T> {
   work.then(clear, clear);
   return work;
 }
+
+/**
+ * A sweep from the moment it is asked for, by state directory: it takes its forks before any candidate runs (most of
+ * its time), and `sweeping` above is only the candidates' part (status waits on that one, and the sweep's own wait for
+ * its forks must not wait on itself). The fork tree says a sweep is under way from this, so a view already open draws
+ * the forks as they are taken and the verdicts as they land.
+ */
+const sweepsAsked = new Map<string, { candidates: number; since: string }>();
+export async function noteSweepAsked<T>(site: Site, candidates: number, work: () => Promise<T>): Promise<T> {
+  const mine = { candidates, since: new Date().toISOString() };
+  sweepsAsked.set(site.stateDir, mine);
+  try {
+    return await work();
+  } finally {
+    if (sweepsAsked.get(site.stateDir) === mine) sweepsAsked.delete(site.stateDir);
+  }
+}
+export const sweepAsked = (site: Site): { candidates: number; since: string } | undefined => sweepsAsked.get(site.stateDir);
 
 /** What is still in flight for a sandbox (or one fork of it). Reads only this machine's records. */
 export function pendingOf(site: Site, fork?: string, options: { forks?: boolean } = {}): Pending[] {
@@ -1301,9 +1323,11 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
 
 let liveCache: { at: number; ids: Set<string> } | undefined;
 let liveAsking: Promise<Set<string> | undefined> | undefined;
-async function liveIds(environment: string | undefined, fresh = false): Promise<Set<string> | undefined> {
+async function liveIds(environment: string | undefined, fresh = false, kept = false): Promise<Set<string> | undefined> {
   if (!connected || !environment || sandboxBackend() !== "raildev") return undefined;
   if (liveCache && Date.now() - liveCache.at < (fresh ? 1500 : 8000)) return liveCache.ids;
+  // A view that does not wait: the list it has, and a new one asked for beside it (the next call has that).
+  const had = kept ? liveCache?.ids : undefined;
   liveAsking ??= liveSandboxes(environment)
     .then(list => {
       liveCache = { at: Date.now(), ids: new Set(list.map(sandbox => sandbox.id)) };
@@ -1311,7 +1335,7 @@ async function liveIds(environment: string | undefined, fresh = false): Promise<
     })
     .catch(() => liveCache?.ids)
     .finally(() => (liveAsking = undefined));
-  return liveAsking;
+  return had ?? liveAsking;
 }
 
 /**
@@ -1327,8 +1351,8 @@ export async function isGone(site: Site, waitMs = 20_000): Promise<boolean> {
 }
 
 /** The base sandbox and its forks, each with its state, its address and what sets it apart. */
-export async function forkTree(site: Site, plan: LocalPlan, saved: Saved): Promise<ForkTree> {
-  const live = await liveIds(saved.environment);
+export async function forkTree(site: Site, plan: LocalPlan, saved: Saved, kept = false): Promise<ForkTree> {
+  const live = await liveIds(saved.environment, false, kept);
   const firstUrl = (box: Box): string | undefined => previewsOf(plan, box)[0]?.url;
   const panel = (id: string): string | undefined => (saved.project && saved.environment && sandboxBackend() === "raildev" ? panelUrl(saved.project, saved.environment, id) : undefined);
   const baseJob = readJob(site);
@@ -1403,7 +1427,8 @@ export async function forkTree(site: Site, plan: LocalPlan, saved: Saved): Promi
   // A sweep's rows read in the order the candidates were given; forks outside it follow, by name.
   const order = new Map((sweep?.rows ?? []).map((row, index) => [row.sandbox, index]));
   forks.sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6) || a.label.localeCompare(b.label, undefined, { numeric: true }));
-  return { base, forks, ...(sweep && forks.some(fork => fork.result) ? { sweep: { at: sweep.at, service: sweep.service, command: sweep.command, ...(sweep.question ? { question: sweep.question } : {}), ...(sweep.measure ? { measure: sweep.measure } : {}), wallMs: sweep.wallMs, sumMs: sweep.sumMs } } : {}) };
+  const running = sweepAsked(site);
+  return { base, forks, ...(running ? { running: { what: "sweep" as const, candidates: running.candidates, since: running.since, landed: forks.filter(fork => fork.result?.at && fork.result.at >= running.since).length } } : {}), ...(sweep && forks.some(fork => fork.result) ? { sweep: { at: sweep.at, service: sweep.service, command: sweep.command, ...(sweep.question ? { question: sweep.question } : {}), ...(sweep.measure ? { measure: sweep.measure } : {}), wallMs: sweep.wallMs, sumMs: sweep.sumMs } } : {}) };
 }
 
 /** The slice in a recorded `rlocal up` command line (mounts left out: they are the forks, added from the record). */
@@ -1441,16 +1466,31 @@ export interface SnapshotInput {
    * mounts), and nothing is waited for there. A new look is started beside it, for the next call.
    */
   kept?: boolean;
+  /** With `kept`: nothing is in flight (no start, no fork coming up, no sweep), so a new look is started only when the last is LOOK_AGAIN_RESTING_MS old. */
+  resting?: boolean;
   /** For a plan: nothing is read from the sandbox. */
   planOnly?: boolean;
   firstRun?: boolean;
   volumes?: Record<string, string>;
 }
 
+/**
+ * A recorded sandbox the platform said is gone, noted when a start is made over it: the record names it until the
+ * start's job has made the new one and written that, and meanwhile a picture of "this checkout's sandbox" must not be
+ * the old one's (its id, its addresses, its forks). By state directory; it stops applying when the record's id changes.
+ */
+const recordGone = new Map<string, string>();
+export const noteRecordGone = (site: Site, id: string): void => void recordGone.set(site.stateDir, id);
+/** The record, unless the sandbox it names was noted gone. */
+export const recordThere = (site: Site): Saved | undefined => {
+  const saved = record(site);
+  return saved?.id && recordGone.get(site.stateDir) === saved.id ? undefined : saved;
+};
+
 /** One look at the sandbox target, as the canvas the views draw. */
 export async function snapshot(input: SnapshotInput): Promise<Canvas> {
   const { site } = input;
-  const saved = record(site);
+  const saved = recordThere(site);
   const box = saved?.id ? pickBox(saved, input.fork) : undefined;
   // The slice asked for, else the one this server started it with, else what the sandbox's own record says was last run there.
   const slice = input.slice ?? readTarget(site.stateDir, site.instance)?.slice ?? sliceOfArgs(saved?.upArgs);
@@ -1464,7 +1504,7 @@ export async function snapshot(input: SnapshotInput): Promise<Canvas> {
   let containers: Container[] | undefined;
   if (!input.planOnly) {
     try {
-      containers = box ? await containersIn(site, box, input.kept ? {} : { fresh: input.fresh === true || job?.state !== "running", strict: input.strict === true && job?.state !== "running" }) : [];
+      containers = box ? await containersIn(site, box, input.kept ? {} : { fresh: input.fresh === true || job?.state !== "running", strict: input.strict === true && job?.state !== "running" }, input.kept && input.resting ? LOOK_AGAIN_RESTING_MS : LOOK_AGAIN_MS) : [];
     } catch (error) {
       // Gone is the platform's own answer and is reported as such; anything else is "could not be asked".
       const live = error instanceof Unreachable ? await liveIds(saved?.environment) : undefined;
@@ -1487,7 +1527,7 @@ export async function snapshot(input: SnapshotInput): Promise<Canvas> {
     }
   }
   const view = sandboxView(site, plan, saved, box, job, input.fork ?? "base");
-  const tree = input.withForks && saved?.id ? await forkTree(site, plan, saved) : undefined;
+  const tree = input.withForks && saved?.id ? await forkTree(site, plan, saved, input.kept === true) : undefined;
   return withData(buildCanvas({
     tool: input.tool,
     plan,
