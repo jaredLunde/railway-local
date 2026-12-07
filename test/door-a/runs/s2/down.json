@@ -1,13 +1,13 @@
 {
-  "at": "2026-12-07T00:01:23.971Z",
+  "at": "2026-12-07T01:30:20.240Z",
   "door base": "signalled",
   "desktop": "signalled",
   "sandboxes": {
     "asked": [
-      "67dd769d-3ed1-4e7c-8698-ef81fcc1f227",
-      "f784d8af-4f4b-4b99-951f-a529af848578",
-      "bb252b11-370c-4184-a5ba-802463f0869e",
-      "c93b7263-0def-4aa4-9435-13767a222771"
+      "cb05d934-a062-45e2-9820-803d716ba001",
+      "5640a8e7-4d05-49f7-a766-3ed393d1e629",
+      "c12f7bc6-c417-4179-86ae-79dda81d67db",
+      "e2b06008-5382-48ee-8c7a-d17e3d5d21a5"
     ],
     "stillListed": [],
     "capturesLeft": [

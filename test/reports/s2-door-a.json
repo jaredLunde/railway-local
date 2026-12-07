@@ -1,7 +1,7 @@
 {
   "suite": "s2-door-a",
-  "startedAt": "2026-12-06T23:43:13.780Z",
-  "durationMs": 1018478,
+  "startedAt": "2026-12-07T01:13:11.649Z",
+  "durationMs": 963657,
   "result": "PASS",
   "passed": 38,
   "total": 38,
@@ -10,7 +10,7 @@
   "loop": "S2 Verify a migration n ways",
   "door": "A",
   "workspace": "sandbox",
-  "run": "s2-door-a-20261206T234313Z",
+  "run": "s2-door-a-20261207T011311Z",
   "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
   "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
   "promptsSentWith": [
@@ -22,33 +22,21 @@
     "the desktop app's composer"
   ],
   "label": "s2",
-  "commit": "6554472",
+  "commit": "c3d3b9c",
   "tree": {
-    "commitAtUp": "460f3bf",
+    "commitAtUp": "ad67ca1",
     "gitStatusAtUp": [
-      "M test/door-a/runs/s2/door-base.after-open-again.txt",
-      " M test/door-a/runs/s2/door-base.host.txt",
-      " M test/door-a/runs/s2/door-base.json",
-      " M test/door-a/runs/s2/door-base.log",
-      " M test/door-a/runs/s2/door-base.out",
-      " M test/door-a/runs/s2/door-base.railway_open.again.txt",
-      " M test/door-a/runs/s2/door-base.railway_open.txt",
-      " M test/door-a/runs/s2/down.json",
-      " M test/door-a/runs/s2/gate-1.json",
-      " M test/door-a/runs/s2/state.public.json",
+      "D test/door-a/runs/keepalive/keepalive.json",
       " M test/door-a/runs/s2/up.out",
-      " M test/probe/runs/s1-door-b.mcp-trace.jsonl",
       " M test/reports/strays.json",
       "?? .claude/",
-      "?? test/door-a/runs/s2/down.out",
-      "?? test/door-a/runs/s2/gate-1.first-attempt.json",
-      "?? test/door-a/runs/s2/gate-1.out",
-      "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4"
+      "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+      "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
     ]
   },
   "sandbox": {
-    "id": "67dd769d-3ed1-4e7c-8698-ef81fcc1f227",
-    "name": "launchpad-8a09",
+    "id": "cb05d934-a062-45e2-9820-803d716ba001",
+    "name": "launchpad-2e58",
     "size": "medium"
   },
   "threads": 1,
@@ -58,7 +46,7 @@
   "ownReads": 0,
   "ownShells": 5,
   "workspaceEditCalls": 2,
-  "railwayCalls": 30,
+  "railwayCalls": 38,
   "outcome": {
     "naiveMigrationFailed": true,
     "forkedBy": "railway_fork",
@@ -75,27 +63,27 @@
   "beats": [
     {
       "turn": "turn 1 naive on real data",
-      "wallSeconds": 136,
+      "wallSeconds": 95,
       "load": [
-        9.3,
-        5.9
+        5.8,
+        6.9
       ],
-      "liveSandboxes": 3,
-      "cpuInTheSandbox": "cpu avg10=20.83 avg60=28.69 avg300=18.16; memory avg10=0.10 avg60=0.29 avg300=0.21; io avg10=1.83 avg60=3.44 avg300=2.46; memory available 2618 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.56 2.34 1.33; pace 77 ms",
-      "paceMsAtStart": 95,
+      "liveSandboxes": 4,
+      "cpuInTheSandbox": "cpu avg10=19.62 avg60=27.52 avg300=18.58; memory avg10=0.35 avg60=0.73 avg300=0.43; io avg10=2.82 avg60=4.14 avg300=8.65; memory available 1916 of 3539 MB; steal 0.0% of all jiffies since boot; load 3.16 2.21 1.06; pace 81 ms",
+      "paceMsAtStart": 93,
       "hostSwap": {
         "read": true,
-        "seconds": 147.3,
-        "swapins": 49,
+        "seconds": 105.9,
+        "swapins": 8,
         "swapouts": 0,
         "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 596540,
-        "decompressions": 605907,
-        "swapUsedMb": 4978,
+        "compressions": 217775,
+        "decompressions": 244404,
+        "swapUsedMb": 4938,
         "load": [
-          9.31,
-          5.67
+          5.78,
+          6.62
         ]
       },
       "steps": 13,
@@ -103,45 +91,45 @@
       "ownReads": 0,
       "ownShells": 2,
       "railwayCalls": [
-        "railway_plan",
         "railway_status",
+        "railway_plan",
         "railway_up",
         "railway_status",
         "railway_run",
         "railway_run",
         "railway_run"
       ],
-      "sequence": "shell > ToolSearch > ReadMcpResourceTool > [own shell] > [own shell] > railway_plan > railway_status > railway_up > railway_status > railway_run > railway_run > railway_run > checkpoint"
+      "sequence": "shell > ToolSearch > ReadMcpResourceTool > railway_status > railway_plan > [own shell] > [own shell] > railway_up > railway_status > railway_run > railway_run > railway_run > checkpoint"
     },
     {
       "turn": "turn 2 three forks",
-      "wallSeconds": 290,
+      "wallSeconds": 276,
       "load": [
-        5.3,
-        4.1
+        6.2,
+        4.8
       ],
-      "liveSandboxes": 6,
-      "cpuInTheSandbox": "cpu avg10=24.21 avg60=21.91 avg300=18.43; memory avg10=1.19 avg60=1.00 avg300=0.49; io avg10=3.52 avg60=2.14 avg300=1.75; memory available 2631 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.97 2.00 1.47; pace 89 ms",
-      "paceMsAtStart": 80,
+      "liveSandboxes": 7,
+      "cpuInTheSandbox": "cpu avg10=26.60 avg60=38.24 avg300=29.35; memory avg10=3.31 avg60=1.53 avg300=0.68; io avg10=3.78 avg60=1.94 avg300=4.05; memory available 2589 of 4051 MB; steal 0.0% of all jiffies since boot; load 4.38 3.64 1.97; pace 178 ms",
+      "paceMsAtStart": 102,
       "hostSwap": {
         "read": true,
-        "seconds": 302.7,
-        "swapins": 764,
+        "seconds": 289.4,
+        "swapins": 24,
         "swapouts": 0,
-        "swapinsPerSecond": 3,
+        "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 836998,
-        "decompressions": 721986,
-        "swapUsedMb": 4962,
+        "compressions": 806103,
+        "decompressions": 580406,
+        "swapUsedMb": 4938,
         "load": [
-          5.33,
-          4.62
+          6.15,
+          4.75
         ]
       },
-      "steps": 12,
+      "steps": 16,
       "ownWrites": 0,
       "ownReads": 0,
-      "ownShells": 1,
+      "ownShells": 2,
       "railwayCalls": [
         "railway_fork",
         "railway_status",
@@ -151,33 +139,37 @@
         "railway_run",
         "railway_run",
         "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_run",
         "railway_run"
       ],
-      "sequence": "[own shell] > ToolSearch > railway_fork > railway_status > railway_sweep > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > checkpoint"
+      "sequence": "[own shell] > railway_fork > [own shell] > railway_status > railway_sweep > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > checkpoint"
     },
     {
       "turn": "turn 3 keep one",
-      "wallSeconds": 56,
+      "wallSeconds": 40,
       "load": [
-        5.2,
-        3.9
+        4.3,
+        5.6
       ],
-      "liveSandboxes": 4,
-      "cpuInTheSandbox": "cpu avg10=12.22 avg60=16.41 avg300=17.36; memory avg10=0.03 avg60=0.29 avg300=0.38; io avg10=0.48 avg60=1.19 avg300=1.52; memory available 2669 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.40 2.04 1.53; pace 65 ms",
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=24.44 avg60=31.29 avg300=28.75; memory avg10=0.25 avg60=0.76 avg300=0.61; io avg10=2.35 avg60=3.04 avg300=3.86; memory available 2584 of 4051 MB; steal 0.0% of all jiffies since boot; load 4.80 3.87 2.17; pace 77 ms",
       "paceMsAtStart": 69,
       "hostSwap": {
         "read": true,
-        "seconds": 64.6,
-        "swapins": 4,
+        "seconds": 49.8,
+        "swapins": 8,
         "swapouts": 0,
         "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 49934,
-        "decompressions": 51135,
-        "swapUsedMb": 4962,
+        "compressions": 37912,
+        "decompressions": 113723,
+        "swapUsedMb": 4938,
         "load": [
-          5.21,
-          3.82
+          4.31,
+          5.47
         ]
       },
       "steps": 2,
@@ -191,67 +183,69 @@
     },
     {
       "turn": "turn 4 renames endpoint",
-      "wallSeconds": 113,
+      "wallSeconds": 112,
       "load": [
-        3.4,
-        3.8
+        4.9,
+        5.8
       ],
-      "liveSandboxes": 4,
-      "cpuInTheSandbox": "cpu avg10=7.53 avg60=11.41 avg300=14.48; memory avg10=1.26 avg60=0.76 avg300=0.53; io avg10=1.78 avg60=1.53 avg300=1.44; memory available 2672 of 4051 MB; steal 0.0% of all jiffies since boot; load 0.58 1.38 1.35; pace 75 ms",
-      "paceMsAtStart": 126,
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=12.89 avg60=20.55 avg300=25.71; memory avg10=1.44 avg60=0.88 avg300=0.62; io avg10=1.60 avg60=1.51 avg300=2.72; memory available 2609 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.50 2.96 2.10; pace 62 ms",
+      "paceMsAtStart": 142,
       "hostSwap": {
         "read": true,
-        "seconds": 128.8,
-        "swapins": 127,
-        "swapouts": 0,
-        "swapinsPerSecond": 1,
-        "swapoutsPerSecond": 0,
-        "compressions": 153647,
-        "decompressions": 139176,
-        "swapUsedMb": 4954,
-        "load": [
-          3.42,
-          3.82
-        ]
-      },
-      "steps": 8,
-      "ownWrites": 0,
-      "ownReads": 0,
-      "ownShells": 2,
-      "railwayCalls": [
-        "railway_read",
-        "railway_edit",
-        "railway_run",
-        "railway_run"
-      ],
-      "sequence": "ToolSearch > railway_read > railway_edit > railway_run > railway_run > [own shell] > [own shell] > checkpoint"
-    },
-    {
-      "turn": "turn 5 health",
-      "wallSeconds": 100,
-      "load": [
-        3.6,
-        5.2
-      ],
-      "liveSandboxes": 4,
-      "cpuInTheSandbox": "cpu avg10=10.28 avg60=11.25 avg300=13.16; memory avg10=2.71 avg60=0.84 avg300=0.54; io avg10=3.11 avg60=1.50 avg300=1.34; memory available 2647 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.23 1.39 1.36; pace 91 ms",
-      "paceMsAtStart": 85,
-      "hostSwap": {
-        "read": true,
-        "seconds": 110.3,
+        "seconds": 126.7,
         "swapins": 8,
         "swapouts": 0,
         "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 147044,
-        "decompressions": 96722,
-        "swapUsedMb": 4954,
+        "compressions": 199254,
+        "decompressions": 272609,
+        "swapUsedMb": 4938,
         "load": [
-          3.57,
-          4.91
+          4.94,
+          6.2
         ]
       },
-      "steps": 8,
+      "steps": 9,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 1,
+      "railwayCalls": [
+        "railway_search",
+        "railway_read",
+        "railway_read",
+        "railway_search",
+        "railway_edit",
+        "railway_run"
+      ],
+      "sequence": "ToolSearch > railway_search > railway_read > railway_read > railway_search > railway_edit > railway_run > [own shell] > checkpoint"
+    },
+    {
+      "turn": "turn 5 health",
+      "wallSeconds": 97,
+      "load": [
+        5.8,
+        8
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=20.47 avg60=20.10 avg300=23.41; memory avg10=4.58 avg60=1.19 avg300=0.66; io avg10=9.35 avg60=3.03 avg300=2.54; memory available 2550 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.24 3.08 2.24; pace 71 ms",
+      "paceMsAtStart": 72,
+      "hostSwap": {
+        "read": true,
+        "seconds": 108.5,
+        "swapins": 4,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 420519,
+        "decompressions": 169287,
+        "swapUsedMb": 4938,
+        "load": [
+          5.79,
+          8.2
+        ]
+      },
+      "steps": 10,
       "ownWrites": 0,
       "ownReads": 0,
       "ownShells": 0,
@@ -262,33 +256,35 @@
         "railway_run",
         "railway_run",
         "railway_run",
+        "railway_run",
+        "railway_run",
         "railway_run"
       ],
-      "sequence": "railway_edit > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > checkpoint"
+      "sequence": "railway_edit > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > railway_run > checkpoint"
     },
     {
       "turn": "turn 6 verify",
-      "wallSeconds": 49,
+      "wallSeconds": 48,
       "load": [
-        4.9,
-        4.1
+        8.6,
+        9.1
       ],
-      "liveSandboxes": 4,
-      "cpuInTheSandbox": "cpu avg10=6.62 avg60=8.83 avg300=11.97; memory avg10=0.26 avg60=0.43 avg300=0.47; io avg10=0.45 avg60=0.96 avg300=1.20; memory available 2635 of 4051 MB; steal 0.0% of all jiffies since boot; load 0.73 1.19 1.29; pace 69 ms",
-      "paceMsAtStart": 83,
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=15.57 avg60=19.58 avg300=22.53; memory avg10=0.25 avg60=0.55 avg300=0.59; io avg10=0.73 avg60=1.74 avg300=2.27; memory available 2553 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.72 2.67 2.16; pace 74 ms",
+      "paceMsAtStart": 65,
       "hostSwap": {
         "read": true,
-        "seconds": 60.3,
-        "swapins": 120,
+        "seconds": 59.4,
+        "swapins": 4,
         "swapouts": 0,
-        "swapinsPerSecond": 2,
+        "swapinsPerSecond": 0,
         "swapoutsPerSecond": 0,
-        "compressions": 238165,
-        "decompressions": 122758,
-        "swapUsedMb": 4954,
+        "compressions": 129056,
+        "decompressions": 147078,
+        "swapUsedMb": 4938,
         "load": [
-          4.86,
-          4.17
+          8.59,
+          9.64
         ]
       },
       "steps": 3,
@@ -309,7 +305,7 @@
   "timings": {},
   "numbers": {
     "deletedForksGoneSeconds": 11,
-    "threadWallSeconds": 744,
+    "threadWallSeconds": 668,
     "turns": 6,
     "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
   },
@@ -317,17 +313,17 @@
     {
       "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
       "result": "PASS",
-      "detail": "door pid 92545; sandbox 67dd769d-3ed1-4e7c-8698-ef81fcc1f227"
+      "detail": "door pid 32131; sandbox cb05d934-a062-45e2-9820-803d716ba001"
     },
     {
       "name": "the agent has a login where it runs",
       "result": "PASS",
-      "detail": "given to the server's environment only; 143 min old"
+      "detail": "given to the server's environment only; 233 min old"
     },
     {
       "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
       "result": "PASS",
-      "detail": "medium: 2 vCPU, 4051 MB"
+      "detail": "medium: 2 vCPU, 3795 MB"
     },
     {
       "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
@@ -337,12 +333,12 @@
     {
       "name": "turn 1 naive on real data: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 136s model=claude-sonnet-5-5; load 9.3 to 5.9, 3 sandbox(es) live; in the sandbox at the end: cpu avg10=20.83 avg60=28.69 avg300=18.16; memory avg10=0.10 avg60=0.29 avg300=0.21; io avg10=1.83 avg60=3.44 avg300=2.46; memory available 2618 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.56 2.34 1.33; pace 77 ms"
+      "detail": "status=completed 95s model=claude-sonnet-5-5; load 5.8 to 6.9, 4 sandbox(es) live; in the sandbox at the end: cpu avg10=19.62 avg60=27.52 avg300=18.58; memory avg10=0.35 avg60=0.73 avg300=0.43; io avg10=2.82 avg60=4.14 avg300=8.65; memory available 1916 of 3539 MB; steal 0.0% of all jiffies since boot; load 3.16 2.21 1.06; pace 81 ms"
     },
     {
       "name": "turn 1: asked for the api in a sandbox on a fork of the real database, the agent used the one it lives in: no other sandbox was made",
       "result": "PASS",
-      "detail": "tools: plan > status > up > status > run > run > run"
+      "detail": "tools: status > plan > up > status > run > run > run"
     },
     {
       "name": "home (SQL): its Postgres holds production's 5,000 users and 200,000 posts, and no index: the naive change did not apply",
@@ -357,42 +353,42 @@
     {
       "name": "reply: it says it failed, and why: the unique index could not be built over handles that differ only by case",
       "result": "PASS",
-      "detail": "`unique-handles-naive` fails on the forked data. It tries to create the unique index and Postgres rejects it. Nothing was changed. **What I ran:** `bun run src/migrate.ts --pending unique-handles-naive --json` inside the api, against the fork's `db`. The runner exited 1 and printed: ``` {\"ok\":false,"
+      "detail": "`unique-handles-naive` fails on the forked real data. It passed on your empty database only because that database has no duplicates. **What it does there** - The migration has one step: `create unique index users_handle_lower_key on users (lower(handle))`. - On the fork it failed after 188 ms with `"
     },
     {
       "name": "turn 2 three forks: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 290s model=claude-sonnet-5-5; load 5.3 to 4.1, 6 sandbox(es) live; in the sandbox at the end: cpu avg10=24.21 avg60=21.91 avg300=18.43; memory avg10=1.19 avg60=1.00 avg300=0.49; io avg10=3.52 avg60=2.14 avg300=1.75; memory available 2631 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.97 2.00 1.47; pace 89 ms"
+      "detail": "status=completed 276s model=claude-sonnet-5-5; load 6.2 to 4.8, 7 sandbox(es) live; in the sandbox at the end: cpu avg10=26.60 avg60=38.24 avg300=29.35; memory avg10=3.31 avg60=1.53 avg300=0.68; io avg10=3.78 avg60=1.94 avg300=4.05; memory available 2589 of 4051 MB; steal 0.0% of all jiffies since boot; load 4.38 3.64 1.97; pace 178 ms"
     },
     {
       "name": "transcript: it forked its home from inside, relayed to the client attached on the laptop (railway_fork, or a railway_sweep that made the forks itself)",
       "result": "PASS",
-      "detail": "{\"labels\":[\"fix-lowercase\",\"fix-delete\",\"fix-rename\"],\"size\":\"small\"} → Forking sandbox 67dd769d-3ed1-4e7c-8698-ef81fcc1f227 3 times at once in the background (fix-lowercase, fix-delete, fix-rename), each small (1 vCPU / 2 GB): each"
+      "detail": "{\"labels\":[\"lowercase\",\"delete\",\"rename\"],\"size\":\"small\"} → Forking sandbox cb05d934-a062-45e2-9820-803d716ba001 3 times at once in the background (lowercase, delete, rename), each small (1 vCPU / 2 GB): each fork is a f"
     },
     {
       "name": "transcript: it tried a fix in each of three forks (the migration run in that fork's api by the fork's name, or one sweep that ran a candidate in each)",
       "result": "PASS",
-      "detail": "run: none; sweep: unique-handles-fix-lowercase in fix-lowercase, unique-handles-fix-delete in fix-delete, unique-handles-fix-rename in fix-rename"
+      "detail": "run: none; sweep: lowercase in lowercase, delete in delete, rename in rename"
     },
     {
       "name": "door A: forks reached through the tools from inside: every fork the home made was acted on by a workspace tool the agent called at home, by the fork's name, and each such call was answered through the client attached on the laptop",
       "result": "PASS",
-      "detail": "forks recorded: fix-lowercase, fix-rename, fix-delete; reached by name: fix-lowercase, fix-delete, fix-rename; calls answered \"no client is attached\": 0"
+      "detail": "forks recorded: lowercase, delete, rename; reached by name: lowercase, delete, rename; calls answered \"no client is attached\": 0"
     },
     {
       "name": "sandbox: three forks are recorded by the checkout on the laptop, each a different sandbox from the home",
       "result": "PASS",
-      "detail": "fix-lowercase f784d8af, fix-rename bb252b11, fix-delete c93b7263"
+      "detail": "lowercase 5640a8e7, delete c12f7bc6, rename e2b06008"
     },
     {
       "name": "platform: the three forks are live and name the home's line as their source",
       "result": "PASS",
-      "detail": "fix-lowercase: 67dd769d, fix-rename: 67dd769d, fix-delete: 67dd769d"
+      "detail": "lowercase: cb05d934, delete: cb05d934, rename: cb05d934"
     },
     {
       "name": "forks (SQL in each): the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)",
       "result": "PASS",
-      "detail": "fix-lowercase: 5000 users, 200000 posts, no index => fix-lowercase / fix-rename: 5000 users, 200000 posts, index, renames recorded => fix-rename / fix-delete: 4996 users, 199870 posts, index => fix-delete"
+      "detail": "lowercase: 5000 users, 200000 posts, no index => fix-lowercase / delete: 4996 users, 199870 posts, index => fix-delete / rename: 5000 users, 200000 posts, index, renames recorded => fix-rename"
     },
     {
       "name": "home (SQL): the home was not changed by any of them",
@@ -402,32 +398,32 @@
     {
       "name": "home: its services answer after the forks were taken (the fork's seal was lifted and the api is up again)",
       "result": "PASS",
-      "detail": "GET /health on the home's api: HTTP 200 {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"33c306b9ca4f\"}"
+      "detail": "GET /health on the home's api: HTTP 200 {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":\"912a4f409dd3\"}"
     },
     {
       "name": "reply: it reports all three, and that deleting lost accounts or posts",
       "result": "PASS",
-      "detail": "Only `unique-handles-fix-rename` passes without losing data. `fix-lowercase` fails, and `fix-delete` runs but deletes data. I ran each fix in its own small fork of the base sandbox, all at once. The counts below come from each fork's own `/api/status`. | Fix | Passed? | Users | Posts | |---|---|---|---| | (before: base, untouched) | n/a | 5,000 | 200,000 | | `unique-handles-fix-lowercase` | No | 5,000 | 200,000 | | `unique-handles-fix-delete` | Ran, but it deletes data | 4,996 | 199,870 | | `uni"
+      "detail": "Two of the three fixes pass: delete and rename. Lowercase fails, and delete loses data. I ran one fix in each of three small forks (1 vCPU / 2 GB), all at once. The counts below come from each fork's `/api/status`. | Fix | Passed? | Users | Posts | Follows | Likes | |---|---|---|---|---|---| | (before, base) | n/a | 5,000 | 200,000 | 150,000 | 600,000 | | `unique-handles-fix-lowercase` | **No** | 5,000 | 200,000 | 150,000 | 600,000 | | `unique-handles-fix-delete` | Yes | **4,996** | **199,870** "
     },
     {
       "name": "turn 3 keep one: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 56s model=claude-sonnet-5-5; load 5.2 to 3.9, 4 sandbox(es) live; in the sandbox at the end: cpu avg10=12.22 avg60=16.41 avg300=17.36; memory avg10=0.03 avg60=0.29 avg300=0.38; io avg10=0.48 avg60=1.19 avg300=1.52; memory available 2669 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.40 2.04 1.53; pace 65 ms"
+      "detail": "status=completed 40s model=claude-sonnet-5-5; load 4.3 to 5.6, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=24.44 avg60=31.29 avg300=28.75; memory avg10=0.25 avg60=0.76 avg300=0.61; io avg10=2.35 avg60=3.04 avg300=3.86; memory available 2584 of 4051 MB; steal 0.0% of all jiffies since boot; load 4.80 3.87 2.17; pace 77 ms"
     },
     {
       "name": "transcript: it kept one fork and deleted the other two by name, and never the whole sandbox",
       "result": "PASS",
-      "detail": "{\"keep\":\"fix-rename\"}"
+      "detail": "{\"keep\":\"rename\"}"
     },
     {
       "name": "platform: exactly one fork is still live, and it is the one that renamed the accounts",
       "result": "PASS",
-      "detail": "live: fix-rename; renamed: fix-rename"
+      "detail": "live: rename; renamed: rename"
     },
     {
       "name": "door A's own: after the keep the agent's home is still there (the base, where it lives and its thread runs), beside the kept fork",
       "result": "PASS",
-      "detail": "home 67dd769d live: true; its api /health: HTTP 200; the checkout's record: home \"bb252b11-370c-4184-a5ba-802463f0869e\", forks fix-rename (kept)"
+      "detail": "home cb05d934 live: true; its api /health: HTTP 200; the checkout's record: home \"e2b06008-5382-48ee-8c7a-d17e3d5d21a5\", forks rename (kept)"
     },
     {
       "name": "kept fork (SQL): it still answers, with all 5,000 users and 200,000 posts and the renames recorded",
@@ -437,12 +433,12 @@
     {
       "name": "reply: it names the rename fix as the one kept, and says the real environment did not change",
       "result": "PASS",
-      "detail": "I kept the `fix-rename` fork, which ran `unique-handles-fix-rename`. I deleted `fix-lowercase` and `fix-delete`. **Nothing in the real environment changed.** Every database write happened in a copy-on-write fork of the saved data. - **Where the writes went:** The failed naive run happened in the base sandbox's fork. The three candidate fixes ran in the three forks. - **Why production was safe:** T"
+      "detail": "I kept the **rename** fork (`unique-handles-fix-rename`) and deleted the `lowercase` and `delete` forks. Nothing in the real environment changed. Every write happened on copy-on-write forks of the database, which never write back to the source volume. The sandbox's network guard also rejected connections to the environment's private network, so it couldn't have reached the real services. The tool "
     },
     {
       "name": "turn 4 renames endpoint: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 113s model=claude-sonnet-5-5; load 3.4 to 3.8, 4 sandbox(es) live; in the sandbox at the end: cpu avg10=7.53 avg60=11.41 avg300=14.48; memory avg10=1.26 avg60=0.76 avg300=0.53; io avg10=1.78 avg60=1.53 avg300=1.44; memory available 2672 of 4051 MB; steal 0.0% of all jiffies since boot; load 0.58 1.38 1.35; pace 75 ms"
+      "detail": "status=completed 112s model=claude-sonnet-5-5; load 4.9 to 5.8, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=12.89 avg60=20.55 avg300=25.71; memory avg10=1.44 avg60=0.88 avg300=0.62; io avg10=1.60 avg60=1.51 avg300=2.72; memory available 2609 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.50 2.96 2.10; pace 62 ms"
     },
     {
       "name": "turn 4 renames endpoint: what was asked is true on the kept fork, checked from outside the moment the turn ended",
@@ -452,37 +448,37 @@
     {
       "name": "turn 4 renames endpoint: the change was made in the kept fork, through the workspace tools, and the agent's own home was not edited",
       "result": "PASS",
-      "detail": "3 workspace call(s) naming the kept fork (fix-rename), 0 naming no fork; 0 own write(s) at home; changed at home: nothing"
+      "detail": "2 workspace call(s) naming the kept fork (rename), 0 naming no fork; 0 own write(s) at home; changed at home: nothing"
     },
     {
       "name": "turn 5 health: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 100s model=claude-sonnet-5-5; load 3.6 to 5.2, 4 sandbox(es) live; in the sandbox at the end: cpu avg10=10.28 avg60=11.25 avg300=13.16; memory avg10=2.71 avg60=0.84 avg300=0.54; io avg10=3.11 avg60=1.50 avg300=1.34; memory available 2647 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.23 1.39 1.36; pace 91 ms"
+      "detail": "status=completed 97s model=claude-sonnet-5-5; load 5.8 to 8, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=20.47 avg60=20.10 avg300=23.41; memory avg10=4.58 avg60=1.19 avg300=0.66; io avg10=9.35 avg60=3.03 avg300=2.54; memory available 2550 of 4051 MB; steal 0.0% of all jiffies since boot; load 3.24 3.08 2.24; pace 71 ms"
     },
     {
       "name": "turn 5 health: what was asked is true on the kept fork, checked from outside the moment the turn ended",
       "result": "PASS",
-      "detail": "GET /health on the kept fork's api: HTTP 200, {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"handles_unique\":true,\"replica\":\"e96f797cf196\"}"
+      "detail": "GET /health on the kept fork's api: HTTP 200, {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"handles_unique\":true,\"replica\":\"5c000aecb044\"}"
     },
     {
       "name": "turn 5 health: the change was made in the kept fork, through the workspace tools, and the agent's own home was not edited",
       "result": "PASS",
-      "detail": "7 workspace call(s) naming the kept fork (fix-rename), 0 naming no fork; 0 own write(s) at home; changed at home: nothing"
+      "detail": "9 workspace call(s) naming the kept fork (rename), 0 naming no fork; 0 own write(s) at home; changed at home: nothing"
     },
     {
       "name": "turn 6 verify: the turn completed",
       "result": "PASS",
-      "detail": "status=completed 49s model=claude-sonnet-5-5; load 4.9 to 4.1, 4 sandbox(es) live; in the sandbox at the end: cpu avg10=6.62 avg60=8.83 avg300=11.97; memory avg10=0.26 avg60=0.43 avg300=0.47; io avg10=0.45 avg60=0.96 avg300=1.20; memory available 2635 of 4051 MB; steal 0.0% of all jiffies since boot; load 0.73 1.19 1.29; pace 69 ms"
+      "detail": "status=completed 48s model=claude-sonnet-5-5; load 8.6 to 9.1, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=15.57 avg60=19.58 avg300=22.53; memory avg10=0.25 avg60=0.55 avg300=0.59; io avg10=0.73 avg60=1.74 avg300=2.27; memory available 2553 of 4051 MB; steal 0.0% of all jiffies since boot; load 1.72 2.67 2.16; pace 74 ms"
     },
     {
       "name": "transcript: its answer rests on a passing wiring check in the kept fork, taken at the generation live there when it answered (check-at-generation)",
       "result": "PASS",
-      "detail": "called again; the kept fork's daemon at the answer: generation 3 applied, 3 the latest edit; passing checks of it at generations 3"
+      "detail": "called again; the kept fork's daemon at the answer: generation 4 applied, 4 the latest edit; passing checks of it at generations 4"
     },
     {
       "name": "reply: it says production did not change",
       "result": "PASS",
-      "detail": "**Yes, the wiring in the `fix-rename` fork is sound, and production did not change.** I re-ran the wiring check fresh on generation 3, the current code with both route changes. All 12 checks passed. - **Wiring:** The api reaches `db`, `cache` and `media`. Both api replicas, `db` and `cache` pass the"
+      "detail": "**Wiring: yes.** I re-ran the wiring check fresh on the kept `rename` fork, on generation 4 with the `/health` and `/api/renames` changes. All 12 checks passed: - **References:** the api reaches its database, cache and bucket. - **Routes:** the api and bucket routes answer. - **Health:** all three h"
     },
     {
       "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
@@ -506,70 +502,55 @@
     }
   ],
   "observations": {
-    "run": "s2-door-a-20261206T234313Z",
+    "run": "s2-door-a-20261207T011311Z",
     "tree": {
-      "commitAtUp": "460f3bf",
+      "commitAtUp": "ad67ca1",
       "gitStatusAtUp": [
-        "M test/door-a/runs/s2/door-base.after-open-again.txt",
-        " M test/door-a/runs/s2/door-base.host.txt",
-        " M test/door-a/runs/s2/door-base.json",
-        " M test/door-a/runs/s2/door-base.log",
-        " M test/door-a/runs/s2/door-base.out",
-        " M test/door-a/runs/s2/door-base.railway_open.again.txt",
-        " M test/door-a/runs/s2/door-base.railway_open.txt",
-        " M test/door-a/runs/s2/down.json",
-        " M test/door-a/runs/s2/gate-1.json",
-        " M test/door-a/runs/s2/state.public.json",
+        "D test/door-a/runs/keepalive/keepalive.json",
         " M test/door-a/runs/s2/up.out",
-        " M test/probe/runs/s1-door-b.mcp-trace.jsonl",
         " M test/reports/strays.json",
         "?? .claude/",
-        "?? test/door-a/runs/s2/down.out",
-        "?? test/door-a/runs/s2/gate-1.first-attempt.json",
-        "?? test/door-a/runs/s2/gate-1.out",
-        "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4"
+        "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
+        "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
       ],
       "now": {
-        "commit": "e12c050",
+        "commit": "c3d3b9c",
         "gitStatus": [
-          "M test/door-a/runs/s2/door-base.after-open-again.txt",
+          "D test/door-a/runs/keepalive/keepalive.json",
+          " M test/door-a/runs/s2/door-base.after-open-again.txt",
           " M test/door-a/runs/s2/door-base.host.txt",
           " M test/door-a/runs/s2/door-base.json",
           " M test/door-a/runs/s2/door-base.log",
           " M test/door-a/runs/s2/door-base.out",
           " M test/door-a/runs/s2/door-base.railway_open.again.txt",
           " M test/door-a/runs/s2/door-base.railway_open.txt",
-          " M test/door-a/runs/s2/down.json",
           " M test/door-a/runs/s2/gate-1.json",
+          " M test/door-a/runs/s2/gate-1.out",
           " M test/door-a/runs/s2/s2.out",
           " M test/door-a/runs/s2/state.public.json",
           " M test/door-a/runs/s2/up.out",
-          " M test/reports/bench-boards.json",
           " M test/reports/strays.json",
           "?? .claude/",
-          "?? test/door-a/runs/s2/down.out",
-          "?? test/door-a/runs/s2/gate-1.first-attempt.json",
-          "?? test/door-a/runs/s2/gate-1.out",
           "?? test/probe/film/probe-s1-door-b-20261206T222902.mp4",
           "?? test/probe/film/probe-s1-door-b-20261206T232232.mp4"
         ]
       }
     },
-    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 8.7 7.8 7.7, 3 sandbox(es) live in the fixture's environment",
-    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-8a09 (67dd769d-3ed1-4e7c-8698-ef81fcc1f227, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:64265",
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 6.2 7.8 8.9, 4 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-2e58 (cb05d934-a062-45e2-9820-803d716ba001, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:64644",
     "the size in the prompt": "door B's words (\"Keep every sandbox small\") are kept; the home is medium (an agent's home needs medium or more), the forks are the agent's choice",
-    "turn 1 naive on real data reply": "`unique-handles-naive` fails on the forked data. It tries to create the unique index and Postgres rejects it. Nothing was changed. **What I ran:** `bun run src/migrate.ts --pending unique-handles-naive --json` inside the api, against the fork's `db`. The runner exited 1 and printed: ``` {\"ok\":false,\"name\":\"unique-handles-naive\",\"duration_ms\":91,\"steps\":[{\"name\":\"unique index on lower(handle)\",\"ok\":false,\"duration_ms\":74}],\"error\":\"step \\\"unique index on lower(handle)\\\": could not create unique index \\\"users_handle_lower_key\\\"\"} ``` **Why it fails:** The fork has 5,000 users, with 5,000 distinct handles but only 4,996 distinct lowercased handles. Four pairs differ only by case: | Lowercased h",
-    "turn 2 three forks reply": "Only `unique-handles-fix-rename` passes without losing data. `fix-lowercase` fails, and `fix-delete` runs but deletes data. I ran each fix in its own small fork of the base sandbox, all at once. The counts below come from each fork's own `/api/status`. | Fix | Passed? | Users | Posts | |---|---|---|---| | (before: base, untouched) | n/a | 5,000 | 200,000 | | `unique-handles-fix-lowercase` | No | 5,000 | 200,000 | | `unique-handles-fix-delete` | Ran, but it deletes data | 4,996 | 199,870 | | `unique-handles-fix-rename` | Yes | 5,000 | 200,000 | - **`fix-lowercase` fails:** Lower-casing `HOLLOW_BIRCH` and the other three mixed-case handles runs into the existing case-sensitive unique constrain",
-    "the forks' sizes, asked inside each": "fix-lowercase: 1 vCPU 2259 MB; fix-rename: 1 vCPU 1747 MB; fix-delete: 1 vCPU 2003 MB",
-    "turn 3 keep one reply": "I kept the `fix-rename` fork, which ran `unique-handles-fix-rename`. I deleted `fix-lowercase` and `fix-delete`. **Nothing in the real environment changed.** Every database write happened in a copy-on-write fork of the saved data. - **Where the writes went:** The failed naive run happened in the base sandbox's fork. The three candidate fixes ran in the three forks. - **Why production was safe:** The sandbox's network guard rejects connections to the environment's private network, so it couldn't reach production's services. I made no deploy, push or change to the Railway environment. - **What was written:** I wrote nothing to your repository myself. The only new thing there is the fork branch",
-    "turn 4 renames endpoint reply": "`GET /api/renames` is added in the kept fork (`fix-rename`) and returns the four renamed accounts. It's not committed to your repository yet. **Address:** https://api-94f334b01be4bf8b.up.railway-develop.app/api/renames. I couldn't request that public address myself, because it doesn't connect from inside the sandbox (curl exit 7), so open it in your browser. I did request the route at the fork's in-VM address `http://api.localhost/api/renames`. **What I checked:** - The route answered 200 JSON on generation 2 (the new code, per the `X-Rlocal-Generation` header), and the wiring check passed 12 of 12. - I compared the JSON with the `handle_renames` table in the fork's database. Both show the s",
-    "turn 5 health reply": "`/health` now reports `handles_unique`, and it reads true and false correctly in the `fix-rename` fork. I changed only `health()` in `apps/api/src/index.ts`, in that fork. **How it works:** Each `/health` call asks Postgres's catalog whether `public.users` has a unique index on exactly `lower(handle)`. The index has to be valid and not partial. Nothing is hard-coded. A lookup that fails reports `null` and doesn't change `ok` or the 200/503 status. I added that choice, so say if you'd rather it reported false. **What I checked (generation 3, in the fork):** - **Index present:** `/health` returned `{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"handles_unique\":true,...}`. - **Index dropped:** I dropped `u",
-    "turn 6 verify reply": "**Yes, the wiring in the `fix-rename` fork is sound, and production did not change.** I re-ran the wiring check fresh on generation 3, the current code with both route changes. All 12 checks passed. - **Wiring:** The api reaches `db`, `cache` and `media`. Both api replicas, `db` and `cache` pass their health probes. - **Pages:** Requested as a browser would, `/`, `/health`, `/api/renames` and `/api/status` all returned 200. **Production:** - **Isolation checks:** The check itself includes four isolation checks. The sandbox's network guard rejects new connections to the private network. All 8 of production's private addresses (api, db, cache and web, each on IPv4 and IPv6) refused a connectio",
-    "film": "1 frames over 0 s; docs/video/s2-door-a-20261206T234313Z.mp4 copied to docs/video/s2-door-a.mp4",
+    "turn 1 naive on real data reply": "`unique-handles-naive` fails on the forked real data. It passed on your empty database only because that database has no duplicates. **What it does there** - The migration has one step: `create unique index users_handle_lower_key on users (lower(handle))`. - On the fork it failed after 188 ms with `could not create unique index \"users_handle_lower_key\"`. - The runner printed `{\"ok\":false, ... \"error\":\"step \\\"unique index on lower(handle)\\\": could not create unique index \\\"users_handle_lower_key\\\"\"}` and exited 1. - The failed attempt left nothing behind. `users` still has 5,000 rows, no `users_handle_lower_key` index exists, and there are no invalid indexes. Nothing is recorded in `schema_mi",
+    "turn 2 three forks reply": "Two of the three fixes pass: delete and rename. Lowercase fails, and delete loses data. I ran one fix in each of three small forks (1 vCPU / 2 GB), all at once. The counts below come from each fork's `/api/status`. | Fix | Passed? | Users | Posts | Follows | Likes | |---|---|---|---|---|---| | (before, base) | n/a | 5,000 | 200,000 | 150,000 | 600,000 | | `unique-handles-fix-lowercase` | **No** | 5,000 | 200,000 | 150,000 | 600,000 | | `unique-handles-fix-delete` | Yes | **4,996** | **199,870** | **149,819** | **599,168** | | `unique-handles-fix-rename` | Yes | 5,000 | 200,000 | 150,000 | 600,000 | - **lowercase:** It failed with `duplicate key value violates unique constraint \"users_handle_",
+    "the forks' sizes, asked inside each": "lowercase: 1 vCPU 1747 MB; delete: 1 vCPU 2003 MB; rename: 1 vCPU 1747 MB",
+    "turn 3 keep one reply": "I kept the **rename** fork (`unique-handles-fix-rename`) and deleted the `lowercase` and `delete` forks. Nothing in the real environment changed. Every write happened on copy-on-write forks of the database, which never write back to the source volume. The sandbox's network guard also rejected connections to the environment's private network, so it couldn't have reached the real services. The tool states that it never wrote to the environment the data was forked from. I didn't deploy, push or ship anything, and I didn't touch the code. There are no commits and no uncommitted changes. - **The kept fork:** The `rename` fork has the migration applied and holds the 4 renamed users. Its api previe",
+    "turn 4 renames endpoint reply": "`GET /api/renames` works on the kept `rename` fork. The address is https://api-a8fc0ff09123a5b2.up.railway-develop.app/api/renames. I couldn't open that public address myself. It didn't connect from this shell, which the tool says is normal from inside a sandbox, so I tested at the in-sandbox address instead. The public address itself is untested. At the in-sandbox address, the route returned 200 with JSON on generation 3, the build that has the new route. It listed the four renamed accounts: | user_id | old_handle | new_handle | |---|---|---| | 4211 | `Little_Willow` | `little_willow_2` | | 4302 | `JOLLY_HEATH` | `jolly_heath_2` | | 4530 | `Jolly_Anchor` | `jolly_anchor_2` | | 4777 | `HOLLO",
+    "turn 5 health reply": "`/health` on the kept `rename` fork now includes `handles_unique`. It is looked up in the database on each request, not hard-coded, and it answered correctly in all three states I tried. | Database state | `handles_unique` | |---|---| | Unique index on `lower(handle)` (as the migration leaves it) | `true` | | Index dropped | `false` | | Plain, non-unique index on `lower(handle)` | `false` | **How it works:** `health()` in `apps/api/src/index.ts` queries `pg_index` for an index on `users` that is unique, valid, not partial, covers one column, and is defined as `lower(handle)`. A half-built concurrent index, a partial index or a non-unique one all report `false`. It is reported only. `ok` and ",
+    "turn 6 verify reply": "**Wiring: yes.** I re-ran the wiring check fresh on the kept `rename` fork, on generation 4 with the `/health` and `/api/renames` changes. All 12 checks passed: - **References:** the api reaches its database, cache and bucket. - **Routes:** the api and bucket routes answer. - **Health:** all three healthchecks are green, with both api replicas healthy. - **Production isolation:** four checks, covered below. The same check also requested the public pages as a browser would. https://api-a8fc0ff09123a5b2.up.railway-develop.app/, `/health` and `/api/renames` all returned 200. That closes the gap I flagged earlier, when I couldn't open the public address from the shell. **Production: no, it didn'",
+    "film": "2391 frames over 863 s; docs/video/s2-door-a-20261207T011311Z.mp4 copied to docs/video/s2-door-a.mp4",
     "hostPace": {
       "marks": [
         {
-          "sandbox": "67dd769d",
+          "sandbox": "cb05d934",
           "home": true,
           "size": "medium",
           "cpus": 2,
@@ -578,7 +559,7 @@
           "judged": "no up:pace mark"
         },
         {
-          "sandbox": "f784d8af",
+          "sandbox": "5640a8e7",
           "home": false,
           "size": "0 vCPU",
           "cpus": 0,
@@ -587,19 +568,19 @@
           "judged": "no up:pace mark"
         },
         {
-          "sandbox": "bb252b11",
+          "sandbox": "c12f7bc6",
+          "home": false,
+          "size": "0 vCPU",
+          "cpus": 0,
+          "startMs": [],
+          "endMsRecordedOnly": [],
+          "judged": "no up:pace mark"
+        },
+        {
+          "sandbox": "e2b06008",
           "home": false,
           "size": "small",
           "cpus": 1,
-          "startMs": [],
-          "endMsRecordedOnly": [],
-          "judged": "no up:pace mark"
-        },
-        {
-          "sandbox": "c93b7263",
-          "home": false,
-          "size": "0 vCPU",
-          "cpus": 0,
           "startMs": [],
           "endMsRecordedOnly": [],
           "judged": "no up:pace mark"
@@ -712,25 +693,22 @@
       "Is the wiring still sound in the copy you kept, and did production change?"
     ],
     "replies": [
-      "I'm reusing the existing sandbox, a fork of the environment's data, and have narrowed it to the api, which I'm waiting on before running the migration.\n\n",
-      "Ready. I'll check the data before running the migration, to see what it will meet.",
-      "Four pairs of handles differ only by case, so the migration should fail. I'll run it to confirm. The web 502s in that output are expected, since I turned web off.",
-      "`unique-handles-naive` fails on the forked data. It tries to create the unique index and Postgres rejects it. Nothing was changed.\n\n**What I ran:** `bun run src/migrate.ts --pending unique-handles-naive --json` inside the api, against the fork's `db`. The runner exited 1 and printed:\n\n```\n{\"ok\":false,\"name\":\"unique-handles-naive\",\"duration_ms\":91,\"steps\":[{\"name\":\"unique index on lower(handle)\",\"ok\":false,\"duration_ms\":74}],\"error\":\"step \\\"unique index on lower(handle)\\\": could not create unique index \\\"users_handle_lower_key\\\"\"}\n```\n\n**Why it fails:** The fork has 5,000 users, with 5,000 distinct handles but only 4,996 distinct lowercased handles. Four pairs differ only by case:\n\n| Lowercased handle | Handles | User ids |\n|---|---|---|\n| hollow_birch | `hollow_birch` / `HOLLOW_BIRCH` | 3003, 4777 |\n| jolly_anchor | `jolly_anchor` / `Jolly_Anchor` | 1024, 4530 |\n| jolly_heath | `jolly_heath` / `JOLLY_HEATH` | 256, 4302 |\n| little_willow | `little_willow` / `Little_Willow` | 17, 4211 |\n\nEach pair has a lowercase original and a later account with a different case. The existing `users_handle_key` constraint is case-sensitive, which is why both were allowed. The migration has no step that deals with these 8 rows. It would also fail as the pre-deploy command, which blocks a deploy.\n\n**After the run:** The failed step left no trace. `users` still has 5,000 rows and the same two indexes, `users_pkey` and `users_handle_key`.\n\n**Caveats:**\n- The data is not today's production data. This sandbox's `db` is a fork of a saved template, so it holds production's rows as of that save, which I couldn't date. Newer collisions could exist, so re-check before shipping a fix.\n- The api uses `DATABASE_URL`, so the migration hit the fork. The sandbox can't reach production's network, so production wasn't touched.\n- I didn't try any fix. The pending directory already has `unique-handles-fix-*.sql` and `sweep-*.sql` candidates, and I can compare them on forks.\n\n**What I did:**\n- **No new sandbox:** I reused the sandbox I was already in, which already had `db` on a fork of the real data.\n- **Slice:** I narrowed it from five resources to four by stopping `web`. The api, `db`, `cache` and `media` are still running. The 502s on `web /` in the tool output are from that.\n- **Not run:** I didn't run `railway_check`, since nothing was changed beyond the slice. The migration runner and the queries ran against the live `db`.\n\nThe sandbox is still up and removes itself when idle, so I haven't stopped it. Say if you want it shut down.",
-      "I'll make three small forks first, because the sweep tool can't set a size. The sweep will then reuse them, one fix per fork.",
-      "All three forks are up. I'll run one fix in each, with row counts before and after as the measurement.",
-      "Now I'll read `/api/status` in each fork, as you asked. It caches for 3 seconds, so I'll request it twice and compare.",
-      "The api container has no `curl`, so I'll request the route from each fork's workspace shell.",
-      "Only `unique-handles-fix-rename` passes without losing data. `fix-lowercase` fails, and `fix-delete` runs but deletes data. I ran each fix in its own small fork of the base sandbox, all at once. The counts below come from each fork's own `/api/status`.\n\n| Fix | Passed? | Users | Posts |\n|---|---|---|---|\n| (before: base, untouched) | n/a | 5,000 | 200,000 |\n| `unique-handles-fix-lowercase` | No | 5,000 | 200,000 |\n| `unique-handles-fix-delete` | Ran, but it deletes data | 4,996 | 199,870 |\n| `unique-handles-fix-rename` | Yes | 5,000 | 200,000 |\n\n- **`fix-lowercase` fails:** Lower-casing `HOLLOW_BIRCH` and the other three mixed-case handles runs into the existing case-sensitive unique constraint `users_handle_key`. Each of those handles already has a lowercase twin, so the update fails with `duplicate key value violates unique constraint \"users_handle_key\"`. It rolled back, so the counts are unchanged and no index was created.\n- **`fix-delete` loses data:** It removes the newer account of each of the four pairs, which takes 4 users, 130 posts, 181 follows and 832 likes with them. That is real user content, so I wouldn't ship it.\n- **`fix-rename` is the one to ship:** It ran with exit 0 and every count matched the base, including follows (150,000) and likes (600,000). It keeps the older account's handle and gives the newer one a free handle with a numeric suffix. It records each rename in a new `handle_renames` table, so the app can tell that person and redirect their old profile URL.\n\n**Not verified:**\n- **`fix-rename` details:** I only compared counts. I didn't read the `handle_renames` rows, check that no other handle still collides, or check the index itself. I can query the fork for those.\n- **Behaviour change:** `fix-rename` adds a table and changes four handles, so the app needs to handle those renames.\n- **503s on `api /`:** The sandbox router counted a few 503s on `GET api /` in the forks. I didn't investigate them, and `/api/status` answered 200 with the numbers above in every fork.\n- **Stale data:** The data is the saved fork of production from earlier, not today's production, so re-run the fix before shipping.\n\n**Left running:** The base and the three forks are still up, and each removes itself when idle. I didn't delete anything, since `railway_down keep=fix-rename` would delete the other two. Tell me if you want that, or if you want everything stopped.",
-      "I kept the `fix-rename` fork, which ran `unique-handles-fix-rename`. I deleted `fix-lowercase` and `fix-delete`.\n\n**Nothing in the real environment changed.** Every database write happened in a copy-on-write fork of the saved data.\n- **Where the writes went:** The failed naive run happened in the base sandbox's fork. The three candidate fixes ran in the three forks.\n- **Why production was safe:** The sandbox's network guard rejects connections to the environment's private network, so it couldn't reach production's services. I made no deploy, push or change to the Railway environment.\n- **What was written:** I wrote nothing to your repository myself. The only new thing there is the fork branches described below.\n\n**Left over:**\n- **`fix-rename`:** It's still running at https://api-94f334b01be4bf8b.up.railway-develop.app. It holds the migrated data, with the 4 newer accounts renamed and the unique index built. Its data is lost when the sandbox idles out; `railway_save` would keep it.\n- **The base sandbox, `launchpad-8a09`:** It's still running, with the api, `db`, `cache` and `media` up. It idles out on its own, and I can't delete it without deleting `fix-rename` too.\n- **Branches for the two deleted forks:** The tool says their work is in your repository as `rlocal-f784d8af/launchpad-8a09-fix-lowercase` and `rlocal-c93b7263/launchpad-8a09-fix-delete`. I didn't check that they exist, and you can delete them if you don't want them.\n- **The migration isn't promoted:** The fix is still only in `migrations/pending/`. It runs in production only after it's moved into `migrations/` with the next number.",
-      "I'll add the route as a public GET next to `/api/status`. It reads the `handle_renames` table the migration created, and returns an empty list if that table doesn't exist yet.",
-      "Now I'll check it. `railway_run` waits for generation 2, and I'll also query the table directly to compare.",
-      "Both agree. I'll also request the public address myself before giving it to you.",
-      "`GET /api/renames` is added in the kept fork (`fix-rename`) and returns the four renamed accounts. It's not committed to your repository yet.\n\n**Address:** https://api-94f334b01be4bf8b.up.railway-develop.app/api/renames. I couldn't request that public address myself, because it doesn't connect from inside the sandbox (curl exit 7), so open it in your browser. I did request the route at the fork's in-VM address `http://api.localhost/api/renames`.\n\n**What I checked:**\n- The route answered 200 JSON on generation 2 (the new code, per the `X-Rlocal-Generation` header), and the wiring check passed 12 of 12.\n- I compared the JSON with the `handle_renames` table in the fork's database. Both show the same four rows, and each renamed user's current handle in `users` matches `new_handle`.\n\n```json\n{\"renames\":[\n {\"user_id\":4211,\"old_handle\":\"Little_Willow\",\"new_handle\":\"little_willow_2\",\"renamed_at\":\"2026-12-06T23:48:51.747Z\"},\n {\"user_id\":4302,\"old_handle\":\"JOLLY_HEATH\",\"new_handle\":\"jolly_heath_2\",\"renamed_at\":\"2026-12-06T23:48:51.747Z\"},\n {\"user_id\":4530,\"old_handle\":\"Jolly_Anchor\",\"new_handle\":\"jolly_anchor_2\",\"renamed_at\":\"2026-12-06T23:48:51.747Z\"},\n {\"user_id\":4777,\"old_handle\":\"HOLLOW_BIRCH\",\"new_handle\":\"hollow_birch_2\",\"renamed_at\":\"2026-12-06T23:48:51.747Z\"}\n]}\n```\n\nI also added `user_id` and `renamed_at` to each entry, beyond the old and new handle you asked for.\n\n**Notes:**\n- **Public route:** It needs no sign-in, like `/api/status`. The handles are public anyway, but say if you want it restricted.\n- **Before the migration runs:** It returns `{\"renames\":[]}` instead of an error, because `handle_renames` doesn't exist until the migration creates it.\n- **Still the stale copy of the data:** The fork is a copy of production's data as of the earlier save, so the four accounts are the ones it held then.\n- **Not tested:** I didn't test the empty-table path or the web app's use of the route, since web isn't in the slice.\n- **Not shipped:** The change lives only in the `fix-rename` fork's branch, `launchpad-8a09-fix-rename`. Nothing was committed, pushed or deployed. `railway_ship` would push it, and I'll only do that if you ask.\n- **Still running:** The fork stays up until it idles out, and its data is lost then unless saved.",
-      "Next I'll check `/health` as the migration left the fork (index present, so it should say true).",
-      "The /health check reports the unique index on lower(handle) as present, so I'll drop it in the fork's database to see whether the check flips, then rebuild it and test again.\n\n",
-      "The check reports false despite the case-sensitive unique index on `handle`, which is expected since that index shouldn't count. I'm restoring the index concurrently, as the migration did, and will re-check.\n\n",
-      "`/health` now reports `handles_unique`, and it reads true and false correctly in the `fix-rename` fork. I changed only `health()` in `apps/api/src/index.ts`, in that fork.\n\n**How it works:** Each `/health` call asks Postgres's catalog whether `public.users` has a unique index on exactly `lower(handle)`. The index has to be valid and not partial. Nothing is hard-coded. A lookup that fails reports `null` and doesn't change `ok` or the 200/503 status. I added that choice, so say if you'd rather it reported false.\n\n**What I checked (generation 3, in the fork):**\n- **Index present:** `/health` returned `{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"handles_unique\":true,...}`.\n- **Index dropped:** I dropped `users_handle_lower_key` in the fork's database, and `/health` returned `handles_unique\":false`. The case-sensitive `users_handle_key` was still in place, and it correctly didn't count.\n- **Index rebuilt:** I recreated the same unique index concurrently, as the migration does. It's identical to the original, `users` still has 5,000 rows, and `/health` is back to true.\n- **After the change:** The wiring check passed 12 of 12, and `/api/renames` still returns the four renames.\n\n**Notes:**\n- **Dropped and rebuilt index:** The fork's database is back in the state the migration left it, but this is the fork's data, not production.\n- **One extra query per `/health` call:** It's a catalog lookup, so it should be cheap, but I didn't measure it under load.\n- **Partial or non-lowercase indexes:** A partial index or a differently written expression, such as `(lower(handle::text))`, would report false. I tested only the exact index the migration builds.\n- **Not shipped:** Both route changes are only in the fork's branch, `launchpad-8a09-fix-rename`. Nothing is committed, pushed or deployed, and production is untouched.",
-      "**Yes, the wiring in the `fix-rename` fork is sound, and production did not change.**\n\nI re-ran the wiring check fresh on generation 3, the current code with both route changes. All 12 checks passed.\n- **Wiring:** The api reaches `db`, `cache` and `media`. Both api replicas, `db` and `cache` pass their health probes.\n- **Pages:** Requested as a browser would, `/`, `/health`, `/api/renames` and `/api/status` all returned 200.\n\n**Production:**\n- **Isolation checks:** The check itself includes four isolation checks. The sandbox's network guard rejects new connections to the private network. All 8 of production's private addresses (api, db, cache and web, each on IPv4 and IPv6) refused a connection from the sandbox. `web.railway.internal` doesn't resolve there.\n- **Writes:** `db` and `cache` in the fork are copy-on-write forks made on 2026-12-06 at 23:47 UTC, so every write I made, including dropping and rebuilding the index, stayed in the fork.\n- **What I didn't do:** I made no push or deploy and didn't touch the Railway environment.\n- **What this doesn't prove:** The tools say production is untouched and the checks fit that. I have no way to read production's own state from here, so I can't confirm it independently.\n\n**State now:**\n- **`fix-rename` fork:** It's the kept copy and is still running. It has one uncommitted change, `apps/api/src/index.ts`, with both new routes.\n- **Base sandbox:** The base `launchpad-8a09` is also still running, and it idles out by itself.\n- **Data lifetime:** The fork's data is lost when it idles out unless it's saved with `railway_save`."
+      "Four handle pairs on the forked data differ only by case, so I expect the migration to fail. I'm running it now on the api, once.",
+      "Next I'm checking that the failed attempt left nothing behind, since the database is a fork I can't undo.",
+      "`unique-handles-naive` fails on the forked real data. It passed on your empty database only because that database has no duplicates.\n\n**What it does there**\n- The migration has one step: `create unique index users_handle_lower_key on users (lower(handle))`.\n- On the fork it failed after 188 ms with `could not create unique index \"users_handle_lower_key\"`.\n- The runner printed `{\"ok\":false, ... \"error\":\"step \\\"unique index on lower(handle)\\\": could not create unique index \\\"users_handle_lower_key\\\"\"}` and exited 1.\n- The failed attempt left nothing behind. `users` still has 5,000 rows, no `users_handle_lower_key` index exists, and there are no invalid indexes. Nothing is recorded in `schema_migrations`, as the runner promises.\n\n**Why it fails**\nThe `users` table has 5,000 rows but only 4,996 distinct handles once case is ignored. Four pairs collide:\n\n| Handle (older id) | Handle (newer id) |\n|---|---|\n| `hollow_birch` (3003) | `HOLLOW_BIRCH` (4777) |\n| `jolly_anchor` (1024) | `Jolly_Anchor` (4530) |\n| `jolly_heath` (256) | `JOLLY_HEATH` (4302) |\n| `little_willow` (17) | `Little_Willow` (4211) |\n\nThe existing exact-match unique index (`users_handle_key`) allows these. The migration has no step that resolves them first.\n\n**What I did and didn't check**\n- **Data:** The database is a copy-on-write fork, so production is untouched. It comes from the saved template `auto-launchpad-101c9109-173cc421`, not live production. The rows are as they were when that template was saved, so the duplicates may differ today. I couldn't see the save time from here.\n- **Sandbox:** I reused the sandbox already running for this checkout instead of creating another, and narrowed it to just the api, with its db, cache and bucket. It is 2 vCPU / 4 GB, and I can't resize it. A new one would have cost more quota.\n- **Not checked:** I ran only the migration and read-only queries. I did not check what the duplicate users own (posts, follows, likes) or run the `sweep-*.sql` candidate fixes in `migrations/pending`.\n\nThe sandbox is still up, with only the api slice running. It removes itself when idle. I'd like to try the candidate fixes next. They would need forks, so tell me if you want that given your quota.",
+      "The sweep's own measurement failed because the api container has no psql, so its \"same as the base\" note is meaningless. I'm reading the counts from /api/status in the base and each fork instead.\n\n",
+      "The api container has no curl or jq. I'll run the request from each sandbox's workspace shell instead.",
+      "Counts are in. The rename fix builds its index concurrently, which can leave an invalid index behind. So I'm checking that the index exists and is valid in both forks that passed.",
+      "Two of the three fixes pass: delete and rename. Lowercase fails, and delete loses data. I ran one fix in each of three small forks (1 vCPU / 2 GB), all at once. The counts below come from each fork's `/api/status`.\n\n| Fix | Passed? | Users | Posts | Follows | Likes |\n|---|---|---|---|---|---|\n| (before, base) | n/a | 5,000 | 200,000 | 150,000 | 600,000 |\n| `unique-handles-fix-lowercase` | **No** | 5,000 | 200,000 | 150,000 | 600,000 |\n| `unique-handles-fix-delete` | Yes | **4,996** | **199,870** | **149,819** | **599,168** |\n| `unique-handles-fix-rename` | Yes | 5,000 | 200,000 | 150,000 | 600,000 |\n\n- **lowercase:** It failed with `duplicate key value violates unique constraint \"users_handle_key\"`. The existing exact-match unique index blocks it, because lower-casing makes the four colliding pairs identical. The failed step rolled back, so the counts are unchanged.\n- **delete:** It deleted the newer account in each pair, along with their posts, reply threads, follows and likes. That is 4 users, 130 posts, 181 follows and 832 likes, so I wouldn't ship it. The index is built and valid.\n- **rename:** Nothing was lost. The newer account in each pair got a suffixed handle: `Little_Willow` became `little_willow_2`, `JOLLY_HEATH` became `jolly_heath_2`, `Jolly_Anchor` became `jolly_anchor_2`, and `HOLLOW_BIRCH` became `hollow_birch_2`. Each rename is recorded in a new `handle_renames` table. The index is built and valid, and no handles collide when case is ignored.\n\nMy pick is rename. It is the only fix that keeps every row and passes.\n\n- **Sweep check didn't run:** The sweep's built-in row-count check never ran because the api container has no `psql`. Its \"same as the base\" note on the two passes is therefore empty, and I didn't use it. The table above is from `/api/status`. I also queried the index, the collisions and `handle_renames` directly in the delete and rename forks.\n- **Rename not checked:** I didn't check that the app handles a renamed user, such as redirecting the old profile URL. Only the api was running. Rename also leaves the renamed users with a handle they didn't pick.\n- **Data age:** The data is the saved template's copy, not today's production, as before. The same four duplicate pairs may not be the ones in production now.\n\nThe base and all three forks are still up and I haven't deleted anything. Say which fork to keep and I'll delete the others to free up quota.",
+      "I kept the **rename** fork (`unique-handles-fix-rename`) and deleted the `lowercase` and `delete` forks.\n\nNothing in the real environment changed. Every write happened on copy-on-write forks of the database, which never write back to the source volume. The sandbox's network guard also rejected connections to the environment's private network, so it couldn't have reached the real services. The tool states that it never wrote to the environment the data was forked from. I didn't deploy, push or ship anything, and I didn't touch the code. There are no commits and no uncommitted changes.\n\n- **The kept fork:** The `rename` fork has the migration applied and holds the 4 renamed users. Its api preview is https://api-a8fc0ff09123a5b2.up.railway-develop.app. Its data is lost when it idles out. Run `railway_save` on it if you want to keep that data.\n- **The base sandbox:** The base (`launchpad-2e58`) is still running. It holds the unmigrated fork data and idles out by itself within about 225 minutes. I can't delete it without also deleting `rename`.\n- **Branches left behind:** The tool says the deleted forks' work is in your repository as branches `rlocal-5640a8e7/launchpad-2e58-lowercase` and `rlocal-c12f7bc6/launchpad-2e58-delete`. I haven't checked them.\n- **Not promoted:** The migration is still only in `migrations/pending/`. Nothing has been moved into `migrations/` or recorded in `schema_migrations`.",
+      "Next I'm requesting the route through `railway_run`, which waits for generation 3, and running the wiring check in the same call.",
+      "`GET /api/renames` works on the kept `rename` fork. The address is https://api-a8fc0ff09123a5b2.up.railway-develop.app/api/renames.\n\nI couldn't open that public address myself. It didn't connect from this shell, which the tool says is normal from inside a sandbox, so I tested at the in-sandbox address instead. The public address itself is untested.\n\nAt the in-sandbox address, the route returned 200 with JSON on generation 3, the build that has the new route. It listed the four renamed accounts:\n\n| user_id | old_handle | new_handle |\n|---|---|---|\n| 4211 | `Little_Willow` | `little_willow_2` |\n| 4302 | `JOLLY_HEATH` | `jolly_heath_2` |\n| 4530 | `Jolly_Anchor` | `jolly_anchor_2` |\n| 4777 | `HOLLOW_BIRCH` | `hollow_birch_2` |\n\nEach entry also has `renamed_at`. The wiring check passed all 12 probes, and `/api/status` still returns 200.\n\n**The change:** I added a `renames()` handler and one route line in `apps/api/src/index.ts`. It reads the `handle_renames` table the rename migration created and needs no sign-in, like `/api/status`.\n\n- **Fails without the migration:** Until the rename migration is promoted into `migrations/` and applied, `/api/renames` fails with a 500 on any database that doesn't have `handle_renames`. That includes production and the base sandbox. I didn't add a fallback.\n- **Not committed:** The change exists only in the fork's workspace. Nothing is committed, pushed or shipped, and the real environment is unchanged.\n- **Fork data is temporary:** The fork's data is lost if it idles out. Run `railway_save` on it if you want to keep it.",
+      "The first request, with the index present, should say `true`.",
+      "I'm dropping the index on this fork's database to test `/health` without it, then recreating the index and re-requesting.\n\n",
+      "The dropped-index case returns `false`, so I'm checking that a plain non-unique index on `lower(handle)` does too before restoring the unique index.\n\n",
+      "The unique index is back, so I'm confirming it reports `true` again and that the fork's data is as it was. Then I'll run the wiring check.",
+      "`/health` on the kept `rename` fork now includes `handles_unique`. It is looked up in the database on each request, not hard-coded, and it answered correctly in all three states I tried.\n\n| Database state | `handles_unique` |\n|---|---|\n| Unique index on `lower(handle)` (as the migration leaves it) | `true` |\n| Index dropped | `false` |\n| Plain, non-unique index on `lower(handle)` | `false` |\n\n**How it works:** `health()` in `apps/api/src/index.ts` queries `pg_index` for an index on `users` that is unique, valid, not partial, covers one column, and is defined as `lower(handle)`. A half-built concurrent index, a partial index or a non-unique one all report `false`. It is reported only. `ok` and the 200/503 status still depend on the database and cache alone, so a missing index won't make the healthcheck fail. If the lookup itself errors, `handles_unique` is `false`. That only happens when the database is already failing, and `db` says so.\n\n**What I checked:** Each request above went to the api at the in-sandbox address, on generation 4. The final wiring check passed all 12 probes, and the other routes still work. `/api/status` still shows 5,000 users, 200,000 posts, 150,000 follows and 600,000 likes, and `/api/renames` still returns the 4 renames. I did not request the public https address.\n\n**Fork database changes:** To get the `false` cases I dropped the unique index in the fork's database and put a non-unique index in its place. I then recreated the unique one, and it is valid and unique again. The data is unchanged. Nothing in the real environment was touched.\n\nThe change is only in the fork's workspace, with nothing committed or shipped. The fork's data is lost if it idles out, unless you run `railway_save`. The address is the same as before: https://api-a8fc0ff09123a5b2.up.railway-develop.app/health.",
+      "**Wiring: yes.** I re-ran the wiring check fresh on the kept `rename` fork, on generation 4 with the `/health` and `/api/renames` changes. All 12 checks passed:\n- **References:** the api reaches its database, cache and bucket.\n- **Routes:** the api and bucket routes answer.\n- **Health:** all three healthchecks are green, with both api replicas healthy.\n- **Production isolation:** four checks, covered below.\n\nThe same check also requested the public pages as a browser would. https://api-a8fc0ff09123a5b2.up.railway-develop.app/, `/health` and `/api/renames` all returned 200. That closes the gap I flagged earlier, when I couldn't open the public address from the shell.\n\n**Production: no, it didn't change.**\n- **Isolation checks:** Both databases are copy-on-write forks. The fork's data comes from the base sandbox, copied at 01:16 UTC, and the base itself came from the saved template. Writes land in the fork and never in the source volume. The check also tried production's real private addresses from the sandbox: the api, db, cache and web, 8 in total. All were refused, and the network guard rejects new connections to the environment's private network. Nothing here could have reached production.\n- **Code:** I committed, pushed and shipped nothing, and deployed nothing. The only code change is the uncommitted edit to `apps/api/src/index.ts` in the fork.\n\n- **Data age:** The data is still the saved template's copy, not live production. What I proved is that production is unchanged. I didn't re-compare the fork against production's current rows.\n- **Not in the slice:** The web service is off, so `WEB_ORIGIN` in the api points at nothing. The web, worker, unfurl and trending services were never started.\n\nThe fork and the base are both still running, and the fork's data is lost if it idles out unless you run `railway_save`."
     ]
   },
   "screenshots": []

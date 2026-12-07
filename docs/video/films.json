@@ -99,13 +99,6 @@
       "size": 17373057
     },
     {
-      "file": "docs/video/s2-door-a.mp4",
-      "report": "test/reports/s2-door-a.json",
-      "run": "s2-door-a-20261206T113020Z",
-      "sha256": "d9aaf5fe8b0dde963767963948e487e4f3c87aa653c658f45f8273ea353211cb",
-      "size": 21422471
-    },
-    {
       "file": "docs/video/s4-door-a.mp4",
       "report": "test/reports/s4-door-a.json",
       "run": "s4-door-a-20261206T131449Z",
@@ -118,6 +111,13 @@
       "run": "s9-door-a-20261207T001919Z",
       "sha256": "9af9fb6762788c1dfeeda27b249c327031915a8c5965231bab499fdc276b40e7",
       "size": 18593316
+    },
+    {
+      "file": "docs/video/s2-door-a.mp4",
+      "report": "test/reports/s2-door-a.json",
+      "run": "s2-door-a-20261207T011311Z",
+      "sha256": "d66e9e52d3c198df679b0e9167f1bbd048aa087cd37669aabf50b24c5434b102",
+      "size": 20117771
     }
   ]
 }
