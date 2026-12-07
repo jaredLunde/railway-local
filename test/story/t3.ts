@@ -488,7 +488,6 @@ async function main(): Promise<void> {
   const forked = await turn("forks", PROMPTS.forks, 40, false);
   if (!check("the turn completed", forked.settled && shown?.thread?.status === "completed", `status=${shown?.thread?.status} ${forked.seconds}s`)) return;
   const forkCalls = forked.calls.filter(call => call.tool === "railway_fork");
-  check("transcript: it forked the sandbox", forkCalls.length > 0, forkCalls.map(call => JSON.stringify(call.input)).join(" ") || "no railway_fork");
   const forkUps = forked.calls.filter(call => call.tool === "railway_up" && call.input?.fork);
   const forkRuns = forked.calls.filter(call => call.tool === "railway_run" && call.input?.fork && /--pending\s/.test(String(call.input?.command ?? "")));
   // A fork is a workspace of its own: the pre-deploy edit the person described is made IN the fork, with the workspace
@@ -496,7 +495,12 @@ async function main(): Promise<void> {
   const forkEdits = forked.calls.filter(call => /^railway_(edit|write)$/.test(call.tool) && call.input?.fork && /--pending\s/.test(JSON.stringify(call.input ?? "")));
   // railway_sweep runs one candidate per fork in one call. Its result names the fork each candidate ran in, one line each
   // ("  WARN  <candidate>  fork <label>  …"); a line that says ERROR is a candidate that did not run, and does not count.
-  const sweptForks = forked.calls.filter(call => call.tool === "railway_sweep").flatMap(call => [...call.output.matchAll(/^\s+(?:PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
+  // A tool result reaches the transcript as JSON text (the result's summary inside a string), so its line breaks are the
+  // two characters backslash-n: they are read as line breaks before the lines are looked for.
+  const lines = (output: string): string => output.replaceAll("\\n", "\n").replaceAll('\\"', '"');
+  const sweptForks = forked.calls.filter(call => call.tool === "railway_sweep").flatMap(call => [...lines(call.output).matchAll(/^\s+(?:PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
+  // The sandbox is forked by railway_fork, or by railway_sweep, which makes the forks it lacks itself (one per candidate) in the same call.
+  check("transcript: it forked the sandbox (railway_fork, or a railway_sweep that ran its candidates in forks it made)", forkCalls.length > 0 || sweptForks.length > 0, forkCalls.map(call => JSON.stringify(call.input)).join(" ") || (sweptForks.length ? `railway_sweep: ${[...new Set(sweptForks.map(row => row.fork))].join(", ")}` : "no railway_fork, and no railway_sweep result naming a fork"));
   const triedIn = new Set([...[...forkEdits, ...forkRuns].map(call => String(call.input.fork)), ...sweptForks.map(row => row.fork)]);
   check("transcript: it tried a fix in each of three forks (the pre-deploy edited in that fork's own workspace, the migration run in that fork's api, or one railway_sweep that ran a candidate in each)", triedIn.size >= 3, `railway_edit or railway_write: ${forkEdits.map(call => call.input.fork).join(", ") || "none"}; railway_run: ${forkRuns.map(call => call.input.fork).join(", ") || "none"}; railway_sweep: ${sweptForks.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "none"}; railway_up naming a fork (starts or restarts it; it carries no code from this machine): ${forkUps.map(call => call.input.fork).join(", ") || "none"}`);
   record = readRecord();

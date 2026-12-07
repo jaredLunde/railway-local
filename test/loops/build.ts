@@ -89,8 +89,8 @@ await import("./index.ts");
 
 // ---- the workspace is the sandbox: what changed there, and that nothing changed here ------------------------
 
-/** Where rlocal puts the project in a sandbox: /work/<the project directory's name> (the copy is named launchpad). */
-const WORK = "/work/launchpad";
+/** Where rlocal puts the project in a sandbox: /work/<the project's slug>, which is launchpad-<this run's instance> (lib.ts INSTANCE); a glob, so it holds whatever the instance is. Used unquoted in sh. */
+const WORK = "/work/launchpad*";
 const SKIP = new Set([".git", "node_modules", ".claude", ".mcp.json"]);
 /** Every project file of a directory on this machine, with a hash of its content (rlocal's own records beside the project are not project files). */
 function treeOf(dir: string): Map<string, string> {
