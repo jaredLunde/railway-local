@@ -399,7 +399,7 @@
     {
       "id": "A11",
       "section": "A",
-      "statement": "The local follower is either removed or kept only for the local-Docker job (S8), and the architecture says which",
+      "statement": "The local follower is removed for a sandbox and for the default local path (S8, where the daemon applies each save); it is kept only for `rlocal up` on this machine under `RLOCAL_WORKSPACE=0`, until the daemon's share of the old path is deleted; and the architecture says so",
       "evidence": "architecture document; architecture test",
       "checks": [
         {
