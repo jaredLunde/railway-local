@@ -1,59 +1,59 @@
 {
   "suite": "template",
-  "startedAt": "2026-12-05T09:51:21.274Z",
-  "durationMs": 544558,
+  "startedAt": "2026-12-07T03:53:35.134Z",
+  "durationMs": 598459,
   "result": "PASS",
-  "passed": 46,
-  "total": 46,
+  "passed": 47,
+  "total": 47,
   "model": "claude-haiku-4-5",
   "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
   "loop": "S7 Template (API level, no LLM), then S6 Review staged on its sandbox",
-  "template": "handles-fixed-8g6uy",
+  "template": "handles-fixed-qjsta",
   "slice": "web,api",
   "timings": {
-    "coldWallSeconds": 177.5,
-    "saveSeconds": 51,
-    "fromTemplateAuthorWallSeconds": 84.6,
-    "fromTemplateMateWallSeconds": 85.1,
-    "bothFromTemplateSeconds": 85.1,
-    "editToLiveSeconds": 31.7
+    "coldWallSeconds": 169.2,
+    "saveSeconds": 78,
+    "fromTemplateAuthorWallSeconds": 39.2,
+    "fromTemplateMateWallSeconds": 43.3,
+    "bothFromTemplateSeconds": 43.3,
+    "editToLiveSeconds": 10.2
   },
   "numbers": {
     "cold": {
-      "wallSeconds": 177.5,
-      "sandboxSeconds": 13.8,
-      "readySeconds": 138,
+      "wallSeconds": 169.2,
+      "sandboxSeconds": 9.9,
+      "readySeconds": 142,
       "rebuilt": [
         "web",
         "api"
       ],
       "notRebuilt": [],
-      "synced": "whole tree, 440 KB / whole tree, 70 KB"
+      "synced": ""
     },
-    "saveSeconds": 51,
+    "saveSeconds": 78,
     "fromTemplateAuthor": {
-      "wallSeconds": 84.6,
-      "sandboxSeconds": 14.5,
-      "readySeconds": 26.2,
+      "wallSeconds": 39.2,
+      "sandboxSeconds": 9.4,
+      "readySeconds": 14.4,
       "rebuilt": [],
       "notRebuilt": [
         "api",
         "web"
       ],
-      "synced": "no changes / no changes"
+      "synced": ""
     },
     "fromTemplateTeammate": {
-      "wallSeconds": 85.1,
-      "sandboxSeconds": 14.6,
-      "readySeconds": 27.2,
+      "wallSeconds": 43.3,
+      "sandboxSeconds": 13.4,
+      "readySeconds": 14.4,
       "rebuilt": [],
       "notRebuilt": [
         "api",
         "web"
       ],
-      "synced": "no changes / no changes"
+      "synced": ""
     },
-    "speedupWall": 2.1,
+    "speedupWall": 3.9,
     "measured": "wall seconds of each `rlocal sandbox up` command from this Mac (token already minted); sandboxSeconds is create-to-RUNNING, readySeconds is rlocal up's own `Ready in` inside the sandbox; the two template starts ran at the same time"
   },
   "checks": [
@@ -65,7 +65,7 @@
     {
       "name": "setup: a raildev token is minted and the CLI aims at raildev",
       "result": "PASS",
-      "detail": "in 25.3s, held in memory only"
+      "detail": "in 18.1s, held in memory only"
     },
     {
       "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
@@ -85,12 +85,12 @@
     {
       "name": "cold: the slice (web, api) comes up in a new sandbox on a fork of production's db, built there from the working tree",
       "result": "PASS",
-      "detail": "exit 0; sandbox d672371c 4 vCPU; built web, api; sandbox running after 13.8s, rlocal up Ready in 138s, 177.5s in all"
+      "detail": "exit 0; sandbox 897da6f1 4 vCPU; built web, api; sandbox running after 9.9s, rlocal up Ready in 142s, 169.2s in all"
     },
     {
       "name": "work: the pending migration unique-handles-fix-rename is applied on the fork's real rows (a schema change: a table and a unique index)",
       "result": "PASS",
-      "detail": "{\"ok\":true,\"name\":\"unique-handles-fix-rename\",\"duration_ms\":1367,\"steps\":[{\"name\":\"a table that records each rename\",\"ok\":true,\"duration_ms\":55},{\"name\":\"rename the newer account of each pair\",\"ok\":tr"
+      "detail": "{\"ok\":true,\"name\":\"unique-handles-fix-rename\",\"duration_ms\":852,\"steps\":[{\"name\":\"a table that records each rename\",\"ok\":true,\"duration_ms\":148},{\"name\":\"rename the newer account of each pair\",\"ok\":tr"
     },
     {
       "name": "work: the fork now holds the migration's result and a marker row (users | renames | index | a renamed handle | marker ids)",
@@ -105,17 +105,17 @@
     {
       "name": "save: `rlocal sandbox save <name>` saves the running sandbox as a template: its disk and a fork of its volume",
       "result": "PASS",
-      "detail": "exit 0; the platform took 51.0s; 53.7s in all; ✓ template handles-fixed-8g6uy saved from sandbox d672371c-31c9-48ad-acf4-6041c3baae9b in 51.0s: its disk (the tree, the built images) and a fork of its volume (/data/db)"
+      "detail": "exit 0; the platform took 1m18s; 82.6s in all; ✓ template handles-fixed-qjsta saved from sandbox 897da6f1-598b-4f0b-969f-276d3cce38b1 in 1m18s: its disk (the tree, the built images) and a fork of its volume (/data/db)"
     },
     {
       "name": "save: the platform lists it in the environment, with the volume it holds",
       "result": "PASS",
-      "detail": "1 template(s): handles-fixed-8g6uy [/data/db]"
+      "detail": "15 template(s): handles-fixed-qjsta [/data/db]; teardown.460ec960-8d58-498a-b18a-3a3607d9eb37 []; teardown.1b40f7d9-aac1-4b1b-9142-ebfa1873928f []; teardown.08c961a0-0adb-4bb1-baf4-ffb01e91b3bb []; teardown.39b9cf26-ed3e-4996-886f-af5b6bc1b194 []; auto-launchpad-4e1956c4-173cc421 []; auto-launchpad-101c9109-173cc421 []; auto-launchpad-1268b2c0-173cc421 []; teardown.88afe44f-4355-4134-bad3-a6458cbbc53a []; teardown.ab6899de-bac6-47a9-9ffc-a3bccd8a472c []; teardown.f61bfe3a-a167-4a56-ac26-3b5747cb81da []; teardown.4a50c0d7-2195-446f-bf31-704913f42372 []; teardown.bde09f56-8416-478c-9bb6-bf5a9a8dff3e []; teardown.5c105c7f-0208-468c-b1d9-4b5ceafb922c []; teardown.60834725-17ec-4edb-b9c6-0f07ddcc3413 []"
     },
     {
       "name": "save: `rlocal sandbox templates` names it with the slice and the data it carries",
       "result": "PASS",
-      "detail": "handles-fixed-8g6uy saved 2026-12-05 09:55 UTC slice web, api, with its own copy of the data of db"
+      "detail": "handles-fixed-qjsta saved 2026-12-07 03:58 UTC slice web, api, with its own copy of the data of db"
     },
     {
       "name": "save: the sandbox it was saved from keeps running",
@@ -135,22 +135,22 @@
     {
       "name": "start: a template that does not exist is refused in words that name the ones that do, and no sandbox is left behind",
       "result": "PASS",
-      "detail": "error No template named \"handles-fixed-8g6uy-nope\" is saved in this environment. Saved there: handles-fixed-8g6uy. A template is made from a running sandbox with: rlocal sandbox save <name>"
+      "detail": "error No template named \"handles-fixed-qjsta-nope\" is saved in this environment. Saved there: handles-fixed-qjsta, teardown.460ec960-8d58-498a-b18a-3a3607d9eb37, teardown.1b40f7d9-aac1-4b1b-9142-ebfa1873928f, teardown.08c961a0-0adb-4bb1-baf"
     },
     {
       "name": "start: --volume together with --from-template is refused (the template brings its data)",
       "result": "PASS",
-      "detail": "error Template handles-fixed-8g6uy brings the data it was saved with: each sandbox started from it gets its own fork of those volumes. --volume cannot be combined with it."
+      "detail": "error Template handles-fixed-qjsta brings the data it was saved with: each sandbox started from it gets its own fork of those volumes. --volume cannot be combined with it."
     },
     {
       "name": "start: two sandboxes start from the template at once: the author's checkout by the template's name alone, a teammate's by naming the environment",
       "result": "PASS",
-      "detail": "author exit 0 (7da8465a, 4 vCPU), teammate exit 0 (7149f69e, 4 vCPU)"
+      "detail": "author exit 0 (270b26cb, 4 vCPU), teammate exit 0 (cb2a1c7c, 4 vCPU)"
     },
     {
       "name": "start (author): rlocal says it started from the template, on its own fork of the template's data",
       "result": "PASS",
-      "detail": "✓ started from template handles-fixed-8g6uy (saved 2026-12-05 09:55 UTC from sandbox d672371c): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ db postgres deployed ghcr.io/rail"
+      "detail": "✓ started from template handles-fixed-qjsta (saved 2026-12-07 03:57 UTC from sandbox 897da6f1): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ db postgres deployed ghcr.io/rail"
     },
     {
       "name": "start (author): nothing was rebuilt: the builder says \"no change, not rebuilt\" for web and api",
@@ -158,14 +158,14 @@
       "detail": "not rebuilt: api, web; rebuilt: none"
     },
     {
-      "name": "start (author): the working tree was synced by difference against what the template holds, not sent whole",
+      "name": "start (author): no tree is sent from this machine: the workspace is the sandbox's own repository, as the template held it",
       "result": "PASS",
-      "detail": "no changes / no changes"
+      "detail": "✓ workspace /work/launchpad is this sandbox's own repository, at 2ff0a0d0 on launchpad-18aa; nothing from this machine overwrites it"
     },
     {
       "name": "start (teammate): rlocal says it started from the template, on its own fork of the template's data",
       "result": "PASS",
-      "detail": "✓ started from template handles-fixed-8g6uy (saved 2026-12-05 09:55 UTC from sandbox d672371c): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ db postgres deployed ghcr.io/rail"
+      "detail": "✓ started from template handles-fixed-qjsta (saved 2026-12-07 03:57 UTC from sandbox 897da6f1): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ db postgres deployed ghcr.io/rail"
     },
     {
       "name": "start (teammate): nothing was rebuilt: the builder says \"no change, not rebuilt\" for web and api",
@@ -173,14 +173,14 @@
       "detail": "not rebuilt: api, web; rebuilt: none"
     },
     {
-      "name": "start (teammate): the working tree was synced by difference against what the template holds, not sent whole",
+      "name": "start (teammate): no tree is sent from this machine: the workspace is the sandbox's own repository, as the template held it",
       "result": "PASS",
-      "detail": "no changes / no changes"
+      "detail": "✓ workspace /work/launchpad is this sandbox's own repository, at 2ff0a0d0 on launchpad-c32e; nothing from this machine overwrites it"
     },
     {
       "name": "time: each start from the template is ready in less than half the cold bring-up's time",
       "result": "PASS",
-      "detail": "cold 177.5s (sandbox 13.8s + up 138s); from the template 84.6s and 85.1s (sandbox 14.5s / 14.6s, up 26.2s / 27.2s)"
+      "detail": "cold 169.2s (sandbox 9.9s + up 142s); from the template 39.2s and 43.3s (sandbox 9.4s / 13.4s, up 14.4s / 14.4s)"
     },
     {
       "name": "data (author): the migration and the marker are there, the row written after the save is not",
@@ -190,12 +190,12 @@
     {
       "name": "images (author): web and api run the very images built in the original sandbox (same image ids)",
       "result": "PASS",
-      "detail": "launchpad-api-1 37179baa3d3f launchpad-web-1 31b7959e37ad"
+      "detail": "launchpad-api-1 0c0e9ef9eb7b launchpad-web-1 3588e0143fd5"
     },
     {
       "name": "healthy (author): the api and the web answer over the sandbox's own HTTPS addresses, and the web shows the renamed account",
       "result": "PASS",
-      "detail": "api /health 200 {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":\"764e4; web /u/little_willow_2 200"
+      "detail": "api /health 200 {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":\"b2181; web /u/little_willow_2 200"
     },
     {
       "name": "feed (author): the sandbox's state feed answers over HTTPS and says ready",
@@ -210,12 +210,12 @@
     {
       "name": "images (teammate): web and api run the very images built in the original sandbox (same image ids)",
       "result": "PASS",
-      "detail": "launchpad-api-1 37179baa3d3f launchpad-web-1 31b7959e37ad"
+      "detail": "launchpad-api-1 0c0e9ef9eb7b launchpad-web-1 3588e0143fd5"
     },
     {
       "name": "healthy (teammate): the api and the web answer over the sandbox's own HTTPS addresses, and the web shows the renamed account",
       "result": "PASS",
-      "detail": "api /health 200 {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"43712; web /u/little_willow_2 200"
+      "detail": "api /health 200 {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"1b803; web /u/little_willow_2 200"
     },
     {
       "name": "feed (teammate): the sandbox's state feed answers over HTTPS and says ready",
@@ -225,7 +225,7 @@
     {
       "name": "forks: each sandbox holds its own fork, both taken from the template's copy and not from production's volume",
       "result": "PASS",
-      "detail": "author fork b6735be1 ← 77f80ce1; teammate fork 58bd3c7e ← 77f80ce1; production's volume 1f1f84fc"
+      "detail": "author fork 84c7279d ← 5e379a6d; teammate fork 6c0684f0 ← 5e379a6d; production's volume 1f1f84fc"
     },
     {
       "name": "forks: writes diverge: a row and a delete in one are not in the other",
@@ -238,14 +238,19 @@
       "detail": "17/17 passed"
     },
     {
-      "name": "loop (author): the sandbox is following the working tree again",
+      "name": "loop (author): the start says the sandbox holds the workspace, not that it follows the checkout",
       "result": "PASS",
-      "detail": "Following the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it)."
+      "detail": "✓ workspace /work/launchpad is this sandbox's own repository, at 2ff0a0d0 on launchpad-18aa; nothing from this machine overwrites it"
     },
     {
-      "name": "loop (author): an edit saved in the checkout (apps/api/src/index.ts, apps/web/views.js) reaches the sandbox by itself: the renamed account's profile says what it was called",
+      "name": "loop (author): the two edits are made in the sandbox's workspace with railway_read and railway_edit, and both are taken",
       "result": "PASS",
-      "detail": "\"Was @Little_Willow\" on web-4d6867281a30bf82.up.railway-develop.app/u/little_willow_2 31.7s after the files were written, with no command"
+      "detail": "apps/api/src/index.ts: In sandbox launchpad-18aa (270b26cb), branch launchpad-4281, generation 2 (generation 1 is live; 2 is building). Changed 1 file in the sandbox: apps/api/src/index.ts (hash b3d03cee0761cf72). That is generation 2. api takes it in its dev server, which reloads by itself (no build). railway_run and rai | apps/web/views.js: In sandbox launchpad-18aa (270b26cb), branch launchpad-4281, generation 3 (generation 1 is live; 3 is building). Changed 1 file in the sandbox: apps/web/views.js (hash 4b46a2ffa42e97f6). That is generation 3. web takes it in its dev server, which reloads by itself (no build). railway_run and railway"
+    },
+    {
+      "name": "loop (author): an edit made in the sandbox's workspace (apps/api/src/index.ts, apps/web/views.js) reaches the running services with no command run: the renamed account's profile says what it was called",
+      "result": "PASS",
+      "detail": "\"Was @Little_Willow\" on web-9df0563d81c4d1a8.up.railway-develop.app/u/little_willow_2 10.2s after the files were written, with no command"
     },
     {
       "name": "loop: the teammate's sandbox, from the same template, does not have the author's edit",
@@ -255,7 +260,7 @@
     {
       "name": "feed (author): after the edit the feed says ready again and carries the two changed files",
       "result": "PASS",
-      "detail": "overall ready; changes {\"updatedAt\":\"2026-12-05T09:58:35.720Z\",\"available\":true,\"files\":2,\"additions\":14,\"deletions\":1,\"services\":[\"api\",\"web\"]}"
+      "detail": "overall ready; changes {\"updatedAt\":\"2026-12-07T04:00:34.286Z\",\"available\":true,\"files\":2,\"additions\":14,\"deletions\":1,\"services\":[\"api\",\"web\"]}"
     },
     {
       "name": "delete: the template is deleted, and a sandbox started from it keeps its data and keeps answering",
@@ -268,19 +273,19 @@
       "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
     },
     {
-      "name": "working tree: the only changes in the author's checkout are the two edited files",
+      "name": "working tree: the author's checkout is untouched (the edit was made in the sandbox's workspace)",
       "result": "PASS",
-      "detail": "apps/api/src/index.ts, apps/web/views.js"
+      "detail": "clean"
     },
     {
       "name": "cleanup: no template of this run is left in the environment",
       "result": "PASS",
-      "detail": "0 template(s) there"
+      "detail": "14 template(s) there"
     },
     {
       "name": "cleanup: every sandbox the thread created is destroyed, by id",
       "result": "PASS",
-      "detail": "3 destroyed in 5s: 7da8465a, d672371c, 7149f69e"
+      "detail": "3 destroyed in 19s: 270b26cb, 897da6f1, cb2a1c7c"
     },
     {
       "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
@@ -289,10 +294,10 @@
     }
   ],
   "observations": {
-    "the images built in the original sandbox (container, image id)": "launchpad-api-1 37179baa3d3f launchpad-web-1 31b7959e37ad",
+    "the images built in the original sandbox (container, image id)": "launchpad-api-1 0c0e9ef9eb7b launchpad-web-1 3588e0143fd5",
     "cpu the two new sandboxes were given just after they started (author, teammate)": [
-      "steal 1%, idle 83% over 4 s; pressure 23.11%; load 4.81, 1.58, 0.56; 7891 MB",
-      "steal 1%, idle 80% over 4 s; pressure 13.98%; load 3.77, 1.33, 0.47; 7891 MB"
+      "steal 2%, idle 66% over 4 s; pressure 17.64%; load 1.26, 0.35, 0.12; 7891 MB",
+      "steal 2%, idle 86% over 4 s; pressure 11.05%; load 1.33, 0.36, 0.12; 7891 MB"
     ]
   },
   "screenshots": []
