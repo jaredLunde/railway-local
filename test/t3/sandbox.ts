@@ -839,9 +839,8 @@ async function main(): Promise<void> {
       check("fork tree frame: each fork says what sets it apart", drawn.length === 3 && drawn.slice(1).every(fork => (!withData || fork.differs.some(text => /db: its own fork of base's data/.test(text))) && fork.differs.filter(text => /\bcode\b|\bcommit\b/.test(text)).every(text => CODE_LINE.test(text))), oneLine(drawn[1]?.differs.join(" | ") ?? "", 140));
       // The record that settles a fork tree frame without its forks (2026-12-07: the server's results all carried both
       // rows, so the cause is on the page or the host): every look at the frame, and the server's own trace of every
-      // call the views made (view: true) from the fork call on, each with its time. The trace keeps no count of fork
-      // rows (mcp/server.ts traceOf: tool, arguments, phase, mode, job, states, chars): the result's size is what it
-      // has. Whole in the report when any of the three fork tree checks is red; a summary otherwise.
+      // call the views made (view: true) from the fork call on, each with its time. The trace carries each result's count
+      // of fork rows (`forks`). Whole in the report when any of the three fork tree checks is red; a summary otherwise.
       const sinceFork = Date.parse(everyTrace().find(entry => entry.tool === "railway_fork")?.at ?? "") || 0;
       const viewCalls = everyTrace().filter(entry => entry.tool && (entry.arguments as { view?: unknown } | undefined)?.view === true && Date.parse(entry.at) >= sinceFork);
       const forkFrameRed = checks.some(entry => !entry.ok && entry.name.startsWith("fork tree frame:"));
@@ -853,13 +852,15 @@ async function main(): Promise<void> {
         rowsSeen: [...new Set(live.forkLooks.map(look => look.rows.join(" ") || "(no rows)"))],
         viewCalls: viewCalls.length,
         viewCallsByTool: viewCalls.reduce<Record<string, number>>((count, entry) => ({ ...count, [`${entry.tool}${(entry.arguments as { forks?: unknown }).forks === true ? " forks" : ""}`]: (count[`${entry.tool}${(entry.arguments as { forks?: unknown }).forks === true ? " forks" : ""}`] ?? 0) + 1 }), {}),
+        // The trace's own count of fork rows in each view call's result (`forks`, since 8419664), in the order asked.
+        viewCallForkRows: viewCalls.map(entry => (entry.forks === undefined ? "-" : String(entry.forks))).join(" "),
         last: live.forkLooks.slice(-5),
       };
       if (forkFrameRed) {
         observations.forkFrameLooks = live.forkLooks;
         observations.forkFrameTrace = viewCalls;
       }
-      note("fork tree frame: the looks and the views' calls", `${live.forkLooks.length} distinct look(s); data-refresh said ${(observations.forkFrame as any).refreshSaid.join(" / ")}; data-source ${(observations.forkFrame as any).sources.join(" / ")}; data-as-of ${(observations.forkFrame as any).asOf.join(" / ")}; ${viewCalls.length} view call(s) in the server's trace since the fork call${forkFrameRed ? "; RED: every look and every traced call is in the report (forkFrameLooks, forkFrameTrace)" : ""}`);
+      note("fork tree frame: the looks and the views' calls", `${live.forkLooks.length} distinct look(s); data-refresh said ${(observations.forkFrame as any).refreshSaid.join(" / ")}; data-source ${(observations.forkFrame as any).sources.join(" / ")}; data-as-of ${(observations.forkFrame as any).asOf.join(" / ")}; ${viewCalls.length} view call(s) in the server's trace since the fork call, their results holding ${(observations.forkFrame as any).viewCallForkRows || "none"} fork row(s)${forkFrameRed ? "; RED: every look and every traced call is in the report (forkFrameLooks, forkFrameTrace)" : ""}`);
       note("fork tree frame: how each fork's code stands against the base's", drawn.slice(1).map(fork => `${fork.label}: ${fork.differs.find(text => CODE_LINE.test(text)) ?? "not said (a repository did not answer in time)"}`).join("; ") || "no fork tree frame");
       note("turn 3 reply", oneLine(replies().at(-1) ?? "", 500));
       await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`);
