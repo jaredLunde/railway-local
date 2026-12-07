@@ -142,6 +142,11 @@ export interface Box {
   createdAt?: string;
   /** SHA-256 of the environment snapshot this machine was handed (or, for a fork, holds as a copy of its source's disk). Never the snapshot. */
   snapshot?: string;
+  /**
+   * With `template`: the volumes are forks of the ENVIRONMENT's volumes as they were when this sandbox was created, not of data saved in
+   * the template (a start from an automatic template, which is taken for its built images). Absent with a template: the data is the template's.
+   */
+  environmentData?: true;
 }
 
 export interface MountedFork {
@@ -2568,6 +2573,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     const started = performance.now();
     let info: SandboxInfo;
     let mounted: Saved["volumes"];
+    /** Started from a template, yet its volumes are fresh forks of the environment's (an automatic template: a disk taken for its built images). */
+    let environmentData = false;
     let template = named;
     if (backend.target === "raildev") {
       const environment = home.environment!;
@@ -2678,6 +2685,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       info = facts;
       /** On the template's own copy of the data (a named template, or --template-data), not on fresh forks of the environment's. */
       const templatesData = Boolean(template) && (template === named || Boolean(fromCapture?.withData) || (began.path === "automatic-template" && began.data === "template"));
+      environmentData = Boolean(template) && volumes.length > 0 && !templatesData;
       if (volumes.length && !templatesData) mounted = Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }]));
       if (template) {
         const box: Box = { id: facts.id, ...(home.project ? { project: home.project } : {}), environment, domains: {} };
@@ -2739,6 +2747,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       ...(saved?.requested ? { requested: saved.requested } : {}),
       ...(mounted ? { volumes: mounted } : {}),
       ...(template ? { template } : {}),
+      ...(environmentData ? { environmentData: true as const } : {}),
     };
     writeSaved(loaded, saved);
     // The size in this line is the one asked for; what the machine itself reports is recorded when its first exec answers.

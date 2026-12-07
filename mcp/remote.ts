@@ -568,7 +568,7 @@ export function dataOrigin(site: Site, saved: Saved | undefined, fork?: string):
     const made = (saved?.forks ?? []).find(each => each.label === fork || each.id === fork || each.name === fork)?.createdAt;
     return { ofBase: true, ...(made ? { forkedAt: made } : {}) };
   }
-  if (saved?.template) {
+  if (saved?.template && !saved.environmentData) {
     const at = readTemplateRecords(site.stateDir, sandboxBackend())[saved.template]?.savedAt ?? templateCache?.list.find(each => each.name === saved.template)?.savedAt;
     return { save: saved.template, ...(at ? { savedAt: at } : {}) };
   }
@@ -584,9 +584,9 @@ export function forkedDataOf(site: Site, saved: Saved | undefined, fork?: string
 /** What each stateful service of the slice in a sandbox is really on. */
 export function truthOf(site: Site, plan: LocalPlan, saved: Saved | undefined, mounted: Mounted | undefined, fork?: string): DataTruth[] {
   const stateful = plan.services.filter(service => service.volumes.length).map(service => ({ name: service.name, key: service.key }));
-  const of = (name: string) => (fork ? `base's ${name} data` : saved?.template ? `the ${name} data saved in template ${saved.template}` : `the environment's ${name} volume`);
+  const of = (name: string) => (fork ? `base's ${name} data` : saved?.template && !saved.environmentData ? `the ${name} data saved in template ${saved.template}` : `the environment's ${name} volume`);
   // For the PRODUCTION line: which volume instance each fork was made from, and when. A fork of a sandbox holds a fork of the base's fork.
-  const origin = Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { ...(fork || saved?.template ? {} : { source: volume.source }), ...dataOrigin(site, saved, fork) }]));
+  const origin = Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { ...(fork || (saved?.template && !saved.environmentData) ? {} : { source: volume.source }), ...dataOrigin(site, saved, fork) }]));
   return dataTruth(stateful, Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { mountPath: volume.mountPath }])), of, mounted).map(entry => (entry.on === "fork" ? { ...entry, ...origin[entry.service] } : entry));
 }
 
@@ -1221,6 +1221,7 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
     ...(box?.id && (box.project ?? saved?.project) && (box.environment ?? saved?.environment) && sandboxBackend() === "raildev" ? { panelUrl: panelUrl((box.project ?? saved!.project)!, (box.environment ?? saved!.environment)!, box.id) } : {}),
     volumes: volumes.map(([name, fork]) => ({ name, mountPath: fork.mountPath, credentials: fork.credentials ?? [] })),
     ...(saved?.template ?? progress?.template ? { template: saved?.template ?? progress?.template } : {}),
+    ...(saved?.environmentData ? { environmentData: true as const } : {}),
     idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120,
     ...(progress?.sizeFallback ? { note: `A ${progress.sizeFallback} sandbox was not available; this one was asked for at ${progress.sizeGot ?? "the small size"}.` } : {}),
   };
@@ -1394,7 +1395,7 @@ export async function snapshot(input: SnapshotInput): Promise<Canvas> {
     }
   }
   const forks: Record<string, string> = {};
-  for (const service of plan.services) for (const volume of service.volumes) if (allMounts[service.name] && volume.hostPath === allMounts[service.name]) forks[volume.volume] = input.fork ? `base's ${service.name} data` : saved?.template ? `the ${service.name} data saved in template ${saved.template}` : `the environment's ${service.name} volume`;
+  for (const service of plan.services) for (const volume of service.volumes) if (allMounts[service.name] && volume.hostPath === allMounts[service.name]) forks[volume.volume] = input.fork ? `base's ${service.name} data` : saved?.template && !saved.environmentData ? `the ${service.name} data saved in template ${saved.template}` : `the environment's ${service.name} volume`;
   // What is mounted is asked in the sandbox, not assumed from the record: a service started beside its fork is on an
   // empty volume, and neither the picture nor the DATA line may call that forked data.
   let data: DataTruth[] | undefined;

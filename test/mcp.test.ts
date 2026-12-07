@@ -645,7 +645,7 @@ test("the server lists railway_run, and it is a text tool that may change things
 
 import { templateName } from "../src/raildev.ts";
 import { describeTemplate, withoutMounts } from "../src/sandbox.ts";
-import { templateLines } from "../mcp/remote.ts";
+import { dataOrigin, templateLines } from "../mcp/remote.ts";
 
 test("a template start asks the platform for the checkpoint by name, and never names volumes, a source or a region", () => {
   const input = sandboxCreateInput({ environmentId: "e", template: " pinned-posts ", idleTimeoutMinutes: 90, domains: [{ prefix: "api", port: 8102 }], resources: { cpu: 4, memoryGB: 8 }, region: "us-west2" });
@@ -696,6 +696,24 @@ test("starting from a template: the command line, the lines it prints, and what 
   assert.match(words, /started from the saved template "pinned-posts"/);
   assert.match(words, /db runs on a copy-on-write fork of the db data saved in template "pinned-posts"/);
   assert.doesNotMatch(describeSandbox(sandboxFacts("running", { volumes: [{ name: "db", mountPath: "/data/db", credentials: [] }] })), /template/);
+  // An automatic template is a disk taken for its images: the volumes are fresh forks of the environment's, and the data line says so
+  // (found live on 12-07: it said "the db data saved in template … not the environment's rows now" of a fork of production's volume).
+  const automatic = describeSandbox(sandboxFacts("running", { template: "auto-launchpad-dabd9526-173cc421", environmentData: true, volumes: [{ name: "db", mountPath: "/data/db", credentials: ["POSTGRES_PASSWORD"] }] }));
+  assert.match(automatic, /started from the saved template "auto-launchpad-dabd9526-173cc421"/);
+  assert.match(automatic, /db runs on a copy-on-write fork of the environment's db volume as it was when this sandbox was created \(nothing of the data is the template's\), mounted at \/data\/db, with the credentials that data was created with \(POSTGRES_PASSWORD\)/);
+  assert.doesNotMatch(automatic, /data saved in template|not the environment's rows now/);
+  {
+    const site = { stateDir: mkdtempSync(join(tmpdir(), "rlocal-data-line-")) } as never;
+    const fromEnvironment = { id: "box", domains: {}, template: "auto-launchpad-dabd9526-173cc421", environmentData: true as const, createdAt: "2026-12-07T08:00:00.000Z", volumes: { db: { mountPath: "/data/db", source: "vi-production-db", service: "db", credentials: [] } } };
+    assert.deepEqual(dataOrigin(site, fromEnvironment), { forkedAt: "2026-12-07T08:00:00.000Z" });
+    // The template's own data (a named template, or --template-data): the save is the origin, as before.
+    const { environmentData: _dropped, ...fromTemplate } = fromEnvironment;
+    assert.equal(dataOrigin(site, { ...fromTemplate, template: "pinned-posts" }).save, "pinned-posts");
+    // The record says which it is, at the start: only a template start whose volumes were forked from the environment is marked.
+    const source = readFileSync(join(import.meta.dirname, "..", "src", "sandbox.ts"), "utf8");
+    assert.match(source, /environmentData = Boolean\(template\) && volumes\.length > 0 && !templatesData;/);
+    assert.match(source, /\.\.\.\(environmentData \? \{ environmentData: true as const \} : \{\}\),/);
+  }
   assert.deepEqual(templateLines([{ name: "pinned-posts", savedAt: "2026-12-05T04:14:09.000Z", what: "slice api, with its own copy of the data of db" }]), ['  "pinned-posts" (saved 2026-12-05 04:14 UTC: slice api, with its own copy of the data of db)']);
 });
 

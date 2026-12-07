@@ -414,8 +414,10 @@ export interface SandboxView {
   panelUrl?: string;
   /** Environment volumes forked into it. */
   volumes: Array<{ name: string; mountPath: string; credentials: string[] }>;
-  /** The saved template it was started from, if it was: the volumes are then its own forks of the data the template was saved with. */
+  /** The saved template it was started from, if it was: the volumes are then its own forks of the data the template was saved with, unless `environmentData`. */
   template?: string;
+  /** With `template`: the volumes are forks of the environment's volumes as they were at this sandbox's creation (an automatic template holds no data that is used). */
+  environmentData?: true;
   /** Workspace mode: what the sandbox's own git says of the work in it (mcp/changes.ts). Never read from a checkout on this machine. */
   changes?: { branch: string; head: string; base?: string; commits: number; uncommitted: number; files: string[] };
   /** Present while a follower sends working-tree edits in by itself: its own status lines. */
@@ -1104,7 +1106,8 @@ export function describeSandbox(sandbox: SandboxView): string {
   // The code is in the sandbox.
   const parts = [sandbox.inside ? `${head}. You are inside it: the code is here, and is read and edited with your own file tools and shell.` : `${head}. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.`];
   if (sandbox.template) parts.push(`  started from the saved template "${sandbox.template}": its disk with the images already built there, nothing rebuilt unless the code is changed.`);
-  for (const volume of sandbox.volumes) parts.push(`  data: ${volume.name} runs on a copy-on-write fork of ${sandbox.template ? `the ${volume.name} data saved in template "${sandbox.template}" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now)` : `the environment's ${volume.name} volume`}, mounted at ${volume.mountPath}${volume.credentials.length ? `, with the credentials that data was created with (${volume.credentials.join(", ")})` : ""}. Writes stay in the sandbox.`);
+  // A template's name alone does not say whose data: a start from an automatic template forks the environment's volumes as they are now (environmentData).
+  for (const volume of sandbox.volumes) parts.push(`  data: ${volume.name} runs on a copy-on-write fork of ${sandbox.template && !sandbox.environmentData ? `the ${volume.name} data saved in template "${sandbox.template}" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now)` : `the environment's ${volume.name} volume${sandbox.template ? " as it was when this sandbox was created (nothing of the data is the template's)" : ""}`}, mounted at ${volume.mountPath}${volume.credentials.length ? `, with the credentials that data was created with (${volume.credentials.join(", ")})` : ""}. Writes stay in the sandbox.`);
   if (sandbox.previews.length) parts.push(`  preview: ${sandbox.previews.map(preview => `${preview.name} ${preview.url}`).join("  ")}`);
   if (sandbox.panelUrl) parts.push(`  dashboard panel: ${sandbox.panelUrl}`);
   if (sandbox.note) parts.push(`  ${sandbox.note}`);
