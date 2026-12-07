@@ -1446,6 +1446,13 @@ test("ship: nothing merges on a tree that was not verified, and a merge needs th
   const pushed = { commit: verified.commit, branch: "pinned-posts", remote: "origin" };
   assert.match(describeShip({ pushed, askedMerge: false }), /^Pushed c0ffee00c0ff to pinned-posts on origin: this is the verified commit\./);
   assert.match(describeShip({ pushed, askedMerge: true, prediction: { verified, target: { branch: "main", head: "moved111" }, mergedTree: "tree-other", differs: ["docs/a.md"] } }), /NOT MERGED: the merged tree would not be the verified tree.*docs\/a\.md.*Nothing merges on a tree that was not verified/s);
+  // What it offers is only what the tools can do: no route brings a branch into a running sandbox, and it says so.
+  const notMerged = describeShip({ pushed, askedMerge: true, prediction: { verified, target: { branch: "main", head: "moved111" }, mergedTree: "tree-other", differs: ["docs/a.md"] } });
+  assert.match(notMerged, /No tool brings main into a running sandbox\. To ship: merge main into the work in your checkout on this machine and commit, start a sandbox from that checkout, railway_check, then railway_ship\. Or leave the merge to the pull request \(pr=true opens one for the branch that was pushed\): what it merges is then checked by the hosting site, not by railway_check\.$/);
+  assert.doesNotMatch(notMerged, /import|merge there/);
+  const conflict = describeShip({ pushed, pr: "https://example.test/pull/1", askedMerge: true, prediction: { verified, target: { branch: "main", head: "moved111" } } });
+  assert.match(conflict, /NOT MERGED: the merge would conflict.*No tool brings main into a running sandbox.*Or leave the merge to the pull request above:/s);
+  assert.doesNotMatch(conflict, /import|merge there/);
   assert.match(describeShip({ pushed, askedMerge: true, confirmed: false, prediction: { verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" } }), /NOT MERGED: the merge needs the person's confirmation/);
   assert.match(describeShip({ pushed, askedMerge: true, confirmed: true, merged: "squashed", prediction: { verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" } }), /Merged, squashed: a different commit, the same tree as was verified\./);
 });

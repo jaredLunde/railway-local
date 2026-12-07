@@ -277,12 +277,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1986
+  1990
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1794
+  1798
  ],
  [
   "src/cli.ts",
@@ -302,12 +302,12 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1856
+  1860
  ],
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2153
+  2157
  ],
  [
   "src/cli.ts",
@@ -317,7 +317,7 @@
  [
   "src/cli.ts",
   "request.url === \"/plan\"",
-  1443
+  1447
  ],
  [
   "src/compose.ts",
@@ -337,12 +337,12 @@
  [
   "src/dev-command.ts",
   "export function detectDev",
-  141
+  146
  ],
  [
   "src/dev-command.ts",
   "export function findDevCommand",
-  159
+  164
  ],
  [
   "src/dev-mode.ts",
@@ -357,12 +357,12 @@
  [
   "src/dev-mode.ts",
   "export function classifyEdit",
-  268
+  289
  ],
  [
   "src/dev-mode.ts",
   "export interface Synced",
-  349
+  380
  ],
  [
   "src/environment.ts",

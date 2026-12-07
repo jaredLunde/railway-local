@@ -221,11 +221,11 @@ never do. "Runs" says where its processes execute.
     (made live in place, restarted, rebuilt, not this project's) against the plan last applied to the
     project, not the one it loaded at its own start. An `up` that has applied writes the arguments it
     planned with to `applied-up.json` in rlocal's state directory, mode 0600 (`src/applied-plan.ts:33`),
-    and posts `/plan` to the running daemon (`src/cli.ts:2153`). The daemon loads the plan again from that
+    and posts `/plan` to the running daemon (`src/cli.ts:2157`). The daemon loads the plan again from that
     record and replaces its own at once, without waiting behind its queue (the `up` that asks still holds
     the apply lock an apply of the daemon's own may be waiting for), and once more after whatever the
     queue holds, since an apply of its own that was under way puts its plan back when it ends
-    (`src/cli.ts:1443`, `handOver` and `src/applied-plan.ts:84`; `671d37d`), and says so in `/state` (`plan`: when it was applied, when the daemon took it
+    (`src/cli.ts:1447`, `handOver` and `src/applied-plan.ts:84`; `671d37d`), and says so in `/state` (`plan`: when it was applied, when the daemon took it
     up, whether at its start or from an `up`, and the arguments). A daemon started later reads the same
     record at its start. A record that does not load leaves the plan in use as it is. The daemon is not
     restarted for it: a restart loses the watch. From the record the daemon takes the slice, the trees,
@@ -236,7 +236,7 @@ never do. "Runs" says where its processes execute.
   - Builds (`src/build.ts`, Railpack or a Dockerfile) and the choice to run a deployed image
     instead (`src/images.ts`).
   - The Compose rendering, the router's Caddyfile and the three start waves (data, pre-deploy,
-    services) (`src/compose.ts`, `src/cli.ts:1986`).
+    services) (`src/compose.ts`, `src/cli.ts:1990`).
   - Generated secrets and host ports for a checkout (`src/state.ts`).
   - Reading a live environment and comparing it with the file (`src/environment.ts`,
     `src/link.ts`, `src/drift.ts`).
@@ -377,7 +377,7 @@ never do. "Runs" says where its processes execute.
     `restarts on edit` (its production start command on the mounted source, restarted on an edit), or
     `production image` (the image as built: an edit is a build). An apply is in dev mode unless it is told
     otherwise, and a copy's first is too: a fork comes up on its dev servers (`src/beside.ts:23`). The dev command
-    is found from the source, not asked for (`src/dev-command.ts:141`): the platform's dev rules are the public program `launch`'s
+    is found from the source, not asked for (`src/dev-command.ts:146`): the platform's dev rules are the public program `launch`'s
     (decision detection-is-launch; `src/launch.ts`, run on each service's root by `src/dev-mode.ts:101`; its `dev` is taken as it
     is; built at `79eda73`, where the rules ported by hand were removed), and rlocal's own watch form of the
     declared start command where launch gives none; a command that does not come up falls back to
@@ -502,7 +502,7 @@ never do. "Runs" says where its processes execute.
 - **Owns:**
   - **The isolation guard:** nftables table `inet rlocal_guard`, rejecting new connections from
     the machine and every container to the private network's ranges (`src/isolation.ts`). It is
-    installed by `rlocal up` before anything else starts (`src/cli.ts:1856`) and exists only in
+    installed by `rlocal up` before anything else starts (`src/cli.ts:1860`) and exists only in
     the guest's kernel. The install and the read-back from the kernel are awaited processes (`ensureGuard`
     is async): the apply waits for both before it builds or starts anything, and the daemon answers meanwhile. With it, the resolvers given to every container so private names do not
     resolve (`src/compose.ts:119`).
@@ -783,7 +783,7 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    starts the daemon as the sandbox's durable session, and the same exec then runs step 8
    (`src/sandbox.ts:1301`).
 8. `[runtime]` `rlocal up` inside: plan → **guard** → router and feed → pull or build images →
-   waves: data, pre-deploy, services → feed says `up` (`src/cli.ts:1794`). A first up is in dev
+   waves: data, pre-deploy, services → feed says `up` (`src/cli.ts:1798`). A first up is in dev
    mode (`src/beside.ts:23`; 3.3).
 9. `[client]` starts no follower and ships nothing more: the daemon inside watches the
    workspace. After a bring-up verified ready, flow 5.2a's save is started beside it.
@@ -821,14 +821,14 @@ Layer numbers refer to section 3. `[MCP]` 3.6, `[client]` 3.4, `[planner]` 3.3, 
    request to the daemon (an edit of a file that exists carries the hash the agent read, W8); or
    a command it runs there (`railway_run`); or, through door A, the host's own tools on the disk.
 2. `[runtime]` the daemon's watcher counts a generation for the change (`src/workspace.ts`) and
-   the daemon sorts it (`src/dev-mode.ts:268`): to a dev server, which reloads by itself; to a restart
+   the daemon sorts it (`src/dev-mode.ts:289`): to a dev server, which reloads by itself; to a restart
    of the service on its mounted source; or to a build of the services whose inputs changed, with
    a pre-deploy only when it is due (3.3). The edit's reply names the generation and, per service
    touched, the mode. An `/edit` asked with `confirm` (or `wait`, the same) answers with its own
    confirmation when the edit is made live with no build: per service how it was made live (`reload
    seen`, `restarted`, `served on request`, `installed`, `pre-deploy run`, `not confirmed`, or `not
    loaded` for prose that no source file of the service names, where nothing is waited for or
-   restarted; `Synced`, `src/dev-mode.ts:349`), `buildFailed` when a dev server broke on it, and at once
+   restarted; `Synced`, `src/dev-mode.ts:380`), `buildFailed` when a dev server broke on it, and at once
    `building` when a build is what makes it live (`editLive` in `src/workspace-server.ts`; `79eda73`,
    `6d28fea`; unit only).
 3. `[runtime]` the feed moves through its phases; `/state` says which generation is live.
@@ -1010,7 +1010,7 @@ mechanism enforces it; "live" means the proof needs raildev and does not run und
 | I1 | **Production is never written through the API.** rlocal sends mutations only to raildev, only for sandboxes, checkpoints and its own throwaway project; an environment is read with queries. | `src/raildev.ts:50` (host allow-list, on every request), `src/environment.ts:249` | `test/architecture.test.ts` (static: seven pinned mutations, one file, no mutation in the environment reader). For target `railway` the same file pins that the `railway` CLI is run from `src/sandbox.ts` only, for sandbox create, list and exec only (a sandbox is destroyed through raildev's API), that every sandbox command aimed at target `railway` is refused before the project is read, and that the GraphQL client refuses a host that is not raildev before it sends anything. What the CLI does with those three commands is trusted, not tested. |
 | I2 | **Production is never written over the network.** A sandbox cannot open a connection to the environment's services. | Guest kernel: `src/isolation.ts:143`; resolvers: `src/compose.ts:119`. Not enforced by the platform. | Unit: `test/plan.test.ts` (rules, resolvers, check rows). Live: `test/harness/isolation.ts`, report `test/reports/isolation.json`. |
 | I3 | **A sandbox's data is a fork, never production's volume.** | Backboard: a fork is refused under its source's name and removes use only the name the row wrote (`packages/backboard/src/controllers/sandboxes/volumes.ts`). rlocal: a fork's mounts always come from the record (`src/sandbox.ts:2872`). | `packages/backboard/tests/controllers/sandboxes/volumeHardening.test.ts`, `packages/backboard/tests/controllers/sandboxes/volumes.test.ts`; `test/mcp.test.ts` (fork start never drops its mounts; the DATA line is what is mounted). |
-| I4 | **The guard is in place before any workload container starts.** | `src/cli.ts:1856`, before the router, pulls, builds and every wave; `up` throws if the guard cannot be installed. | `test/architecture.test.ts` (order in `apply`), `test/plan.test.ts`. After a fork or template boots, the kernel holds no guard until `rlocal up` installs it there, and in that window only the resolver half holds (`src/isolation.ts:22`). Nothing of the slice is meant to run in it: a fork or a named save copies the source under the daemon's seal, under which no workload container runs, and the automatic template's save holds the source's restart policies while its disk is copied (`HOLD_SHELL`), so the copy's engine restores no container, and the copy's first exec stops any workload it finds running with no guard (`COPY_BOOT_SHELL`, `src/isolation.ts`). `test/sandbox.test.ts` proves both against a stand-in for Docker and the kernel ("the guard after a fork or a template boots"); no live run is cited here. A disk copied with no hold does run its containers until that first exec. |
+| I4 | **The guard is in place before any workload container starts.** | `src/cli.ts:1860`, before the router, pulls, builds and every wave; `up` throws if the guard cannot be installed. | `test/architecture.test.ts` (order in `apply`), `test/plan.test.ts`. After a fork or template boots, the kernel holds no guard until `rlocal up` installs it there, and in that window only the resolver half holds (`src/isolation.ts:22`). Nothing of the slice is meant to run in it: a fork or a named save copies the source under the daemon's seal, under which no workload container runs, and the automatic template's save holds the source's restart policies while its disk is copied (`HOLD_SHELL`), so the copy's engine restores no container, and the copy's first exec stops any workload it finds running with no guard (`COPY_BOOT_SHELL`, `src/isolation.ts`). `test/sandbox.test.ts` proves both against a stand-in for Docker and the kernel ("the guard after a fork or a template boots"); no live run is cited here. A disk copied with no hold does run its containers until that first exec. |
 | I5 | **A fork or checkpoint record is closed only when the fork is provably gone.** | `packages/backboard/src/controllers/sandboxes/volumes.ts` (`removeFork`: anything uncertain throws and leaves the row open; the machine must be gone first). | `packages/backboard/tests/controllers/sandboxes/volumeHardening.test.ts`. rlocal's own record is under the same rule since `bb67f48`: a destroyed sandbox is moved out of the checkout's record into a destroying list, and an entry is closed only when the platform says there is no such sandbox; a question that could not be asked closes nothing (`src/sandbox.ts:4342`). Unit: `test/sandbox.test.ts` ("rlocal's record of a destroyed sandbox is closed only once the platform says it is gone"). Live, once: `test/reports/destroying-live.json` (13 of 13). One exception, said in the command's own words: the sandboxes of rlocal's own raildev project are closed when the project's deletion is acknowledged, because the listing that would show them gone went with it (`src/raildev.ts:268` waits for none to be live first). |
 | I6 | **Reported state is verified, or says when it was read.** | Feed: `updatedAt`, `checks.at`. MCP: a start that did not finish is never "ready"; the DATA and PRODUCTION lines claim only what was read in the sandbox (`mcp/fanout.ts`). Panel: stale after 20 s. | `test/mcp.test.ts`, `test/state-feed.test.ts`. Beyond those cases: convention. The MCP server's container cache (`mcp/remote.ts:499`) serves rows up to 3 s old without saying so. |
 | I7 | **One owner per fact.** | Section 4. Feed and sandbox record each have one writing module; `SandboxVolume` has a one-owner CHECK constraint. | `test/architecture.test.ts` (single writer of the feed, single writer of the sandbox record). Known duplicates: section 4. |

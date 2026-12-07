@@ -265,6 +265,27 @@ export function cannotImport(path: string): boolean {
   return /\.(?:md|markdown|rst|adoc)$/i.test(path);
 }
 
+const LOCKFILE_OF: Record<string, string> = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "yarn.lock": "yarn", "pnpm-lock.yaml": "pnpm", "bun.lock": "bun", "bun.lockb": "bun" };
+
+/** The lockfile's name when `path` is one (at any depth). Pure. */
+export function lockfileNamed(path: string): string | undefined {
+  const name = path.split("/").pop() ?? "";
+  return name in LOCKFILE_OF ? name : undefined;
+}
+
+/**
+ * When `path` is the lockfile of a package manager other than the one the service's in-place install runs
+ * (`install`, src/dev-command.ts `installInPlace`): which manager the lockfile is of and which one installs. A
+ * service that installs with bun is left out: bun installs from another manager's manifest by design. Pure.
+ */
+export function otherManagersLockfile(path: string, install: string | undefined): { lockfile: string; installs: string } | undefined {
+  const name = lockfileNamed(path);
+  const installs = /^(npm|pnpm|yarn)\b/.exec(install ?? "")?.[1];
+  if (!name || !installs) return undefined;
+  const lockfile = LOCKFILE_OF[name]!;
+  return lockfile === installs ? undefined : { lockfile, installs };
+}
+
 export function classifyEdit(paths: string[], plan: Pick<LocalPlan, "root" | "services">, iac: string | undefined): EditClass {
   if (iac === undefined) return { kind: "build", why: "the project's definition is at the root of the tree: any change may be a change to it", targets: [] };
   const definition = iac.replace(/\/+$/, "");
@@ -290,6 +311,14 @@ export function classifyEdit(paths: string[], plan: Pick<LocalPlan, "root" | "se
       if (service.dev.keep.some(name => inside === name || inside.startsWith(`${name}/`))) continue;
       if (forcesBuild(inside) && !(service.dev.install && dependencyManifest(inside))) {
         build ??= `${path} changes what ${service.name}'s image is built from (a manifest, a lockfile or the builder's own input)`;
+        continue;
+      }
+      // Another package manager's lockfile (found live: pnpm-lock.yaml added to a service detected as npm was
+      // installed with npm's form, and pnpm was neither detected nor in the container until the next apply). The
+      // manager is what the image is built with: the edit is a build, and detection is made anew by it.
+      const other = otherManagersLockfile(inside, service.dev.install);
+      if (other) {
+        build ??= `${path} is ${other.lockfile}'s lockfile and ${service.name} was built with ${other.installs}: its image is built with ${other.lockfile}, which the dev container does not have`;
         continue;
       }
       const target = targets.get(service.key) ?? { key: service.key, name: service.name, paths: [], reload: service.dev.reload, ...(service.dev.command ? { command: service.dev.command } : {}), ...(service.dev.reload === "watches" && ownWatchForm(service.dev.command) ? { own: true } : {}), preDeploy: false };
@@ -332,6 +361,8 @@ export interface SyncDeps {
   lastLines(name: string): Promise<string[]>;
   /** Runs an install in every container of the service, at the mounted source (its dependency directory is the container's own). */
   install?(key: string, names: string[], command: string): Promise<{ ok: boolean; lines: string[] }>;
+  /** The name of a lockfile in the service's source directory, when there is one. */
+  lockfile?(key: string): Promise<string | undefined>;
   /**
    * A broken save is known as fast as a good one: whether a container of `names` is not running, or has printed
    * what reads as an error since `sinceMs` (its lines). Asked while a reloaded service is not yet healthy.
@@ -357,6 +388,8 @@ export interface Synced {
   ms: number;
   /** For "reload seen": how long after the write the dev server's output was timed by Docker (its own reload), of `ms`. */
   printedAfterMs?: number;
+  /** For "installed": the service's lockfile, when the edit did not change it (the image's build installs from it frozen). */
+  lockfileNotChanged?: string;
   preDeploy?: string;
 }
 
@@ -452,8 +485,8 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
   await Promise.all(
     targets.map(async target => {
       const began = deps.now();
-      const done = (how: Synced["how"], confirmed: boolean, said: string, printedAfterMs?: number) => {
-        outcome.synced[target.name] = { how, confirmed, said, ms: deps.now() - began, ...(printedAfterMs !== undefined ? { printedAfterMs } : {}), ...(target.preDeploySaid ? { preDeploy: target.preDeploySaid } : {}) };
+      const done = (how: Synced["how"], confirmed: boolean, said: string, printedAfterMs?: number, lockfileNotChanged?: string) => {
+        outcome.synced[target.name] = { how, confirmed, said, ms: deps.now() - began, ...(printedAfterMs !== undefined ? { printedAfterMs } : {}), ...(lockfileNotChanged ? { lockfileNotChanged } : {}), ...(target.preDeploySaid ? { preDeploy: target.preDeploySaid } : {}) };
         options.onReady?.(target.key);
       };
       if (target.preDeploy) {
@@ -486,7 +519,11 @@ export async function syncEdit(targets: EditTarget[], deps: SyncDeps, options: S
         const at = deps.now();
         const up = await untilHealthy(target.key, names, options.startMs?.(target.key) ?? 60_000, at);
         if (up !== true) return fail(target.name, up ? [`${target.name} failed after its dependencies were installed: ${up.why}`, ...up.lines.slice(-12)] : [`${target.name} did not come back healthy after its dependencies were installed`, ...(await deps.lastLines(names[0]!))]);
-        return done("installed", true, "dependencies installed in the dev container; the production image is rebuilt before a check");
+        // The install in place writes no lockfile, and the image's build installs from the lockfile as it is
+        // (frozen). A manifest changed without it (found live with pnpm and yarn: the dev server had the module and
+        // the next build of the image refused the lockfile) is said here, at the edit, not found at the check.
+        const stale = target.paths.some(path => lockfileNamed(path)) ? undefined : await deps.lockfile?.(target.key).catch(() => undefined);
+        return done("installed", true, `dependencies installed in the dev container; the production image is rebuilt before a check${stale ? `. ${stale} was not changed by this edit: if the edit changed the dependencies, the image's build, which installs from the lockfile as it is (frozen), will refuse it, as production's would. Update ${stale} in the same tree` : ""}`, undefined, stale);
       }
       if (target.reload === "on-request") {
         if ((await untilHealthy(target.key, names, options.healthMs ?? RELOAD_HEALTH_MS)) !== true) return fail(target.name, [`${target.name} is not healthy after the edit`, ...(await deps.lastLines(names[0]!))]);
@@ -583,13 +620,13 @@ export function devTrialVerdict(seen: { crashed: number; exitCode?: number; runn
 /**
  * When the daemon builds the production image by itself: after edits have been quiet this long, on a machine with
  * two CPUs or more. On one CPU a build in flight takes the dev server's reload with it (measured: docs/speed/loop.md),
- * so there the image is built when a check or a seal asks for it. `RLOCAL_PRODUCTION_BUILD=background|check` says
+ * so there the image is built when a check asks for it (a seal, and so a fork or a save, neither promotes nor builds). `RLOCAL_PRODUCTION_BUILD=background|check` says
  * otherwise; `RLOCAL_PRODUCTION_QUIET_MS` the quiet period.
  */
 export function productionQuiet(env: NodeJS.ProcessEnv, cpus: number): { ms: number; why: string } {
   const quiet = Number(env.RLOCAL_PRODUCTION_QUIET_MS) > 0 ? Number(env.RLOCAL_PRODUCTION_QUIET_MS) : 10_000;
-  if (env.RLOCAL_PRODUCTION_BUILD === "check") return { ms: 0, why: "RLOCAL_PRODUCTION_BUILD=check: the production image is built when a check, a fork or a save asks for it" };
+  if (env.RLOCAL_PRODUCTION_BUILD === "check") return { ms: 0, why: "RLOCAL_PRODUCTION_BUILD=check: the production image is built when a check asks for it" };
   if (env.RLOCAL_PRODUCTION_BUILD === "background") return { ms: quiet, why: `RLOCAL_PRODUCTION_BUILD=background: built by itself once edits have been quiet for ${quiet / 1000} s` };
   if (cpus >= 2) return { ms: quiet, why: `this machine has ${cpus} CPUs: built by itself once edits have been quiet for ${quiet / 1000} s` };
-  return { ms: 0, why: `this machine has ${cpus || "one"} CPU${cpus > 1 ? "s" : ""}: a build beside a dev server would slow its reloads, so the production image is built when a check, a fork or a save asks for it` };
+  return { ms: 0, why: `this machine has ${cpus || "one"} CPU${cpus > 1 ? "s" : ""}: a build beside a dev server would slow its reloads, so the production image is built when a check asks for it` };
 }

@@ -518,7 +518,7 @@ function progress(plan: LocalPlan): (symbol: string, name: string, detail: strin
  * so a second one would apply every edit twice, or race it: on the workspace path it is refused, before anything is
  * started. It still runs under the `0` escape, and is deleted with the old path.
  */
-const WATCH_REFUSED = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and builds and applies each edit as it is saved; a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
+const WATCH_REFUSED = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and makes each edit live as it is saved (its dev server reloads it; an image is built only for an edit that changes what the image is made from); a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
 
 async function up(flags: Flags): Promise<void> {
   if (flags.watch) throw new Error(WATCH_REFUSED);
@@ -987,6 +987,10 @@ async function serve(flags: Flags): Promise<void> {
         asked.on("close", code => (clearTimeout(bound), resolvedWith(code === 0 ? true : code === 1 ? false : undefined)));
       }),
     // As root, at the mounted source: the dependency directory is the container's own volume, whoever the image runs as.
+    lockfile: async key => {
+      const directory = current.plan.services.find(service => service.key === key)?.build?.context;
+      return directory ? ["pnpm-lock.yaml", "yarn.lock", "package-lock.json", "npm-shrinkwrap.json", "bun.lock", "bun.lockb"].find(name => existsSync(join(directory, name))) : undefined;
+    },
     install: async (key, names, command) => {
       const mount = current.plan.services.find(service => service.key === key)?.dev?.mount;
       if (!mount) return { ok: false, lines: ["where the source is mounted is not known"] };

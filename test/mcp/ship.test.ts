@@ -192,6 +192,9 @@ scene("W23: a remote branch that holds other commits is refused in words and nev
   assert.equal(result.isError, true);
   assert.match(result.text, /^Nothing was pushed: feature on origin already holds commits that are not in the verified commit/);
   assert.ok(result.text.includes(theirs.slice(0, 12)) && result.text.includes("never forces"));
+  // Only what the tools can do is offered: another branch name, or a sandbox started from a checkout that holds those commits.
+  assert.match(result.text, /Ship to another branch name\. To build on those commits instead: no tool brings them into a running sandbox, so merge feature from origin into the work in your checkout on this machine and commit, start a sandbox from that checkout, railway_check, then ship\.$/);
+  assert.doesNotMatch(result.text, /import/);
   assert.equal(w.remoteHead("feature"), theirs);
   assert.equal(w.remoteHead("main"), w.verified.base);
 });

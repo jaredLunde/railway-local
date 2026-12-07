@@ -1191,7 +1191,7 @@ export function describeShip(input: { pushed?: { commit: string; branch: string;
   if (input.pr) lines.push(`Pull request: ${input.pr}`);
   if (input.askedMerge && input.prediction) {
     const verdict = mayMerge(input.prediction);
-    if (!verdict.ok) lines.push(`NOT MERGED: ${verdict.why}. Nothing merges on a tree that was not verified. To ship: import the new base into the sandbox, merge there, railway_check again, then railway_ship.`);
+    if (!verdict.ok) lines.push(`NOT MERGED: ${verdict.why}. Nothing merges on a tree that was not verified. No tool brings ${input.prediction.target.branch} into a running sandbox. To ship: merge ${input.prediction.target.branch} into the work in your checkout on this machine and commit, start a sandbox from that checkout, railway_check, then railway_ship. Or leave the merge to the pull request${input.pr ? " above" : " (pr=true opens one for the branch that was pushed)"}: what it merges is then checked by the hosting site, not by railway_check.`);
     else if (input.confirmed === false) lines.push("NOT MERGED: the merge needs the person's confirmation on their machine, and it could not be asked for here. The pull request above is the way to merge it.");
     else if (input.merged) lines.push(input.merged === "squashed" ? "Merged, squashed: a different commit, the same tree as was verified." : "Merged: the merged tree equals the verified tree.");
   }

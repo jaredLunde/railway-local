@@ -2243,7 +2243,7 @@ test("rlocal up --watch is refused before anything is started: the daemon is the
       const ran = spawnSync(join(REPO, "bin", "rlocal"), args, { cwd: empty, encoding: "utf8", env: { ...rest, NO_COLOR: "1", RLOCAL_INSTANCE: "", ...env } });
       return { status: ran.status, said: `${ran.stdout}${ran.stderr}` };
     };
-    const refusal = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and builds and applies each edit as it is saved; a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
+    const refusal = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and makes each edit live as it is saved (its dev server reloads it; an image is built only for an edit that changes what the image is made from); a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
     for (const [args, env] of [[["up", "--watch"], {}], [["up", "-w"], {}], [["up", "--watch", "--only", "api"], { RLOCAL_WORKSPACE: "1" }]] as const) {
       const ran = run([...args], { ...env });
       assert.notEqual(ran.status, 0);

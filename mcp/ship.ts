@@ -673,7 +673,7 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
     if (!pushed.ok) {
       if (pushed.why !== "holds other commits") throw new Stop(`Nothing was pushed: ${remote} refused the push to ${branch}: ${pushed.detail}`);
       const tip = git(repo, ["ls-remote", remote, `refs/heads/${branch}`]).stdout.split(/\s/)[0];
-      throw new Stop(`Nothing was pushed: ${branch} on ${remote} already holds commits that are not in the verified commit${tip ? ` (it is at ${short(tip)})` : ""}, and this tool never forces a push. Ship to another branch name, or import those commits into the sandbox, railway_check again, then ship.`);
+      throw new Stop(`Nothing was pushed: ${branch} on ${remote} already holds commits that are not in the verified commit${tip ? ` (it is at ${short(tip)})` : ""}, and this tool never forces a push. Ship to another branch name. To build on those commits instead: no tool brings them into a running sandbox, so merge ${branch} from ${remote} into the work in your checkout on this machine and commit, start a sandbox from that checkout, railway_check, then ship.`);
     }
     result.pushed = { commit: verified.commit, branch, remote };
     pushSaid = pushed.said.length ? [`${remote} said during the push to ${branch} (its own lines): ${boundedSaid(pushed.said).shown.join(" | ")}`] : [];
