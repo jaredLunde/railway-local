@@ -662,7 +662,7 @@ test("the daemon's /dev: asked with no service it says the modes; a daemon given
 
 // ---- the production gate: dev mode is live, never verified ----
 
-async function gated(options: { promoteFails?: boolean; promoteNotHealthy?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
+async function gated(options: { promoteFails?: boolean; isolation?: boolean; promoteNotHealthy?: boolean; promoteMs?: number; checkMs?: number; quietMs?: number; buildMs?: number } = {}) {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-gate-")));
   const root = join(base, "repo");
@@ -712,7 +712,12 @@ async function gated(options: { promoteFails?: boolean; promoteNotHealthy?: bool
     productionQuiet: () => ({ ms: options.quietMs ?? 0, why: "a test" }),
     stopServices: async () => (did.push("stop"), { ok: true }),
     startServices: async () => ({ ok: true }),
-    check: async () => {
+    check: async asked => {
+      // Asked for isolation alone (a set that could not be started): no service is probed.
+      if (asked?.groups) {
+        did.push(`asked for ${asked.groups.join(",")} alone`);
+        return options.isolation ? { passed: 1, failed: 0, results: [{ group: "Isolation", ok: true, subject: "api", what: "DATABASE_URL", target: "db.railway.internal", detail: "api references db, which is off in this slice" }] } : { passed: 0, failed: 0, results: [] };
+      }
       did.push(`check on ${set.up ? "the production set" : "the dev servers"}`);
       if (options.checkMs) await sleep(options.checkMs);
       return { passed: 1, failed: 0, results: [], ...(set.up ? { production: { project: "p-v", said: ["db: shared with the dev servers"] } } : {}) };
@@ -833,6 +838,22 @@ test("the production gate: a start that fails verifies nothing and leaves no set
     assert.equal(failing.did.at(-1), "set down", "what was left of the set that failed is taken down");
     const state = failing.core.state() as Gate;
     assert.deepEqual([state.verified, Boolean(state.lastCheckFailed), state.production.set], [undefined, true, undefined]);
+  } finally {
+    failing.core.close();
+  }
+});
+
+test("the production gate: a set that could not be started still says what does not depend on it: the isolation rows of what is running, after the failing start rows; the check fails and nothing is verified", async () => {
+  const failing = await gated({ promoteFails: true, isolation: true });
+  try {
+    await failing.core.barrier();
+    const reply = (await failing.core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number; failures: string[]; results: Array<{ group: string; ok: boolean; subject: string; target: string; detail: string }> } };
+    assert.deepEqual([reply.check.passed, reply.check.failed], [1, 1]);
+    assert.equal(reply.check.failures[0], "the production image of this generation could not be built or started (api): its services were not checked (isolation was, on what is running)");
+    assert.deepEqual(reply.check.results.map(row => [row.group, row.ok, row.subject, row.target]), [["Health", false, "production", "the production set"], ["Health", false, "production", "the production set"], ["Isolation", true, "api", "db.railway.internal"]]);
+    assert.deepEqual(failing.did.filter(step => /check|alone/.test(step)), ["asked for Isolation alone"], "no service was probed on a dev server");
+    const state = failing.core.state() as Gate;
+    assert.deepEqual([state.verified, Boolean(state.lastCheckFailed)], [undefined, true]);
   } finally {
     failing.core.close();
   }

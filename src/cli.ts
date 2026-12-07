@@ -1413,17 +1413,18 @@ async function serve(flags: Flags): Promise<void> {
     // change to the definition itself rebuilds every service, for which contexts it gives is not known until it is
     // evaluated (src/watch.ts `rebuiltBy`).
     rebuilds: paths => watching.rebuiltBy(paths, { iac: definitionDir() ?? ".", contexts: watching.contextsOf(first.evaluated.root, current.plan.services), all: current.plan.router.routes.map(route => route.upstream) }),
-    check: async () => {
+    check: async asked => {
       // With the production set up beside the dev servers, it is what is probed: its containers and network, its
       // router's loopback ports, and the stores it shares (joined again first if one's container is another now).
-      const set = besideNow;
+      // Asked for some groups only (a set that could not be started): what is running is probed, for those groups.
+      const set = asked?.groups ? undefined : besideNow;
       const deps = besideDeps(stateDir, slug);
       if (set) {
         const joined = await joinStores(slug, set.stores, set.up.network, deps);
         if (!joined.ok) return { passed: 0, failed: 1, failures: [`the production set lost a store it shares with the dev servers: ${joined.lines.join("; ")}`] };
         set.up.stores = joined.stores;
       }
-      const results = await check(await load(flags), set ? { on: await besideCheckOn(slug, set.up, deps) } : {});
+      const results = await check(await load(flags), set ? { on: await besideCheckOn(slug, set.up, deps) } : asked?.groups ? { groups: asked.groups as Array<CheckResult["group"]> } : {});
       // A service that only consumes ran beside the dev one for the probes only: ended before anything is recorded.
       if (set) set.consumersRan ??= (await endConsumers(set.up, deps)).ran;
       const production = set ? { production: { project: set.up.project, said: besideSaid(set.up, set.consumersRan), routes: set.routes } } : {};

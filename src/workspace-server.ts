@@ -456,7 +456,7 @@ export interface CoreOptions {
    */
   serviceRunning?: (service: string) => Promise<{ running: boolean; container?: string; why?: string } | undefined>;
   /** Proves the wiring (`rlocal check`). */
-  check?: () => Promise<CheckAnswer>;
+  check?: (asked?: { groups?: string[] }) => Promise<CheckAnswer>;
   /**
    * Whether a workload container has died, started or been restarted since `sinceMs`, or is not healthy now (what,
    * when so): a check recorded before that is not answered from its record. A daemon given none knows of no change.
@@ -3368,7 +3368,15 @@ export class WorkspaceCore {
       const kept = !request.again && !request.command && !at.buildFailed && !at.timedOut ? await this.checkFromRecord(at.generation) : undefined;
       if (kept) check = kept;
       else if (promotion && !promotion.ok && !(promotion.notHealthy && !promotion.superseded)) {
-        check = { passed: 0, failed: 1, failures: promotion.superseded ? [...(promotion.lines ?? []), "nothing was checked"] : [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: nothing was checked`, ...(promotion.lines ?? []).slice(-6)] };
+        // A set that could not be started (its pre-deploy exits, as with a store left out of the slice) has nothing
+        // of its own to probe. What does not depend on it is asked all the same, of what is running: in a sandbox,
+        // that the environment cannot be reached, with each reference the slice leaves dead. The check fails either way.
+        const beside = promotion.superseded ? undefined : await this.options.check({ groups: ["Isolation"] }).catch(() => undefined);
+        const rows = beside?.results ?? [];
+        const said = [`the production image of this generation could not be built or started${promotion.service ? ` (${promotion.service})` : ""}: ${rows.length ? "its services were not checked (isolation was, on what is running)" : "nothing was checked"}`, ...(promotion.lines ?? []).slice(-6)];
+        check = promotion.superseded
+          ? { passed: 0, failed: 1, failures: [...(promotion.lines ?? []), "nothing was checked"] }
+          : { passed: rows.filter(row => row.ok).length, failed: 1 + (beside?.failed ?? 0), failures: [...said, ...(beside?.failures ?? [])], ...(rows.length ? { results: [...said.map(detail => ({ group: "Health", ok: false, subject: "production", what: "start", target: "the production set", detail })), ...rows] } : {}) };
         await this.recordCheck(at.generation, check, false);
       } else {
         let ran: CheckAnswer;
