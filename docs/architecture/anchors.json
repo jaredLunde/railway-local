@@ -22,7 +22,7 @@
  [
   "mcp/model.ts",
   "export function maskUrlPasswords",
-  1132
+  1138
  ],
  [
   "mcp/model.ts",
@@ -37,7 +37,7 @@
  [
   "mcp/model.ts",
   "export function scrub",
-  1154
+  1160
  ],
  [
   "mcp/model.ts",
