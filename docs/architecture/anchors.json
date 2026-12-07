@@ -22,12 +22,17 @@
  [
   "mcp/model.ts",
   "export const FRAME_TOOLS",
-  560
+  561
+ ],
+ [
+  "mcp/model.ts",
+  "export function leanStatus(canvas: Canvas): Record<string, unknown> {",
+  1149
  ],
  [
   "mcp/model.ts",
   "export function maskUrlPasswords",
-  1143
+  1144
  ],
  [
   "mcp/model.ts",
@@ -42,12 +47,12 @@
  [
   "mcp/model.ts",
   "export function scrub",
-  1165
+  1169
  ],
  [
   "mcp/model.ts",
   "export function serviceState",
-  646
+  647
  ],
  [
   "mcp/model.ts",
@@ -58,6 +63,16 @@
   "mcp/model.ts",
   "export function toUpArgs",
   141
+ ],
+ [
+  "mcp/open.ts",
+  "export function handoverNote(input: { sandbox: string; asked?: string;",
+  528
+ ],
+ [
+  "mcp/pages.ts",
+  "export async function requestSettled(pages: Page[], options: { timeout",
+  72
  ],
  [
   "mcp/remote.ts",
@@ -78,6 +93,11 @@
   "mcp/remote.ts",
   "export async function mountedIn",
   550
+ ],
+ [
+  "mcp/remote.ts",
+  "export async function startChoice(site: Site, options: Options, volume",
+  1163
  ],
  [
   "mcp/remote.ts",
@@ -142,7 +162,7 @@
  [
   "mcp/server.ts",
   "Against a sandbox the check is run by THAT SANDBOX'S DAEMON",
-  2908
+  2911
  ],
  [
   "mcp/server.ts",
@@ -197,12 +217,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3505
+  3525
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3523
+  3543
  ],
  [
   "mcp/server.ts",
@@ -217,7 +237,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  3302
+  3323
  ],
  [
   "mcp/server.ts",
@@ -248,6 +268,11 @@
   "mcp/workspace.ts",
   "export async function settleEdit",
   1426
+ ],
+ [
+  "mcp/workspace.ts",
+  "export const lockfileLeft = (lockfile: string): string => `${lockfile}",
+  964
  ],
  [
   "mcp/workspace.ts",
@@ -290,49 +315,59 @@
   23
  ],
  [
+  "src/beside.ts",
+  "return { ...fail([`${nameOf(waiting)} did not come up healthy on its p",
+  291
+ ],
+ [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  310
+  309
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  330
+  329
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  2001
+  2000
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1809
+  1808
  ],
  [
   "src/cli.ts",
   "async function sandbox(argv",
-  238
+  237
  ],
  [
   "src/cli.ts",
   "async function serve(flags",
-  782
+  781
  ],
  [
   "src/cli.ts",
   "const WATCH_REFUSED",
-  521
+  520
+ ],
+ [
+  "src/cli.ts",
+  "const dead = deadReferences(plan, service.name);",
+  2095
  ],
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1871
+  1870
  ],
  [
   "src/cli.ts",
   "const handed = await requestServer(state.dir, \"/plan\"",
-  2188
+  2187
  ],
  [
   "src/cli.ts",
@@ -341,28 +376,48 @@
  ],
  [
   "src/cli.ts",
+  "if (probe.failing !== undefined && now - probe.failing >= DEAD_REFEREN",
+  2487
+ ],
+ [
+  "src/cli.ts",
   "part of a check: the daemon was not asked",
-  2746
+  2745
  ],
  [
   "src/cli.ts",
   "request.url === \"/plan\"",
-  1453
+  1452
+ ],
+ [
+  "src/cli.ts",
+  "writeAppliedPlan(state.dir, planOptions(flags));",
+  2142
  ],
  [
   "src/compose.ts",
   "? [...ISOLATED_RESOLVERS]",
-  119
+  136
  ],
  [
   "src/compose.ts",
   "@feed path /_rlocal/*",
-  598
+  615
+ ],
+ [
+  "src/compose.ts",
+  "caddyfile: caddyfile(plan, feedToken(stateDir), holdPort(stateDir)),",
+  329
  ],
  [
   "src/compose.ts",
   "const mounted = dev ?",
-  185
+  202
+ ],
+ [
+  "src/compose.ts",
+  "export function feedToken(stateDir: string): string | undefined {",
+  36
  ],
  [
   "src/dev-command.ts",
@@ -393,6 +448,11 @@
   "src/dev-mode.ts",
   "export interface Synced",
   380
+ ],
+ [
+  "src/dev-mode.ts",
+  "lockfileNotChanged?: string;",
+  392
  ],
  [
   "src/docker.ts",
@@ -466,6 +526,11 @@
  ],
  [
   "src/plan.ts",
+  "export function deadReferences(plan: { offRefs: Array<{ service: strin",
+  159
+ ],
+ [
+  "src/plan.ts",
   "export function planDev",
   1084
  ],
@@ -478,6 +543,11 @@
   "src/preview-headers.ts",
   "export function dashboardOrigins",
   58
+ ],
+ [
+  "src/probe.ts",
+  "export function failingSince(before: number | undefined, asked: { dire",
+  147
  ],
  [
   "src/raildev.ts",
@@ -681,6 +751,11 @@
  ],
  [
   "src/sandbox.ts",
+  "export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): b",
+  1890
+ ],
+ [
+  "src/sandbox.ts",
   "export const snapshotDirScript",
   1181
  ],
@@ -688,6 +763,11 @@
   "src/sandbox.ts",
   "export const workspacePath = (): boolean => backend.target === \"raildev\";",
   674
+ ],
+ [
+  "src/sandbox.ts",
+  "export function autoTemplateName(loaded: Pick<Loaded, \"evaluated\" | \"p",
+  1850
  ],
  [
   "src/sandbox.ts",
@@ -718,6 +798,11 @@
   "src/sandbox.ts",
   "export function loadForSandbox",
   1091
+ ],
+ [
+  "src/sandbox.ts",
+  "export function noRoomError(tried: { size: { cpu: number; memoryGB: nu",
+  104
  ],
  [
   "src/sandbox.ts",
@@ -812,37 +897,37 @@
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1658
+  1645
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1574
+  1561
  ],
  [
   "src/state-feed.ts",
   "export function serialize",
-  671
+  670
  ],
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1477
+  1464
  ],
  [
   "src/state-feed.ts",
   "export function withRuntime",
-  462
+  461
  ],
  [
   "src/state-feed.ts",
   "export interface FeedDocument",
-  233
+  232
  ],
  [
   "src/state-feed.ts",
   "if (workspacePath()) return undefined;",
-  1661
+  1648
  ],
  [
   "src/sync.ts",
@@ -876,6 +961,11 @@
  ],
  [
   "src/workspace-server.ts",
+  "const beside = promotion.superseded ? undefined : await this.options.c",
+  3374
+ ],
+ [
+  "src/workspace-server.ts",
   "create this fork's own branch at HEAD and switch to it",
   2001
  ],
@@ -896,6 +986,11 @@
  ],
  [
   "src/workspace-server.ts",
+  "planChanged(): void {",
+  856
+ ],
+ [
+  "src/workspace-server.ts",
   "private supersedeProduction(): void",
   879
  ],
@@ -907,7 +1002,7 @@
  [
   "test/bench/boards.ts",
   "await tool(\"railway_edit\"",
-  926
+  929
  ],
  [
   "test/loops/lib.ts",
@@ -917,7 +1012,7 @@
  [
   "test/parallel/mcp.ts",
   "prepareCopy(\"parallel-mcp\")",
-  121
+  124
  ],
  [
   "test/parallel/t3.ts",
